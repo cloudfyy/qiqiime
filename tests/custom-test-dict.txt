@@ -1,0 +1,62 @@
+# QiQi custom dictionary for manual testing (UTF-8).
+# Format: code word1 word2 ...
+# These are synthetic test codes, not a complete Wubi86 dictionary.
+# Select as a custom primary dictionary for predictable candidate counts.
+# Disable full-code practice and single-character mode for all examples.
+
+# Exact matches and prefix completion: a -> aa -> aaa -> aaaa.
+a 一
+aa 二
+aaa 三
+aaaa 四
+aaab 编码补全甲
+aaac 编码补全乙
+
+# One exact four-code candidate: automatic commit when enabled.
+abcd 四码唯一测试
+
+# Twenty candidates: number selection, paging and dynamic phrase ordering.
+bbbb 重码测试01
+bbbb 重码测试02
+bbbb 重码测试03
+bbbb 重码测试04
+bbbb 重码测试05
+bbbb 重码测试06
+bbbb 重码测试07
+bbbb 重码测试08
+bbbb 重码测试09
+bbbb 重码测试10
+bbbb 重码测试11
+bbbb 重码测试12
+bbbb 重码测试13
+bbbb 重码测试14
+bbbb 重码测试15
+bbbb 重码测试16
+bbbb 重码测试17
+bbbb 重码测试18
+bbbb 重码测试19
+bbbb 重码测试20
+
+# Three phrase candidates: semicolon/quote selection and first/last character.
+cccc 你好 输入法 中国
+
+# Mixed single characters and phrases: single-character mode.
+dddd 你 好 中 国 你好 中国 中文输入
+
+# Long candidate text: layout and clipping.
+eeee 这是一条用于测试候选窗口宽度的长词条
+eeee 这是一条更长的自定义词典测试词条用于检查候选窗口换行显示和边界裁切是否正常
+
+# Supplementary Unicode characters: surrogate pairs and font fallback.
+ffff 𠀀 𠮷 𠮷野家
+
+# ASCII, digits, punctuation and mixed text.
+gggg QiQiIME QiQi测试 测试123 v1.0 https://example.invalid
+
+# Simplified/traditional conversion and displayed-output deduplication.
+hhhh 汉字 漢字 简体 简體 发 發 髮
+
+# A phrase containing punctuation without embedded whitespace.
+iiii 测试，成功！ 输入法：自定义词典
+
+# No jjjj entry: empty-code handling.
