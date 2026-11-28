@@ -5,6 +5,9 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot "..\..\scripts\common.ps1")
 
+$runtimeBinaries = @("qiqiime.dll", "QiQiIMEInstallerActions.dll") +
+    $QiQiToolExeNames +
+    $QiQiConfigBrokerBinaryNames
 $fixture = Join-Path ([System.IO.Path]::GetTempPath()) ("qiqi-symbols-" + [guid]::NewGuid().ToString("N"))
 try {
     $dlls = @{}
@@ -12,7 +15,7 @@ try {
         $dir = Join-Path $fixture "source\$arch"
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         $dlls[$arch] = Join-Path $dir "qiqiime.dll"
-        foreach ($binary in (@("qiqiime.dll", "QiQiIMEInstallerActions.dll") + $QiQiToolExeNames)) {
+        foreach ($binary in $runtimeBinaries) {
             $pdb = Join-Path $dir ([System.IO.Path]::ChangeExtension($binary, ".pdb"))
             [System.IO.File]::WriteAllText($pdb, "$arch-$binary")
         }
@@ -20,15 +23,15 @@ try {
     $destination = Join-Path $fixture "symbols"
     Copy-QiQiSymbols -Dlls $dlls -Destination $destination
     $files = @(Get-ChildItem -LiteralPath $destination -Recurse -File)
-    if ($files.Count -ne 12) { throw "Expected twelve runtime/installer PDB files." }
+    if ($files.Count -ne 16) { throw "Expected sixteen runtime/installer/broker PDB files." }
     foreach ($arch in @("x64", "x86")) {
-        foreach ($binary in (@("qiqiime.dll", "QiQiIMEInstallerActions.dll") + $QiQiToolExeNames)) {
+        foreach ($binary in $runtimeBinaries) {
             $name = [System.IO.Path]::ChangeExtension($binary, ".pdb")
             $actual = [System.IO.File]::ReadAllText((Join-Path $destination "$arch\$name"))
             if ($actual -ne "$arch-$binary") { throw "Incorrect symbol copy: $arch $name" }
         }
     }
-    $missing = Join-Path $fixture "source\x86\QiQiIMESettings.pdb"
+    $missing = Join-Path $fixture "source\x86\QiQiIMEConfigProxy.pdb"
     Remove-Item -LiteralPath $missing
     $rejected = $false
     try {
