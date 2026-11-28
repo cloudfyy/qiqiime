@@ -88,7 +88,7 @@ public:
     STDMETHODIMP OnSetFocus(BOOL fForeground) override;
     STDMETHODIMP OnTestKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) noexcept override;
     STDMETHODIMP OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) override;
-    STDMETHODIMP OnTestKeyUp(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) noexcept override;
+    STDMETHODIMP OnTestKeyUp(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) override;
     STDMETHODIMP OnKeyUp(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) override;
     STDMETHODIMP OnPreservedKey(ITfContext* pic, REFGUID rguid, BOOL* pfEaten) override;
 
@@ -190,7 +190,7 @@ private:
     bool EffectiveCapsLock(bool system_locked, bool use_current_composition) const noexcept;
     void HandleTestKeyDown(ITfContext* context, const KeyEvent& key, gsl::not_null<BOOL*> eaten) noexcept;
     void HandleKeyDown(ITfContext* context, const KeyEvent& key, gsl::not_null<BOOL*> eaten);
-    void HandleTestKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten) noexcept;
+    void HandleTestKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten);
     void HandleKeyUp(ITfContext* context, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> eaten);
     void HandlePreservedKey(ITfContext* context, REFGUID guid, gsl::not_null<BOOL*> eaten);
     void LogShiftTap(std::string_view stage, uint32_t vk, const ITfContext* context,

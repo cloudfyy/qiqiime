@@ -29,7 +29,7 @@ STDMETHODIMP QiQiTextService::OnKeyDown(
 }
 
 STDMETHODIMP QiQiTextService::OnTestKeyUp(
-    ITfContext* pic, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) noexcept {
+    ITfContext* pic, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
     HandleTestKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), gsl::not_null<BOOL*>(pfEaten));
     return S_OK;

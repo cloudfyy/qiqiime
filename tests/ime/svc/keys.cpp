@@ -520,9 +520,13 @@ void TestCapsLockModeSwitch() {
             BOOL result = FALSE;
             QIQI_TEST_CHECK(service->OnTestKeyUp(context.Get(), key, 0, &result) == S_OK &&
                             (result != FALSE) == eaten);
-            QIQI_TEST_CHECK(mode() == before);
+            const bool shift_toggled =
+                eaten && (key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT);
+            const LONG expected_after_test = shift_toggled ? 1 - before : before;
+            QIQI_TEST_CHECK(mode() == expected_after_test);
             QIQI_TEST_CHECK(service->OnKeyUp(context.Get(), key, 0, &result) == S_OK &&
                             (result != FALSE) == eaten);
+            QIQI_TEST_CHECK(mode() == expected_after_test);
         };
 
         constexpr LPARAM repeat = 1L << 30;
@@ -656,6 +660,18 @@ void TestShiftTapTracking() {
     tracker.Disarm();
     QIQI_TEST_CHECK(!tracker.IsCandidate() && tracker.ElapsedMs(3250) == 50);
     QIQI_TEST_CHECK(std::string_view(tracker.ReleaseReason(3250, {})) == "no-candidate");
+    tracker.Reset();
+    tracker.OnKeyDown(3300, false, true, {});
+    QIQI_TEST_CHECK(tracker.ReleaseReason(3400, {}) == nullptr);
+    tracker.MarkTestKeyUpHandled();
+    QIQI_TEST_CHECK(!tracker.IsCandidate() && tracker.IsAwaitingActualKeyUp());
+    QIQI_TEST_CHECK(tracker.ConsumeActualKeyUp() && !tracker.IsAwaitingActualKeyUp());
+    QIQI_TEST_CHECK(!tracker.ConsumeActualKeyUp());
+    tracker.OnKeyDown(3500, false, true, {});
+    tracker.MarkTestKeyUpHandled();
+    QIQI_TEST_CHECK(tracker.IsAwaitingActualKeyUp());
+    QIQI_TEST_CHECK(std::string_view(tracker.OnKeyDown(3600, false, true, {})) == "armed");
+    QIQI_TEST_CHECK(!tracker.IsAwaitingActualKeyUp() && tracker.IsCandidate());
     tracker.Reset();
     tracker.OnKeyDown(3300, true, true, {});
     QIQI_TEST_CHECK(!tracker.IsCandidate());

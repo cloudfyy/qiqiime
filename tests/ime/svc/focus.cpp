@@ -206,7 +206,8 @@ void TestFocusPerformanceLogs() {
             std::format(L"UninitKeyEventSink::UnadviseKeyEventSink failed (hr=0x{:08x})",
                         gsl::narrow_cast<unsigned int>(E_FAIL)));
     }));
-    for (const auto* reason : {L"armed", L"accepted", L"toggle-complete", L"no-candidate", L"disabled",
+    for (const auto* reason : {L"armed", L"accepted", L"accepted-repeat", L"toggle-complete",
+                              L"toggle-confirmed", L"no-candidate", L"disabled",
                               L"ctrl", L"alt", L"mouse-button", L"timeout", L"repeat-preserved", L"press-preserved",
                               L"other-key-cancelled", L"context-reset-cancelled", L"inactive"}) {
         QIQI_TEST_CHECK(std::any_of(shift_records.begin(), shift_records.end(), [&](const auto& record) {
@@ -226,6 +227,14 @@ void TestFocusPerformanceLogs() {
     QIQI_TEST_CHECK(std::any_of(shift_records.begin(), shift_records.end(), [](const auto& record) {
         return record.contains(L"stage=OnKeyDown, key=generic, reason=armed,") &&
                record.contains(L"eaten=false, candidate=true,");
+    }));
+    QIQI_TEST_CHECK(std::any_of(shift_records.begin(), shift_records.end(), [](const auto& record) {
+        return record.contains(L"stage=OnTestKeyUp, key=generic, reason=toggle-complete,") &&
+               record.contains(L"candidate=false,");
+    }));
+    QIQI_TEST_CHECK(std::any_of(shift_records.begin(), shift_records.end(), [](const auto& record) {
+        return record.contains(L"stage=OnKeyUp, key=generic, reason=toggle-confirmed,") &&
+               record.contains(L"candidate=false,");
     }));
     const auto count_key_up = [&](std::wstring_view details) {
         return std::ranges::count_if(shift_records, [&](const auto& record) {
@@ -484,9 +493,12 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     constexpr LPARAM other_key_up = MAKELPARAM(1, KF_UP | KF_REPEAT | 0x2C);
     BOOL eaten = FALSE;
     QIQI_TEST_CHECK(service->OnTestKeyUp(shift_context.Get(), VK_SHIFT, left_shift_up, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 0);
+    QIQI_TEST_CHECK(service->OnTestKeyUp(shift_context.Get(), VK_SHIFT, left_shift_up, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 0);
     QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_PROCESSKEY, left_shift_up, &eaten) == S_OK && !eaten);
     QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), 'Z', other_key_up, &eaten) == S_OK && !eaten);
-    QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 1);
+    QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 0);
     QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_SHIFT, left_shift_up, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_PROCESSKEY, left_shift_up, &eaten) == S_OK && !eaten);
     QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 0);

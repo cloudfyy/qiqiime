@@ -280,7 +280,7 @@ void QiQiTextService::HandleKeyDown(
 }
 
 void QiQiTextService::HandleTestKeyUp(
-    ITfContext* pic, uint32_t vk, gsl::not_null<BOOL*> pfEaten) noexcept {
+    ITfContext* pic, uint32_t vk, gsl::not_null<BOOL*> pfEaten) {
     if (vk == VK_CAPITAL) {
         *pfEaten = ShouldEatCapsLockUp(pic) ? TRUE : FALSE;
         return;
@@ -292,13 +292,26 @@ void QiQiTextService::HandleTestKeyUp(
         *pfEaten = FALSE;
         return;
     }
-    *pfEaten = HandleShiftTapKeyUp("OnTestKeyUp", vk, pic, true) ? TRUE : FALSE;
+    if (IsShiftVirtualKey(vk) && shift_tap_.IsAwaitingActualKeyUp()) {
+        LogShiftTap("OnTestKeyUp", vk, pic, true, "accepted-repeat");
+        *pfEaten = TRUE;
+        return;
+    }
+    if (HandleShiftTapKeyUp("OnTestKeyUp", vk, pic, true)) {
+        ToggleModeAndFinishComposition(pic);
+        shift_tap_.MarkTestKeyUpHandled();
+        LogShiftTap("OnTestKeyUp", vk, pic, true, "toggle-complete");
+        *pfEaten = TRUE;
+        return;
+    }
+    *pfEaten = FALSE;
     RefreshCandidateLayoutOnKeyRelease(pic, vk);
 }
 
 void QiQiTextService::HandleKeyUp(
     ITfContext* pic, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> pfEaten) {
-    if (shift_tap_.IsCandidate() && log::ShouldLog(log::Level::debug, log::Keyword::Input)) {
+    if ((shift_tap_.IsCandidate() || shift_tap_.IsAwaitingActualKeyUp()) &&
+        log::ShouldLog(log::Level::debug, log::Keyword::Input)) {
         const WORD key_flags = HIWORD(flags);
         QIQI_LOG_CAT_DEBUG(
             log::Keyword::Input,
@@ -309,6 +322,12 @@ void QiQiTextService::HandleKeyUp(
     if (vk == VK_CAPITAL) {
         *pfEaten = ShouldEatCapsLockUp(pic) ? TRUE : FALSE;
         caps_lock_press_handled_ = false;
+        return;
+    }
+    if (IsShiftVirtualKey(vk) && shift_tap_.IsAwaitingActualKeyUp()) {
+        LogShiftTap("OnKeyUp", vk, pic, true, "toggle-confirmed");
+        shift_tap_.ConsumeActualKeyUp();
+        *pfEaten = TRUE;
         return;
     }
     if (IsShiftVirtualKey(vk) && !CheckShiftContextAccess(pic, "OnKeyUp", vk)) {

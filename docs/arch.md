@@ -176,7 +176,9 @@ Ordinary digit selection shares its commit logic. Temporary English digits appen
 text; candidate clicks commit the temporary text without adding a candidate number.
 Shift taps use [ShiftTapTracker](../src/ime/tsf/shifttap.h#L15), outside the Wubi FSM:
 the 350 ms deadline, original press time, modifiers/mouse cancellation, and
-test/actual release checks are shared.
+test/actual release checks are shared. A valid test release applies the existing
+mode/cleanup operation once and records a pending actual-release confirmation.
+The actual release only consumes that confirmation; a host such as PuTTY may omit it.
 
 ### Host effects and restrictions
 

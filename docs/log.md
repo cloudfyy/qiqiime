@@ -401,11 +401,16 @@ proof that the candidate followed scrolling.
 
 Capture All/Verbose around several left/right Shift taps and a language-bar click.
 Correlate `ShiftTap(service=..., attempt=...)`, not isolated toggle messages.
-`armed`, `accepted`, and `toggle-complete` describe the normal sequence.
+`armed`, `accepted`, and `toggle-complete` describe the normal test-release
+sequence. `toggle-confirmed` means an actual release arrived afterward. A
+missing `toggle-confirmed` does not mean the tap failed when `toggle-complete`
+is present.
 `ctrl`, `alt`, `mouse-button`, `other-key-cancelled`, `context-reset-cancelled`,
 and `timeout` explain cancellation; the production tap limit is 350 ms.
 
-Hosts may omit test callbacks; actual key-down can arm the same tracker.
+Hosts may omit test callbacks; actual key-down can arm the same tracker. Hosts
+may also omit the actual key-up, so the accepted test key-up completes the
+toggle and later actual key-up callbacks only confirm it.
 If `OnTestKeyUp` reports `accepted` but there is no `toggle-complete`,
 look for `ShiftTapKeyUp` with the same service and attempt. This event records
 entry to the actual `OnKeyUp` handler before key filtering, while Shift is still

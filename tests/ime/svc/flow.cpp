@@ -277,6 +277,16 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
         QIQI_TEST_CHECK(key_sink->OnKeyUp(nullptr, key, 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(mock_tm->openclose_compartment_->last_val_ == 1);
     }
+    // PuTTY omits the actual OnKeyUp. The accepted test release must apply once,
+    // and a later physical Shift press must arm and toggle independently.
+    QIQI_TEST_CHECK(key_sink->OnTestKeyDown(mock_ctx.Get(), VK_SHIFT, 0, &eaten) == S_OK && !eaten);
+    QIQI_TEST_CHECK(key_sink->OnTestKeyUp(mock_ctx.Get(), VK_SHIFT, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(mock_tm->openclose_compartment_->last_val_ == 0);
+    QIQI_TEST_CHECK(key_sink->OnTestKeyUp(mock_ctx.Get(), VK_SHIFT, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(mock_tm->openclose_compartment_->last_val_ == 0);
+    QIQI_TEST_CHECK(key_sink->OnTestKeyDown(mock_ctx.Get(), VK_SHIFT, 0, &eaten) == S_OK && !eaten);
+    QIQI_TEST_CHECK(key_sink->OnTestKeyUp(mock_ctx.Get(), VK_SHIFT, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(mock_tm->openclose_compartment_->last_val_ == 1);
     for (const int modifier : {VK_CONTROL, VK_MENU, VK_LBUTTON}) {
         auto keyboard = clean_kb_state;
         gsl::at(keyboard, modifier) = 0x80;
