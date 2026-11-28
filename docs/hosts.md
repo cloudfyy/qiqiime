@@ -71,6 +71,32 @@
 
 单个 x64 宿主通过不能证明所有浏览器、UWP、WPF 或 x86 宿主都已验证。
 
+### MinGW 双架构桌面宿主
+
+[MinGW 输入测试宿主](../tests/hosts/mingw/README.md)是独立、未打包的 Win32
+程序，两种架构使用同一源码，提供初始为空的单行 EDIT、多行 EDIT 和 RichEdit
+输入框，以及清空按钮。它不安装输入法、不修改设置、不记录输入或候选内容。
+
+准备 x64、x86 MinGW-w64 GCC 工具链后，在仓库根目录运行：
+
+```powershell
+tests\hosts\mingw\Build.ps1
+```
+
+生成的程序分别为：
+
+- `build\hosts\mingw\x64\QiQiImeMinGWHost-x64.exe`
+- `build\hosts\mingw\x86\QiQiImeMinGWHost-x86.exe`
+
+分别启动并选择已安装的奇奇五笔，在三个输入框中检查编码、候选、空格/数字选词、
+退格、Escape、换行、Tab/鼠标切换及 Alt+Tab 失焦。可手动选择
+[合成测试词典](../tests/custom-test-dict.txt)，使用 `bbbb`、`eeee`、`ffff`
+检查翻页、长候选和补充平面字符；宿主不会自动修改词典配置。
+
+构建脚本会逐架构执行隐藏窗口冒烟测试，覆盖初始空文本、合成 Unicode 输入、
+多行换行和清空；不显示或聚焦窗口，也不激活或切换输入法。该结果不代替真实
+输入法组合、候选窗口及本页 H01–H10 的人工验收。
+
 ### 本地浏览器页面
 
 将以下内容另存为 UTF-8 的 `qiqi-tsf-test.html`，由浏览器打开。页面不联网、不上传输入内容。测试记录中说明使用的页面版本；不需要将临时页面提交到仓库。
