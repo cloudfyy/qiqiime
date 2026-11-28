@@ -406,6 +406,15 @@ Correlate `ShiftTap(service=..., attempt=...)`, not isolated toggle messages.
 and `timeout` explain cancellation; the production tap limit is 350 ms.
 
 Hosts may omit test callbacks; actual key-down can arm the same tracker.
+If `OnTestKeyUp` reports `accepted` but there is no `toggle-complete`,
+look for `ShiftTapKeyUp` with the same service and attempt. This event records
+entry to the actual `OnKeyUp` handler before key filtering, while Shift is still
+being tracked. `key=process-key`, `shift_scan=left` or `right`, and
+`transition_up=true` can reveal a wrapped Shift release. Other keys and scan
+codes are only classified, never recorded as raw values. If the event is
+absent for a still-armed attempt, the log does not show which layer omitted
+the callback.
+
 If toggling completes but the icon does not change, inspect
 `SyncTsfCompartments` HRESULTs and language-bar notifications. API acceptance
 does not guarantee a completed system repaint.

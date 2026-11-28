@@ -36,9 +36,9 @@ STDMETHODIMP QiQiTextService::OnTestKeyUp(
 }
 
 STDMETHODIMP QiQiTextService::OnKeyUp(
-    ITfContext* pic, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) {
+    ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
-    HandleKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), gsl::not_null<BOOL*>(pfEaten));
+    HandleKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), lParam, gsl::not_null<BOOL*>(pfEaten));
     return S_OK;
 }
 

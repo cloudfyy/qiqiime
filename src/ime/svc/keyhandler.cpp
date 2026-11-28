@@ -39,6 +39,26 @@ constexpr bool IsShiftVirtualKey(uint32_t vk) noexcept {
     return vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT;
 }
 
+constexpr std::string_view ShiftLogKey(uint32_t vk) noexcept {
+    switch (vk) {
+    case VK_LSHIFT: return "left";
+    case VK_RSHIFT: return "right";
+    case VK_SHIFT: return "generic";
+    case VK_PROCESSKEY: return "process-key";
+    default: return "not-recorded";
+    }
+}
+
+constexpr std::string_view ShiftLogScan(WORD key_flags) noexcept {
+    constexpr BYTE kLeftShiftScan = 0x2A;
+    constexpr BYTE kRightShiftScan = 0x36;
+    const BYTE scan = LOBYTE(key_flags);
+    if (scan == 0) return "none";
+    // Extended sequences can contain synthetic Shift scan bytes.
+    if ((key_flags & KF_EXTENDED) != 0) return "other";
+    return scan == kLeftShiftScan ? "left" : scan == kRightShiftScan ? "right" : "other";
+}
+
 constexpr bool IsKeyRepeat(LPARAM flags) noexcept {
     return (flags & (1LL << 30)) != 0;
 }
@@ -75,12 +95,10 @@ bool QiQiTextService::EffectiveCapsLock(bool system_locked, bool use_current_com
 void QiQiTextService::LogShiftTap(std::string_view stage, uint32_t vk, const ITfContext* context,
                                  bool eaten, std::string_view reason) const noexcept {
     if (!log::ShouldLog(log::Level::debug, log::Keyword::Input)) return;
-    const char* key = vk == VK_LSHIFT ? "left" : vk == VK_RSHIFT ? "right" :
-                      vk == VK_SHIFT ? "generic" : "not-recorded";
     QIQI_LOG_CAT_DEBUG(
         log::Keyword::Input,
         "ShiftTap(service={}, attempt={}, stage={}, key={}, reason={}, eaten={}, candidate={}, elapsed_ms={}, max_ms={}, enabled={}, active={}, resetting={}, preparing={}, has_context={}, current_context={}, chinese={}, composing={}, shift={}, ctrl={}, alt={}, mouse={})",
-        service_log_id_, shift_tap_.Sequence(), stage, key, reason, eaten,
+        service_log_id_, shift_tap_.Sequence(), stage, ShiftLogKey(vk), reason, eaten,
         shift_tap_.IsCandidate(), shift_tap_.ElapsedMs(::GetTickCount64()),
         ShiftTapTracker::kMaxDurationMs, config_.shift_toggle_mode, composition_lifecycle_.IsActive(), composition_lifecycle_.IsResettingContext(),
         preparing_input_context_ != nullptr, context != nullptr,
@@ -279,7 +297,15 @@ void QiQiTextService::HandleTestKeyUp(
 }
 
 void QiQiTextService::HandleKeyUp(
-    ITfContext* pic, uint32_t vk, gsl::not_null<BOOL*> pfEaten) {
+    ITfContext* pic, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> pfEaten) {
+    if (shift_tap_.IsCandidate() && log::ShouldLog(log::Level::debug, log::Keyword::Input)) {
+        const WORD key_flags = HIWORD(flags);
+        QIQI_LOG_CAT_DEBUG(
+            log::Keyword::Input,
+            "ShiftTapKeyUp(service={}, attempt={}, key={}, shift_scan={}, transition_up={}, elapsed_ms={})",
+            service_log_id_, shift_tap_.Sequence(), ShiftLogKey(vk), ShiftLogScan(key_flags),
+            (key_flags & KF_UP) != 0, shift_tap_.ElapsedMs(::GetTickCount64()));
+    }
     if (vk == VK_CAPITAL) {
         *pfEaten = ShouldEatCapsLockUp(pic) ? TRUE : FALSE;
         caps_lock_press_handled_ = false;

@@ -46,7 +46,8 @@ void TestFocusPerformanceLogs() {
         }
         if (message.contains(L"ShiftLogFilter(begin)")) checking_shift_filter = true;
         if (message.contains(L"ShiftLogFilter(end)")) checking_shift_filter = false;
-        const bool shift_diagnostic = message.contains(L"ShiftTap(") || message.contains(L"ShiftTapContext(");
+        const bool shift_diagnostic = message.contains(L"ShiftTap(") ||
+                                      message.contains(L"ShiftTapContext(") || message.contains(L"ShiftTapKeyUp(");
         const bool indicator_diagnostic = message.contains(L"SyncTsfCompartments(") ||
                                            message.contains(L"LangBarButton::");
         if (checking_shift_filter) QIQI_TEST_CHECK(!shift_diagnostic && !indicator_diagnostic);
@@ -226,6 +227,15 @@ void TestFocusPerformanceLogs() {
         return record.contains(L"stage=OnKeyDown, key=generic, reason=armed,") &&
                record.contains(L"eaten=false, candidate=true,");
     }));
+    const auto count_key_up = [&](std::wstring_view details) {
+        return std::ranges::count_if(shift_records, [&](const auto& record) {
+            return record.starts_with(L"ShiftTapKeyUp(") && record.contains(details);
+        });
+    };
+    QIQI_TEST_CHECK(count_key_up(L"attempt=1, key=process-key, shift_scan=left, transition_up=true,") == 1);
+    QIQI_TEST_CHECK(count_key_up(L"key=process-key,") == 1);
+    QIQI_TEST_CHECK(count_key_up(L"attempt=1, key=not-recorded, shift_scan=other, transition_up=true,") == 1);
+    QIQI_TEST_CHECK(count_key_up(L"attempt=1, key=generic, shift_scan=left, transition_up=true,") == 1);
     for (const auto* expected : {L"compartment=openclose, value=0, hr=0x00000000",
                                  L"compartment=conversion,", L"hr=0x80004005",
                                  L"LangBarButton::UpdateState(chinese_before=",
@@ -470,7 +480,15 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     QIQI_TEST_CHECK(service->OnKeyDown(shift_context.Get(), VK_SHIFT, 0, &shift_down_eaten) == S_OK &&
                    !shift_down_eaten);
     press_shift(VK_SHIFT, 1LL << 30);
-    release_shift(VK_SHIFT, true);
+    constexpr LPARAM left_shift_up = MAKELPARAM(1, KF_UP | KF_REPEAT | 0x2A);
+    constexpr LPARAM other_key_up = MAKELPARAM(1, KF_UP | KF_REPEAT | 0x2C);
+    BOOL eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnTestKeyUp(shift_context.Get(), VK_SHIFT, left_shift_up, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_PROCESSKEY, left_shift_up, &eaten) == S_OK && !eaten);
+    QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), 'Z', other_key_up, &eaten) == S_OK && !eaten);
+    QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 1);
+    QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_SHIFT, left_shift_up, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(service->OnKeyUp(shift_context.Get(), VK_PROCESSKEY, left_shift_up, &eaten) == S_OK && !eaten);
     QIQI_TEST_CHECK(manager->openclose_compartment_->last_val_ == 0);
     {
         ScopedIcon icon;
@@ -502,7 +520,6 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     ::Sleep(360);
     release_shift(VK_SHIFT, false);
     press_shift(VK_SHIFT);
-    BOOL eaten = FALSE;
     QIQI_TEST_CHECK(service->OnTestKeyDown(shift_context.Get(), 'Z', 0, &eaten) == S_OK);
     release_shift(VK_SHIFT, false);
     QIQI_TEST_CHECK(service->OnKeyDown(shift_context.Get(), VK_SHIFT, 0, &eaten) == S_OK && !eaten);

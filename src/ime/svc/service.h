@@ -191,7 +191,7 @@ private:
     void HandleTestKeyDown(ITfContext* context, const KeyEvent& key, gsl::not_null<BOOL*> eaten) noexcept;
     void HandleKeyDown(ITfContext* context, const KeyEvent& key, gsl::not_null<BOOL*> eaten);
     void HandleTestKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten) noexcept;
-    void HandleKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten);
+    void HandleKeyUp(ITfContext* context, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> eaten);
     void HandlePreservedKey(ITfContext* context, REFGUID guid, gsl::not_null<BOOL*> eaten);
     void LogShiftTap(std::string_view stage, uint32_t vk, const ITfContext* context,
                      bool eaten, std::string_view reason) const noexcept;
