@@ -370,6 +370,14 @@ The registry is weak to avoid a service-owned cleanup cycle. The composition can
 still retain its service sink; deactivation need not destroy the service.
 RAII releases captured resources when execution finishes or TSF abandons the request.
 
+Each record also stores one immutable `CompositionExitPolicy` and a
+`CompositionExitOutcome`. The policy names the exit source (owned cleanup, host
+termination or removed context), the preserve/discard choice, and the granted
+write authority. The outcome separately retains range, text, display-attribute
+and `EndComposition` HRESULTs. Runtime flags may select the host/removed policy
+after reentry, but do not broaden that policy: host termination never calls
+`EndComposition`, and a removed context performs no edit.
+
 | Record flag | Meaning, not a success claim |
 | --- | --- |
 | `started` | Cleanup callback entered |

@@ -10,11 +10,25 @@
 namespace qiqi {
 
 namespace {
-HRESULT DiscardCleanupText(CompositionCleanup& cleanup, TfEditCookie ec) {
-    if (cleanup.mode != CompositionCleanupMode::DiscardText || cleanup.text_clear_started ||
-        cleanup.context_removed) return S_OK;
+constexpr CompositionExitPolicy EffectiveCompositionExitPolicy(
+    const CompositionCleanup& cleanup) noexcept {
+    if (cleanup.context_removed) {
+        return MakeCompositionExitPolicy(
+            CompositionExitReason::ContextRemoved, cleanup.policy.text_mode);
+    }
+    if (cleanup.terminated) {
+        return MakeCompositionExitPolicy(
+            CompositionExitReason::HostTermination, cleanup.policy.text_mode);
+    }
+    return cleanup.policy;
+}
+
+HRESULT DiscardCleanupText(
+    CompositionCleanup& cleanup, TfEditCookie ec, const CompositionExitPolicy& policy) {
+    if (!policy.MayDiscardText() || cleanup.text_clear_started) return S_OK;
     cleanup.text_clear_started = true;
     const HRESULT hr = cleanup.range ? cleanup.range->SetText(ec, 0, L"", 0) : E_UNEXPECTED;
+    cleanup.outcome.text = hr;
     cleanup.LogResult("discard-unfinished-text", hr);
     return hr;
 }
@@ -60,7 +74,8 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
             "TsfCleanup(service={}, cleanup={}, stage=callback-exit, terminated={})",
             cleanup->service_id, cleanup->id, cleanup->terminated);
     });
-    if (cleanup->context_removed) {
+    const auto initial_policy = EffectiveCompositionExitPolicy(*cleanup);
+    if (initial_policy.authority == CompositionExitAuthority::None) {
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
             log::Keyword::Composition,
@@ -69,7 +84,7 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
             cleanup->service_id, cleanup->id);
         return S_OK;
     }
-    if (cleanup->terminated) {
+    if (initial_policy.reason == CompositionExitReason::HostTermination) {
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
             log::Keyword::Composition,
@@ -78,13 +93,14 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
             cleanup->service_id, cleanup->id);
         return S_OK;
     }
-    const HRESULT discard_hr = DiscardCleanupText(*cleanup, ec);
+    std::ignore = DiscardCleanupText(*cleanup, ec, initial_policy);
     if (cleanup->range && !cleanup->terminated && !cleanup->context_removed) {
         const HRESULT clear_hr = ClearCompositionDisplayAttribute(
             ec, gsl::not_null<ITfContext*>(cleanup->context.Get()),
             gsl::not_null<ITfRange*>(cleanup->range.Get()),
             [&cleanup]() noexcept { return !cleanup->terminated && !cleanup->context_removed; },
             &cleanup->attribute_clear_started);
+        cleanup->outcome.display_attribute = clear_hr;
         cleanup->LogResult("attribute-clear", clear_hr);
     }
     if (cleanup->terminated || cleanup->context_removed) {
@@ -95,20 +111,22 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
             "TsfCleanup(service={}, cleanup={}, stage={})",
             cleanup->service_id, cleanup->id,
             cleanup->context_removed ? "skip-end-after-context-removal" : "skip-end-after-host-termination");
-        return FAILED(discard_hr) ? discard_hr : S_OK;
+        return cleanup->outcome.RequiredError();
     }
     const HRESULT hr = cleanup->composition->EndComposition(ec);
+    cleanup->outcome.end_composition = hr;
     cleanup->LogResult("end-composition", hr);
     std::ignore = log::CheckHResult(
         hr, "DeactivateComposition::EndComposition", log::Level::warn,
         log::LogContext{log::Keyword::Composition, log::Opcode::Info, &cleanup->activity_id, nullptr});
-    return FAILED(discard_hr) ? discard_hr : hr;
+    return cleanup->outcome.RequiredError();
 }
 
 void RequestCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, TfClientId client_id) {
     Expects(cleanup != nullptr && cleanup->context != nullptr && cleanup->composition != nullptr &&
             client_id != TF_CLIENTID_NULL);
     const HRESULT range_hr = cleanup->composition->GetRange(&cleanup->range);
+    cleanup->outcome.range = range_hr;
     cleanup->LogResult("get-range", range_hr);
     if (log::CheckHResult(range_hr, "DeactivateComposition::GetRange", log::Level::warn,
                           log::LogContext{log::Keyword::Composition, log::Opcode::Info, &cleanup->activity_id, nullptr}) &&
@@ -226,11 +244,14 @@ bool HandleCompositionCleanupTermination(
     if (cleanup->context_removed) return true;
     // The host may terminate during GetRange/SetText or while an edit request is queued.
     // Only an explicitly requested discard may delete this still-owned composition range.
-    std::ignore = DiscardCleanupText(*cleanup, ec);
+    const auto policy = MakeCompositionExitPolicy(
+        CompositionExitReason::HostTermination, cleanup->policy.text_mode);
+    std::ignore = DiscardCleanupText(*cleanup, ec, policy);
     if (!cleanup->attribute_clear_started && cleanup->range) {
         const HRESULT clear_hr = ClearCompositionDisplayAttribute(
             ec, gsl::not_null<ITfContext*>(cleanup->context.Get()), gsl::not_null<ITfRange*>(cleanup->range.Get()),
             [&cleanup]() noexcept { return !cleanup->context_removed; }, &cleanup->attribute_clear_started);
+        cleanup->outcome.display_attribute = clear_hr;
         cleanup->LogResult("host-attribute-clear", clear_hr);
     }
     if (!cleanup->started) cleanup->finished = true;
@@ -323,13 +344,14 @@ CompositionStartDisposition CompositionCleanupCoordinator::ResolveStarting(
 void CompositionCleanupCoordinator::Schedule(
     Microsoft::WRL::ComPtr<ITfContext> context, Microsoft::WRL::ComPtr<ITfComposition> composition,
     TfClientId client_id, const EditSessionEpoch& epoch, const GUID& lifecycle_activity,
-    CompositionCleanupMode mode) {
-    const auto cleanup = std::make_shared<CompositionCleanup>();
+    CompositionExitPolicy policy) {
+    Expects(policy.reason == CompositionExitReason::OwnedCleanup &&
+            policy.authority == CompositionExitAuthority::OwnedEditSession);
+    const auto cleanup = std::make_shared<CompositionCleanup>(policy);
     cleanup->service_id = service_id_;
     cleanup->id = ++next_cleanup_id_;
     cleanup->activity_id = log::CreateActivityId();
     cleanup->parent_activity_id = lifecycle_activity;
-    cleanup->mode = mode;
     QIQI_LOG_ACT_START(
         log::Level::debug,
         log::Keyword::Composition,

@@ -134,6 +134,17 @@ void TestTerminationCompletion() {
         }
     }
     QIQI_TEST_CHECK(cases == 24 && g_com_object_count.load() == objects_before);
+
+    const auto removed_context = MakeComObject<MockTfContext>();
+    const auto removed_composition = MakeComObject<MockTfComposition>(removed_context->range_);
+    const auto removed = ClearTerminatedCompositionInSession(
+        547, gsl::not_null<ITfContext*>(removed_context.Get()),
+        gsl::not_null<ITfComposition*>(removed_composition.Get()), []() noexcept { return true; },
+        MakeCompositionExitPolicy(CompositionExitReason::ContextRemoved));
+    QIQI_TEST_CHECK(removed.may_reset && !removed.range &&
+                    !removed.outcome.range && !removed.outcome.text &&
+                    !removed.outcome.display_attribute && !removed.outcome.end_composition &&
+                    removed_composition->get_range_calls_ == 0);
 }
 
 void TestTerminationDiscardPolicy() {
@@ -175,7 +186,9 @@ void TestTerminationDiscardPolicy() {
                 if (outcome == Outcome::Duplicate) {
                     QIQI_TEST_CHECK(HandleCompositionTermination(
                         577, composition.Get(), state, 571, GUID_NULL, is_current, reset,
-                        CompositionCleanupMode::DiscardText) == S_OK);
+                        MakeCompositionExitPolicy(
+                            CompositionExitReason::HostTermination,
+                            CompositionCleanupMode::DiscardText)) == S_OK);
                 }
             };
             const HRESULT expected_hr = !discard ? S_OK :
@@ -183,7 +196,10 @@ void TestTerminationDiscardPolicy() {
                 outcome == Outcome::NullRange ? E_UNEXPECTED : S_OK;
             QIQI_TEST_CHECK(HandleCompositionTermination(
                 577, composition.Get(), state, 571, GUID_NULL, is_current, reset,
-                discard ? CompositionCleanupMode::DiscardText : CompositionCleanupMode::PreserveText) == expected_hr);
+                MakeCompositionExitPolicy(
+                    CompositionExitReason::HostTermination,
+                    discard ? CompositionCleanupMode::DiscardText :
+                              CompositionCleanupMode::PreserveText)) == expected_hr);
             const bool writes = discard && outcome != Outcome::RangeFailure && outcome != Outcome::NullRange &&
                 outcome != Outcome::Inactive && outcome != Outcome::StaleRange && outcome != Outcome::ReplaceRange;
             const bool replaced = outcome == Outcome::ReplaceRange || (writes && outcome == Outcome::ReplaceWrite);

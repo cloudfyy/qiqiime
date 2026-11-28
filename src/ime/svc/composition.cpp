@@ -75,12 +75,15 @@ STDMETHODIMP QiQiTextService::OnCompositionTerminated(TfEditCookie ecWrite, ITfC
     return HandleCompositionTermination(
         ecWrite, pComposition, composition_lifecycle_, service_log_id_, current_lifecycle_activity_,
         [this](EditSessionTicket ticket) noexcept { return IsCompositionEditCurrent(ticket, nullptr); },
-        [this] { ResetCompositionAndUI(); }, UnfinishedInputCleanupMode());
+        [this] { ResetCompositionAndUI(); },
+        MakeCompositionExitPolicy(
+            CompositionExitReason::HostTermination, UnfinishedInputCleanupMode()));
 }
 
 void QiQiTextService::ScheduleCompositionCleanup(CompositionCleanupMode mode) {
     ScheduleCurrentCompositionCleanup(composition_lifecycle_, client_id_, service_log_id_,
-                                      current_lifecycle_activity_, mode);
+        current_lifecycle_activity_,
+        MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup, mode));
 }
 
 // ITfTextLayoutSink: called when an async host (Chromium/VS Code/WPF/Word) updates its text layout

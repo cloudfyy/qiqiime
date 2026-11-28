@@ -104,6 +104,28 @@ void TestCompositionCleanupRegistry() {
 
 void TestCompositionCleanupExecution() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
+    static_assert(std::is_same_v<
+        decltype(CompositionCleanup::policy), const CompositionExitPolicy>);
+    const auto active = MakeCompositionExitPolicy(
+        CompositionExitReason::OwnedCleanup, CompositionCleanupMode::DiscardText);
+    const auto hosted = MakeCompositionExitPolicy(
+        CompositionExitReason::HostTermination, CompositionCleanupMode::DiscardText);
+    const auto removed = MakeCompositionExitPolicy(
+        CompositionExitReason::ContextRemoved, CompositionCleanupMode::DiscardText);
+    QIQI_TEST_CHECK(active.authority == CompositionExitAuthority::OwnedEditSession &&
+                    active.MayDiscardText() && active.MayEndComposition());
+    QIQI_TEST_CHECK(hosted.authority == CompositionExitAuthority::HostEditSession &&
+                    hosted.MayDiscardText() && !hosted.MayEndComposition());
+    QIQI_TEST_CHECK(removed.authority == CompositionExitAuthority::None &&
+                    !removed.MayDiscardText() && !removed.MayEndComposition());
+    CompositionExitOutcome outcome;
+    QIQI_TEST_CHECK(outcome.RequiredError() == S_OK);
+    outcome.display_attribute = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(outcome.RequiredError() == S_OK);
+    outcome.end_composition = TF_E_DISCONNECTED;
+    QIQI_TEST_CHECK(outcome.RequiredError() == TF_E_DISCONNECTED);
+    outcome.text = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(outcome.RequiredError() == E_ACCESSDENIED);
     enum class Interrupt { None, RemovedBefore, TerminatedBefore, RemovedLookup, TerminatedLookup, RemovedClear, TerminatedClear };
     struct Case {
         bool has_range = true;
@@ -155,6 +177,15 @@ void TestCompositionCleanupExecution() {
         const HRESULT expected_hr = test.end_calls ? test.end_hr : S_OK;
         QIQI_TEST_CHECK(ExecuteCompositionCleanup(cleanup, 71) == expected_hr);
         QIQI_TEST_CHECK(cleanup->started && cleanup->finished);
+        QIQI_TEST_CHECK(!cleanup->outcome.range && !cleanup->outcome.text);
+        QIQI_TEST_CHECK(cleanup->outcome.end_composition.has_value() == (test.end_calls != 0));
+        if (cleanup->outcome.end_composition) {
+            QIQI_TEST_CHECK(*cleanup->outcome.end_composition == test.end_hr);
+        }
+        const bool attempted_attribute =
+            test.has_range && test.interrupt != Interrupt::RemovedBefore &&
+            test.interrupt != Interrupt::TerminatedBefore;
+        QIQI_TEST_CHECK(cleanup->outcome.display_attribute.has_value() == attempted_attribute);
         QIQI_TEST_CHECK(context->prop_->clear_calls_ == test.clear_calls &&
                         cleanup->attribute_clear_started == (test.clear_calls != 0));
         QIQI_TEST_CHECK(composition->end_composition_calls_ == test.end_calls &&
@@ -216,40 +247,53 @@ void TestCompositionCleanupDiscard() {
             context->range_->text_ = L"unfinished";
             context->range_->set_text_result_ = fail ? E_ACCESSDENIED : S_OK;
             const auto composition = MakeComObject<MockTfComposition>(context->range_);
-            const auto cleanup = std::make_shared<CompositionCleanup>();
+            const auto cleanup = std::make_shared<CompositionCleanup>(
+                MakeCompositionExitPolicy(
+                    CompositionExitReason::OwnedCleanup,
+                    discard ? CompositionCleanupMode::DiscardText :
+                              CompositionCleanupMode::PreserveText));
             cleanup->context = context;
             cleanup->composition = composition;
             cleanup->range = context->range_;
-            cleanup->mode = discard ? CompositionCleanupMode::DiscardText : CompositionCleanupMode::PreserveText;
             QIQI_TEST_CHECK(ExecuteCompositionCleanup(cleanup, 83) == (discard && fail ? E_ACCESSDENIED : S_OK));
             QIQI_TEST_CHECK(context->range_->text_ == (discard && !fail ? L"" : L"unfinished"));
             QIQI_TEST_CHECK(context->range_->set_text_calls_ == (discard ? 1u : 0u));
             QIQI_TEST_CHECK(composition->end_composition_calls_ == 1);
+            QIQI_TEST_CHECK(cleanup->outcome.text.has_value() == discard);
+            QIQI_TEST_CHECK(cleanup->outcome.end_composition == S_OK);
+            QIQI_TEST_CHECK(cleanup->outcome.RequiredError() ==
+                (discard && fail ? E_ACCESSDENIED : S_OK));
         }
     }
     for (const bool removed : {false, true}) {
         const auto context = MakeComObject<MockTfContext>();
         context->range_->text_ = L"host-owned";
         const auto composition = MakeComObject<MockTfComposition>(context->range_);
-        const auto cleanup = std::make_shared<CompositionCleanup>();
+        const auto cleanup = std::make_shared<CompositionCleanup>(
+            MakeCompositionExitPolicy(
+                CompositionExitReason::OwnedCleanup,
+                CompositionCleanupMode::DiscardText));
         cleanup->context = context;
         cleanup->composition = composition;
         cleanup->range = context->range_;
-        cleanup->mode = CompositionCleanupMode::DiscardText;
         cleanup->context_removed = removed;
         cleanup->terminated = !removed;
         QIQI_TEST_CHECK(ExecuteCompositionCleanup(cleanup, 83) == S_OK);
         QIQI_TEST_CHECK(context->range_->text_ == L"host-owned" && context->range_->set_text_calls_ == 0);
+        QIQI_TEST_CHECK(!cleanup->outcome.text && !cleanup->outcome.display_attribute &&
+                        !cleanup->outcome.end_composition);
     }
     {
         const auto context = MakeComObject<MockTfContext>();
         context->range_->text_ = L"unfinished";
         const auto composition = MakeComObject<MockTfComposition>(context->range_);
-        const auto cleanup = std::make_shared<CompositionCleanup>();
+        const auto cleanup = std::make_shared<CompositionCleanup>(
+            MakeCompositionExitPolicy(
+                CompositionExitReason::OwnedCleanup,
+                CompositionCleanupMode::DiscardText));
         cleanup->context = context;
         cleanup->composition = composition;
         cleanup->range = context->range_;
-        cleanup->mode = CompositionCleanupMode::DiscardText;
         cleanup->id = 1;
         CompositionCleanupRegistry registry;
         registry.Track(cleanup);
@@ -260,6 +304,9 @@ void TestCompositionCleanupDiscard() {
         QIQI_TEST_CHECK(context->range_->text_.empty() && context->range_->set_text_calls_ == 1);
         QIQI_TEST_CHECK(composition->end_composition_calls_ == 0 && cleanup->terminated);
         QIQI_TEST_CHECK(context->prop_->clear_calls_ == 1 && context->prop_->last_clear_cookie_ == 83);
+        QIQI_TEST_CHECK(cleanup->outcome.text == S_OK &&
+                        cleanup->outcome.display_attribute == S_OK &&
+                        !cleanup->outcome.end_composition);
         context->range_->set_text_callback_ = {};
     }
 }
@@ -333,6 +380,8 @@ void TestCompositionCleanupRequests() {
         context->async_edit_session_result_ = test.async_hr;
         RequestCompositionCleanup(cleanup, 7);
         composition->get_range_callback_ = {};
+        QIQI_TEST_CHECK(cleanup->outcome.range ==
+            (test.range_failure ? E_FAIL : S_OK));
         const bool invalidated = test.invalidation != Invalidation::None;
         const bool rejected = FAILED(test.request_hr) || test.read_only;
         const bool fallback = !invalidated && !rejected && test.asynchronous;

@@ -175,7 +175,8 @@ private:
 
 inline void ScheduleCurrentCompositionCleanup(
     CompositionLifecycleState& state, const TfClientId& client_id, uint64_t service_id, const GUID& activity,
-    CompositionCleanupMode mode = CompositionCleanupMode::PreserveText) {
+    CompositionExitPolicy policy =
+        MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup)) {
     if (!state.Composition()) {
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
@@ -186,7 +187,7 @@ inline void ScheduleCurrentCompositionCleanup(
         return;
     }
     state.Cleanups().Schedule(
-        state.Context(), state.TakeComposition(), client_id, state.Epoch(), activity, mode);
+        state.Context(), state.TakeComposition(), client_id, state.Epoch(), activity, policy);
 }
 
 template <typename ScheduleCleanup, typename EndUI>

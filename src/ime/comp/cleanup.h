@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 #include <gsl/gsl>
@@ -20,8 +21,58 @@ struct EditSessionEpoch;
 
 enum class CompositionCleanupMode { PreserveText, DiscardText };
 
+enum class CompositionExitReason {
+    OwnedCleanup,
+    HostTermination,
+    ContextRemoved,
+};
+
+enum class CompositionExitAuthority {
+    None,
+    OwnedEditSession,
+    HostEditSession,
+};
+
+struct CompositionExitPolicy {
+    const CompositionExitReason reason;
+    const CompositionCleanupMode text_mode;
+    const CompositionExitAuthority authority;
+
+    [[nodiscard]] constexpr bool MayDiscardText() const noexcept {
+        return authority != CompositionExitAuthority::None &&
+            text_mode == CompositionCleanupMode::DiscardText;
+    }
+    [[nodiscard]] constexpr bool MayEndComposition() const noexcept {
+        return authority == CompositionExitAuthority::OwnedEditSession;
+    }
+};
+
+[[nodiscard]] constexpr CompositionExitPolicy MakeCompositionExitPolicy(
+    CompositionExitReason reason,
+    CompositionCleanupMode mode = CompositionCleanupMode::PreserveText) noexcept {
+    const auto authority =
+        reason == CompositionExitReason::OwnedCleanup ? CompositionExitAuthority::OwnedEditSession :
+        reason == CompositionExitReason::HostTermination ? CompositionExitAuthority::HostEditSession :
+                                                          CompositionExitAuthority::None;
+    return {reason, mode, authority};
+}
+
+struct CompositionExitOutcome {
+    std::optional<HRESULT> range;
+    std::optional<HRESULT> text;
+    std::optional<HRESULT> display_attribute;
+    std::optional<HRESULT> end_composition;
+
+    [[nodiscard]] constexpr HRESULT RequiredError() const noexcept {
+        if (text && FAILED(*text)) return *text;
+        return end_composition.value_or(S_OK);
+    }
+};
+
 struct CompositionCleanup {
-    CompositionCleanup() = default;
+    explicit CompositionCleanup(CompositionExitPolicy exit_policy =
+        MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup))
+        : policy(exit_policy) {}
     ~CompositionCleanup() noexcept;
     CompositionCleanup(const CompositionCleanup&) = delete;
     CompositionCleanup& operator=(const CompositionCleanup&) = delete;
@@ -41,7 +92,8 @@ struct CompositionCleanup {
     bool terminated = false;
     bool async_requested = false;
     bool context_removed = false;
-    CompositionCleanupMode mode = CompositionCleanupMode::PreserveText;
+    const CompositionExitPolicy policy;
+    CompositionExitOutcome outcome;
     bool text_clear_started = false;
 };
 
@@ -98,7 +150,8 @@ public:
     void Schedule(
         Microsoft::WRL::ComPtr<ITfContext> context, Microsoft::WRL::ComPtr<ITfComposition> composition,
         TfClientId client_id, const EditSessionEpoch& epoch, const GUID& lifecycle_activity,
-        CompositionCleanupMode mode = CompositionCleanupMode::PreserveText);
+        CompositionExitPolicy policy =
+            MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup));
     [[nodiscard]] bool HasPending(const ITfContext* context, const GUID& lifecycle_activity) noexcept;
     void MarkContextRemoved(const ITfContext* context, const GUID& lifecycle_activity) const noexcept;
     [[nodiscard]] bool HandleTermination(

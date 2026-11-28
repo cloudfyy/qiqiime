@@ -297,7 +297,7 @@ layout/painting refactors. Keep changes small and independently verifiable.
 
 ### Targeted design consolidation
 
-- [ ] High priority: centralize composition exit policy as a small immutable
+- [x] High priority: centralize composition exit policy as a small immutable
   value plus the existing coordinator, rather than adding a class hierarchy.
   Review [current termination](../src/ime/comp/finish.h),
   [captured cleanup](../src/ime/comp/cleanup.cpp), and
@@ -309,6 +309,10 @@ layout/painting refactors. Keep changes small and independently verifiable.
   Retain epoch/composition guards, at-most-once operations, actual HRESULTs,
   deferred-record ownership, and COM release/reentrancy ordering. Do not force
   all three mechanisms into one unconditional cleanup pipeline.
+  `CompositionExitPolicy` now fixes exit reason, preserve/discard mode and write
+  authority; `CompositionExitOutcome` retains each actual HRESULT independently.
+  Owned cleanup, host termination and removed-context routes keep their distinct
+  permissions and are covered by x64/x86 lifecycle regressions.
 - [x] High priority: separate Settings baseline loading, draft rendering, and
   acceptance/persistence. Add a narrowly scoped draft-render operation shared
   by import, Restore Defaults, and DPI recreation, with a non-mutating language
