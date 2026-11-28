@@ -577,8 +577,11 @@ void TestSettingsAccessibleLayout() {
             QIQI_TEST_CHECK(dialog);
             auto* context = reinterpret_cast<DialogContext*>(::GetWindowLongPtrW(dialog.Get(), GWLP_USERDATA));
             QIQI_TEST_CHECK(context && context->content_height > context->viewport_height);
+            ::ShowWindow(dialog.Get(), SW_SHOWNOACTIVATE);
+            QIQI_TEST_CHECK(::IsWindowVisible(dialog.Get()));
             RECT client{};
-            ::GetClientRect(dialog.Get(), &client);
+            QIQI_TEST_CHECK(::GetClientRect(dialog.Get(), &client));
+            QIQI_TEST_CHECK(::UpdateWindow(dialog.Get()));
             const auto bounds = [&](int id) {
                 RECT rect{};
                 QIQI_TEST_CHECK(::GetWindowRect(::GetDlgItem(dialog.Get(), id), &rect));
@@ -610,6 +613,37 @@ void TestSettingsAccessibleLayout() {
                 QIQI_TEST_CHECK(focused.top >= context->page_bounds.top && focused.bottom <= context->page_bounds.bottom);
             }
             QIQI_TEST_CHECK(bounds(IDOK).top == ok.top);
+            const HWND tabs = ::GetDlgItem(dialog.Get(), kIdSettingsTabs);
+            const LRESULT selected_tab = ::SendMessageW(
+                tabs, TCM_GETCURSEL, 0, 0);
+            QIQI_TEST_CHECK(selected_tab >= 0);
+            const RECT tab_before = bounds(kIdSettingsTabs);
+            RECT tab_item{};
+            QIQI_TEST_CHECK(::SendMessageW(
+                tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(selected_tab),
+                reinterpret_cast<LPARAM>(&tab_item)));
+            POINT tab_center{
+                tab_item.left + (tab_item.right - tab_item.left) / 2,
+                tab_item.top + (tab_item.bottom - tab_item.top) / 2};
+            ::MapWindowPoints(tabs, dialog.Get(), &tab_center, 1);
+            ::SendMessageW(dialog.Get(), WM_MOUSEWHEEL,
+                static_cast<WPARAM>(MAKELONG(0, static_cast<SHORT>(-4 * WHEEL_DELTA))), 0);
+            QIQI_TEST_CHECK(context->scroll_offset > 0);
+            RECT pending{};
+            QIQI_TEST_CHECK(!::GetUpdateRect(tabs, &pending, FALSE));
+            const HWND hit = ::ChildWindowFromPointEx(
+                dialog.Get(), tab_center, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+            QIQI_TEST_CHECK(hit == tabs || ::IsChild(tabs, hit));
+            const RECT tab_after = bounds(kIdSettingsTabs);
+            QIQI_TEST_CHECK(std::tie(tab_before.left, tab_before.top, tab_before.right, tab_before.bottom) ==
+                            std::tie(tab_after.left, tab_after.top, tab_after.right, tab_after.bottom));
+            RECT tab_item_after{};
+            QIQI_TEST_CHECK(::SendMessageW(
+                tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(selected_tab),
+                reinterpret_cast<LPARAM>(&tab_item_after)));
+            QIQI_TEST_CHECK(std::tie(tab_item.left, tab_item.top, tab_item.right, tab_item.bottom) ==
+                            std::tie(tab_item_after.left, tab_item_after.top,
+                                     tab_item_after.right, tab_item_after.bottom));
             const int input_scroll = context->scroll_offset;
             ::SendDlgItemMessageW(dialog.Get(), kIdSettingsTabs, TCM_SETCURSEL,
                                  static_cast<WPARAM>(SettingsPage::Display), 0);

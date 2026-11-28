@@ -377,7 +377,10 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         LayoutSettingsControls(hwnd, ctx);
         return;
     }
-    ::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    if (!::RedrawWindow(hwnd, nullptr, nullptr,
+                        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)) {
+        QIQI_LOG_WARN("Settings layout redraw failed (error={})", ::GetLastError());
+    }
 }
 
 void SelectSettingsPage(HWND hwnd, DialogContext& ctx, SettingsPage page) noexcept {

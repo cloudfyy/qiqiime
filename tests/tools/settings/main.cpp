@@ -15,6 +15,7 @@ namespace qiqi::test {
 void RunSettingsCleanupTests();
 void RunSettingsToggleLabelTests();
 void RunSettingsTransferTests();
+void RunSettingsDisplayTests();
 }
 
 namespace {
@@ -154,7 +155,11 @@ int main(int argc, char* argv[]) {
             qiqi::test::RunSettingsToggleLabelTests();
             return 0;
         }
-        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests]\n";
+        if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--display-tests") {
+            qiqi::test::RunSettingsDisplayTests();
+            return 0;
+        }
+        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests]\n";
         return EXIT_FAILURE;
     }
 
