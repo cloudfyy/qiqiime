@@ -170,12 +170,22 @@ struct Fixture {
         QIQI_TEST_CHECK(state == expected);
     }
 
+    void Remaining(
+        installer::PendingState expected, unsigned int jobs, unsigned int targets) const {
+        installer::CleanupRemainingWork remaining;
+        QIQI_TEST_CHECK(backend::InspectPendingCleanup(remaining, sandbox) == S_OK);
+        QIQI_TEST_CHECK(remaining.state == expected &&
+            remaining.jobs == jobs && remaining.targets == targets);
+    }
+
     void Stored(const installer::CleanupRequest& request, const installer::CleanupResult& expected) const {
         installer::CleanupResult result;
         QIQI_TEST_CHECK(backend::ReadCleanupResult(request, result, sandbox) == S_OK);
-        QIQI_TEST_CHECK(result.error == expected.error && result.deleted == expected.deleted &&
-            result.scheduled == expected.scheduled && result.restart_required == expected.restart_required &&
-            result.operation == expected.operation);
+        QIQI_TEST_CHECK(result.diagnostic.error == expected.diagnostic.error &&
+            result.outcome.deleted == expected.outcome.deleted &&
+            result.outcome.scheduled == expected.outcome.scheduled &&
+            result.outcome.restart_required == expected.outcome.restart_required &&
+            result.diagnostic.operation == expected.diagnostic.operation);
     }
 };
 
@@ -224,8 +234,10 @@ void OptionCombinations() {
             Write(outside);
             const auto request = fixture.Request(configuration, dictionaries);
             const auto result = backend::PerformCleanup(request, fixture.sandbox);
-            QIQI_TEST_CHECK(result.error == S_OK && result.deleted == (dictionaries ? removable.size() : 0));
-            QIQI_TEST_CHECK(result.scheduled == 0 && !result.restart_required && fixture.scheduled.empty());
+            QIQI_TEST_CHECK(result.diagnostic.error == S_OK &&
+                result.outcome.deleted == (dictionaries ? removable.size() : 0));
+            QIQI_TEST_CHECK(result.outcome.scheduled == 0 &&
+                !result.outcome.restart_required && fixture.scheduled.empty());
             QIQI_TEST_CHECK(fixture.HasConfiguration() == !configuration);
             for (const auto* name : removable) {
                 QIQI_TEST_CHECK(std::filesystem::exists(fixture.data / name) == !dictionaries);
@@ -235,7 +247,8 @@ void OptionCombinations() {
             fixture.Stored(request, result);
             fixture.Pending(installer::PendingState::clear);
             const auto repeated = backend::PerformCleanup(request, fixture.sandbox);
-            QIQI_TEST_CHECK(repeated.error == result.error && repeated.deleted == result.deleted);
+            QIQI_TEST_CHECK(repeated.diagnostic.error == result.diagnostic.error &&
+                repeated.outcome.deleted == result.outcome.deleted);
         }
     }
 }
@@ -246,7 +259,8 @@ void MappedCacheAndBoots() {
     Mapping mapping(original);
     const auto request = fixture.Request(false, true);
     const auto result = backend::PerformCleanup(request, fixture.sandbox);
-    QIQI_TEST_CHECK(result.error == S_OK && result.deleted == 0 && result.scheduled == 1 && result.restart_required);
+    QIQI_TEST_CHECK(result.diagnostic.error == S_OK && result.outcome.deleted == 0 &&
+        result.outcome.scheduled == 1 && result.outcome.restart_required);
     QIQI_TEST_CHECK(fixture.scheduled.size() == 1 && !std::filesystem::exists(original));
     const auto isolated = fixture.scheduled.front();
     QIQI_TEST_CHECK(isolated.parent_path() == fixture.sandbox.quarantine_root / request.transaction &&
@@ -255,15 +269,24 @@ void MappedCacheAndBoots() {
     QIQI_TEST_CHECK(std::filesystem::exists(isolated));
     fixture.Stored(request, result);
     fixture.Pending(installer::PendingState::restart_required);
+    fixture.Remaining(installer::PendingState::restart_required, 1, 1);
     Write(original);
     mapping.Close();
     fixture.sandbox.boot_session = Guid();
     fixture.SetProfile((fixture.base / L"relocated").wstring());
+    ScopedRegKey job;
+    QIQI_TEST_CHECK(::RegOpenKeyExW(fixture.machine.Get(),
+        (L"State\\Jobs\\" + request.transaction).c_str(), 0,
+        KEY_ALL_ACCESS, job.Put()) == ERROR_SUCCESS);
+    QIQI_TEST_CHECK(::RegDeleteValueW(job.Get(), L"Profile") ==
+        ERROR_SUCCESS);
     fixture.Pending(installer::PendingState::incomplete);
+    fixture.Remaining(installer::PendingState::incomplete, 1, 1);
     QIQI_TEST_CHECK(std::filesystem::remove(isolated));
     QIQI_TEST_CHECK(::RegDeleteTreeW(fixture.machine.Get(),
         (L"ProfileList\\" + fixture.sid).c_str()) == ERROR_SUCCESS);
     fixture.Pending(installer::PendingState::clear);
+    fixture.Remaining(installer::PendingState::clear, 0, 0);
     QIQI_TEST_CHECK(std::filesystem::exists(original));
     fixture.Stored(request, result);
 }
@@ -273,7 +296,8 @@ void BootOnlyRestart() {
     auto request = fixture.Request(false, false);
     request.sid = L"S-1-5-18";
     const auto result = backend::PerformCleanup(request, fixture.sandbox, true);
-    QIQI_TEST_CHECK(result.error == S_OK && result.deleted == 0 && result.scheduled == 0 && result.restart_required);
+    QIQI_TEST_CHECK(result.diagnostic.error == S_OK && result.outcome.deleted == 0 &&
+        result.outcome.scheduled == 0 && result.outcome.restart_required);
     QIQI_TEST_CHECK(fixture.scheduled.empty() && fixture.HasConfiguration());
     fixture.Stored(request, result);
     fixture.Pending(installer::PendingState::restart_required);
@@ -292,8 +316,9 @@ void SchedulerAndPersistenceFailures() {
         else fixture.scheduler_error = failure;
         const auto request = fixture.Request(false, true);
         const auto result = backend::PerformCleanup(request, fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == failure && result.scheduled == 0 && !result.restart_required);
-        QIQI_TEST_CHECK(result.operation == (fail_persistence
+        QIQI_TEST_CHECK(result.diagnostic.error == failure &&
+            result.outcome.scheduled == 0 && !result.outcome.restart_required);
+        QIQI_TEST_CHECK(result.diagnostic.operation == (fail_persistence
             ? installer::CleanupOperation::persist_pending_target
             : installer::CleanupOperation::schedule_reboot_delete));
         fixture.Stored(request, result);
@@ -323,13 +348,14 @@ void OperationDiagnostics() {
     const auto request = fixture.Request(false, true);
     const auto result = backend::PerformCleanup(request, fixture.sandbox);
     // A later failure must not replace the first HRESULT or its operation.
-    QIQI_TEST_CHECK(result.error == E_ACCESSDENIED &&
-        result.operation == installer::CleanupOperation::verify_source_file);
-    QIQI_TEST_CHECK(result.scheduled == 0 && fixture.scheduled.size() == 1 &&
+    QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+        result.diagnostic.operation == installer::CleanupOperation::verify_source_file);
+    QIQI_TEST_CHECK(result.outcome.scheduled == 0 && fixture.scheduled.size() == 1 &&
         std::filesystem::exists(linked) && !std::filesystem::exists(cache));
     fixture.Stored(request, result);
     const auto repeated = backend::PerformCleanup(request, fixture.sandbox);
-    QIQI_TEST_CHECK(repeated.error == result.error && repeated.operation == result.operation &&
+    QIQI_TEST_CHECK(repeated.diagnostic.error == result.diagnostic.error &&
+        repeated.diagnostic.operation == result.diagnostic.operation &&
         fixture.scheduled.size() == 1);
 
     ScopedRegKey job;
@@ -338,7 +364,8 @@ void OperationDiagnostics() {
     QIQI_TEST_CHECK(::RegDeleteValueW(job.Get(), L"Operation") == ERROR_SUCCESS);
     installer::CleanupResult legacy;
     QIQI_TEST_CHECK(backend::ReadCleanupResult(request, legacy, fixture.sandbox) == S_OK);
-    QIQI_TEST_CHECK(legacy.error == result.error && legacy.operation == installer::CleanupOperation::unknown);
+    QIQI_TEST_CHECK(legacy.diagnostic.error == result.diagnostic.error &&
+        legacy.diagnostic.operation == installer::CleanupOperation::unknown);
     Text(job.Get(), L"Operation", L"not a number");
     QIQI_TEST_CHECK(backend::ReadCleanupResult(request, legacy, fixture.sandbox) ==
         HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
@@ -382,9 +409,10 @@ void ConfigurationDeleteAccessDenied() {
         KEY_READ | DELETE, deletion.Put()) == ERROR_ACCESS_DENIED);
     const auto request = fixture.Request(true, false);
     const auto result = backend::PerformCleanup(request, fixture.sandbox);
-    QIQI_TEST_CHECK(result.error == E_ACCESSDENIED &&
-        result.operation == installer::CleanupOperation::open_configuration_key);
-    QIQI_TEST_CHECK(result.deleted == 0 && result.scheduled == 0 && !result.restart_required &&
+    QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+        result.diagnostic.operation == installer::CleanupOperation::open_configuration_key);
+    QIQI_TEST_CHECK(result.outcome.deleted == 0 && result.outcome.scheduled == 0 &&
+        !result.outcome.restart_required &&
         fixture.scheduled.empty() && fixture.HasConfiguration());
     QIQI_TEST_CHECK(::RegQueryValueExW(restricted.Get(), L"Synthetic", nullptr,
         nullptr, nullptr, nullptr) == ERROR_SUCCESS);
@@ -423,9 +451,10 @@ void QuarantineCreationDenied() {
 
     const auto request = fixture.Request(false, true);
     const auto result = backend::PerformCleanup(request, fixture.sandbox);
-    QIQI_TEST_CHECK(result.error == E_ACCESSDENIED &&
-        result.operation == installer::CleanupOperation::create_quarantine_directory);
-    QIQI_TEST_CHECK(result.scheduled == 0 && !result.restart_required && fixture.scheduled.empty() &&
+    QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+        result.diagnostic.operation == installer::CleanupOperation::create_quarantine_directory);
+    QIQI_TEST_CHECK(result.outcome.scheduled == 0 && !result.outcome.restart_required &&
+        fixture.scheduled.empty() &&
         std::filesystem::exists(original) && !std::filesystem::exists(fixture.sandbox.quarantine_root));
     fixture.Stored(request, result);
     fixture.Pending(installer::PendingState::clear);
@@ -479,7 +508,8 @@ void UnsafeFilesAndPaths() {
         QIQI_TEST_CHECK(::SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY));
         const auto request = fixture.Request(false, true);
         const auto result = backend::PerformCleanup(request, fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_ACCESSDENIED && result.scheduled == 0 && fixture.scheduled.empty());
+        QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+            result.outcome.scheduled == 0 && fixture.scheduled.empty());
         QIQI_TEST_CHECK(std::filesystem::exists(file));
         fixture.Stored(request, result);
         fixture.Pending(installer::PendingState::clear);
@@ -493,7 +523,8 @@ void UnsafeFilesAndPaths() {
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         QIQI_TEST_CHECK(locked);
         const auto result = backend::PerformCleanup(fixture.Request(false, true), fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION));
+        QIQI_TEST_CHECK(result.diagnostic.error ==
+            HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION));
         QIQI_TEST_CHECK(fixture.scheduled.empty() && std::filesystem::exists(file));
     }
     {
@@ -503,7 +534,8 @@ void UnsafeFilesAndPaths() {
         const auto link = fixture.data / L"user_dict.txt.sync";
         Junction(link, outside);
         const auto result = backend::PerformCleanup(fixture.Request(false, true), fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_ACCESSDENIED && fixture.scheduled.empty());
+        QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+            fixture.scheduled.empty());
         QIQI_TEST_CHECK(std::filesystem::exists(outside / L"snapshot.txt"));
         QIQI_TEST_CHECK(::RemoveDirectoryW(link.c_str()));
     }
@@ -514,7 +546,8 @@ void UnsafeFilesAndPaths() {
         Write(fixture.data / L"user_dict.txt");
         fixture.SetProfile(link.wstring());
         const auto result = backend::PerformCleanup(fixture.Request(false, true), fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_ACCESSDENIED && fixture.scheduled.empty());
+        QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+            fixture.scheduled.empty());
         QIQI_TEST_CHECK(std::filesystem::exists(fixture.data / L"user_dict.txt"));
         QIQI_TEST_CHECK(::RemoveDirectoryW(link.c_str()));
     }
@@ -524,7 +557,8 @@ void UnsafeFilesAndPaths() {
         Write(outside);
         QIQI_TEST_CHECK(::CreateHardLinkW((fixture.data / L"user_dict.txt").c_str(), outside.c_str(), nullptr));
         const auto result = backend::PerformCleanup(fixture.Request(false, true), fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_ACCESSDENIED && std::filesystem::exists(outside));
+        QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+            std::filesystem::exists(outside));
     }
     for (const auto* profile : {L"relative\\profile", L"\\\\server\\share\\profile",
                                 L"C:\\profile\\..\\elsewhere", L"C:\\profile:stream",
@@ -532,7 +566,8 @@ void UnsafeFilesAndPaths() {
         Fixture fixture{Guid()};
         fixture.SetProfile(profile);
         const auto result = backend::PerformCleanup(fixture.Request(false, true), fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_INVALIDARG && fixture.scheduled.empty());
+        QIQI_TEST_CHECK(result.diagnostic.error == E_INVALIDARG &&
+            fixture.scheduled.empty());
     }
 }
 
@@ -541,7 +576,7 @@ void TamperedStateAndReadErrors() {
     const auto request = fixture.Request(false, true);
     Mapping mapping(fixture.data / L"cache" / L"wubi86_jidian.qdict");
     const auto result = backend::PerformCleanup(request, fixture.sandbox);
-    QIQI_TEST_CHECK(result.error == S_OK && result.scheduled == 1);
+    QIQI_TEST_CHECK(result.diagnostic.error == S_OK && result.outcome.scheduled == 1);
     ScopedRegKey targets;
     QIQI_TEST_CHECK(::RegOpenKeyExW(fixture.machine.Get(),
         (L"State\\Jobs\\" + request.transaction + L"\\Targets").c_str(), 0,
@@ -585,8 +620,10 @@ void UnsafeQuarantineParents() {
         }
         Junction(link, outside);
         const auto result = backend::PerformCleanup(request, fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == E_ACCESSDENIED && result.scheduled == 0 && !result.restart_required);
-        QIQI_TEST_CHECK(result.operation == installer::CleanupOperation::verify_quarantine_directory);
+        QIQI_TEST_CHECK(result.diagnostic.error == E_ACCESSDENIED &&
+            result.outcome.scheduled == 0 && !result.outcome.restart_required);
+        QIQI_TEST_CHECK(result.diagnostic.operation ==
+            installer::CleanupOperation::verify_quarantine_directory);
         QIQI_TEST_CHECK(fixture.scheduled.empty() && std::filesystem::exists(original));
         QIQI_TEST_CHECK(std::filesystem::exists(outside / L"keep.txt"));
         fixture.Stored(request, result);
@@ -598,7 +635,8 @@ void UnsafeQuarantineParents() {
         const auto request = fixture.Request(false, true);
         Mapping mapping(fixture.data / L"cache" / L"wubi86_jidian.qdict");
         const auto result = backend::PerformCleanup(request, fixture.sandbox);
-        QIQI_TEST_CHECK(result.error == S_OK && fixture.scheduled.size() == 1);
+        QIQI_TEST_CHECK(result.diagnostic.error == S_OK &&
+            fixture.scheduled.size() == 1);
         const auto isolated = fixture.scheduled.front();
         mapping.Close();
         QIQI_TEST_CHECK(std::filesystem::remove(isolated));
@@ -620,6 +658,9 @@ void RunInstallerCleanupTestsImpl() {
     Fixture validation{Guid()};
     auto request = validation.Request(false, false);
     QIQI_TEST_CHECK(installer::ValidateRequest(request) == S_OK);
+    const auto machine_plan = installer::MakeCleanupPlan(request, true);
+    QIQI_TEST_CHECK(!machine_plan.HasUserCleanup() &&
+        !machine_plan.RequiresProfile() && machine_plan.system_restart_required);
     for (const auto* sid : {L"", L"not-a-sid"}) {
         request.sid = sid;
         QIQI_TEST_CHECK(FAILED(installer::ValidateRequest(request)));
@@ -627,10 +668,14 @@ void RunInstallerCleanupTestsImpl() {
     for (const auto* sid : {L"S-1-5-18", L"S-1-5-19", L"S-1-5-20"}) {
         request.sid = sid;
         QIQI_TEST_CHECK(installer::ValidateRequest(request) == S_OK);
+        QIQI_TEST_CHECK(!installer::MakeCleanupPlan(request).HasUserCleanup());
         request.configuration = true;
+        QIQI_TEST_CHECK(installer::MakeCleanupPlan(request).HasUserCleanup() &&
+            !installer::MakeCleanupPlan(request).RequiresProfile());
         QIQI_TEST_CHECK(FAILED(installer::ValidateRequest(request)));
         request.configuration = false;
         request.dictionaries = true;
+        QIQI_TEST_CHECK(installer::MakeCleanupPlan(request).RequiresProfile());
         QIQI_TEST_CHECK(FAILED(installer::ValidateRequest(request)));
         request.dictionaries = false;
     }

@@ -25,6 +25,7 @@ CleanupResult PerformCleanup(const CleanupRequest& request, const CleanupSandbox
     bool system_restart_required = false);
 HRESULT ReadCleanupResult(const CleanupRequest& request, CleanupResult& result,
     const CleanupSandbox& sandbox);
+HRESULT InspectPendingCleanup(CleanupRemainingWork& remaining, const CleanupSandbox& sandbox);
 HRESULT CheckPendingCleanup(PendingState& state, const CleanupSandbox& sandbox);
 
 // Shared with production; does not bypass ownership or DACL checks for tests.

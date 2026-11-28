@@ -366,14 +366,20 @@ UINT Message(MSIHANDLE install, const wchar_t* property, UINT style, const Clean
     PMSIHANDLE record = ::MsiCreateRecord(4);
     if (!record) return ReportFailure(install, L"MsiCreateRecord", E_OUTOFMEMORY);
     UINT error = ::MsiRecordSetStringW(record, 0, text.c_str());
-    if (error == ERROR_SUCCESS) error = ::MsiRecordSetInteger(record, 1, gsl::narrow<int>(result.deleted));
-    if (error == ERROR_SUCCESS) error = ::MsiRecordSetInteger(record, 2, gsl::narrow<int>(result.scheduled));
     if (error == ERROR_SUCCESS) {
-        const auto code = std::format(L"0x{:08X}", gsl::narrow_cast<uint32_t>(result.error));
+        error = ::MsiRecordSetInteger(record, 1, gsl::narrow<int>(result.outcome.deleted));
+    }
+    if (error == ERROR_SUCCESS) {
+        error = ::MsiRecordSetInteger(record, 2, gsl::narrow<int>(result.outcome.scheduled));
+    }
+    if (error == ERROR_SUCCESS) {
+        const auto code = std::format(
+            L"0x{:08X}", gsl::narrow_cast<uint32_t>(result.diagnostic.error));
         error = ::MsiRecordSetStringW(record, 3, code.c_str());
     }
     if (error == ERROR_SUCCESS) {
-        error = ::MsiRecordSetStringW(record, 4, CleanupOperationName(result.operation));
+        error = ::MsiRecordSetStringW(
+            record, 4, CleanupOperationName(result.diagnostic.operation));
     }
     if (error != ERROR_SUCCESS) return ReportFailure(install, L"MsiRecordSet", HRESULT_FROM_WIN32(error));
     const int delivered = ::MsiProcessMessage(install, static_cast<INSTALLMESSAGE>(style), record);
@@ -655,8 +661,10 @@ extern "C" UINT __stdcall ExecuteCleanup(MSIHANDLE install) noexcept {
         hr = DetectProgramRestart(directory, program_restart);
         if (FAILED(hr)) return ReportFailure(install, L"PendingProgramFiles", hr);
         const CleanupResult result = PerformCleanup(request, program_restart);
-        if (FAILED(result.error)) {
-            return ReportFailure(install, CleanupOperationName(result.operation), result.error);
+        if (FAILED(result.diagnostic.error)) {
+            return ReportFailure(
+                install, CleanupOperationName(result.diagnostic.operation),
+                result.diagnostic.error);
         }
         return ERROR_SUCCESS;
     });
@@ -676,19 +684,19 @@ extern "C" UINT __stdcall CompleteUninstall(MSIHANDLE install) noexcept {
             hr = ReadRequest(install, request);
             if (SUCCEEDED(hr)) hr = ReadCleanupResult(request, result);
         }
-        if (FAILED(hr)) result.error = hr;
-        if (result.restart_required) {
+        if (FAILED(hr)) result.diagnostic.error = hr;
+        if (result.outcome.restart_required) {
             const UINT mode = ::MsiSetMode(install, MSIRUNMODE_REBOOTATEND, TRUE);
-            if (mode != ERROR_SUCCESS) result.error = HRESULT_FROM_WIN32(mode);
+            if (mode != ERROR_SUCCESS) result.diagnostic.error = HRESULT_FROM_WIN32(mode);
         }
         if (!ShouldPromptUninstallResult(
-                result.error,
-                result.restart_required,
-                result.scheduled)) {
+                result.diagnostic.error,
+                result.outcome.restart_required,
+                result.outcome.scheduled)) {
             return ERROR_SUCCESS;
         }
         const wchar_t* message =
-            FAILED(result.error)
+            FAILED(result.diagnostic.error)
                 ? L"QIQI_COMPLETE_INCOMPLETE"
                 : L"QIQI_COMPLETE_RESTART";
         bool interactive = false;
@@ -696,11 +704,14 @@ extern "C" UINT __stdcall CompleteUninstall(MSIHANDLE install) noexcept {
         if (FAILED(hr)) return ReportFailure(install, L"CompletionUiLevel", hr);
         const UINT delivered = Message(install, message,
             interactive ? INSTALLMESSAGE_USER | MB_OK |
-                (FAILED(result.error) ? MB_ICONWARNING : MB_ICONINFORMATION) : INSTALLMESSAGE_INFO, result);
+                (FAILED(result.diagnostic.error) ? MB_ICONWARNING : MB_ICONINFORMATION) :
+                INSTALLMESSAGE_INFO, result);
         if (delivered != ERROR_SUCCESS) return delivered;
         // This action runs after InstallFinalize: report partial cleanup without undoing program removal.
-        if (FAILED(result.error)) {
-            return ReportFailure(install, CleanupOperationName(result.operation), result.error);
+        if (FAILED(result.diagnostic.error)) {
+            return ReportFailure(
+                install, CleanupOperationName(result.diagnostic.operation),
+                result.diagnostic.error);
         }
         return ERROR_SUCCESS;
     });
@@ -717,7 +728,7 @@ extern "C" UINT __stdcall CheckInstallPendingCleanup(MSIHANDLE install) noexcept
         hr = CheckPendingCleanup(state);
         if (SUCCEEDED(hr) && state == PendingState::clear) return ERROR_SUCCESS;
         CleanupResult result;
-        result.error = hr;
+        result.diagnostic.error = hr;
         const UINT delivered = Message(install,
             SUCCEEDED(hr) && state == PendingState::restart_required
                 ? L"QIQI_INSTALL_RESTART" : L"QIQI_INSTALL_INCOMPLETE",

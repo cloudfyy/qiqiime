@@ -16,6 +16,22 @@ struct CleanupRequest {
     bool dictionaries = false;
 };
 
+struct CleanupPlan {
+    bool configuration = false;
+    bool dictionaries = false;
+    bool system_restart_required = false;
+
+    [[nodiscard]] constexpr bool HasUserCleanup() const noexcept {
+        return configuration || dictionaries;
+    }
+    [[nodiscard]] constexpr bool RequiresProfile() const noexcept {
+        return dictionaries;
+    }
+};
+
+[[nodiscard]] CleanupPlan MakeCleanupPlan(
+    const CleanupRequest& request, bool system_restart_required = false) noexcept;
+
 // Persisted values; append new operations without renumbering existing ones.
 enum class CleanupOperation : DWORD {
     unknown,
@@ -51,15 +67,32 @@ enum class CleanupOperation : DWORD {
     delete_configuration_key,
 };
 
-struct CleanupResult {
-    HRESULT error = S_OK;
+// Measured execution results; these values are persisted separately from the first failure.
+struct CleanupOutcome {
     unsigned int deleted = 0;
     unsigned int scheduled = 0;
     bool restart_required = false;
+};
+
+// First failure and its operation form the persisted diagnostic history.
+struct CleanupDiagnostic {
+    HRESULT error = S_OK;
     CleanupOperation operation = CleanupOperation::unknown;
 };
 
+struct CleanupResult {
+    CleanupOutcome outcome;
+    CleanupDiagnostic diagnostic;
+};
+
 enum class PendingState { clear, restart_required, incomplete };
+
+// Read-only inspection of work that still remains after the current boot.
+struct CleanupRemainingWork {
+    PendingState state = PendingState::clear;
+    unsigned int jobs = 0;
+    unsigned int targets = 0;
+};
 
 // Entry points never initialize or delete the user's preferences implicitly.
 // Files blocked by mappings are isolated on the same volume in a protected,
@@ -68,6 +101,7 @@ HRESULT ValidateRequest(const CleanupRequest& request) noexcept;
 const wchar_t* CleanupOperationName(CleanupOperation operation) noexcept;
 CleanupResult PerformCleanup(const CleanupRequest& request, bool system_restart_required = false);
 HRESULT ReadCleanupResult(const CleanupRequest& request, CleanupResult& result);
+HRESULT InspectPendingCleanup(CleanupRemainingWork& remaining);
 HRESULT CheckPendingCleanup(PendingState& state);
 
 } // namespace qiqi::installer

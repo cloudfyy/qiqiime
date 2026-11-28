@@ -333,13 +333,19 @@ layout/painting refactors. Keep changes small and independently verifiable.
   `UiLanguage` values and localized label fields. Reuse it for initial
   population, language refresh, and reading/writing the selection. Preserve
   option order and selection when relabeling; do not introduce MVVM.
-- [ ] High priority: keep installer cleanup policy/plan, execution outcome,
+- [x] High priority: keep installer cleanup policy/plan, execution outcome,
   diagnostic history, and remaining work separate, using plain records and
   functions. Validate a deletable user identity only for selected per-user
   cleanup; machine reboot bookkeeping is independent. Persist self-contained
   quarantine identities sufficient for later pending checks without requiring
   a live original profile. Use the two installer findings above as acceptance
   cases; preserve all existing consent, identity, path, and upgrade protections.
+  `CleanupPlan`, `CleanupOutcome`, `CleanupDiagnostic` and
+  `CleanupRemainingWork` are now separate records. Pending target checks rebuild
+  quarantine paths from the persisted volume GUID/serial and file identity, not
+  the original live or saved profile path. The x64/x86 installer actions suite
+  covers machine-only restart work, mapped-file quarantine, first-error history,
+  and pending inspection after `Profile` state is removed.
 - [x] Isolate the [service fixture](../tests/ime/svc/flow.cpp) with per-run
   registry keys and temporary directories, restoring prior overrides and
   environment values while keeping the borrowed subkey string alive.

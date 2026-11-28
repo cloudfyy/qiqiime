@@ -49,9 +49,9 @@ HRESULT LastError() noexcept { return HRESULT_FROM_WIN32(::GetLastError()); }
 
 void Record(HRESULT error, CleanupResult& result,
     CleanupOperation operation) noexcept {
-    if (FAILED(error) && SUCCEEDED(result.error)) {
-        result.error = error;
-        result.operation = operation;
+    if (FAILED(error) && SUCCEEDED(result.diagnostic.error)) {
+        result.diagnostic.error = error;
+        result.diagnostic.operation = operation;
     }
 }
 
@@ -220,15 +220,15 @@ HRESULT Flush(HKEY key) noexcept { return HRESULT_FROM_WIN32(::RegFlushKey(key))
 HRESULT SaveResult(HKEY job, const CleanupResult& result) noexcept {
     HRESULT error = SetNumber(job, L"Complete", 0);
     if (FAILED(error)) return error;
-    error = SetNumber(job, L"Error", gsl::narrow_cast<DWORD>(result.error));
+    error = SetNumber(job, L"Error", gsl::narrow_cast<DWORD>(result.diagnostic.error));
     if (FAILED(error)) return error;
-    error = SetNumber(job, L"Operation", static_cast<DWORD>(result.operation));
+    error = SetNumber(job, L"Operation", static_cast<DWORD>(result.diagnostic.operation));
     if (FAILED(error)) return error;
-    error = SetNumber(job, L"Deleted", result.deleted);
+    error = SetNumber(job, L"Deleted", result.outcome.deleted);
     if (FAILED(error)) return error;
-    error = SetNumber(job, L"Scheduled", result.scheduled);
+    error = SetNumber(job, L"Scheduled", result.outcome.scheduled);
     if (FAILED(error)) return error;
-    error = SetNumber(job, L"RestartRequired", result.restart_required ? 1 : 0);
+    error = SetNumber(job, L"RestartRequired", result.outcome.restart_required ? 1 : 0);
     if (FAILED(error)) return error;
     error = SetNumber(job, L"Complete", 1);
     return FAILED(error) ? error : Flush(job);
@@ -261,8 +261,10 @@ HRESULT LoadResult(HKEY job, CleanupResult& result) noexcept {
         (stored_error != S_OK && SUCCEEDED(gsl::narrow_cast<HRESULT>(stored_error)))) {
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
-    result = {gsl::narrow_cast<HRESULT>(stored_error), deleted, scheduled, restart != 0,
-        static_cast<CleanupOperation>(operation)};
+    result = CleanupResult{
+        .outcome = {deleted, scheduled, restart != 0},
+        .diagnostic = {gsl::narrow_cast<HRESULT>(stored_error),
+            static_cast<CleanupOperation>(operation)}};
     return S_OK;
 }
 
@@ -438,52 +440,133 @@ HRESULT QuarantineSecurity(HANDLE directory, const Context& context, bool volume
         ? ValidateQuarantineDescriptor(descriptor, volume_root) : HRESULT_FROM_WIN32(status);
 }
 
-struct Quarantine {
+struct QuarantineIdentity {
     std::filesystem::path root;
     std::filesystem::path parent;
     std::filesystem::path scheduled_parent;
     std::wstring volume_name;
     DWORD serial = 0;
+};
+
+struct Quarantine {
+    QuarantineIdentity identity;
     ScopedFileHandle volume;
     PinnedDirectory root_pins;
     PinnedDirectory parent_pins;
 };
 
-HRESULT LocateQuarantine(const CleanupRequest& request, const std::filesystem::path& profile,
-    const Context& context, Quarantine& quarantine, CleanupOperation* operation = nullptr) {
+HRESULT OpenQuarantineVolume(
+    const std::filesystem::path& active_volume, const Context& context, Quarantine& quarantine,
+    CleanupOperation* operation = nullptr, std::wstring_view expected_name = {},
+    DWORD expected_serial = 0) {
     Trace(operation, CleanupOperation::open_volume_root);
-    const auto volume_root = profile.root_path();
-    if (!ValidLocalPath(profile.wstring()) || volume_root.wstring().size() != 3) return E_INVALIDARG;
-    quarantine.volume.Reset(::CreateFileW(NativePath(volume_root).c_str(),
+    quarantine.volume.Reset(::CreateFileW(NativePath(active_volume).c_str(),
         FILE_READ_ATTRIBUTES | READ_CONTROL, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
     if (!quarantine.volume) return LastError();
-    BY_HANDLE_FILE_INFORMATION identity{};
+    BY_HANDLE_FILE_INFORMATION file{};
     Trace(operation, CleanupOperation::verify_volume_root);
-    HRESULT error = VerifyFile(quarantine.volume.Get(), true, nullptr, &identity);
+    HRESULT error = VerifyFile(quarantine.volume.Get(), true, nullptr, &file);
     if (FAILED(error)) return error;
     Trace(operation, CleanupOperation::verify_volume_security);
     error = QuarantineSecurity(quarantine.volume.Get(), context, true);
     if (FAILED(error)) return error;
-    quarantine.serial = identity.dwVolumeSerialNumber;
     std::array<wchar_t, MAX_PATH> name{};
     Trace(operation, CleanupOperation::read_volume_name);
-    if (!::GetVolumeNameForVolumeMountPointW(volume_root.c_str(), name.data(),
+    if (!::GetVolumeNameForVolumeMountPointW(active_volume.c_str(), name.data(),
         gsl::narrow_cast<DWORD>(name.size()))) return LastError();
-    quarantine.volume_name = name.data();
-    if (!ValidVolumeName(quarantine.volume_name)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    if ((!expected_name.empty() && expected_name != name.data()) ||
+        (!expected_name.empty() && expected_serial != file.dwVolumeSerialNumber)) {
+        return E_ACCESSDENIED;
+    }
+    quarantine.identity.volume_name = name.data();
+    if (!ValidVolumeName(quarantine.identity.volume_name)) {
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    }
+    quarantine.identity.serial = file.dwVolumeSerialNumber;
+    return S_OK;
+}
+
+HRESULT LocateQuarantine(const CleanupRequest& request, const std::filesystem::path& profile,
+    const Context& context, Quarantine& quarantine, CleanupOperation* operation = nullptr) {
+    const auto volume_root = profile.root_path();
+    if (!ValidLocalPath(profile.wstring()) || volume_root.wstring().size() != 3) return E_INVALIDARG;
+    HRESULT error = OpenQuarantineVolume(
+        volume_root, context, quarantine, operation);
+    if (FAILED(error)) return error;
     if (context.sandbox) {
-        quarantine.root = context.sandbox->quarantine_root;
-        if (!ValidLocalPath(quarantine.root.wstring()) ||
-            _wcsicmp(quarantine.root.root_path().c_str(), volume_root.c_str())) return E_INVALIDARG;
-        quarantine.scheduled_parent = quarantine.root / request.transaction;
+        quarantine.identity.root = context.sandbox->quarantine_root;
+        if (!ValidLocalPath(quarantine.identity.root.wstring()) ||
+            _wcsicmp(quarantine.identity.root.root_path().c_str(), volume_root.c_str())) return E_INVALIDARG;
+        quarantine.identity.scheduled_parent =
+            quarantine.identity.root / request.transaction;
     } else {
-        quarantine.root = volume_root / kQuarantineDirectory;
+        quarantine.identity.root = volume_root / kQuarantineDirectory;
         // A boot-time operation must not depend on a per-session DOS drive alias.
-        quarantine.scheduled_parent = std::filesystem::path(quarantine.volume_name) /
+        quarantine.identity.scheduled_parent =
+            std::filesystem::path(quarantine.identity.volume_name) /
             kQuarantineDirectory / request.transaction;
     }
-    quarantine.parent = quarantine.root / request.transaction;
+    quarantine.identity.parent = quarantine.identity.root / request.transaction;
+    return S_OK;
+}
+
+HRESULT LocatePersistedQuarantine(
+    const CleanupRequest& request, const std::wstring& volume_name, DWORD volume_serial,
+    const Context& context, Quarantine& quarantine) {
+    if (!ValidVolumeName(volume_name)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    std::filesystem::path active_volume;
+    if (context.sandbox) {
+        active_volume = context.sandbox->quarantine_root.root_path();
+    } else {
+        std::vector<wchar_t> mount_points;
+        DWORD length = 0;
+        bool resolved = false;
+        for (unsigned int attempt = 0; attempt < 2; ++attempt) {
+            mount_points.assign(length ? length : 256, L'\0');
+            DWORD returned = gsl::narrow_cast<DWORD>(mount_points.size());
+            if (::GetVolumePathNamesForVolumeNameW(
+                    volume_name.c_str(), mount_points.data(), returned, &length)) {
+                resolved = true;
+                break;
+            }
+            const DWORD error = ::GetLastError();
+            if (error != ERROR_MORE_DATA || length > 32768) {
+                return HRESULT_FROM_WIN32(error);
+            }
+        }
+        if (!resolved) {
+            return HRESULT_FROM_WIN32(ERROR_MORE_DATA);
+        }
+        for (const wchar_t* name = mount_points.data(); *name; ) {
+            const std::wstring_view candidate(name);
+            if (candidate.size() >= 3 && candidate.back() == L'\\' &&
+                ((candidate.front() >= L'A' && candidate.front() <= L'Z') ||
+                 (candidate.front() >= L'a' && candidate.front() <= L'z')) &&
+                candidate[1] == L':') {
+                active_volume = candidate;
+                break;
+            }
+            name += candidate.size() + 1;
+        }
+        if (active_volume.empty()) {
+            return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+        }
+    }
+    HRESULT error = OpenQuarantineVolume(
+        active_volume, context, quarantine, nullptr, volume_name, volume_serial);
+    if (FAILED(error)) return error;
+    quarantine.identity.root = context.sandbox
+        ? context.sandbox->quarantine_root
+        : active_volume / kQuarantineDirectory;
+    quarantine.identity.scheduled_parent = std::filesystem::path(volume_name) /
+        kQuarantineDirectory / request.transaction;
+    if (context.sandbox) {
+        quarantine.identity.scheduled_parent =
+            context.sandbox->quarantine_root / request.transaction;
+    }
+    quarantine.identity.parent =
+        quarantine.identity.root / request.transaction;
     return S_OK;
 }
 
@@ -516,10 +599,12 @@ HRESULT PinQuarantineDirectory(const std::filesystem::path& path, const Context&
 
 HRESULT PinQuarantine(Quarantine& quarantine, const Context& context, bool create,
     CleanupOperation* operation = nullptr) {
-    const HRESULT error = PinQuarantineDirectory(quarantine.root, context, quarantine.serial, create,
+    const HRESULT error = PinQuarantineDirectory(
+        quarantine.identity.root, context, quarantine.identity.serial, create,
         quarantine.root_pins, operation);
     if (error != S_OK) return error;
-    return PinQuarantineDirectory(quarantine.parent, context, quarantine.serial, create,
+    return PinQuarantineDirectory(
+        quarantine.identity.parent, context, quarantine.identity.serial, create,
         quarantine.parent_pins, operation);
 }
 
@@ -577,7 +662,9 @@ HRESULT DeferFile(Operation& operation, HANDLE file, const BY_HANDLE_FILE_INFORM
         &operation.current);
     if (FAILED(error)) return error;
     operation.current = CleanupOperation::verify_volume_root;
-    if (quarantine.serial != identity.dwVolumeSerialNumber) return HRESULT_FROM_WIN32(ERROR_NOT_SAME_DEVICE);
+    if (quarantine.identity.serial != identity.dwVolumeSerialNumber) {
+        return HRESULT_FROM_WIN32(ERROR_NOT_SAME_DEVICE);
+    }
     error = PinQuarantine(quarantine, operation.context, true, &operation.current);
     if (error != S_OK) return error == S_FALSE ? HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND) : error;
     std::wstring id;
@@ -585,8 +672,8 @@ HRESULT DeferFile(Operation& operation, HANDLE file, const BY_HANDLE_FILE_INFORM
     error = NewGuid(id);
     if (FAILED(error)) return error;
     const std::wstring leaf = id + L".pending";
-    const auto target = quarantine.parent / leaf;
-    const auto scheduled_target = quarantine.scheduled_parent / leaf;
+    const auto target = quarantine.identity.parent / leaf;
+    const auto scheduled_target = quarantine.identity.scheduled_parent / leaf;
     std::wstring boot;
     operation.current = CleanupOperation::boot_session;
     error = BootToken(operation.context, operation.root, true, boot);
@@ -604,7 +691,7 @@ HRESULT DeferFile(Operation& operation, HANDLE file, const BY_HANDLE_FILE_INFORM
     // Commit the recovery identity before touching the reusable original pathname.
     for (const auto& item : {
             std::pair{L"BootToken", boot}, std::pair{L"Path", scheduled_target.wstring()},
-            std::pair{L"VolumeName", quarantine.volume_name}}) {
+            std::pair{L"VolumeName", quarantine.identity.volume_name}}) {
         error = SetText(pending.Get(), item.first, item.second);
         if (FAILED(error)) return error;
     }
@@ -628,8 +715,8 @@ HRESULT DeferFile(Operation& operation, HANDLE file, const BY_HANDLE_FILE_INFORM
         ? operation.context.sandbox->schedule(scheduled_target)
         : (::MoveFileExW(scheduled_target.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT) ? S_OK : LastError());
     if (SUCCEEDED(scheduled)) {
-        ++operation.result.scheduled;
-        operation.result.restart_required = true;
+        ++operation.result.outcome.scheduled;
+        operation.result.outcome.restart_required = true;
     }
     error = SetNumber(pending.Get(), L"Status", SUCCEEDED(scheduled) ? 2 : 3);
     if (SUCCEEDED(error)) error = Flush(pending.Get());
@@ -654,7 +741,7 @@ HRESULT RemoveFile(Operation& operation, const PinnedDirectory& parent, const wc
     FILE_DISPOSITION_INFO disposition{TRUE};
     operation.current = CleanupOperation::delete_source_file;
     if (::SetFileInformationByHandle(file.Get(), FileDispositionInfo, &disposition, sizeof(disposition))) {
-        ++operation.result.deleted;
+        ++operation.result.outcome.deleted;
         return S_OK;
     }
     const DWORD deletion_error = ::GetLastError();
@@ -809,25 +896,28 @@ HRESULT OpenJob(const CleanupRequest& request, const Context& context,
 
 CleanupResult Perform(const CleanupRequest& request, const Context& context, bool system_restart_required) {
     CleanupResult result;
+    const CleanupPlan plan = MakeCleanupPlan(request, system_restart_required);
     Record(ValidateRequest(request), result, CleanupOperation::validate_request);
-    if (FAILED(result.error)) return result;
+    if (FAILED(result.diagnostic.error)) return result;
     ScopedRegKey root, jobs, job;
     Record(CreateKey(context.Machine(), context.StatePath(), context, root, true), result,
         CleanupOperation::open_state);
-    if (FAILED(result.error)) return result;
+    if (FAILED(result.diagnostic.error)) return result;
     Record(CreateKey(root.Get(), L"Jobs", context, jobs), result, CleanupOperation::open_job);
-    if (FAILED(result.error)) return result;
+    if (FAILED(result.diagnostic.error)) return result;
     DWORD disposition = 0;
     Record(CreateKey(jobs.Get(), request.transaction.c_str(), context, job, false,
         REG_OPTION_NON_VOLATILE, &disposition), result, CleanupOperation::open_job);
-    if (FAILED(result.error)) return result;
+    if (FAILED(result.diagnostic.error)) return result;
     if (disposition == REG_OPENED_EXISTING_KEY) {
         std::wstring sid;
         Record(ReadText(job.Get(), L"SID", sid), result, CleanupOperation::read_job);
-        if (SUCCEEDED(result.error) && sid != request.sid) {
+        if (SUCCEEDED(result.diagnostic.error) && sid != request.sid) {
             Record(E_ACCESSDENIED, result, CleanupOperation::read_job);
         }
-        if (SUCCEEDED(result.error)) Record(LoadResult(job.Get(), result), result, CleanupOperation::read_job);
+        if (SUCCEEDED(result.diagnostic.error)) {
+            Record(LoadResult(job.Get(), result), result, CleanupOperation::read_job);
+        }
         return result;
     }
     Record(SetText(job.Get(), L"SID", request.sid), result, CleanupOperation::persist_job);
@@ -835,25 +925,27 @@ CleanupResult Perform(const CleanupRequest& request, const Context& context, boo
     Record(SetNumber(job.Get(), L"Complete", 0), result, CleanupOperation::persist_job);
     Record(SetNumber(job.Get(), L"SystemRestartRequired", system_restart_required ? 1 : 0), result,
         CleanupOperation::persist_job);
-    if (FAILED(result.error)) return result;
-    if (system_restart_required) {
-        result.restart_required = true;
+    if (FAILED(result.diagnostic.error)) return result;
+    if (plan.system_restart_required) {
+        result.outcome.restart_required = true;
         std::wstring boot;
         Record(BootToken(context, root.Get(), true, boot), result, CleanupOperation::boot_session);
-        if (SUCCEEDED(result.error)) Record(SetText(job.Get(), L"BootToken", boot), result,
+        if (SUCCEEDED(result.diagnostic.error)) Record(SetText(job.Get(), L"BootToken", boot), result,
             CleanupOperation::persist_job);
-        if (SUCCEEDED(result.error)) Record(Flush(job.Get()), result, CleanupOperation::persist_job);
-        if (FAILED(result.error)) {
+        if (SUCCEEDED(result.diagnostic.error)) {
+            Record(Flush(job.Get()), result, CleanupOperation::persist_job);
+        }
+        if (FAILED(result.diagnostic.error)) {
             Record(SaveResult(job.Get(), result), result, CleanupOperation::persist_result);
             return result;
         }
     }
-    if (request.configuration) {
+    if (plan.configuration) {
         CleanupOperation operation = CleanupOperation::remove_configuration;
         const HRESULT error = RemoveConfiguration(request, context, operation);
         Record(error, result, operation);
     }
-    if (request.dictionaries) {
+    if (plan.RequiresProfile()) {
         std::filesystem::path profile;
         const HRESULT resolved = ResolveProfile(request, context, profile);
         Record(resolved, result, CleanupOperation::resolve_profile);
@@ -888,43 +980,68 @@ HRESULT EnumerateKeys(HKEY key, std::vector<std::wstring>& names) {
     return E_UNEXPECTED;
 }
 
-HRESULT CheckTarget(HKEY pending, const std::wstring& id, const CleanupRequest& request, const Context& context,
-    const std::filesystem::path& profile, const std::wstring& current_boot, PendingState& state) {
-    std::wstring stored_path, stored_volume, boot;
-    HRESULT error = ReadText(pending, L"Path", stored_path);
+struct PendingTargetIdentity {
+    std::wstring path;
+    std::wstring boot_token;
+    std::wstring volume_name;
+    DWORD status = 0;
+    DWORD volume_serial = 0;
+    DWORD index_high = 0;
+    DWORD index_low = 0;
+};
+
+HRESULT ReadPendingTargetIdentity(
+    HKEY pending, PendingTargetIdentity& identity) {
+    HRESULT error = ReadText(pending, L"Path", identity.path);
     if (FAILED(error)) return error;
-    error = ReadText(pending, L"BootToken", boot);
+    error = ReadText(pending, L"BootToken", identity.boot_token);
     if (FAILED(error)) return error;
-    error = ReadText(pending, L"VolumeName", stored_volume);
+    error = ReadText(pending, L"VolumeName", identity.volume_name);
     if (FAILED(error)) return error;
-    if (!ValidGuid(boot.c_str()) || !ValidVolumeName(stored_volume)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    DWORD status = 0, volume = 0, high = 0, low = 0;
-    for (const auto& item : {std::pair{L"Status", &status}, std::pair{L"Volume", &volume},
-                            std::pair{L"IndexHigh", &high}, std::pair{L"IndexLow", &low}}) {
+    for (const auto& item : {
+            std::pair{L"Status", &identity.status},
+            std::pair{L"Volume", &identity.volume_serial},
+            std::pair{L"IndexHigh", &identity.index_high},
+            std::pair{L"IndexLow", &identity.index_low}}) {
         error = ReadNumber(pending, item.first, *item.second);
         if (FAILED(error)) return error;
     }
-    if (status > 3 || status == 1) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    const bool waiting_for_boot = status == 2 && boot == current_boot;
+    if (!ValidGuid(identity.boot_token.c_str()) ||
+        !ValidVolumeName(identity.volume_name) ||
+        identity.status > 3 || identity.status == 1) {
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    }
+    return S_OK;
+}
+
+HRESULT CheckTarget(HKEY pending, const std::wstring& id, const CleanupRequest& request,
+    const Context& context, const std::wstring& current_boot, PendingState& state,
+    bool& remains) {
+    remains = false;
+    PendingTargetIdentity target;
+    HRESULT error = ReadPendingTargetIdentity(pending, target);
+    if (FAILED(error)) return error;
+    const bool waiting_for_boot =
+        target.status == 2 && target.boot_token == current_boot;
+    remains = waiting_for_boot;
     if (waiting_for_boot && state != PendingState::incomplete) state = PendingState::restart_required;
     ScopedLocalAlloc sid;
     error = SidFromString(request.sid, sid);
     if (FAILED(error)) return error;
     Quarantine quarantine;
-    // The protected job records the original profile volume; pending checks
-    // traverse only the verified quarantine, not the current user profile.
-    error = LocateQuarantine(request, profile, context, quarantine);
+    // Persisted target identity is sufficient: do not resolve the live profile.
+    error = LocatePersistedQuarantine(
+        request, target.volume_name, target.volume_serial, context, quarantine);
     if (FAILED(error)) return error;
-    if (stored_volume != quarantine.volume_name || volume != quarantine.serial) return E_ACCESSDENIED;
     const auto leaf = id + L".pending";
-    const auto expected = quarantine.scheduled_parent / leaf;
+    const auto expected = quarantine.identity.scheduled_parent / leaf;
     // Never open a registry-supplied path. Require the exact generated grammar
     // and verified volume identity, then use the independently built path.
-    if (stored_path != expected.wstring()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    if (target.path != expected.wstring()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     error = PinQuarantine(quarantine, context, false);
     if (error == S_FALSE) return S_OK;
     if (FAILED(error)) return error;
-    const auto path = quarantine.parent / leaf;
+    const auto path = quarantine.identity.parent / leaf;
     const ScopedFileHandle file(::CreateFileW(NativePath(path).c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
@@ -935,22 +1052,31 @@ HRESULT CheckTarget(HKEY pending, const std::wstring& id, const CleanupRequest& 
     BY_HANDLE_FILE_INFORMATION identity{};
     error = VerifyFile(file.Get(), false, sid.Get(), &identity);
     if (FAILED(error)) return error;
-    if (volume != identity.dwVolumeSerialNumber || high != identity.nFileIndexHigh || low != identity.nFileIndexLow) {
+    if (target.volume_serial != identity.dwVolumeSerialNumber ||
+        target.index_high != identity.nFileIndexHigh ||
+        target.index_low != identity.nFileIndexLow) {
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
+    remains = true;
     if (!waiting_for_boot) state = PendingState::incomplete;
     return S_OK;
 }
 
-HRESULT CheckPending(PendingState& state, const Context& context) {
+HRESULT InspectPending(CleanupRemainingWork& remaining, const Context& context) {
     // No create, delete, flush, security repair, or marker retirement on this path.
-    state = PendingState::incomplete;
+    remaining = CleanupRemainingWork{.state = PendingState::incomplete};
     ScopedRegKey root, jobs;
     HRESULT error = OpenKey(context.Machine(), context.StatePath(), KEY_READ, context, root, true);
-    if (error == S_FALSE) { state = PendingState::clear; return S_OK; }
+    if (error == S_FALSE) {
+        remaining.state = PendingState::clear;
+        return S_OK;
+    }
     if (FAILED(error)) return error;
     error = OpenKey(root.Get(), L"Jobs", KEY_READ, context, jobs);
-    if (error == S_FALSE) { state = PendingState::clear; return S_OK; }
+    if (error == S_FALSE) {
+        remaining.state = PendingState::clear;
+        return S_OK;
+    }
     if (FAILED(error)) return error;
     std::wstring current_boot;
     error = BootToken(context, root.Get(), false, current_boot);
@@ -960,6 +1086,7 @@ HRESULT CheckPending(PendingState& state, const Context& context) {
     if (FAILED(error)) return error;
     PendingState observed = PendingState::clear;
     for (const auto& transaction : transactions) {
+        bool job_remains = false;
         if (!ValidGuid(transaction.c_str())) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         ScopedRegKey job, targets;
         error = OpenKey(jobs.Get(), transaction.c_str(), KEY_READ, context, job);
@@ -983,41 +1110,62 @@ HRESULT CheckPending(PendingState& state, const Context& context) {
             error = ReadText(job.Get(), L"BootToken", boot);
             if (FAILED(error)) return error;
             if (!ValidGuid(boot.c_str())) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-            if (boot == current_boot && observed != PendingState::incomplete) observed = PendingState::restart_required;
+            if (boot == current_boot && observed != PendingState::incomplete) {
+                observed = PendingState::restart_required;
+                job_remains = true;
+            }
         }
         error = OpenKey(job.Get(), L"Targets", KEY_READ, context, targets);
-        if (error == S_FALSE) continue;
+        if (error == S_FALSE) {
+            if (job_remains) ++remaining.jobs;
+            continue;
+        }
         if (FAILED(error)) return error;
         std::vector<std::wstring> entries;
         error = EnumerateKeys(targets.Get(), entries);
         if (FAILED(error)) return error;
-        if (entries.empty()) continue;
-        std::wstring stored_profile;
-        error = ReadText(job.Get(), L"Profile", stored_profile);
-        if (FAILED(error)) return error;
-        if (!ValidLocalPath(stored_profile)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-        const std::filesystem::path profile(stored_profile);
+        if (entries.empty()) {
+            if (job_remains) ++remaining.jobs;
+            continue;
+        }
         for (const auto& entry : entries) {
             if (!ValidGuid(entry.c_str())) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
             ScopedRegKey target;
             error = OpenKey(targets.Get(), entry.c_str(), KEY_READ, context, target);
             if (error != S_OK) return error == S_FALSE ? HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) : error;
-            error = CheckTarget(target.Get(), entry, request, context, profile, current_boot, observed);
+            bool target_remains = false;
+            error = CheckTarget(
+                target.Get(), entry, request, context, current_boot,
+                observed, target_remains);
             if (FAILED(error)) return error;
+            if (target_remains) {
+                ++remaining.targets;
+                job_remains = true;
+            }
         }
+        if (job_remains) ++remaining.jobs;
     }
-    state = observed;
+    remaining.state = observed;
     return S_OK;
 }
 
 } // namespace
+
+CleanupPlan MakeCleanupPlan(
+    const CleanupRequest& request, bool system_restart_required) noexcept {
+    return CleanupPlan{
+        .configuration = request.configuration,
+        .dictionaries = request.dictionaries,
+        .system_restart_required = system_restart_required,
+    };
+}
 
 HRESULT ValidateRequest(const CleanupRequest& request) noexcept {
     if (request.sid.empty() || request.sid.size() > SECURITY_MAX_SID_STRING_CHARACTERS ||
         request.sid.find(L'\0') != std::wstring::npos ||
         request.transaction.size() != 38 || !ValidGuid(request.transaction.c_str())) return E_INVALIDARG;
     ScopedLocalAlloc sid;
-    return SidFromString(request.sid, sid, request.configuration || request.dictionaries);
+    return SidFromString(request.sid, sid, MakeCleanupPlan(request).HasUserCleanup());
 }
 
 const wchar_t* CleanupOperationName(CleanupOperation operation) noexcept {
@@ -1067,7 +1215,16 @@ HRESULT ReadCleanupResult(const CleanupRequest& request, CleanupResult& result) 
     return FAILED(error) ? error : LoadResult(job.Get(), result);
 }
 
-HRESULT CheckPendingCleanup(PendingState& state) { return CheckPending(state, {}); }
+HRESULT InspectPendingCleanup(CleanupRemainingWork& remaining) {
+    return InspectPending(remaining, {});
+}
+
+HRESULT CheckPendingCleanup(PendingState& state) {
+    CleanupRemainingWork remaining;
+    const HRESULT error = InspectPendingCleanup(remaining);
+    state = remaining.state;
+    return error;
+}
 
 CleanupResult detail::PerformCleanup(const CleanupRequest& request, const CleanupSandbox& sandbox,
     bool system_restart_required) {
@@ -1081,8 +1238,16 @@ HRESULT detail::ReadCleanupResult(const CleanupRequest& request, CleanupResult& 
     return FAILED(error) ? error : LoadResult(job.Get(), result);
 }
 
+HRESULT detail::InspectPendingCleanup(
+    CleanupRemainingWork& remaining, const CleanupSandbox& sandbox) {
+    return InspectPending(remaining, {&sandbox});
+}
+
 HRESULT detail::CheckPendingCleanup(PendingState& state, const CleanupSandbox& sandbox) {
-    return CheckPending(state, {&sandbox});
+    CleanupRemainingWork remaining;
+    const HRESULT error = detail::InspectPendingCleanup(remaining, sandbox);
+    state = remaining.state;
+    return error;
 }
 
 HRESULT detail::ValidateQuarantineSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor, bool volume_root) noexcept {
