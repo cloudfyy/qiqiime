@@ -5,6 +5,110 @@
 
 namespace qiqi::dict_manager::tests {
 
+void TestRowSelectionAndActions() {
+    ConfigRegistryFixture registry;
+    QIQI_TEST_CHECK(SaveFixtureConfig(QiQiConfig{}, registry.Subkey()));
+    const auto directory = std::filesystem::temp_directory_path() /
+        (L"qiqi_dict_row_actions_" + std::to_wstring(::GetCurrentProcessId()));
+    QIQI_TEST_CHECK(std::filesystem::create_directories(directory));
+    const auto cleanup = gsl::finally([&]() noexcept {
+        DrainQuitMessages();
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto user_dict = directory / L"user_dict.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        user_dict, codec::AsByteSpan("qwer 行操作甲\nqwet 行操作乙\nqwey 保留丙\n")));
+    DictManagerWindow window;
+    QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr), user_dict, directory / L"phrase_freq.qfreq"));
+    const HWND list = Child(window, List);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    const auto checked = [&](int row) {
+        LVITEMW item{};
+        item.mask = LVIF_STATE;
+        item.iItem = row;
+        item.stateMask = LVIS_STATEIMAGEMASK;
+        QIQI_TEST_CHECK(ListView_GetItem(list, &item));
+        return (item.state & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(2);
+    };
+    QIQI_TEST_CHECK(!checked(0) && !checked(1) && !checked(2));
+    ClickRowCheck(window, 0);
+    ClickRowCheck(window, 1);
+    QIQI_TEST_CHECK(checked(0) && checked(1) && !checked(2));
+    QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == 2);
+    ClickRowCheck(window, 0);
+    QIQI_TEST_CHECK(!checked(0) && checked(1));
+    InvokeCommand(window, SelectAll);
+    QIQI_TEST_CHECK(checked(0) && checked(1) && checked(2));
+    ::SendMessageW(list, WM_KEYDOWN, VK_SPACE, 0);
+    QIQI_TEST_CHECK(!checked(0) && checked(1) && checked(2));
+    ::SendMessageW(list, WM_KEYDOWN, VK_SPACE, 0);
+    QIQI_TEST_CHECK(checked(0) && checked(1) && checked(2));
+    QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), L"qwey"));
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1 && !checked(0));
+    QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), L""));
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3 && ListView_GetSelectedCount(list) == 0);
+    {
+        RECT cell{};
+#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
+        QIQI_TEST_CHECK(ListView_GetItemRect(list, 0, &cell, LVIR_BOUNDS));
+        const LPARAM point = MAKELPARAM(
+            cell.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Select)) / 2,
+            (cell.top + cell.bottom) / 2);
+        ::SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, point);
+        QIQI_TEST_CHECK(::GetCapture() == list);
+        InvokeCommand(window, Reload);
+        QIQI_TEST_CHECK(::GetCapture() != list);
+        ::SendMessageW(list, WM_LBUTTONUP, 0, point);
+        QIQI_TEST_CHECK(!checked(0));
+    }
+
+    ClickRowEdit(window, 0);
+    QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditWordInput), L"行操作改"));
+    ClickRowDelete(window, 1);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    QIQI_TEST_CHECK(ControlText(Child(window, EditWordInput)) == L"行操作改");
+    RECT action{}, save{};
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(list, 0, std::to_underlying(ColumnId::Action), LVIR_BOUNDS, &action));
+    ::MapWindowPoints(list, nullptr, reinterpret_cast<POINT*>(&action), 2);
+    QIQI_TEST_CHECK(::GetWindowRect(Child(window, InlineSave), &save));
+    QIQI_TEST_CHECK(save.left >= action.left && save.right <= (action.left + action.right) / 2);
+    InvokeCommand(window, SaveWord, true);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    std::string persisted;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user_dict, persisted) && persisted.find("行操作改") != std::string::npos);
+
+    ClickRowCheck(window, 0);
+    ClickRowCheck(window, 1);
+    QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == 2 && !checked(2));
+    ClickRowDelete(window, 2);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 2);
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user_dict, persisted));
+    QIQI_TEST_CHECK(persisted.find("行操作改") != std::string::npos &&
+        persisted.find("行操作乙") != std::string::npos && persisted.find("保留丙") == std::string::npos);
+    {
+        InvokeCommand(window, LanguageEn);
+        QIQI_TEST_CHECK(::SetFileAttributesW(user_dict.c_str(), FILE_ATTRIBUTE_READONLY));
+        const auto restore = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(user_dict.c_str(), FILE_ATTRIBUTE_NORMAL));
+        });
+        ClickRowCheck(window, 0);
+        ClickRowCheck(window, 1);
+        InvokeCommand(window, Delete);
+        QIQI_TEST_CHECK(ListView_GetItemCount(list) == 2);
+        const auto status = ControlText(Child(window, Status));
+        QIQI_TEST_CHECK(status.find(L"Failed: 2") != std::wstring::npos &&
+            status.find(L"0x80070005") != std::wstring::npos);
+    }
+    ClickRowCheck(window, 0);
+    ClickRowCheck(window, 1);
+    InvokeCommand(window, Delete, true);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 0);
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user_dict, persisted) && persisted.empty());
+}
+
 void ExerciseGuiCommands(const DictManagerWindow& window) {
     // Type a phrase into EditWordInput -> verify AutoCode fills EditCodeInput with "kwwl"
     InvokeCommand(window, NewWord, true);

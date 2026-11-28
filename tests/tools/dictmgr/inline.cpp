@@ -101,9 +101,9 @@ void TestInlineEditing() {
     ::ShowWindow(window.Handle(), SW_SHOWNOACTIVATE);
     {
         RECT row{};
-#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
-        QIQI_TEST_CHECK(ListView_GetItemRect(list, 0, &row, LVIR_BOUNDS));
-        const POINT icon_point{row.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Edit)) / 2,
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+        QIQI_TEST_CHECK(ListView_GetSubItemRect(list, 0, std::to_underlying(ColumnId::Action), LVIR_BOUNDS, &row));
+        const POINT icon_point{row.left + (row.right - row.left) / 4,
             (row.top + row.bottom) / 2};
         const LPARAM icon = MAKELPARAM(icon_point.x, icon_point.y);
         ::SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, icon);
@@ -113,7 +113,7 @@ void TestInlineEditing() {
         ::SendMessageW(list, WM_LBUTTONUP, 0, icon);
         QIQI_TEST_CHECK(!visible(EditCodeInput));
         ::SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, icon);
-        const POINT outside_point{row.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Edit)) + 10,
+        const POINT outside_point{row.left - 10,
             (row.top + row.bottom) / 2};
         const LPARAM outside = MAKELPARAM(outside_point.x, outside_point.y);
         ::SendMessageW(list, WM_LBUTTONUP, 0, outside);
@@ -143,7 +143,7 @@ void TestInlineEditing() {
     QIQI_TEST_CHECK(marked(1));
     begin(1, ColumnId::Word);
     QIQI_TEST_CHECK(ControlText(Child(window, EditWordInput)) == L"放弃的行内草稿" && marked(1));
-    ClickRowEdit(window, 1);
+    begin(1, ColumnId::Code);
     QIQI_TEST_CHECK(ControlText(Child(window, EditWordInput)) == L"放弃的行内草稿" && marked(1));
     ClickRowEdit(window, 0);
     QIQI_TEST_CHECK(ControlText(Child(window, EditCodeInput)) == L"abcd");
@@ -267,7 +267,7 @@ void TestInlineEditing() {
             for (const bool dark : {false, true}) {
                 SetThemeDarkOverrideForTest(dark);
                 ::SendMessageW(window.Handle(), WM_THEMECHANGED, 0, 0);
-                ClickRowEdit(window, 0);
+                begin(0, ColumnId::Code);
                 QIQI_TEST_CHECK(visible(EditWordInput) && ControlText(Child(window, EditWordInput)) == L"行内新词");
                 QIQI_TEST_CHECK(ControlText(Child(window, EditCodeInput)) == L"wxyz");
                 QIQI_TEST_CHECK(marked() && ControlText(Child(window, Status)).starts_with(L"* "));

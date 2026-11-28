@@ -134,25 +134,51 @@ void DrainQuitMessages() noexcept {
     }
 }
 
-void ClickRowEdit(const DictManagerWindow& window, int row) {
+namespace {
+void ClickRowButton(const DictManagerWindow& window, int row, ColumnId column, bool trailing) {
     const HWND list = Child(window, List);
     ::SetActiveWindow(window.Handle());
     ListView_EnsureVisible(list, row, FALSE);
     RECT rect{};
-#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
-    QIQI_TEST_CHECK(ListView_GetItemRect(list, row, &rect, LVIR_BOUNDS));
-    const POINT point{rect.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Edit)) / 2,
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(list, row, std::to_underlying(column), LVIR_BOUNDS, &rect));
+    if (column == ColumnId::Select) {
+        rect.right = rect.left + ListView_GetColumnWidth(list, std::to_underlying(column));
+    }
+    const LONG width = rect.right - rect.left;
+    const POINT point{rect.left + (column == ColumnId::Select ? width / 2 : width * (trailing ? 3 : 1) / 4),
         (rect.top + rect.bottom) / 2};
     LVHITTESTINFO hit{};
     hit.pt = point;
     QIQI_TEST_CHECK(ListView_SubItemHitTest(list, &hit) == row);
-    QIQI_TEST_CHECK(hit.iSubItem == std::to_underlying(ColumnId::Edit));
+    QIQI_TEST_CHECK(hit.iSubItem == std::to_underlying(column));
+    if (column == ColumnId::Action && !trailing &&
+        (::GetWindowLongPtrW(Child(window, InlineSave), GWL_STYLE) & WS_VISIBLE) != 0) {
+        RECT save{};
+        POINT screen_point = point;
+        QIQI_TEST_CHECK(::ClientToScreen(list, &screen_point));
+        QIQI_TEST_CHECK(::GetWindowRect(Child(window, InlineSave), &save));
+        QIQI_TEST_CHECK(!::PtInRect(&save, screen_point));
+    }
     const LPARAM position = MAKELPARAM(point.x, point.y);
     ::SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, position);
     QIQI_TEST_CHECK(::GetCapture() == list);
     ::SendMessageW(list, WM_LBUTTONUP, 0, position);
     QIQI_TEST_CHECK(::GetCapture() != list);
+}
+} // namespace
+
+void ClickRowEdit(const DictManagerWindow& window, int row) {
+    ClickRowButton(window, row, ColumnId::Action, false);
     QIQI_TEST_CHECK(::GetFocus() == Child(window, EditCodeInput));
+}
+
+void ClickRowDelete(const DictManagerWindow& window, int row) {
+    ClickRowButton(window, row, ColumnId::Action, true);
+}
+
+void ClickRowCheck(const DictManagerWindow& window, int row) {
+    ClickRowButton(window, row, ColumnId::Select, false);
 }
 
 } // namespace qiqi::dict_manager::tests

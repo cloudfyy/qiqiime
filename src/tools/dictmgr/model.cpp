@@ -477,6 +477,41 @@ bool DictManagerModel::DeleteOrBlockEntry(std::wstring_view code, std::wstring_v
     return true;
 }
 
+HRESULT DictManagerModel::DeleteRecordsResult(std::span<const DictRecord> records, size_t& out_processed_count) {
+    out_processed_count = 0;
+    HRESULT result = S_OK;
+    for (const auto& record : records) {
+        HRESULT hr = E_INVALIDARG;
+        switch (record.source) {
+        case DictEntrySource::UserDict:
+            hr = engine_.RemoveUserEntryResult(record.code, record.word, user_dict_path_);
+            break;
+        case DictEntrySource::Pinned:
+            hr = engine_.UnpinUserEntryResult(record.code, record.word, user_dict_path_);
+            break;
+        case DictEntrySource::Blocked:
+            hr = engine_.UnblockSystemEntryResult(record.code, record.word, user_dict_path_);
+            break;
+        case DictEntrySource::PhraseFreq:
+            hr = engine_.RemovePhraseFrequencyResult(record.code, record.word, phrase_freq_path_);
+            break;
+        case DictEntrySource::PrimaryDict:
+        case DictEntrySource::ExtraDict:
+            hr = engine_.BlockSystemEntryResult(record.code, record.word, user_dict_path_);
+            break;
+        default:
+            break;
+        }
+        if (log::CheckHResult(hr, "DictManager::DeleteRecord")) {
+            ++out_processed_count;
+        } else if (SUCCEEDED(result)) {
+            result = hr;
+        }
+    }
+    RebuildRecords();
+    return result;
+}
+
 bool DictManagerModel::PromotePhraseFrequency(std::wstring_view code, std::wstring_view word) {
     return SUCCEEDED(PromotePhraseFrequencyResult(code, word));
 }

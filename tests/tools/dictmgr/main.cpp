@@ -18,16 +18,25 @@ int main(int argc, char** argv) try {
         std::cout << "[PASS] QiQi backup restore tests\n";
         return 0;
     }
+    if (argc == 2 && std::string_view(gsl::at(args, 1)) == "--row-actions-test") {
+        TestDeleteRecordsResults();
+        TestRowSelectionAndActions();
+        TestInlineEditing();
+        std::cout << "[PASS] QiQi dictionary row action tests\n";
+        return 0;
+    }
     TestVersionResource();
     TestSmartSearch();
     TestDictionarySourceSelection();
     TestModelAndCrossProcessSync();
+    TestDeleteRecordsResults();
     TestBackupRestoreResults();
     TestEditorState();
     const auto original_dpi_context = ::GetThreadDpiAwarenessContext();
     TestGuiWindow();
     QIQI_TEST_CHECK(::AreDpiAwarenessContextsEqual(::GetThreadDpiAwarenessContext(), original_dpi_context));
     TestInlineEditing();
+    TestRowSelectionAndActions();
     std::cout << "[PASS] QiQiDictManagerTest\n";
     return 0;
 } catch (const std::exception& error) {

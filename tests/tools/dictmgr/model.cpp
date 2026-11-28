@@ -9,6 +9,85 @@
 
 namespace qiqi::dict_manager::tests {
 
+void TestDeleteRecordsResults() {
+    ConfigRegistryFixture registry;
+    QIQI_TEST_CHECK(SaveFixtureConfig(QiQiConfig{}, registry.Subkey()));
+    const auto directory = std::filesystem::temp_directory_path() /
+        (L"qiqi_dict_delete_results_" + std::to_wstring(::GetCurrentProcessId()));
+    QIQI_TEST_CHECK(std::filesystem::create_directories(directory));
+    const auto cleanup = gsl::finally([&]() noexcept {
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto user = directory / L"user_dict.txt";
+    const auto frequency = directory / L"phrase_freq.qfreq";
+    DictManagerModel model;
+    model.InitializePaths(GetModuleFilePath(nullptr).parent_path(), user, frequency);
+    QIQI_TEST_CHECK(model.AddOrUpdateUserEntry(L"qwer", L"失败保留"));
+    QIQI_TEST_CHECK(model.AddOrUpdateUserEntry(L"qwet", L"普通保留"));
+    QIQI_TEST_CHECK(model.PromotePhraseFrequency(L"qwer", L"失败保留"));
+    const auto find = [&](DictEntrySource source, std::wstring_view code = L"qwer") {
+        const auto record = std::ranges::find_if(model.Records(), [source, code](const DictRecord& item) {
+            return item.source == source && item.code == code;
+        });
+        QIQI_TEST_CHECK(record != model.Records().end());
+        return *record;
+    };
+    {
+        QIQI_TEST_CHECK(::SetFileAttributesW(frequency.c_str(), FILE_ATTRIBUTE_READONLY));
+        const auto restore = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(frequency.c_str(), FILE_ATTRIBUTE_NORMAL));
+        });
+        const std::array selected{find(DictEntrySource::PhraseFreq)};
+        size_t processed = 99;
+        QIQI_TEST_CHECK(model.DeleteRecordsResult(selected, processed) == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        QIQI_TEST_CHECK(processed == 0 && model.PhraseFreqCount() == 1);
+    }
+    {
+        QIQI_TEST_CHECK(::SetFileAttributesW(user.c_str(), FILE_ATTRIBUTE_READONLY));
+        const auto restore = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(user.c_str(), FILE_ATTRIBUTE_NORMAL));
+        });
+        const std::array selected{find(DictEntrySource::UserDict), find(DictEntrySource::PhraseFreq)};
+        size_t processed = 0;
+        QIQI_TEST_CHECK(model.DeleteRecordsResult(selected, processed) == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        QIQI_TEST_CHECK(processed == 1 && model.UserEntryCount() == 2 && model.PhraseFreqCount() == 0);
+        QIQI_TEST_CHECK(model.ReloadAllResult() == S_OK &&
+            model.UserEntryCount() == 2 && model.PhraseFreqCount() == 0);
+    }
+    const std::array selected{find(DictEntrySource::UserDict)};
+    size_t processed = 0;
+    QIQI_TEST_CHECK(model.DeleteRecordsResult(selected, processed) == S_OK &&
+        processed == 1 && model.UserEntryCount() == 1);
+    QIQI_TEST_CHECK(model.PinUserEntry(L"qwet", L"普通保留"));
+    const std::array pinned{find(DictEntrySource::Pinned, L"qwet")};
+    QIQI_TEST_CHECK(model.DeleteRecordsResult(pinned, processed) == S_OK &&
+        processed == 1 && model.PinnedEntryCount() == 0 && model.UserEntryCount() == 1);
+    QIQI_TEST_CHECK(model.PinUserEntry(L"qwet", L"普通保留"));
+    const std::array user_entry{find(DictEntrySource::UserDict, L"qwet")};
+    QIQI_TEST_CHECK(model.DeleteRecordsResult(user_entry, processed) == S_OK && processed == 1);
+    QIQI_TEST_CHECK(model.ReloadAllResult() == S_OK &&
+        model.UserEntryCount() == 0 && model.PinnedEntryCount() == 0);
+    QIQI_TEST_CHECK(model.BlockSystemEntry(L"aaaa", L"工"));
+    const std::array blocked{find(DictEntrySource::Blocked, L"aaaa")};
+    QIQI_TEST_CHECK(model.DeleteRecordsResult(blocked, processed) == S_OK && processed == 1);
+    QIQI_TEST_CHECK(model.ReloadAllResult() == S_OK && model.BlockedEntryCount() == 0);
+    const auto legacy_frequency = directory / L"legacy_phrase_freq.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        legacy_frequency, codec::AsByteSpan("qwer 旧排序甲 旧排序乙\n")));
+    DictManagerModel legacy;
+    legacy.InitializePaths(GetModuleFilePath(nullptr).parent_path(), user, legacy_frequency);
+    QIQI_TEST_CHECK(legacy.PhraseFreqCount() == 2);
+    const auto legacy_record = std::ranges::find_if(legacy.Records(), [](const DictRecord& item) {
+        return item.source == DictEntrySource::PhraseFreq && item.word == L"旧排序甲";
+    });
+    QIQI_TEST_CHECK(legacy_record != legacy.Records().end());
+    const std::array legacy_selected{*legacy_record};
+    QIQI_TEST_CHECK(legacy.DeleteRecordsResult(legacy_selected, processed) == S_OK && processed == 1);
+    QIQI_TEST_CHECK(legacy.ReloadAllResult() == S_OK && legacy.PhraseFreqCount() == 1);
+}
+
 void TestDictionarySourceSelection() {
     const auto directory = std::filesystem::temp_directory_path() /
         (L"qiqi_dict_plan_" + std::to_wstring(::GetCurrentProcessId()));
@@ -93,6 +172,18 @@ void TestDictionarySourceSelection() {
     QIQI_TEST_CHECK(std::ranges::any_of(custom_model.Records(), [](const DictRecord& record) {
         return record.source == DictEntrySource::PrimaryDict && record.word == L"自定义词管主词";
     }));
+
+    const auto primary_record = std::ranges::find_if(custom_model.Records(), [](const DictRecord& record) {
+        return record.source == DictEntrySource::PrimaryDict;
+    });
+    QIQI_TEST_CHECK(primary_record != custom_model.Records().end());
+    const std::array primary_selected{*primary_record};
+    size_t processed = 0;
+    QIQI_TEST_CHECK(custom_model.DeleteRecordsResult(primary_selected, processed) == S_OK && processed == 1);
+    QIQI_TEST_CHECK(custom_model.BlockedEntryCount() == 1 && custom_model.SystemEntryCount() == 1);
+    std::string primary_text;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(custom_valid, primary_text) && primary_text == "gggg 自定义词管主词\n");
+    QIQI_TEST_CHECK(custom_model.UnblockSystemEntry(L"gggg", L"自定义词管主词"));
 
     const auto custom_partial = directory / L"custom_partial.txt";
     write(custom_partial, "hhhh 部分有效词\n12345 67890\n");

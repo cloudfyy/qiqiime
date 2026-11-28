@@ -139,42 +139,55 @@ bool WubiEngine::RemovePhraseFrequency(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& file_path) {
+    return SUCCEEDED(RemovePhraseFrequencyResult(code, word, file_path));
+}
+
+HRESULT WubiEngine::RemovePhraseFrequencyResult(
+    std::wstring_view code, std::wstring_view word, const std::filesystem::path& file_path) {
     const uint32_t packed = PackWubiCode(code);
     if (packed == 0 || word.empty()) {
-        return false;
+        std::ignore = log::CheckHResult(E_INVALIDARG, "RemovePhraseFrequency");
+        return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
     if (target_path.empty()) {
-        return EraseWordFromCodeMap(promoted_phrases_, packed, word);
+        return EraseWordFromCodeMap(promoted_phrases_, packed, word)
+            ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     }
     if (IsProcessAppContainer()) {
-        return false;
+        std::ignore = log::CheckHResult(E_ACCESSDENIED, "RemovePhraseFrequency");
+        return E_ACCESSDENIED;
     }
     SetPhraseFreqPath(target_path);
 
     const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(target_path);
     const sync::Source source{sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency};
-    if (FAILED(sync::Channel::Create(channel_dir, source))) {
-        return false;
-    }
+    const HRESULT created = sync::Channel::Create(channel_dir, source);
+    if (FAILED(created)) return created;
     const sync::Channel channel(channel_dir, source);
     const std::vector<uint8_t> payload = EncodeDictEntryDelta(packed, word);
     for (int attempt = 0; attempt < kMaxSyncPublishAttempts; ++attempt) {
-        std::ignore = SynchronizePhraseFrequencies(sync::InputBoundary::NewInput);
-        if (!EraseWordFromCodeMap(promoted_phrases_, packed, word)) {
-            return false;
-        }
         sync::Batch current_batch;
-        if (FAILED(channel.Read(phrase_freq_sync_version_, current_batch))) {
-            break;
-        }
+        const HRESULT read = channel.Read(phrase_freq_sync_version_, current_batch);
+        if (FAILED(read)) return read;
+        std::map<uint32_t, std::vector<std::wstring>> staged;
         sync::Version committed{};
         const HRESULT hr = channel.Publish(
             current_batch.version,
             sync::Operation::Remove,
             payload,
             [&]() -> HRESULT {
-                const std::vector<uint8_t> snapshot_bytes = EncodePhraseFreqSnapshot(promoted_phrases_);
+                std::string raw;
+                const HRESULT source_hr = ReadFileToUtf8StringResult(target_path, raw);
+                if (FAILED(source_hr)) return source_hr;
+                if (!DecodePhraseFreqSnapshot(codec::AsByteSpan(raw), staged)) {
+                    if (raw.starts_with("QPF1")) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+                    WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw)), staged);
+                    FilterMultiCharacterPhrasesOnly(staged);
+                    if (!raw.empty() && staged.empty()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+                }
+                if (!EraseWordFromCodeMap(staged, packed, word)) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+                const std::vector<uint8_t> snapshot_bytes = EncodePhraseFreqSnapshot(staged);
                 const HRESULT file_hr = WriteFileAtomicallyResult(target_path, snapshot_bytes);
                 if (FAILED(file_hr)) {
                     return file_hr;
@@ -183,16 +196,17 @@ bool WubiEngine::RemovePhraseFrequency(
             },
             committed);
         if (hr == S_OK) {
+            promoted_phrases_.swap(staged);
             phrase_freq_sync_version_ = committed;
-            return true;
+            return S_OK;
         }
         if (hr != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
             hr != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) {
-            break;
+            return FAILED(hr) ? hr : E_UNEXPECTED;
         }
         ::SwitchToThread();
     }
-    return false;
+    return HRESULT_FROM_WIN32(ERROR_RETRY);
 }
 
 HRESULT WubiEngine::ClearPhraseFrequenciesResult(const std::filesystem::path& file_path) {

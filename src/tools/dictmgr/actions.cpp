@@ -93,37 +93,34 @@ void DictManagerWindow::Impl::ExecutePinSelected() {
 
 void DictManagerWindow::Impl::ExecuteDeleteSelected() {
     const auto selected = CollectSelectedRecords();
-    if (selected.empty()) return;
-    size_t changed_count = 0;
-    for (const auto& rec : selected) {
-        switch (rec.source) {
-        case DictEntrySource::UserDict:
-            if (model.RemoveUserEntry(rec.code, rec.word)) ++changed_count;
-            break;
-        case DictEntrySource::Pinned:
-            if (model.UnpinUserEntry(rec.code, rec.word)) ++changed_count;
-            break;
-        case DictEntrySource::Blocked:
-            if (model.UnblockSystemEntry(rec.code, rec.word)) ++changed_count;
-            break;
-        case DictEntrySource::PhraseFreq:
-            if (model.RemovePhraseFrequency(rec.code, rec.word)) ++changed_count;
-            break;
-        case DictEntrySource::PrimaryDict:
-        case DictEntrySource::ExtraDict:
-            if (model.BlockSystemEntry(rec.code, rec.word)) ++changed_count;
-            break;
-        default:
-            break;
-        }
+    ExecuteDeleteRecords(selected);
+}
+
+void DictManagerWindow::Impl::ExecuteDeleteRecords(std::span<const DictRecord> records) {
+    if (records.empty()) {
+        last_message = Text(L"请先勾选或选择词条。", L"Check or select an entry first.");
+        UpdateStatus();
+        return;
     }
-    if (changed_count > 0) {
+    size_t changed_count = 0;
+    const HRESULT result = model.DeleteRecordsResult(records, changed_count);
+    if (SUCCEEDED(result)) {
         last_message = std::format(
             L"{}: {}",
             Text(L"已处理（删除/屏蔽/恢复）记录数", L"Processed (deleted/blocked/restored) records"),
             changed_count);
-        RebuildRows();
+    } else {
+        last_message = std::format(L"{}: {}; {}: {} (HRESULT=0x{:08X})",
+            Text(L"已处理", L"Processed"), changed_count,
+            Text(L"失败", L"Failed"), records.size() - changed_count, gsl::narrow_cast<unsigned int>(result));
+        const HRESULT refreshed = model.ReloadAllResult();
+        if (FAILED(refreshed)) {
+            std::ignore = log::CheckHResult(refreshed, "DictManager::Delete refresh");
+            last_message += std::format(L" | {} (HRESULT=0x{:08X})",
+                Text(L"词库刷新失败", L"Dictionary refresh failed"), gsl::narrow_cast<unsigned int>(refreshed));
+        }
     }
+    RebuildRows();
     UpdateStatus();
 }
 

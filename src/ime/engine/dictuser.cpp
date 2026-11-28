@@ -129,7 +129,12 @@ bool WubiEngine::RemoveUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
-    return SUCCEEDED(MutateUserDictionaryEntry(
+    return SUCCEEDED(RemoveUserEntryResult(code, word, user_dict_path));
+}
+
+HRESULT WubiEngine::RemoveUserEntryResult(
+    std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
+    return MutateUserDictionaryEntry(
         code,
         word,
         {},
@@ -137,8 +142,9 @@ bool WubiEngine::RemoveUserEntry(
         user_dict_path,
         [word](std::map<uint32_t, std::vector<std::wstring>>& file_entries, uint32_t packed) {
             EraseWordFromCodeMap(file_entries, packed, word);
+            EraseWordFromCodeMap(file_entries, packed, L"^" + std::wstring(word));
         },
-        [this, code, word]() { std::ignore = RemoveEntry(code, word); }));
+        [this, code, word]() { std::ignore = RemoveEntry(code, word); });
 }
 
 bool WubiEngine::ModifyUserEntry(
@@ -232,11 +238,17 @@ bool WubiEngine::UnpinUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
+    return SUCCEEDED(UnpinUserEntryResult(code, word, user_dict_path));
+}
+
+HRESULT WubiEngine::UnpinUserEntryResult(
+    std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
-        return false;
+        std::ignore = log::CheckHResult(E_INVALIDARG, "UnpinUserEntry word");
+        return E_INVALIDARG;
     }
     const std::wstring pinned_token = L"^" + std::wstring(word);
-    return SUCCEEDED(MutateUserDictionaryEntry(
+    return MutateUserDictionaryEntry(
         code,
         pinned_token,
         {},
@@ -248,7 +260,7 @@ bool WubiEngine::UnpinUserEntry(
                 file_entries[packed].push_back(std::wstring(word));
             }
         },
-        [this, code, word]() { std::ignore = UnpinEntry(code, word); }));
+        [this, code, word]() { std::ignore = UnpinEntry(code, word); });
 }
 
 bool WubiEngine::BlockSystemEntry(
@@ -283,11 +295,17 @@ bool WubiEngine::UnblockSystemEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
+    return SUCCEEDED(UnblockSystemEntryResult(code, word, user_dict_path));
+}
+
+HRESULT WubiEngine::UnblockSystemEntryResult(
+    std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
-        return false;
+        std::ignore = log::CheckHResult(E_INVALIDARG, "UnblockSystemEntry word");
+        return E_INVALIDARG;
     }
     const std::wstring block_token = L"!" + std::wstring(word);
-    return SUCCEEDED(MutateUserDictionaryEntry(
+    return MutateUserDictionaryEntry(
         code,
         block_token,
         {},
@@ -296,7 +314,7 @@ bool WubiEngine::UnblockSystemEntry(
         [block_token](std::map<uint32_t, std::vector<std::wstring>>& file_entries, uint32_t packed) {
             EraseWordFromCodeMap(file_entries, packed, block_token);
         },
-        [this, code, word]() { std::ignore = UnblockEntry(code, word); }));
+        [this, code, word]() { std::ignore = UnblockEntry(code, word); });
 }
 
 bool WubiEngine::DeleteOrBlockUserOrSystemEntry(

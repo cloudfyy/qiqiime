@@ -123,6 +123,9 @@ public:
         std::wstring_view code,
         std::wstring_view word,
         const std::filesystem::path& user_dict_path = {});
+    HRESULT RemoveUserEntryResult(
+        std::wstring_view code, std::wstring_view word,
+        const std::filesystem::path& user_dict_path = {});
     bool ModifyUserEntry(
         std::wstring_view code,
         std::wstring_view old_word,
@@ -149,6 +152,9 @@ public:
         std::wstring_view code,
         std::wstring_view word,
         const std::filesystem::path& user_dict_path = {});
+    HRESULT UnpinUserEntryResult(
+        std::wstring_view code, std::wstring_view word,
+        const std::filesystem::path& user_dict_path = {});
     bool BlockSystemEntry(
         std::wstring_view code,
         std::wstring_view word,
@@ -159,6 +165,9 @@ public:
     bool UnblockSystemEntry(
         std::wstring_view code,
         std::wstring_view word,
+        const std::filesystem::path& user_dict_path = {});
+    HRESULT UnblockSystemEntryResult(
+        std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& user_dict_path = {});
     bool DeleteOrBlockUserOrSystemEntry(
         std::wstring_view code,
@@ -186,6 +195,9 @@ public:
     bool RemovePhraseFrequency(
         std::wstring_view code,
         std::wstring_view word,
+        const std::filesystem::path& file_path = {});
+    HRESULT RemovePhraseFrequencyResult(
+        std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& file_path = {});
     HRESULT ClearPhraseFrequenciesResult(const std::filesystem::path& file_path = {});
     const std::map<uint32_t, std::vector<std::wstring>>& UserDictionaryEntries() const noexcept { return dict_; }

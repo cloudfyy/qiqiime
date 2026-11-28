@@ -58,19 +58,24 @@ bool DictManagerWindow::Impl::CreateControls(DisplayPreferences preferences) {
         }
     }
 
-    ListView_SetExtendedListViewStyle(Child(List), LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
+    ListView_SetExtendedListViewStyle(
+        Child(List), LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP | LVS_EX_CHECKBOXES);
+    if (!ListView_SetCallbackMask(Child(List), LVIS_STATEIMAGEMASK)) {
+        Failure(L"ListView_SetCallbackMask", ERROR_FUNCTION_FAILED);
+        return false;
+    }
     if (!::SetWindowSubclass(Child(List), ListProcedure, 1, reinterpret_cast<DWORD_PTR>(this))) {
         Failure(L"SetWindowSubclass(list)", ERROR_NOT_ENOUGH_MEMORY);
         return false;
     }
 
     const std::array columns{
-        Text(L"编辑", L"Edit"),
+        Text(L"选择", L"Select"),
         Text(L"五笔编码", L"Wubi Code"),
         Text(L"词条内容", L"Word / Phrase"),
         Text(L"数据来源", L"Source"),
         Text(L"同码顺位", L"Rank"), Text(L"操作", L"Action")};
-    constexpr std::array widths{40, 120, 320, 180, 76, 52};
+    constexpr std::array widths{40, 120, 320, 180, 76, 80};
     const HRESULT columns_hr = InsertListViewColumns(Child(List), columns, widths, theme);
     if (FAILED(columns_hr)) {
         Failure(L"ListView_InsertColumn", gsl::narrow_cast<ULONG>(columns_hr));
@@ -198,9 +203,14 @@ void DictManagerWindow::Impl::RefreshDisplay(const QiQiConfig& config, bool upda
 void DictManagerWindow::Impl::UpdateDisplayTargets() noexcept {
     std::ignore = SetFluentListRowHeight(Child(List), theme, row_images);
     SetFluentComboHeights(Child(SourceCombo), theme);
+    const int action_width =
+        2 * FluentControlHeight(theme, layout::kInlineSaveButtonSize) + 3 * theme.ScalePx(layout::kEditIconPadding);
+    if (ListView_GetColumnWidth(Child(List), std::to_underlying(ColumnId::Action)) < action_width) {
+        ListView_SetColumnWidth(Child(List), std::to_underlying(ColumnId::Action), action_width);
+    }
     if (theme.display_preferences.easy_reading) {
         const int target = theme.ScaleDipPx(kComfortMinimumTargetDip);
-        for (const auto column : {ColumnId::Edit, ColumnId::Code, ColumnId::Word, ColumnId::Action}) {
+        for (const auto column : {ColumnId::Select, ColumnId::Code, ColumnId::Word}) {
             const int index = std::to_underlying(column);
             if (ListView_GetColumnWidth(Child(List), index) < target) {
                 ListView_SetColumnWidth(Child(List), index, target);
@@ -245,7 +255,7 @@ void DictManagerWindow::Impl::ApplyLanguage() {
     }
 
     const std::array columns{
-        Text(L"编辑", L"Edit"),
+        Text(L"选择", L"Select"),
         Text(L"五笔编码", L"Wubi Code"),
         Text(L"词条内容", L"Word / Phrase"),
         Text(L"数据来源", L"Source"),
@@ -330,12 +340,11 @@ void DictManagerWindow::Impl::PositionEditor() noexcept {
             std::max(1L, cell.bottom - cell.top - 2 * inset), SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     const auto& action = cells.back();
-    const int size = std::max(1, std::min({FluentControlHeight(theme, layout::kInlineSaveButtonSize),
-        gsl::narrow_cast<int>(action.right - action.left - 2 * inset),
-        gsl::narrow_cast<int>(action.bottom - action.top - 2 * inset)}));
+    const RECT save = RowActionRects(action).front();
+    const int size = gsl::narrow_cast<int>(save.right - save.left);
     ::SendMessageW(Child(InlineSave), TB_SETBUTTONSIZE, 0, MAKELPARAM(size, size));
     ::SendMessageW(Child(InlineSave), TB_SETBUTTONWIDTH, 0, MAKELPARAM(size, size));
-    ::SetWindowPos(Child(InlineSave), nullptr, action.left + (action.right - action.left - size) / 2,
+    ::SetWindowPos(Child(InlineSave), nullptr, save.left,
         action.top, size, action.bottom - action.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 

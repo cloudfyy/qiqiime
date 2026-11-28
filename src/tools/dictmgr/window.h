@@ -14,7 +14,7 @@ namespace qiqi::dict_manager {
 inline constexpr std::wstring_view kWindowClass = L"QiQiIMEDictManagerWindow";
 
 enum class ColumnId {
-    Edit,
+    Select,
     Code,
     Word,
     Source,

@@ -21,6 +21,7 @@ void DictManagerWindow::Impl::Refilter() {
 }
 
 void DictManagerWindow::Impl::RebuildRows() {
+    CancelRowPress();
     updating_rows = true;
     const auto restore = gsl::finally([this]() noexcept { updating_rows = false; });
     std::vector<uint64_t> next;
@@ -58,6 +59,76 @@ void DictManagerWindow::Impl::SyncSelectionFromList() {
     auto selection = ReadOwnerDataListSelection(list, rows);
     selected_ids = std::move(selection.selected_ids);
     selected_id = selection.active_id;
+    UpdateStatus();
+}
+
+void DictManagerWindow::Impl::ToggleRowSelection(int row) {
+    if (row < 0 || gsl::narrow_cast<size_t>(row) >= rows.size() || gsl::at(rows, row) == 0) return;
+    const HWND list = Child(List);
+    const bool selected = (ListView_GetItemState(list, row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+    ListView_SetItemState(list, -1, 0, LVIS_FOCUSED);
+    ListView_SetItemState(
+        list, row, LVIS_FOCUSED | (selected ? 0 : LVIS_SELECTED), LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_RedrawItems(list, row, row);
+}
+
+std::array<RECT, 2> DictManagerWindow::Impl::RowActionRects(const RECT& cell) const noexcept {
+    const int width = gsl::narrow_cast<int>(std::max(2L, cell.right - cell.left));
+    const int gap = std::min(theme.ScalePx(layout::kEditIconPadding), std::max(0, width - 2));
+    const int size = std::max(1, std::min({FluentControlHeight(theme, layout::kInlineSaveButtonSize),
+        (width - gap) / 2, gsl::narrow_cast<int>(cell.bottom - cell.top)}));
+    const LONG left = cell.left + (width - 2 * size - gap) / 2;
+    const LONG top = cell.top + (cell.bottom - cell.top - size) / 2;
+    return {RECT{left, top, left + size, top + size},
+        RECT{left + size + gap, top, left + 2 * size + gap, top + size}};
+}
+
+RowHit DictManagerWindow::Impl::HitRowButton(POINT point) const noexcept {
+    LVHITTESTINFO hit{};
+    hit.pt = point;
+    const HWND list = Child(List);
+    const int row = ListView_SubItemHitTest(list, &hit);
+    if (row < 0 || gsl::narrow_cast<size_t>(row) >= rows.size()) return {};
+    if (hit.iSubItem == std::to_underlying(ColumnId::Select)) {
+        return gsl::at(rows, row) == 0 ? RowHit{} : RowHit{row, RowAction::Select};
+    }
+    if (hit.iSubItem != std::to_underlying(ColumnId::Action)) return {};
+    RECT cell{};
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    if (!ListView_GetSubItemRect(list, row, hit.iSubItem, LVIR_BOUNDS, &cell)) return {};
+    const auto buttons = RowActionRects(cell);
+    if (::PtInRect(&buttons.front(), point) && !(editor.Active() && row == editing_row)) {
+        return {row, RowAction::Edit};
+    }
+    if (::PtInRect(&buttons.back(), point) && gsl::at(rows, row) != 0) return {row, RowAction::Delete};
+    return {};
+}
+
+void DictManagerWindow::Impl::CancelRowPress() noexcept {
+    pressed_button = {};
+    if (::GetCapture() == Child(List) && !::ReleaseCapture()) {
+        ReportCommandError(this, "ReleaseCapture(row button)", ::GetLastError());
+    }
+}
+
+void DictManagerWindow::Impl::ExecuteRowAction(RowHit hit) {
+    if (hit.action == RowAction::Select) {
+        ToggleRowSelection(hit.row);
+    } else if (hit.action == RowAction::Edit) {
+        BeginEdit(hit.row, std::to_underlying(ColumnId::Code));
+    } else if (hit.action == RowAction::Delete) {
+        if (!editor.CanExecute(EditorCommand::ChangeRecords)) {
+            last_message = Text(L"请先保存当前编辑，或按 Esc 取消。",
+                L"Save the current edit or press Esc to cancel first.");
+            UpdateStatus();
+            return;
+        }
+        const auto* record = model.FindById(gsl::at(rows, hit.row));
+        if (record) {
+            const std::array selected{*record};
+            ExecuteDeleteRecords(selected);
+        }
+    }
 }
 
 void DictManagerWindow::Impl::SelectAllRows() {
@@ -85,6 +156,8 @@ void DictManagerWindow::Impl::BeginEdit(int row, int column) {
     if (row < 0 || gsl::narrow_cast<size_t>(row) >= rows.size()) return;
     const auto* record = model.FindById(gsl::at(rows, gsl::narrow_cast<size_t>(row)));
     if (!record) return;
+    ListView_SetItemState(Child(List), -1, 0, LVIS_FOCUSED);
+    ListView_SetItemState(Child(List), row, LVIS_FOCUSED, LVIS_FOCUSED);
     const bool discard_new = editor.Mode() == EditorMode::NewDraft;
     const int previous_row = editing_row;
     editor.BeginExisting(*record);
@@ -184,6 +257,7 @@ void DictManagerWindow::Impl::UpdateStatus() {
     if (editor.Dirty()) {
         status = std::wstring(Text(L"* 未保存的更改", L"* Unsaved changes")) + L" | " + status;
     }
+    status += std::format(L" | {}: {}", Text(L"已选择", L"Selected"), selected_ids.size());
     ::SetWindowTextW(Child(Status), status.c_str());
 }
 
@@ -203,17 +277,17 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
         const auto& draw = *reinterpret_cast<const NMLVCUSTOMDRAW*>(&header);
         if (draw.nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT) return CDRF_NOTIFYSUBITEMDRAW;
-        if (draw.iSubItem == std::to_underlying(ColumnId::Edit)) {
+        if (draw.iSubItem == std::to_underlying(ColumnId::Action)) {
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) return CDRF_NOTIFYPOSTPAINT;
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
                 RECT cell{};
                 const HWND list = Child(List);
-#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
-                if (!ListView_GetItemRect(list, gsl::narrow_cast<int>(draw.nmcd.dwItemSpec), &cell, LVIR_BOUNDS)) {
-                    ReportCommandError(this, "ListView_GetItemRect(edit icon)", ERROR_NOT_FOUND);
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+                const int row = gsl::narrow_cast<int>(draw.nmcd.dwItemSpec);
+                if (!ListView_GetSubItemRect(list, row, draw.iSubItem, LVIR_BOUNDS, &cell)) {
+                    ReportCommandError(this, "ListView_GetSubItemRect(row buttons)", ERROR_NOT_FOUND);
                     return CDRF_DODEFAULT;
                 }
-                cell.right = cell.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Edit));
                 const ScopedSaveDC saved(draw.nmcd.hdc);
                 if (!saved) {
                     ReportCommandError(this, "SaveDC(edit icon)", ::GetLastError());
@@ -225,22 +299,40 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
                     return CDRF_DODEFAULT;
                 }
                 if (clipped == NULLREGION) return CDRF_DODEFAULT;
+                const auto buttons = RowActionRects(cell);
                 const int size = std::max(1, std::min({theme.ScalePx(layout::kEditIconSize),
-                    gsl::narrow_cast<int>(cell.right - cell.left) - theme.ScalePx(layout::kEditIconPadding),
-                    gsl::narrow_cast<int>(cell.bottom - cell.top) - theme.ScalePx(layout::kEditIconPadding)}));
-                command_ui.DrawIcon(draw.nmcd.hdc, cell, ToolIcon::Edit, size,
-                    std::max(1, theme.ScalePx(layout::kEditIconStrokeWidth)), ::GetTextColor(draw.nmcd.hdc));
+                    gsl::narrow_cast<int>(buttons.front().right - buttons.front().left),
+                    gsl::narrow_cast<int>(buttons.front().bottom - buttons.front().top)}));
+                const int stroke = std::max(1, theme.ScalePx(layout::kEditIconStrokeWidth));
+                if (!(editor.Active() && row == editing_row)) {
+                    command_ui.DrawIcon(
+                        draw.nmcd.hdc, buttons.front(), ToolIcon::Edit, size, stroke, ::GetTextColor(draw.nmcd.hdc));
+                }
+                if (row >= 0 && gsl::narrow_cast<size_t>(row) < rows.size() && gsl::at(rows, row) != 0) {
+                    command_ui.DrawIcon(draw.nmcd.hdc, buttons.back(), ToolIcon::Delete, size, stroke,
+                        editor.Active() ? DisabledControlText(theme) : ::GetTextColor(draw.nmcd.hdc));
+                }
             }
         }
         return CDRF_DODEFAULT;
     } else if (header.code == LVN_GETINFOTIPW) {
         auto& info = *reinterpret_cast<NMLVGETINFOTIPW*>(&header);
-        if (info.iSubItem == std::to_underlying(ColumnId::Edit) && info.pszText && info.cchTextMax > 0) {
+        if (info.iSubItem == std::to_underlying(ColumnId::Action) && info.pszText && info.cchTextMax > 0) {
             wcsncpy_s(info.pszText, gsl::narrow_cast<size_t>(info.cchTextMax),
-                Text(L"编辑词条（编码）", L"Edit entry (code)"), _TRUNCATE);
+                Text(L"编辑 / 保存；删除 / 屏蔽 / 恢复",
+                    L"Edit / Save; Delete / Block / Restore"), _TRUNCATE);
         }
     } else if (header.code == LVN_GETDISPINFOW) {
         auto& info = *reinterpret_cast<NMLVDISPINFOW*>(&header);
+        if ((info.item.mask & LVIF_STATE) && info.item.iItem >= 0 &&
+            gsl::narrow_cast<size_t>(info.item.iItem) < rows.size()) {
+            // Virtual lists do not store checkbox state; selection is the single source of truth.
+            const bool selected =
+                (ListView_GetItemState(Child(List), info.item.iItem, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+            info.item.stateMask |= LVIS_STATEIMAGEMASK;
+            info.item.state = (info.item.state & ~LVIS_STATEIMAGEMASK) |
+                (gsl::at(rows, info.item.iItem) == 0 ? 0 : INDEXTOSTATEIMAGEMASK(selected ? 2 : 1));
+        }
         if ((info.item.mask & LVIF_TEXT) && info.item.iItem >= 0 &&
             gsl::narrow_cast<size_t>(info.item.iItem) < rows.size()) {
             const auto id = gsl::at(rows, gsl::narrow_cast<size_t>(info.item.iItem));
@@ -264,7 +356,8 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
         }
     } else if (header.code == LVN_ITEMCHANGED && !updating_rows) {
         const auto& change = *reinterpret_cast<const NMLISTVIEW*>(&header);
-        if ((change.uChanged & LVIF_STATE) && ((change.uOldState ^ change.uNewState) & LVIS_SELECTED)) {
+        if ((change.uChanged & LVIF_STATE) &&
+            ((change.uOldState ^ change.uNewState) & (LVIS_SELECTED | LVIS_FOCUSED))) {
             SyncSelectionFromList();
         }
     } else if (header.code == LVN_ODSTATECHANGED && !updating_rows) {

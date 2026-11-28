@@ -63,16 +63,20 @@ std::wstring MenuText(HMENU menu, ControlId id);
 using qiqi::test::ControlText;
 void DrainQuitMessages() noexcept;
 void ClickRowEdit(const DictManagerWindow& window, int row);
+void ClickRowDelete(const DictManagerWindow& window, int row);
+void ClickRowCheck(const DictManagerWindow& window, int row);
 void CheckLayout(const DictManagerWindow& window, UINT dpi);
 void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark, bool contrast);
 void TestVersionResource();
 void TestDictionarySourceSelection();
 void TestModelAndCrossProcessSync();
+void TestDeleteRecordsResults();
 void TestBackupRestoreResults();
 void TestSmartSearch();
 void TestGuiWindow();
 void TestEditorState();
 void TestInlineEditing();
+void TestRowSelectionAndActions();
 void ExerciseGuiCommands(const DictManagerWindow& window);
 
 } // namespace qiqi::dict_manager::tests

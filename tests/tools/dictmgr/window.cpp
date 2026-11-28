@@ -274,12 +274,12 @@ void TestGuiWindow() {
                 NMLVGETINFOTIPW tip{};
                 tip.hdr = {Child(window, List), std::to_underlying(List), LVN_GETINFOTIPW};
                 tip.iItem = 0;
-                tip.iSubItem = std::to_underlying(ColumnId::Edit);
+                tip.iSubItem = std::to_underlying(ColumnId::Action);
                 tip.pszText = edit_tip.data();
                 tip.cchTextMax = gsl::narrow_cast<int>(edit_tip.size());
                 ::SendMessageW(window.Handle(), WM_NOTIFY, std::to_underlying(List), reinterpret_cast<LPARAM>(&tip));
                 QIQI_TEST_CHECK(std::wstring_view(edit_tip.data()) ==
-                    (english ? L"Edit entry (code)" : L"编辑词条（编码）"));
+                    (english ? L"Edit / Save; Delete / Block / Restore" : L"编辑 / 保存；删除 / 屏蔽 / 恢复"));
                 for (const auto id : {LanguageAuto, LanguageZh, LanguageEn}) {
                     QIQI_TEST_CHECK((::GetMenuState(menu, std::to_underlying(id), MF_BYCOMMAND) & MF_CHECKED) ==
                         (id == language ? UINT{MF_CHECKED} : 0u));

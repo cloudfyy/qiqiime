@@ -14,6 +14,7 @@
 #include "common/window.h"
 
 #include <commctrl.h>
+#include <array>
 
 namespace qiqi::dict_manager {
 
@@ -58,6 +59,14 @@ inline constexpr int kEditIconPadding = 4;
 inline constexpr int kEditIconStrokeWidth = 1;
 } // namespace dict_manager_layout
 
+enum class RowAction { None, Select, Edit, Delete };
+
+struct RowHit {
+    int row = -1;
+    RowAction action = RowAction::None;
+    bool operator==(const RowHit&) const noexcept = default;
+};
+
 struct DictManagerWindow::Impl {
     DictManagerModel model;
     DictEditor editor;
@@ -86,7 +95,7 @@ struct DictManagerWindow::Impl {
     bool ime_composing = false;
     ToolConfigSubscription config_subscription;
     int editing_row = -1;
-    int pressed_edit_row = -1;
+    RowHit pressed_button;
 
     HWND Child(ControlId id) const noexcept { return GetChildControl(hwnd, id); }
     const wchar_t* Text(const wchar_t* zh, const wchar_t* en) const noexcept {
@@ -142,7 +151,12 @@ struct DictManagerWindow::Impl {
     void RecoverDisplay() noexcept;
     void Refilter();
     void SyncSelectionFromList();
+    void ToggleRowSelection(int row);
     void SelectAllRows();
+    std::array<RECT, 2> RowActionRects(const RECT& cell) const noexcept;
+    RowHit HitRowButton(POINT point) const noexcept;
+    void CancelRowPress() noexcept;
+    void ExecuteRowAction(RowHit hit);
     void RebuildRows();
     void Tick();
     void UpdateStatus();
@@ -161,6 +175,7 @@ struct DictManagerWindow::Impl {
     void ExecuteAddOrUpdate();
     void ExecutePinSelected();
     void ExecuteDeleteSelected();
+    void ExecuteDeleteRecords(std::span<const DictRecord> records);
     void ExecutePromoteSelected();
     void ExecuteClearFrequencies();
     void CopySelection();

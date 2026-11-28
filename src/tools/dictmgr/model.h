@@ -100,6 +100,7 @@ public:
     bool BlockSystemEntry(std::wstring_view code, std::wstring_view word);
     bool UnblockSystemEntry(std::wstring_view code, std::wstring_view word);
     bool DeleteOrBlockEntry(std::wstring_view code, std::wstring_view word);
+    HRESULT DeleteRecordsResult(std::span<const DictRecord> records, size_t& out_processed_count);
 
     // Dynamic phrase frequency operations (coordinated via change_sync)
     bool PromotePhraseFrequency(std::wstring_view code, std::wstring_view word);

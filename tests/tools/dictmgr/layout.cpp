@@ -23,8 +23,8 @@ static_assert(layout::kEditIconPadding == 4 && layout::kEditIconStrokeWidth == 1
 void CheckLayout(const DictManagerWindow& window, UINT dpi) {
     QIQI_TEST_CHECK(Header_GetItemCount(ListView_GetHeader(Child(window, List))) ==
         std::to_underlying(ColumnId::Count));
-    const int edit_width = ListView_GetColumnWidth(Child(window, List), std::to_underlying(ColumnId::Edit));
-    QIQI_TEST_CHECK(edit_width == ScalePxByDpi(40, dpi));
+    const int select_width = ListView_GetColumnWidth(Child(window, List), std::to_underlying(ColumnId::Select));
+    QIQI_TEST_CHECK(select_width == ScalePxByDpi(40, dpi));
     constexpr std::array labels{SourceLabel, SearchLabel};
     for (const auto id : labels) {
         const HWND child = Child(window, id);
@@ -162,23 +162,29 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
     QIQI_TEST_CHECK(window_dc);
     const ScopedMemoryDC dc(::CreateCompatibleDC(window_dc.Get()));
     QIQI_TEST_CHECK(dc);
-    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(window_dc.Get(), 512, 96));
+    const HWND list = Child(window, List);
+    RECT client{};
+    QIQI_TEST_CHECK(::GetClientRect(list, &client));
+    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(
+        window_dc.Get(), std::max(512L, client.right), std::max(96L, client.bottom)));
     QIQI_TEST_CHECK(bitmap);
     const ScopedSelectObject selected(dc.Get(), bitmap.Get());
     QIQI_TEST_CHECK(selected);
-    const HWND list = Child(window, List);
-    RECT edit_cell{};
-#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
-    QIQI_TEST_CHECK(ListView_GetItemRect(list, 0, &edit_cell, LVIR_BOUNDS));
-    edit_cell.right = edit_cell.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Edit));
+    RECT action_cell{};
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(list, 0, std::to_underlying(ColumnId::Action), LVIR_BOUNDS, &action_cell));
     ::SendMessageW(list, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc.Get()), PRF_CLIENT);
-    size_t edit_ink = 0;
-    for (int y = edit_cell.top + 2; y < edit_cell.bottom - 2; ++y) {
-        for (int x = edit_cell.left + 2; x < edit_cell.right - 2; ++x) {
-            if (::GetPixel(dc.Get(), x, y) == ListView_GetTextColor(list)) ++edit_ink;
+    for (const int side : {0, 1}) {
+        size_t ink = 0;
+        const LONG left = action_cell.left + (action_cell.right - action_cell.left) * side / 2;
+        const LONG right = action_cell.left + (action_cell.right - action_cell.left) * (side + 1) / 2;
+        for (int y = action_cell.top + 2; y < action_cell.bottom - 2; ++y) {
+            for (int x = left + 2; x < right - 2; ++x) {
+                if (::GetPixel(dc.Get(), x, y) == ListView_GetTextColor(list)) ++ink;
+            }
         }
+        QIQI_TEST_CHECK(ink > 10);
     }
-    QIQI_TEST_CHECK(edit_ink > 10);
     const auto& palette = GetThemePalette(dark);
     FluentD2DThemeContext expected_theme;
     expected_theme.appearance = ResolveDisplayAppearance(

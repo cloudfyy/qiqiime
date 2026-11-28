@@ -30,6 +30,9 @@ LRESULT CALLBACK DictManagerWindow::Impl::ListProcedure(
             } else if (wparam == VK_DELETE) {
                 self->Command(std::to_underlying(Delete), 0);
                 return 0;
+            } else if (wparam == VK_SPACE) {
+                self->ToggleRowSelection(ListView_GetNextItem(window, -1, LVNI_FOCUSED));
+                return 0;
             } else if (wparam == VK_F2) {
                 self->BeginEdit(ListView_GetNextItem(window, -1, LVNI_FOCUSED), std::to_underlying(ColumnId::Word));
                 return 0;
@@ -46,51 +49,43 @@ LRESULT CALLBACK DictManagerWindow::Impl::ListProcedure(
             return *drawn;
         }
     }
-    int activate_edit_row = -1;
-    bool edit_mouse_handled = false;
+    RowHit activate;
+    bool button_mouse_handled = false;
     if (self && self->ready) {
-        if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) {
-            LVHITTESTINFO hit{};
-            hit.pt = PointFromLParam(lparam);
-            const int row = ListView_SubItemHitTest(window, &hit);
-            const bool edit_icon = row >= 0 && hit.iSubItem == std::to_underlying(ColumnId::Edit);
-            if (message == WM_LBUTTONDOWN) {
-                self->pressed_edit_row = edit_icon ? row : -1;
-                if (edit_icon) {
+        if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_LBUTTONDBLCLK) {
+            const RowHit hit = self->HitRowButton(PointFromLParam(lparam));
+            if (message != WM_LBUTTONUP) {
+                self->pressed_button = hit;
+                if (hit.action != RowAction::None) {
                     ::SetFocus(window);
-                    ListView_SetItemState(window, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-                    ListView_SetItemState(window, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
                     ::SetCapture(window);
                     if (::GetCapture() != window) {
-                        self->pressed_edit_row = -1;
-                        ReportCommandError(self, "SetCapture(edit icon)", ERROR_SUCCESS);
+                        self->pressed_button = {};
+                        ReportCommandError(self, "SetCapture(row button)", ERROR_SUCCESS);
                     }
-                    edit_mouse_handled = true;
+                    button_mouse_handled = true;
                 }
             } else {
-                const int pressed = std::exchange(self->pressed_edit_row, -1);
-                if (pressed >= 0) {
-                    if (::GetCapture() == window && !::ReleaseCapture()) {
-                        ReportCommandError(self, "ReleaseCapture(edit icon)", ::GetLastError());
-                    }
-                    if (edit_icon && row == pressed) activate_edit_row = row;
-                    edit_mouse_handled = true;
+                const RowHit pressed = self->pressed_button;
+                if (pressed.action != RowAction::None) {
+                    self->CancelRowPress();
+                    if (hit == pressed) activate = hit;
+                    button_mouse_handled = true;
                 }
             }
         } else if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) {
-            self->pressed_edit_row = -1;
-            if (message == WM_CANCELMODE && ::GetCapture() == window && !::ReleaseCapture()) {
-                ReportCommandError(self, "ReleaseCapture(cancel edit icon)", ::GetLastError());
-            }
+            self->CancelRowPress();
         }
     }
-    const LRESULT result = edit_mouse_handled ? 0 : ::DefSubclassProc(window, message, wparam, lparam);
-    if (self && self->ready && activate_edit_row >= 0) {
+    const LRESULT result = button_mouse_handled ? 0 : ::DefSubclassProc(window, message, wparam, lparam);
+    if (self && self->ready && activate.action != RowAction::None) {
         try {
-            self->BeginEdit(activate_edit_row, std::to_underlying(ColumnId::Code));
+            self->ExecuteRowAction(activate);
         } catch (const std::exception&) {
-            QIQI_LOG_ERROR("DictManager edit icon operation failed with an exception");
-            ::SetWindowTextW(self->Child(Status), self->Text(L"编辑操作失败，请重试。", L"Edit operation failed; please retry."));
+            QIQI_LOG_ERROR("DictManager row button operation failed with an exception");
+            ::SetWindowTextW(self->Child(Status),
+                self->Text(L"词条操作失败，请检查词库状态后重试。",
+                    L"Entry operation failed; check dictionary state before retrying."));
         }
     }
     if (self && self->ready && (message == WM_HSCROLL || message == WM_VSCROLL ||

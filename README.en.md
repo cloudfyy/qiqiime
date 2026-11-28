@@ -92,6 +92,14 @@ and AppContainer guides are available in English.
   backup/restore. Complete ZIP backups include configuration JSON, user
   dictionary rules, phrase ordering, and an optional custom primary dictionary;
   legacy `.qbak` files are no longer accepted.
+  The first list column contains selection checkboxes; Ctrl/Shift selection and
+  Ctrl+A also work. Use Delete or the toolbar/menu command to process all selected
+  records. The Action column shares one position between Edit and Save and has a
+  separate row-only Delete button that does not delete other checked rows.
+  User entries are removed; system entries are suppressed rather than changing
+  their dictionary files. Pin, suppression and ordering records retain their
+  existing unpin, restore and remove-order semantics. Save or cancel an active
+  edit before deleting. Partial failures report counts and the actual HRESULT.
 - Optional four-code unique-candidate commit, fifth-key commit, empty-code
   clearing, wildcard lookup, code hints, and a `z`-prefixed temporary English mode.
 - **Leading `z` pinyin lookup** (off by default, under Settings → Input):
