@@ -164,6 +164,9 @@ run `.\build\x64\Release\qiqi_tsf_ui_test.exe --status-bar-tests` (or use `x86`)
 `QiQiSettingsTest` runs serially and includes the switch-label checks. To run
 just those checks, use `.\build\x64\Release\qiqi_settings_test.exe --toggle-label-tests`
 (or use `x86`).
+Use `--display-tests` on the same executable to run the visible layout, wheel,
+scrollbar, tab-header repaint, and theme/display preview regressions without the
+standalone startup scenarios.
 
 `QiQiCapsLockSwitchTest` exercises TSF key callbacks with a private registry
 and `LOCALAPPDATA`. It sets thread keyboard state without injecting physical

@@ -626,7 +626,9 @@ void TestSettingsAccessibleLayout() {
                 tab_item.left + (tab_item.right - tab_item.left) / 2,
                 tab_item.top + (tab_item.bottom - tab_item.top) / 2};
             ::MapWindowPoints(tabs, dialog.Get(), &tab_center, 1);
-            ::SendMessageW(dialog.Get(), WM_MOUSEWHEEL,
+            const HWND wheel_target = ::GetDlgItem(
+                dialog.Get(), kIdComboEnglishSwitch);
+            ::SendMessageW(wheel_target, WM_MOUSEWHEEL,
                 static_cast<WPARAM>(MAKELONG(0, static_cast<SHORT>(-4 * WHEEL_DELTA))), 0);
             QIQI_TEST_CHECK(context->scroll_offset > 0);
             RECT pending{};
@@ -644,6 +646,51 @@ void TestSettingsAccessibleLayout() {
             QIQI_TEST_CHECK(std::tie(tab_item.left, tab_item.top, tab_item.right, tab_item.bottom) ==
                             std::tie(tab_item_after.left, tab_item_after.top,
                                      tab_item_after.right, tab_item_after.bottom));
+            const int max_scroll = std::max(
+                0, context->content_height - context->viewport_height);
+            const int line_scroll = context->d2d.ScalePx(44);
+            const HWND scrollbar = ::GetDlgItem(dialog.Get(), kIdPageScroll);
+            const auto scroll = [&](WORD action) {
+                ::SendMessageW(
+                    dialog.Get(), WM_VSCROLL, MAKEWPARAM(action, 0),
+                    reinterpret_cast<LPARAM>(scrollbar));
+                RECT update{};
+                QIQI_TEST_CHECK(!::GetUpdateRect(tabs, &update, FALSE));
+            };
+            scroll(SB_BOTTOM);
+            QIQI_TEST_CHECK(context->scroll_offset == max_scroll);
+            scroll(SB_LINEUP);
+            QIQI_TEST_CHECK(context->scroll_offset == std::max(0, max_scroll - line_scroll));
+            scroll(SB_PAGEUP);
+            QIQI_TEST_CHECK(context->scroll_offset == std::max(
+                0, max_scroll - line_scroll - context->viewport_height));
+            scroll(SB_TOP);
+            QIQI_TEST_CHECK(context->scroll_offset == 0);
+            scroll(SB_LINEDOWN);
+            QIQI_TEST_CHECK(context->scroll_offset == std::min(max_scroll, line_scroll));
+            scroll(SB_PAGEDOWN);
+            QIQI_TEST_CHECK(context->scroll_offset == std::min(
+                max_scroll, line_scroll + context->viewport_height));
+            SCROLLINFO track{};
+            track.cbSize = sizeof(track);
+            track.fMask = SIF_TRACKPOS;
+            QIQI_TEST_CHECK(::GetScrollInfo(scrollbar, SB_CTL, &track));
+            const int tracked_position = std::clamp(track.nTrackPos, 0, max_scroll);
+            scroll(SB_THUMBTRACK);
+            QIQI_TEST_CHECK(context->scroll_offset == tracked_position);
+
+            ::SendMessageW(wheel_target, WM_MOUSEWHEEL,
+                static_cast<WPARAM>(MAKELONG(0, 4 * WHEEL_DELTA)), 0);
+            QIQI_TEST_CHECK(context->scroll_offset ==
+                            std::max(0, tracked_position - 4 * context->d2d.ScalePx(48)));
+            for (const int stale_offset : {-context->viewport_height,
+                                          max_scroll + context->viewport_height}) {
+                context->scroll_offset = stale_offset;
+                LayoutSettingsControls(dialog.Get(), *context);
+                QIQI_TEST_CHECK(context->scroll_offset ==
+                                std::clamp(stale_offset, 0, max_scroll));
+                QIQI_TEST_CHECK(!::GetUpdateRect(tabs, &pending, FALSE));
+            }
             const int input_scroll = context->scroll_offset;
             ::SendDlgItemMessageW(dialog.Get(), kIdSettingsTabs, TCM_SETCURSEL,
                                  static_cast<WPARAM>(SettingsPage::Display), 0);
