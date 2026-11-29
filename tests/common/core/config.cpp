@@ -5,6 +5,7 @@
 #include "common/cfgjson.h"
 #include "common/configclient.h"
 #include "common/configwire.h"
+#include "common/dictcodec.h"
 
 namespace qiqi::test::common_cases {
 
@@ -274,6 +275,87 @@ void TestConfigTransport() {
     QIQI_TEST_CHECK(
         decoded_sync.directory ==
         sync.directory);
+    const config::SyncDirectoryRequest unchanged_sync{
+        .expected_revision = 999,
+        .kind = SharedDictionaryKind::UserDictionary,
+        .directory = L"C:\\unchanged.sync",
+    };
+    const auto reject_sync = [&](const std::vector<uint8_t>& invalid) {
+        config::SyncDirectoryRequest rejected = unchanged_sync;
+        QIQI_TEST_CHECK(
+            FAILED(config::DecodeSyncDirectoryRequest(
+                invalid, rejected)));
+        QIQI_TEST_CHECK(
+            rejected.expected_revision ==
+                unchanged_sync.expected_revision);
+        QIQI_TEST_CHECK(
+            rejected.kind == unchanged_sync.kind);
+        QIQI_TEST_CHECK(
+            rejected.directory == unchanged_sync.directory);
+    };
+    const auto rewrite_le =
+        [](std::vector<uint8_t>& bytes,
+           size_t offset,
+           uint64_t value,
+           size_t count) {
+            for (size_t index = 0; index < count; ++index) {
+                gsl::at(bytes, offset + index) =
+                    gsl::narrow_cast<uint8_t>(
+                        (value >> (index * 8)) &
+                        0xFFu);
+            }
+        };
+    const auto refresh_checksum =
+        [](std::vector<uint8_t>& bytes) {
+            bytes.resize(bytes.size() - 8);
+            codec::AppendLe64(
+                bytes,
+                codec::ComputeFnv1a64(bytes));
+        };
+
+    auto sync_corrupted = sync_bytes;
+    gsl::at(sync_corrupted, 0) ^= 0x80;
+    reject_sync(sync_corrupted);
+
+    auto sync_truncated = sync_bytes;
+    sync_truncated.pop_back();
+    reject_sync(sync_truncated);
+
+    auto invalid_kind = sync_bytes;
+    rewrite_le(invalid_kind, 28, 99, 4);
+    refresh_checksum(invalid_kind);
+    reject_sync(invalid_kind);
+
+    auto zero_revision = sync_bytes;
+    rewrite_le(zero_revision, 16, 0, 8);
+    refresh_checksum(zero_revision);
+    reject_sync(zero_revision);
+
+    auto invalid_status = sync_bytes;
+    rewrite_le(invalid_status, 12, 1, 4);
+    refresh_checksum(invalid_status);
+    reject_sync(invalid_status);
+
+    std::vector<uint8_t> relative_path;
+    const std::span<const uint8_t> sync_prefix =
+        std::span(sync_bytes).first(32);
+    relative_path.assign(
+        sync_prefix.begin(), sync_prefix.end());
+    codec::AppendWString(
+        relative_path, L"relative.sync");
+    codec::AppendLe64(
+        relative_path,
+        codec::ComputeFnv1a64(relative_path));
+    reject_sync(relative_path);
+
+    auto trailing_data = sync_bytes;
+    trailing_data.resize(trailing_data.size() - 8);
+    trailing_data.push_back(0);
+    codec::AppendLe64(
+        trailing_data,
+        codec::ComputeFnv1a64(trailing_data));
+    reject_sync(trailing_data);
+
     sync.directory = L"relative";
     QIQI_TEST_CHECK(
         FAILED(config::EncodeSyncDirectoryRequest(

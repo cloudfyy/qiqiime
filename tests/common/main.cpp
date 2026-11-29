@@ -17,6 +17,15 @@ int main(int argc, char* argv[]) {
         ::CoUninitialize();
     });
 
+    if (argc == 2 &&
+        std::string_view(
+            gsl::at(gsl::span(argv, argc), 1)) ==
+            "--config-transport-test") {
+        qiqi::test::common_cases::TestConfigTransport();
+        std::cout << "[PASS] QiQi config transport tests\n";
+        return 0;
+    }
+
     qiqi::test::RunCommonTests();
     qiqi::test::RunD2DControlsTests();
     std::cout << "[PASS] All QiQi common module tests succeeded.\n";
