@@ -288,7 +288,7 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
                 if (!::SendMessageW(
                         list,
                         LVM_GETSUBITEMRECT,
-                        static_cast<WPARAM>(row),
+                        gsl::narrow_cast<WPARAM>(row),
                         reinterpret_cast<LPARAM>(&cell))) {
                     ReportCommandError(this, "ListView_GetSubItemRect(row buttons)", ERROR_NOT_FOUND);
                     return CDRF_DODEFAULT;

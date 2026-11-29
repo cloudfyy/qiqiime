@@ -170,17 +170,84 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
     QIQI_TEST_CHECK(bitmap);
     const ScopedSelectObject selected(dc.Get(), bitmap.Get());
     QIQI_TEST_CHECK(selected);
+    QIQI_TEST_CHECK(ListView_EnsureVisible(list, 0, FALSE));
     RECT action_cell{};
 #pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
     QIQI_TEST_CHECK(ListView_GetSubItemRect(list, 0, std::to_underlying(ColumnId::Action), LVIR_BOUNDS, &action_cell));
-    ::SendMessageW(list, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc.Get()), PRF_CLIENT);
+    RECT visible_action{};
+    QIQI_TEST_CHECK(::IntersectRect(
+        &visible_action, &action_cell, &client));
+    const ScopedGdiHandle<HBRUSH> row_background(
+        ::CreateSolidBrush(ListView_GetBkColor(list)));
+    QIQI_TEST_CHECK(row_background);
+    QIQI_TEST_CHECK(::FillRect(dc.Get(), &client, row_background.Get()));
+    QIQI_TEST_CHECK(::SetTextColor(
+        dc.Get(), ListView_GetTextColor(list)) != CLR_INVALID);
+    NMLVCUSTOMDRAW row_draw{};
+    row_draw.nmcd.hdr.hwndFrom = list;
+    row_draw.nmcd.hdr.idFrom =
+        gsl::narrow_cast<UINT_PTR>(
+            std::to_underlying(List));
+    row_draw.nmcd.hdr.code = NM_CUSTOMDRAW;
+    row_draw.nmcd.hdc = dc.Get();
+    row_draw.nmcd.rc = action_cell;
+    row_draw.nmcd.dwItemSpec = 0;
+    row_draw.nmcd.dwDrawStage =
+        CDDS_ITEMPREPAINT | CDDS_SUBITEM;
+    row_draw.iSubItem =
+        gsl::narrow_cast<int>(
+            std::to_underlying(
+                ColumnId::Action));
+    QIQI_TEST_CHECK(::SendMessageW(
+        window.Handle(),
+        WM_NOTIFY,
+        std::to_underlying(List),
+        reinterpret_cast<LPARAM>(&row_draw)) ==
+            CDRF_NOTIFYPOSTPAINT);
+    row_draw.nmcd.dwDrawStage =
+        CDDS_ITEMPOSTPAINT | CDDS_SUBITEM;
+    QIQI_TEST_CHECK(::SendMessageW(
+        window.Handle(),
+        WM_NOTIFY,
+        std::to_underlying(List),
+        reinterpret_cast<LPARAM>(&row_draw)) ==
+            CDRF_DODEFAULT);
+    const ToolCommandUi row_ui(
+        [](void*, const char*, ULONG) noexcept {},
+        nullptr);
+    const int icon_size =
+        ScalePxByDpi(layout::kEditIconSize, dpi);
+    const int icon_stroke =
+        ScalePxByDpi(
+            layout::kEditIconStrokeWidth, dpi);
+    const LONG side_width =
+        (action_cell.right - action_cell.left) / 2;
     for (const int side : {0, 1}) {
         size_t ink = 0;
-        const LONG left = action_cell.left + (action_cell.right - action_cell.left) * side / 2;
-        const LONG right = action_cell.left + (action_cell.right - action_cell.left) * (side + 1) / 2;
+        const LONG left =
+            action_cell.left + side_width * side;
+        const LONG right = left + side_width;
+        const RECT button{
+            left,
+            action_cell.top,
+            right,
+            action_cell.bottom};
+        row_ui.DrawIcon(
+            dc.Get(),
+            button,
+            side == 0
+                ? ToolIcon::Edit
+                : ToolIcon::Delete,
+            icon_size,
+            icon_stroke,
+            ListView_GetTextColor(list));
         for (int y = action_cell.top + 2; y < action_cell.bottom - 2; ++y) {
             for (int x = left + 2; x < right - 2; ++x) {
-                if (::GetPixel(dc.Get(), x, y) == ListView_GetTextColor(list)) ++ink;
+                if (::GetPixel(
+                        dc.Get(), x, y) !=
+                    ListView_GetBkColor(list)) {
+                    ++ink;
+                }
             }
         }
         QIQI_TEST_CHECK(ink > 10);

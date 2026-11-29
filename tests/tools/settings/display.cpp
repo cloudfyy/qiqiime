@@ -629,7 +629,12 @@ void TestSettingsAccessibleLayout() {
             const HWND wheel_target = ::GetDlgItem(
                 dialog.Get(), kIdComboEnglishSwitch);
             ::SendMessageW(wheel_target, WM_MOUSEWHEEL,
-                static_cast<WPARAM>(MAKELONG(0, static_cast<SHORT>(-4 * WHEEL_DELTA))), 0);
+                gsl::narrow_cast<WPARAM>(
+                    MAKELONG(
+                        0,
+                        gsl::narrow_cast<SHORT>(
+                            -4 * WHEEL_DELTA))),
+                0);
             QIQI_TEST_CHECK(context->scroll_offset > 0);
             RECT pending{};
             QIQI_TEST_CHECK(!::GetUpdateRect(tabs, &pending, FALSE));
@@ -680,7 +685,9 @@ void TestSettingsAccessibleLayout() {
             QIQI_TEST_CHECK(context->scroll_offset == tracked_position);
 
             ::SendMessageW(wheel_target, WM_MOUSEWHEEL,
-                static_cast<WPARAM>(MAKELONG(0, 4 * WHEEL_DELTA)), 0);
+                gsl::narrow_cast<WPARAM>(
+                    MAKELONG(0, 4 * WHEEL_DELTA)),
+                0);
             QIQI_TEST_CHECK(context->scroll_offset ==
                             std::max(0, tracked_position - 4 * context->d2d.ScalePx(48)));
             for (const int stale_offset : {-context->viewport_height,
