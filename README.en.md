@@ -100,6 +100,27 @@ and AppContainer guides are available in English.
   their dictionary files. Pin, suppression and ordering records retain their
   existing unpin, restore and remove-order semantics. Save or cancel an active
   edit before deleting. Partial failures report counts and the actual HRESULT.
+  **File → Import Sources** shows source filenames, import times/counts, linked
+  and protected entry counts. Rename a display label or forget a source record
+  without deleting words. Within one user dictionary, repeat detection uses the
+  original filename (case-insensitive) plus SHA-256 of normalized valid entries,
+  preserving per-code word order; directory, BOM, line-ending and comment changes
+  do not create another source. Display labels are separate from stable source IDs.
+  Versioned metadata is stored separately beside the user dictionary as
+  `user_dict.qsrc` (or the custom user dictionary basename with a `.qsrc` extension).
+  Dictionary and metadata share the same writer lock and use atomic replacement;
+  complete ZIP backup and merge/replace restore retain `.qsrc` as a separate entry.
+  Filtered text exports
+  contain only words. Legacy/unknown and manually changed entries are protected;
+  external dictionary edits retaining metadata conservatively protect current words.
+  Forgetting sources never deletes words; after the last source is forgotten, the
+  sidecar records that the words remain protected. Embedded-comment metadata from
+  an earlier unreleased format is not migrated. Live theme,
+  high-contrast, text-scale and DPI updates preserve source selection and name drafts.
+  Source-based word deletion and optional uninstall cleanup remain deferred.
+  Settings' custom primary dictionary is only selected, validated and referenced
+  as an external dictionary; it is not merged into the user dictionary and therefore
+  does not create import-source `.qsrc` records.
 - Optional four-code unique-candidate commit, fifth-key commit, empty-code
   clearing, wildcard lookup, code hints, and a `z`-prefixed temporary English mode.
 - **Leading `z` pinyin lookup** (off by default, under Settings → Input):

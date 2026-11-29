@@ -545,26 +545,52 @@ bool DictManagerModel::ClearAllPhraseFrequencies() {
 
 bool DictManagerModel::ImportUserEntriesFromFile(
     const std::filesystem::path& import_path, size_t& out_imported_count) {
-    out_imported_count = 0;
+    dict_import::ImportSummary summary;
+    const HRESULT hr = ImportUserEntriesFromFileResult(import_path, summary);
+    out_imported_count = summary.added;
+    return SUCCEEDED(hr);
+}
+
+HRESULT DictManagerModel::ImportUserEntriesFromFileResult(
+    const std::filesystem::path& import_path, dict_import::ImportSummary& summary) {
+    summary = {};
     std::string raw_utf8;
-    if (!ReadFileToUtf8String(import_path, raw_utf8)) {
-        return false;
-    }
+    const HRESULT read = ReadFileToUtf8StringResult(import_path, raw_utf8);
+    if (FAILED(read)) return read;
+    std::wstring text;
+    const HRESULT decoded = Utf8ToWideResult(StripUtf8Bom(raw_utf8), text);
+    if (FAILED(decoded)) return decoded;
     std::map<uint32_t, std::vector<std::wstring>> parsed;
-    WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw_utf8)), parsed);
+    DictionaryTextDiagnostics diagnostics;
+    WubiMappedDict::ParseTextDictEntries(text, parsed, false, &diagnostics);
     if (parsed.empty()) {
-        return false;
+        std::ignore = log::CheckHResult(HRESULT_FROM_WIN32(ERROR_INVALID_DATA), "Dictionary import entries");
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
-    for (const auto& [packed, words] : parsed) {
-        const std::wstring code = UnpackWubiCode(packed);
-        for (const auto& w : words) {
-            if (engine_.AddUserEntry(code, w, user_dict_path_)) {
-                ++out_imported_count;
-            }
-        }
-    }
+    const HRESULT imported = engine_.ImportUserEntriesResult(
+        parsed, import_path.filename().wstring(), summary, user_dict_path_);
+    summary.invalid_lines = diagnostics.invalid_lines;
+    std::ignore = log::CheckHResult(imported, "Dictionary import");
     RebuildRecords();
-    return out_imported_count > 0;
+    return imported;
+}
+
+HRESULT DictManagerModel::ReadImportSourcesResult(dict_import::State& state) const {
+    return engine_.ReadImportSourcesResult(state);
+}
+
+HRESULT DictManagerModel::RenameImportSourceResult(std::wstring_view id, std::wstring_view name) {
+    const HRESULT hr = engine_.RenameImportSourceResult(id, TrimWhitespace(name));
+    std::ignore = log::CheckHResult(hr, "Rename dictionary import source");
+    if (SUCCEEDED(hr)) RebuildRecords();
+    return hr;
+}
+
+HRESULT DictManagerModel::ForgetImportSourceResult(std::wstring_view id) {
+    const HRESULT hr = engine_.ForgetImportSourceResult(id);
+    std::ignore = log::CheckHResult(hr, "Forget dictionary import source");
+    if (SUCCEEDED(hr)) RebuildRecords();
+    return hr;
 }
 
 bool DictManagerModel::ExportRecordsToFile(

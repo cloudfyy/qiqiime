@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "common/dictimports.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -141,6 +142,14 @@ public:
         std::wstring_view old_code, std::wstring_view old_word,
         std::wstring_view new_code, std::wstring_view new_word,
         const std::filesystem::path& user_dict_path = {});
+    HRESULT ImportUserEntriesResult(
+        const dict_import::WordMap& entries, std::wstring_view file_name,
+        dict_import::ImportSummary& summary, const std::filesystem::path& user_dict_path = {});
+    HRESULT ReadImportSourcesResult(dict_import::State& state) const;
+    HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
+    HRESULT ForgetImportSourceResult(std::wstring_view id);
+    HRESULT RestoreUserDictionaryResult(
+        const dict_import::WordMap& entries, const dict_import::State& imports);
     bool PinUserEntry(
         std::wstring_view code,
         std::wstring_view word,
@@ -419,7 +428,13 @@ private:
         FileMutator mutate_file,
         MemoryMutator mutate_memory,
         bool reset_baseline = false,
-        bool require_original = false);
+        bool require_original = false,
+        uint32_t replacement_code = 0);
+    HRESULT MutateUserDictionaryDocument(
+        const std::filesystem::path& path, sync::Operation operation, std::span<const uint8_t> payload,
+        bool reset_baseline,
+        const std::function<HRESULT(dict_import::WordMap&, dict_import::State&)>& mutate,
+        bool* effects_possible = nullptr);
 
     std::map<uint32_t, std::vector<std::wstring>> dict_;
     std::map<uint32_t, std::vector<std::wstring>> pinned_entries_;

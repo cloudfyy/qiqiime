@@ -9,6 +9,7 @@
 #include "common/wubicode.h"
 #include "common/zip.h"
 #include "ime/engine/dict.h"
+#include "ime/engine/dictdetail.h"
 #include "ime/engine/fullcode.h"
 #include "ime/engine/pinyin.h"
 #include "ime/engine/conversion.h"
@@ -27,42 +28,6 @@
 
 namespace qiqi {
 namespace {
-
-std::string SerializeUserDictionaryBackup(const WubiEngine& engine) {
-    std::string output;
-    const auto append_entry =
-        [&output](uint32_t packed, std::wstring_view word, wchar_t marker = 0) {
-            output += WideToUtf8(UnpackWubiCode(packed));
-            output.push_back(' ');
-            if (marker != 0) {
-                output += WideToUtf8(std::wstring_view(&marker, 1));
-            }
-            output += WideToUtf8(word);
-            output.push_back('\n');
-        };
-    for (const auto& [packed, words] : engine.PinnedEntries()) {
-        for (const auto& word : words) {
-            if (!word.empty()) append_entry(packed, word, L'^');
-        }
-    }
-    for (const auto& [packed, words] : engine.UserDictionaryEntries()) {
-        const auto pinned = engine.PinnedEntries().find(packed);
-        for (const auto& word : words) {
-            if (pinned != engine.PinnedEntries().end() &&
-                std::find(pinned->second.begin(), pinned->second.end(), word) !=
-                    pinned->second.end()) {
-                continue;
-            }
-            if (!word.empty()) append_entry(packed, word);
-        }
-    }
-    for (const auto& [packed, words] : engine.BlockedEntries()) {
-        for (const auto& word : words) {
-            if (!word.empty()) append_entry(packed, word, L'!');
-        }
-    }
-    return output;
-}
 
 std::string SerializePhraseOrderBackup(const WubiEngine& engine) {
     std::string output;
@@ -262,8 +227,17 @@ HRESULT CompleteBackup::CreateFileResult(
         if (FAILED(reload)) return reload;
         BackupArchivePayload payload;
         payload.config = LoadConfig();
-        payload.user_dictionary =
-            SerializeUserDictionaryBackup(engine_);
+        dict_import::WordMap dictionary_entries;
+        dict_import::State import_sources;
+        const HRESULT metadata = dictdetail::ReadUserDictionaryDocumentResult(
+            user_dict_path_, dictionary_entries, import_sources);
+        if (FAILED(metadata)) return metadata;
+        payload.user_dictionary = dict_import::SerializeEntries(dictionary_entries);
+        if (import_sources.present) {
+            const HRESULT encoded = dict_import::EncodeMetadata(
+                dictionary_entries, import_sources, payload.import_sources);
+            if (FAILED(encoded)) return encoded;
+        }
         payload.phrase_order = SerializePhraseOrderBackup(engine_);
         if (payload.config.primary_dict == PrimaryDict::Custom) {
             if (active_primary_ != PrimaryDict::Custom ||
@@ -450,6 +424,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         WubiMappedDict::InvalidateProcessCacheForPath(
             user_dict_path_);
         if (!remove_file(qdict_path)) return finish();
+        if (!remove_file(dict_import::MetadataPath(user_dict_path_))) return finish();
         size_t removed = 0;
         const HRESULT cleared = sync::Channel::ClearOrphanedFiles(user_dict_path_, &removed);
         result.operations_succeeded += removed;
@@ -478,31 +453,45 @@ BackupRestoreResult CompleteBackup::RestoreFile(
             fail(BackupRestoreStage::UserDictionary, error);
         }
     };
-    for (const auto& [packed, words] : plan.user_entries) {
-        const std::wstring code = UnpackWubiCode(packed);
-        for (const auto& word : words) {
-            if (word.starts_with(L'^') ||
-                word.starts_with(L'!')) {
-                continue;
-            }
-            result.effects_possible = true;
-            user_operation(engine_.AddUserEntryResult(
-                code, word, user_dict_path_));
+    if (plan.import_sources.present) {
+        size_t count = 0;
+        for (const auto& [packed, words] : plan.user_entries) count += words.size();
+        result.effects_possible = true;
+        const HRESULT restored = engine_.RestoreUserDictionaryResult(plan.user_entries, plan.import_sources);
+        if (SUCCEEDED(restored)) {
+            result.summary.user_entries_applied += count;
+            ++result.operations_succeeded;
+        } else {
+            result.summary.user_entries_failed += count;
+            fail(BackupRestoreStage::UserDictionary, restored);
         }
-        for (auto iterator = words.rbegin();
-             iterator != words.rend(); ++iterator) {
-            if (iterator->starts_with(L'^')) {
+    } else {
+        for (const auto& [packed, words] : plan.user_entries) {
+            const std::wstring code = UnpackWubiCode(packed);
+            for (const auto& word : words) {
+                if (word.starts_with(L'^') ||
+                    word.starts_with(L'!')) {
+                    continue;
+                }
                 result.effects_possible = true;
-                user_operation(engine_.PinUserEntryResult(
-                    code,
-                    std::wstring_view(*iterator).substr(1),
-                    user_dict_path_));
-            } else if (iterator->starts_with(L'!')) {
-                result.effects_possible = true;
-                user_operation(engine_.BlockSystemEntryResult(
-                    code,
-                    std::wstring_view(*iterator).substr(1),
-                    user_dict_path_));
+                user_operation(engine_.AddUserEntryResult(
+                    code, word, user_dict_path_));
+            }
+            for (auto iterator = words.rbegin();
+                 iterator != words.rend(); ++iterator) {
+                if (iterator->starts_with(L'^')) {
+                    result.effects_possible = true;
+                    user_operation(engine_.PinUserEntryResult(
+                        code,
+                        std::wstring_view(*iterator).substr(1),
+                        user_dict_path_));
+                } else if (iterator->starts_with(L'!')) {
+                    result.effects_possible = true;
+                    user_operation(engine_.BlockSystemEntryResult(
+                        code,
+                        std::wstring_view(*iterator).substr(1),
+                        user_dict_path_));
+                }
             }
         }
     }

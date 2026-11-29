@@ -13,6 +13,11 @@ using namespace qiqi::dict_manager::tests;
 int main(int argc, char** argv) try {
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const std::span args(argv, gsl::narrow_cast<size_t>(argc));
+    if (argc == 2 && std::string_view(gsl::at(args, 1)) == "--import-sources-test") {
+        TestImportSources();
+        std::cout << "[PASS] QiQi import source tests\n";
+        return 0;
+    }
     if (argc == 2 && std::string_view(gsl::at(args, 1)) == "--backup-restore-test") {
         TestBackupRestoreResults();
         std::cout << "[PASS] QiQi backup restore tests\n";
@@ -30,6 +35,7 @@ int main(int argc, char** argv) try {
     TestDictionarySourceSelection();
     TestModelAndCrossProcessSync();
     TestDeleteRecordsResults();
+    TestImportSources();
     TestBackupRestoreResults();
     TestEditorState();
     const auto original_dpi_context = ::GetThreadDpiAwarenessContext();

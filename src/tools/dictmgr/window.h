@@ -58,6 +58,7 @@ enum class ControlId {
     Exit,
     Separator,
     LanguageFollowIme,
+    ImportSources,
 };
 
 class DictManagerWindow final {

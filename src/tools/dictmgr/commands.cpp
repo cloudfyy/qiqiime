@@ -3,6 +3,7 @@
 
 #include "tools/dictmgr/internal.h"
 #include "common/dialog.h"
+#include "tools/dictmgr/sources.h"
 
 #include <gsl/gsl>
 #include <utility>
@@ -48,6 +49,14 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
         break;
     case Import:
         ImportUserDictDialog();
+        break;
+    case ImportSources:
+        if (!ShowImportSourcesDialog(instance, hwnd, model, ui_language)) {
+            last_message = Text(L"来源窗口未完成操作，请检查诊断后重试。",
+                L"Source window did not complete; check diagnostics before retrying.");
+        }
+        RebuildRows();
+        UpdateStatus();
         break;
     case Export:
         ExportSnapshotDialog();

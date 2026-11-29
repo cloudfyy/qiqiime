@@ -191,11 +191,15 @@ HRESULT ParseDictionary(
 }
 
 std::string SerializeManifest(
-    const std::optional<BackupCustomPrimaryDictionary>& custom) {
+    const std::optional<BackupCustomPrimaryDictionary>& custom,
+    bool has_import_sources) {
     Json files{
         {"config", std::string(kBackupConfigEntry)},
         {"user_dictionary", std::string(kBackupUserDictionaryEntry)},
         {"phrase_order", std::string(kBackupPhraseOrderEntry)}};
+    if (has_import_sources) {
+        files["import_sources"] = std::string(kBackupUserImportSourcesEntry);
+    }
     if (custom) {
         files["custom_primary_dictionary"] =
             std::string(custom->binary
@@ -210,7 +214,8 @@ std::string SerializeManifest(
 
 bool ParseManifest(
     std::string_view input,
-    std::optional<bool>& custom_primary_binary) {
+    std::optional<bool>& custom_primary_binary,
+    bool& has_import_sources) {
     if (input.size() > 16 * 1024) RejectBackup("manifest-too-large");
     std::vector<std::set<std::string>> keys;
     const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
@@ -251,7 +256,7 @@ bool ParseManifest(
         RejectBackup("manifest-header");
     }
     const auto& files = manifest["files"];
-    if (!files.is_object() || files.size() < 3 || files.size() > 4 ||
+    if (!files.is_object() || files.size() < 3 || files.size() > 5 ||
         !files.contains("config") ||
         !files.contains("user_dictionary") ||
         !files.contains("phrase_order")) {
@@ -261,6 +266,7 @@ bool ParseManifest(
         if (item.key() != "config" &&
             item.key() != "user_dictionary" &&
             item.key() != "phrase_order" &&
+            item.key() != "import_sources" &&
             item.key() != "custom_primary_dictionary") {
             RejectBackup("manifest-file-key");
         }
@@ -275,6 +281,8 @@ bool ParseManifest(
     exact_reference("config", kBackupConfigEntry);
     exact_reference("user_dictionary", kBackupUserDictionaryEntry);
     exact_reference("phrase_order", kBackupPhraseOrderEntry);
+    has_import_sources = files.contains("import_sources");
+    if (has_import_sources) exact_reference("import_sources", kBackupUserImportSourcesEntry);
     custom_primary_binary.reset();
     if (files.contains("custom_primary_dictionary")) {
         const auto& reference =
@@ -332,6 +340,13 @@ HRESULT WriteBackupArchiveFileResult(
         HRESULT result = ParseDictionary(
             payload.user_dictionary, true, parsed_user);
         if (FAILED(result)) return result;
+        dict_import::State import_sources;
+        if (!payload.import_sources.empty()) {
+            result = dict_import::ReadMetadata(payload.import_sources, import_sources);
+            if (FAILED(result)) return result;
+            result = dict_import::ValidateDictionary(parsed_user, import_sources);
+            if (FAILED(result)) return result;
+        }
         std::map<uint32_t, std::vector<std::wstring>> parsed_phrase;
         result = ParseDictionary(
             payload.phrase_order, false, parsed_phrase);
@@ -343,15 +358,18 @@ HRESULT WriteBackupArchiveFileResult(
         if (FAILED(result)) return result;
 
         std::vector<ZipArchiveEntry> entries;
-        entries.reserve(has_custom ? 5 : 4);
+        entries.reserve((has_custom ? 5 : 4) + (payload.import_sources.empty() ? 0 : 1));
         entries.push_back(ToEntry(
             kBackupManifestEntry,
-            SerializeManifest(payload.custom_primary_dictionary)));
+            SerializeManifest(payload.custom_primary_dictionary, !payload.import_sources.empty())));
         entries.push_back(ToEntry(kBackupConfigEntry, config));
         entries.push_back(ToEntry(
             kBackupUserDictionaryEntry, payload.user_dictionary));
         entries.push_back(ToEntry(
             kBackupPhraseOrderEntry, payload.phrase_order));
+        if (!payload.import_sources.empty()) {
+            entries.push_back(ToEntry(kBackupUserImportSourcesEntry, payload.import_sources));
+        }
         if (has_custom) {
             entries.push_back(ToEntry(
                 payload.custom_primary_dictionary->binary
@@ -391,10 +409,11 @@ HRESULT ReadBackupArchiveFileResult(
         const auto& manifest_entry =
             RequireEntry(indexed, kBackupManifestEntry);
         std::optional<bool> custom_primary_binary;
+        bool has_import_sources = false;
         ParseManifest(
-            Text(manifest_entry.data), custom_primary_binary);
+            Text(manifest_entry.data), custom_primary_binary, has_import_sources);
         const bool has_custom = custom_primary_binary.has_value();
-        const size_t expected_count = has_custom ? 5 : 4;
+        const size_t expected_count = 4 + (has_custom ? 1 : 0) + (has_import_sources ? 1 : 0);
         if (entries.size() != expected_count) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
@@ -407,6 +426,7 @@ HRESULT ReadBackupArchiveFileResult(
                 : kBackupCustomPrimaryTextEntry)
             : std::string_view{};
         if (has_custom) RequireEntry(indexed, custom_entry_name);
+        if (has_import_sources) RequireEntry(indexed, kBackupUserImportSourcesEntry);
 
         QiQiConfig baseline = current_config;
         if (has_custom) {
@@ -447,6 +467,17 @@ HRESULT ReadBackupArchiveFileResult(
         HRESULT result = ParseDictionary(
             Text(user_entry.data), true, parsed.user_entries);
         if (FAILED(result)) return result;
+        if (has_import_sources) {
+            result = dict_import::ReadMetadata(
+                Text(RequireEntry(indexed, kBackupUserImportSourcesEntry).data),
+                parsed.import_sources);
+            if (FAILED(result)) return result;
+            if (!parsed.import_sources.present) {
+                return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            }
+            result = dict_import::ValidateDictionary(parsed.user_entries, parsed.import_sources);
+            if (FAILED(result)) return result;
+        }
         const auto& phrase_entry =
             RequireEntry(indexed, kBackupPhraseOrderEntry);
         result = ParseDictionary(

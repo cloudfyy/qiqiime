@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/config.h"
+#include "common/dictimports.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -20,6 +21,7 @@ inline constexpr int kBackupArchiveVersion = 1;
 inline constexpr std::string_view kBackupManifestEntry = "manifest.json";
 inline constexpr std::string_view kBackupConfigEntry = "config.json";
 inline constexpr std::string_view kBackupUserDictionaryEntry = "user-dictionary.txt";
+inline constexpr std::string_view kBackupUserImportSourcesEntry = "user-dictionary.qsrc";
 inline constexpr std::string_view kBackupPhraseOrderEntry = "phrase-order.txt";
 inline constexpr std::string_view kBackupCustomPrimaryTextEntry =
     "custom-primary.txt";
@@ -34,6 +36,7 @@ struct BackupCustomPrimaryDictionary {
 struct BackupArchivePayload {
     QiQiConfig config;
     std::string user_dictionary;
+    std::string import_sources;
     std::string phrase_order;
     std::optional<BackupCustomPrimaryDictionary> custom_primary_dictionary;
 };
@@ -45,6 +48,7 @@ struct BackupArchivePlan {
     std::filesystem::path restored_custom_primary_path;
     std::optional<BackupCustomPrimaryDictionary> custom_primary_dictionary;
     std::map<uint32_t, std::vector<std::wstring>> user_entries;
+    dict_import::State import_sources;
     std::map<uint32_t, std::vector<std::wstring>> phrase_entries;
 };
 

@@ -107,8 +107,11 @@ Deflate 压缩的 `.zip`；未保存的窗口草稿不会被隐含写入备份�
 同步目录是为 AppContainer 只读访问准备的，不适合存放私人文件。
 
 ZIP 使用 miniz 读写，包含 `manifest.json`、`config.json`、
-`user-dictionary.txt`、`phrase-order.txt`；当前选择自定义主词库时还包含
-`custom-primary.txt` 或 `custom-primary.qdict`。清单使用固定的可移植文件名；
+`user-dictionary.txt`、`phrase-order.txt`；有用户词库导入来源时还包含
+`user-dictionary.qsrc`，与用户词库分开存放来源 ID、名称、文件名、规范化内容
+SHA-256 和“编码＋词条”关联。`.txt` 本身保持纯码表，不嵌入来源注释。
+当前选择自定义主词库时还包含 `custom-primary.txt` 或 `custom-primary.qdict`。
+清单使用固定的可移植文件名；
 自定义主词库恢复到本机用户数据目录，不恢复机器原始绝对路径。
 Settings 与词库管理器复用同一套备份执行器和同一恢复语义。
 

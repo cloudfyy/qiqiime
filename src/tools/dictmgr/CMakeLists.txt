@@ -4,6 +4,7 @@
 set(QIQI_DICT_MANAGER_SOURCES
     model.h model.cpp
     editor.h editor.cpp
+    sources.h sources.cpp
     window.h internal.h window.cpp
     commands.cpp menu.cpp actions.cpp dialogs.cpp controls.cpp list.cpp windowmsg.cpp
 )

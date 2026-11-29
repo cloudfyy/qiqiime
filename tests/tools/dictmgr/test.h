@@ -71,6 +71,7 @@ void TestVersionResource();
 void TestDictionarySourceSelection();
 void TestModelAndCrossProcessSync();
 void TestDeleteRecordsResults();
+void TestImportSources();
 void TestBackupRestoreResults();
 void TestSmartSearch();
 void TestGuiWindow();

@@ -17,8 +17,65 @@ using dictdetail::EncodeDictEntryDelta;
 using dictdetail::EraseWordFromCodeMap;
 using dictdetail::kMaxSyncPublishAttempts;
 using dictdetail::ReadDictEntriesFromFileResult;
+using dictdetail::ReadUserDictionaryDocumentResult;
 using dictdetail::ReplaceWordInCodeMap;
 using dictdetail::WriteUpdatedUserDictFiles;
+using dictdetail::UpsertUserDictionaryToken;
+
+HRESULT WubiEngine::MutateUserDictionaryDocument(
+    const std::filesystem::path& target_path, sync::Operation operation, std::span<const uint8_t> payload,
+    bool reset_baseline,
+    const std::function<HRESULT(dict_import::WordMap&, dict_import::State&)>& mutate,
+    bool* effects_possible) {
+    if (target_path.empty()) {
+        std::ignore = log::CheckHResult(E_INVALIDARG, "MutateUserDictionaryDocument path");
+        return E_INVALIDARG;
+    }
+    if (IsProcessAppContainer()) {
+        std::ignore = log::CheckHResult(E_ACCESSDENIED, "MutateUserDictionaryDocument permissions");
+        return E_ACCESSDENIED;
+    }
+    SetUserDictPath(target_path);
+    std::ignore = CheckAndPublishExternalUserDictChanges(target_path);
+    const auto directory = GetSyncChannelDirectoryForFile(target_path);
+    const sync::Source source{sync::DataType::Dictionary, kGuidSyncSourceDictionary};
+    const HRESULT created = sync::Channel::Create(directory, source);
+    if (FAILED(created)) return created;
+    const sync::Channel channel(directory, source);
+    for (int attempt = 0; attempt < kMaxSyncPublishAttempts; ++attempt) {
+        std::ignore = SynchronizeUserDictionary(sync::InputBoundary::NewInput);
+        sync::Batch batch;
+        const HRESULT read = channel.Read(user_dict_sync_version_, batch);
+        if (FAILED(read)) return read;
+        sync::Version committed{};
+        const HRESULT hr = channel.Publish(batch.version, operation, payload, [&]() -> HRESULT {
+            dict_import::WordMap entries;
+            dict_import::State imports;
+            HRESULT result = ReadUserDictionaryDocumentResult(target_path, entries, imports);
+            if (FAILED(result)) return result;
+            result = mutate(entries, imports);
+            if (FAILED(result)) return result;
+            result = dict_import::Reconcile(entries, imports);
+            if (FAILED(result)) return result;
+            if (effects_possible) *effects_possible = true;
+            result = WriteUpdatedUserDictFiles(target_path, directory, entries, &imports);
+            if (FAILED(result)) return result;
+            return reset_baseline ? S_FALSE : S_OK;
+        }, committed);
+        if (hr == S_OK || (reset_baseline && hr == S_FALSE)) {
+            user_dict_sync_version_ = reset_baseline ? sync::Version{} : committed;
+            if (user_dict_sharing_) {
+                const HRESULT published = SaveUserDictSyncDirectory(directory);
+                if (FAILED(published)) return published;
+            }
+            return S_OK;
+        }
+        if (hr != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
+            hr != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) return FAILED(hr) ? hr : E_UNEXPECTED;
+        ::SwitchToThread();
+    }
+    return HRESULT_FROM_WIN32(ERROR_RETRY);
+}
 
 template <typename FileMutator, typename MemoryMutator>
 HRESULT WubiEngine::MutateUserDictionaryEntry(
@@ -30,7 +87,8 @@ HRESULT WubiEngine::MutateUserDictionaryEntry(
     FileMutator mutate_file,
     MemoryMutator mutate_memory,
     bool reset_baseline,
-    bool require_original) {
+    bool require_original,
+    uint32_t replacement_code) {
     const uint32_t packed = PackWubiCode(code);
     if (packed == 0 || word.empty() || (op == sync::Operation::Modify && new_word.empty())) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "MutateUserDictionaryEntry");
@@ -49,58 +107,30 @@ HRESULT WubiEngine::MutateUserDictionaryEntry(
         mutate_memory();
         return S_OK;
     }
-    if (IsProcessAppContainer()) {
-        QIQI_LOG_CAT_DEBUG(log::Keyword::Sync, "User dictionary mutation rejected inside read-only AppContainer");
-        return E_ACCESSDENIED;
-    }
-    SetUserDictPath(target_path);
-    std::ignore = CheckAndPublishExternalUserDictChanges(target_path);
-    const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(target_path);
-    const sync::Source source{sync::DataType::Dictionary, kGuidSyncSourceDictionary};
-    const HRESULT create_hr = sync::Channel::Create(channel_dir, source);
-    if (FAILED(create_hr)) return create_hr;
-    const sync::Channel channel(channel_dir, source);
     const std::vector<uint8_t> payload = EncodeDictEntryDelta(packed, word, new_word);
-    for (int attempt = 0; attempt < kMaxSyncPublishAttempts; ++attempt) {
-        std::ignore = SynchronizeUserDictionary(sync::InputBoundary::NewInput);
-        sync::Batch current_batch;
-        const HRESULT read_hr = channel.Read(user_dict_sync_version_, current_batch);
-        if (FAILED(read_hr)) return read_hr;
-        sync::Version committed{};
-        const HRESULT hr = channel.Publish(
-            current_batch.version,
-            op,
-            payload,
-            [&]() -> HRESULT {
-                std::map<uint32_t, std::vector<std::wstring>> file_entries;
-                const HRESULT source_hr = ReadDictEntriesFromFileResult(target_path, file_entries);
-                if (FAILED(source_hr)) return source_hr;
-                if (require_original && !contains_original(file_entries)) {
-                    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-                }
-                mutate_file(file_entries, packed);
-                const HRESULT write_hr = WriteUpdatedUserDictFiles(target_path, channel_dir, file_entries);
-                if (FAILED(write_hr)) return write_hr;
-                // A multi-code edit needs a single source write and a snapshot reload in older clients.
-                return reset_baseline ? S_FALSE : S_OK;
-            },
-            committed);
-        if (hr == S_OK || (reset_baseline && hr == S_FALSE)) {
-            mutate_memory();
-            user_dict_sync_version_ = reset_baseline ? sync::Version{} : committed;
-            if (user_dict_sharing_) {
-                const HRESULT publish_hr = SaveUserDictSyncDirectory(channel_dir);
-                if (FAILED(publish_hr)) return publish_hr;
+    const HRESULT hr = MutateUserDictionaryDocument(target_path, op, payload, reset_baseline,
+        [&](dict_import::WordMap& entries, dict_import::State& imports) -> HRESULT {
+            if (require_original && !contains_original(entries)) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+            mutate_file(entries, packed);
+            std::wstring_view original = word;
+            const bool pinned = original.starts_with(L'^');
+            const bool blocked = original.starts_with(L'!');
+            if (pinned || blocked) original.remove_prefix(1);
+            const dict_import::Entry key{packed, std::wstring(original)};
+            if (op == sync::Operation::Modify) {
+                dict_import::RemoveEntry(imports, key);
+                dict_import::Protect(imports, {
+                    replacement_code == 0 ? packed : replacement_code, std::wstring(new_word)});
+            } else if ((op == sync::Operation::Remove && !pinned) || (op == sync::Operation::Add && blocked)) {
+                dict_import::RemoveEntry(imports, key);
+            } else {
+                dict_import::Protect(imports, key);
             }
             return S_OK;
-        }
-        if (hr != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
-            hr != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) {
-            return FAILED(hr) ? hr : E_UNEXPECTED;
-        }
-        ::SwitchToThread();
-    }
-    return HRESULT_FROM_WIN32(ERROR_RETRY);
+        });
+    if (FAILED(hr)) return hr;
+    mutate_memory();
+    return S_OK;
 }
 
 bool WubiEngine::AddUserEntry(
@@ -120,7 +150,7 @@ HRESULT WubiEngine::AddUserEntryResult(
         sync::Operation::Add,
         user_dict_path,
         [word](std::map<uint32_t, std::vector<std::wstring>>& file_entries, uint32_t packed) {
-            AppendUniqueWord(file_entries[packed], word);
+            UpsertUserDictionaryToken(file_entries, packed, word);
         },
         [this, code, word]() { AddEntry(code, word); });
 }
@@ -202,7 +232,7 @@ HRESULT WubiEngine::ReplaceUserEntryResult(
                 AddEntry(new_code, new_word);
             }
         },
-        old_code != new_code, true);
+        old_code != new_code, true, new_packed);
 }
 
 bool WubiEngine::PinUserEntry(
@@ -226,10 +256,7 @@ HRESULT WubiEngine::PinUserEntryResult(
         sync::Operation::Add,
         user_dict_path,
         [word, pinned_token](std::map<uint32_t, std::vector<std::wstring>>& file_entries, uint32_t packed) {
-            EraseWordFromCodeMap(file_entries, packed, L"!" + std::wstring(word));
-            EraseWordFromCodeMap(file_entries, packed, pinned_token);
-            auto& list = file_entries[packed];
-            list.insert(list.begin(), pinned_token);
+            UpsertUserDictionaryToken(file_entries, packed, pinned_token);
         },
         [this, code, word]() { PinEntry(code, word); });
 }
@@ -284,9 +311,7 @@ HRESULT WubiEngine::BlockSystemEntryResult(
         sync::Operation::Add,
         user_dict_path,
         [word, block_token](std::map<uint32_t, std::vector<std::wstring>>& file_entries, uint32_t packed) {
-            EraseWordFromCodeMap(file_entries, packed, word);
-            EraseWordFromCodeMap(file_entries, packed, L"^" + std::wstring(word));
-            AppendUniqueWord(file_entries[packed], block_token);
+            UpsertUserDictionaryToken(file_entries, packed, block_token);
         },
         [this, code, word]() { BlockEntry(code, word); });
 }

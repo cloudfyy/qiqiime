@@ -17,6 +17,7 @@ set(QIQI_ENGINE_SOURCES
     engine/dictdetail.h
     engine/dictutil.cpp
     engine/dictentry.cpp
+    engine/dictimport.cpp
     engine/dictfreq.cpp
     engine/dictload.cpp
     engine/dictlookup.cpp

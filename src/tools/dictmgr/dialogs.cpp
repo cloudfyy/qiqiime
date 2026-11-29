@@ -64,12 +64,32 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
             Text(L"导入用户词库文件 (UTF-8)", L"Import User Dictionary File (UTF-8)"),
             Text(L"文本词库 (*.txt)\0*.txt\0所有文件\0*.*\0", L"Text Dictionary (*.txt)\0*.txt\0All files\0*.*\0"),
             path, dialog_detail::FileDialogMode::Open)) return;
-    size_t imported = 0;
-    if (model.ImportUserEntriesFromFile(path.data(), imported)) {
-        last_message = std::format(L"{}: {}", Text(L"成功导入词条数", L"Imported entries"), imported);
+    dict_import::ImportSummary summary;
+    const HRESULT imported = model.ImportUserEntriesFromFileResult(path.data(), summary);
+    if (SUCCEEDED(imported)) {
+        last_message = std::format(L"{}: {} | {}: {} | {}: {} | {}: {}",
+            Text(L"新增词条", L"New entries"), summary.added,
+            Text(L"来源关联", L"Source links"), summary.associated,
+            Text(L"已屏蔽，跳过", L"Blocked, skipped"), summary.blocked,
+            Text(L"无效行", L"Invalid lines"), summary.invalid_lines);
+        if (summary.reused_source) last_message += Text(L" | 已更新现有来源", L" | Updated existing source");
         RebuildRows();
     } else {
-        last_message = Text(L"导入失败或无有效词条", L"Import failed or no valid entries");
+        last_message = std::format(L"{} (HRESULT=0x{:08X})",
+            summary.effects_possible
+                ? Text(L"导入未完整完成；词库可能已更新，请检查后重试",
+                    L"Import incomplete; dictionary changes are possible. Check before retrying")
+                : Text(L"导入失败或无有效词条", L"Import failed or no valid entries"),
+            gsl::narrow_cast<unsigned int>(imported));
+        if (summary.effects_possible) {
+            const HRESULT refreshed = model.ReloadAllResult();
+            if (FAILED(refreshed)) {
+                std::ignore = log::CheckHResult(refreshed, "Dictionary import refresh");
+                last_message += std::format(L" | {} (HRESULT=0x{:08X})",
+                    Text(L"刷新失败", L"Refresh failed"), gsl::narrow_cast<unsigned int>(refreshed));
+            }
+            RebuildRows();
+        }
     }
     UpdateStatus();
 }

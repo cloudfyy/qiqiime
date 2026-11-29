@@ -29,6 +29,8 @@ set(QIQI_COMMON_SOURCES
     dialog.cpp
     dialog.h
     dictcodec.h
+    dictimports.cpp
+    dictimports.h
     dicttypes.h
     dictui.h
     wubicode.h
@@ -104,6 +106,7 @@ target_include_directories(qiqi_common PUBLIC
 target_link_libraries(qiqi_common PUBLIC
     Microsoft.GSL::GSL
     advapi32
+    bcrypt
     ole32
     ktmw32
     user32

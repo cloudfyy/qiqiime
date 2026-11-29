@@ -14,6 +14,7 @@ add_executable(qiqi_dict_manager_test
     editor.cpp
     helpers.cpp
     inline.cpp
+    import.cpp
     layout.cpp
     model.cpp
     search.cpp

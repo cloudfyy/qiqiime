@@ -129,6 +129,14 @@ environment, redirection, and effective token can change its paths and access.
 Do not derive the desktop user's sharing directory from the container's own
 `LOCALAPPDATA`.
 
+Import-source metadata is stored beside the desktop user dictionary as
+`user_dict.qsrc`. It is management metadata, not an input dictionary, and is
+not copied to AppContainer/LPAC `LocalLow` or the shared synchronization
+directory. The channel exposes only effective dictionary state in `snapshot.txt`
+and incremental changes. Source names, original filenames, hashes, timestamps
+and ownership links remain with the full-trust Dictionary Manager. A low-integrity
+input host is not a second metadata writer or authority.
+
 The user dictionary file is authoritative. Desktop writers ask the Broker to
 publish the absolute read-only channel address. The Broker updates
 `HKCU\Software\QiQiIME\UserDictSyncDirectory` and the configuration sequence in

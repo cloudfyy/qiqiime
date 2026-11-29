@@ -42,6 +42,7 @@ const wchar_t* DictManagerWindow::Impl::CommandText(ControlId id) const noexcept
     case Reload: return Text(L"刷新", L"Reload");
     case Copy: return Text(L"复制", L"Copy");
     case Import: return Text(L"导入词库...", L"Import...");
+    case ImportSources: return Text(L"导入来源管理...", L"Import Sources...");
     case Export: return Text(L"导出快照...", L"Export...");
     case SelectPrimaryDict: return Text(L"选择自定义主词库...", L"Select Custom Primary Dict...");
     case RestoreDefaultPrimaryDict: return Text(L"恢复默认主词库 (极点 86)", L"Restore Default Primary Dict (Jidian 86)");
@@ -77,7 +78,7 @@ const wchar_t* DictManagerWindow::Impl::MenuHeading(size_t index) const noexcept
 
 void DictManagerWindow::Impl::UpdateCommands() {
     const std::array file{UiCommand(Reload), UiCommand(Separator), UiCommand(SelectPrimaryDict),
-        UiCommand(RestoreDefaultPrimaryDict), UiCommand(Separator), UiCommand(Import), UiCommand(Export),
+        UiCommand(RestoreDefaultPrimaryDict), UiCommand(Separator), UiCommand(Import), UiCommand(ImportSources), UiCommand(Export),
         UiCommand(Separator), UiCommand(Backup), UiCommand(Restore), UiCommand(Separator), UiCommand(Exit)};
     const std::array edit{UiCommand(NewWord), UiCommand(SaveWord), UiCommand(CancelEdit), UiCommand(AutoCode),
         UiCommand(Separator), UiCommand(Copy), UiCommand(SelectAll), UiCommand(Pin), UiCommand(Delete),
@@ -107,6 +108,7 @@ bool DictManagerWindow::Impl::CanExecute(ControlId id) const noexcept {
     case SelectPrimaryDict:
     case RestoreDefaultPrimaryDict:
     case Import:
+    case ImportSources:
     case Restore:
     case Pin:
     case Delete:
@@ -117,7 +119,7 @@ bool DictManagerWindow::Impl::CanExecute(ControlId id) const noexcept {
 }
 
 void DictManagerWindow::Impl::UpdateCommandState() noexcept {
-    for (const auto id : {Reload, NewWord, SelectPrimaryDict, RestoreDefaultPrimaryDict, Import, Restore, Pin, Delete, Promote, ClearFreq, SaveWord, CancelEdit, AutoCode}) {
+    for (const auto id : {Reload, NewWord, SelectPrimaryDict, RestoreDefaultPrimaryDict, Import, ImportSources, Restore, Pin, Delete, Promote, ClearFreq, SaveWord, CancelEdit, AutoCode}) {
         const bool enabled = CanExecute(id);
         ::EnableMenuItem(::GetMenu(hwnd), std::to_underlying(id), MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
         ::SendMessageW(Child(Toolbar), TB_ENABLEBUTTON, std::to_underlying(id), MAKELONG(enabled, 0));

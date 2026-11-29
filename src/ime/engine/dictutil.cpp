@@ -98,22 +98,7 @@ void PromotePhraseInMap(
 }
 
 std::string SerializeDictEntriesToUtf8(const std::map<uint32_t, std::vector<std::wstring>>& entries) {
-    std::string out;
-    for (const auto& [packed, words] : entries) {
-        if (packed == 0 || words.empty()) {
-            continue;
-        }
-        const std::string code_utf8 = WideToUtf8(UnpackWubiCode(packed));
-        for (const auto& w : words) {
-            if (!w.empty()) {
-                out += code_utf8;
-                out.push_back(' ');
-                out += WideToUtf8(w);
-                out.push_back('\n');
-            }
-        }
-    }
-    return out;
+    return dict_import::SerializeEntries(entries);
 }
 
 HRESULT ReadDictEntriesFromFileResult(
@@ -157,6 +142,51 @@ bool ReadDictEntriesFromFile(
     return SUCCEEDED(ReadDictEntriesFromFileResult(file_path, out_entries, out_raw_utf8));
 }
 
+HRESULT ReadUserDictionaryDocumentResult(
+    const std::filesystem::path& path, dict_import::WordMap& entries, dict_import::State& imports) {
+    std::string raw;
+    dict_import::WordMap staged_entries;
+    HRESULT hr = ReadDictEntriesFromFileResult(path, staged_entries, &raw);
+    if (FAILED(hr)) return hr;
+    dict_import::State staged_imports;
+    std::string metadata;
+    const auto metadata_path = dict_import::MetadataPath(path);
+    hr = ReadFileToUtf8StringResult(metadata_path, metadata);
+    if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ||
+        hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) {
+        hr = S_OK;
+    } else if (SUCCEEDED(hr)) {
+        hr = dict_import::ReadMetadata(metadata, staged_imports);
+    }
+    if (FAILED(hr)) return hr;
+    const auto previous_fingerprint = staged_imports.dictionary_fingerprint;
+    hr = dict_import::Reconcile(staged_entries, staged_imports);
+    if (FAILED(hr)) return hr;
+    if (staged_imports.present && previous_fingerprint != staged_imports.dictionary_fingerprint) {
+        const auto live = dict_import::LiveEntries(staged_entries);
+        staged_imports.protected_entries.insert(live.begin(), live.end());
+    }
+    entries = std::move(staged_entries);
+    imports = std::move(staged_imports);
+    return S_OK;
+}
+
+void UpsertUserDictionaryToken(dict_import::WordMap& entries, uint32_t code, std::wstring_view token) {
+    if (token.starts_with(L'^')) {
+        EraseWordFromCodeMap(entries, code, L"!" + std::wstring(token.substr(1)));
+        EraseWordFromCodeMap(entries, code, token);
+        entries[code].insert(entries[code].begin(), std::wstring(token));
+    } else if (token.starts_with(L'!')) {
+        const auto word = token.substr(1);
+        EraseWordFromCodeMap(entries, code, word);
+        EraseWordFromCodeMap(entries, code, L"^" + std::wstring(word));
+        AppendUniqueWord(entries[code], token);
+    } else {
+        EraseWordFromCodeMap(entries, code, L"!" + std::wstring(token));
+        AppendUniqueWord(entries[code], token);
+    }
+}
+
 bool ReadSourceMeta(const std::filesystem::path& meta_path, SourceMeta& out_meta) {
     std::string raw;
     if (!ReadFileToUtf8String(meta_path, raw) || raw.size() != 36) {
@@ -198,16 +228,38 @@ bool QueryFileSizeAndMtime(const std::filesystem::path& path, uint64_t& out_size
 HRESULT WriteUpdatedUserDictFiles(
     const std::filesystem::path& dict_path,
     const std::filesystem::path& channel_dir,
-    const std::map<uint32_t, std::vector<std::wstring>>& entries) {
-    const std::string serialized = SerializeDictEntriesToUtf8(entries);
+    const std::map<uint32_t, std::vector<std::wstring>>& entries,
+    const dict_import::State* imports) {
+    std::string serialized;
+    HRESULT hr = S_OK;
+    serialized = SerializeDictEntriesToUtf8(entries);
+    std::string metadata;
+    if (imports) {
+        hr = dict_import::EncodeMetadata(entries, *imports, metadata);
+        if (FAILED(hr)) return hr;
+    }
     const std::span<const uint8_t> bytes = codec::AsByteSpan(serialized);
-    HRESULT hr = WriteFileAtomicallyResult(dict_path, bytes);
+    hr = WriteFileAtomicallyResult(dict_path, bytes);
     if (FAILED(hr)) {
         return hr;
     }
     hr = WriteFileAtomicallyResult(channel_dir / L"snapshot.txt", bytes);
     if (FAILED(hr)) {
         return hr;
+    }
+    if (imports) {
+        const auto metadata_path = dict_import::MetadataPath(dict_path);
+        if (imports->present) {
+            hr = WriteFileAtomicallyResult(metadata_path, codec::AsByteSpan(metadata));
+            if (FAILED(hr)) return hr;
+        } else if (::DeleteFileW(metadata_path.c_str())) {
+            hr = S_OK;
+        } else {
+            const DWORD error = ::GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+                return HRESULT_FROM_WIN32(error);
+            }
+        }
     }
     std::filesystem::path user_qdict_path = dict_path;
     user_qdict_path.replace_extension(L".qdict");
@@ -216,7 +268,8 @@ HRESULT WriteUpdatedUserDictFiles(
     }
     SourceMeta meta{};
     if (QueryFileSizeAndMtime(dict_path, meta.size, meta.mtime)) {
-        meta.hash = codec::ComputeFnv1a64(bytes);
+        const auto dictionary_text = SerializeDictEntriesToUtf8(entries);
+        meta.hash = codec::ComputeFnv1a64(codec::AsByteSpan(dictionary_text));
         std::ignore = WriteSourceMeta(channel_dir / L"source.meta", meta);
     }
     return S_OK;

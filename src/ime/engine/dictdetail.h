@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ime/engine/engine.h"
+#include "common/dictimports.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +93,13 @@ bool ReadDictEntriesFromFile(
     std::map<uint32_t, std::vector<std::wstring>>& out_entries,
     std::string* out_raw_utf8 = nullptr);
 
+HRESULT ReadUserDictionaryDocumentResult(
+    const std::filesystem::path& path,
+    dict_import::WordMap& entries,
+    dict_import::State& imports);
+
+void UpsertUserDictionaryToken(dict_import::WordMap& entries, uint32_t code, std::wstring_view token);
+
 bool ReadSourceMeta(const std::filesystem::path& meta_path, SourceMeta& out_meta);
 HRESULT WriteSourceMeta(const std::filesystem::path& meta_path, const SourceMeta& meta);
 bool QueryFileSizeAndMtime(
@@ -99,7 +107,8 @@ bool QueryFileSizeAndMtime(
 HRESULT WriteUpdatedUserDictFiles(
     const std::filesystem::path& dict_path,
     const std::filesystem::path& channel_dir,
-    const std::map<uint32_t, std::vector<std::wstring>>& entries);
+    const std::map<uint32_t, std::vector<std::wstring>>& entries,
+    const dict_import::State* imports = nullptr);
 
 bool ComputeBoundedDictDiff(
     const std::map<uint32_t, std::vector<std::wstring>>& old_entries,
