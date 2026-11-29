@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/cfgtypes.h"
+#include "common/dicttypes.h"
 #include "common/skin.h"
 #include "common/trace.h"
 

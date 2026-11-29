@@ -6,7 +6,7 @@
 #include <msctf.h>
 
 #include "common/comobj.h"
-#include "common/config.h"
+#include "common/cfgtypes.h"
 
 namespace qiqi {
 

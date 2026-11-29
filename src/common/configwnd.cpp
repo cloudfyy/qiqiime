@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/configwnd.h"
+#include "common/config.h"
 #include "common/configclient.h"
 #include "common/guids.h"
 

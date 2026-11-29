@@ -105,7 +105,7 @@ foreach ($skin in $design.Values) {
     Assert-Contract ($skin.Dark.Count -eq $roles.Count) "Design Dark variant '$($skin.Id)' does not have 13 roles."
 }
 
-$configPath = Join-Path $RepositoryRoot 'src\common\config.h'
+$configPath = Join-Path $RepositoryRoot 'src\common\cfgtypes.h'
 $configText = [IO.File]::ReadAllText($configPath, [Text.Encoding]::UTF8)
 $enumMatch = [regex]::Match(
     $configText,

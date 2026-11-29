@@ -5,7 +5,7 @@
 
 #include <windows.h>
 #include <array>
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/RAII.h"
 
 namespace qiqi {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/dictdetail.h"
+#include "common/config.h"
 #include "common/fileutil.h"
 #include "common/guids.h"
 #include "common/logger.h"

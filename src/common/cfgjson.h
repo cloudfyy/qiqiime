@@ -3,7 +3,13 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/cfgschema.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <windows.h>
 
 namespace qiqi {
 

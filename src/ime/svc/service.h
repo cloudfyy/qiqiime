@@ -12,7 +12,7 @@
 #include <cstdint>
 
 #include "common/comobj.h"
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/guids.h"
 #include "ime/engine/engine.h"
 #include "ime/comp/policy.h"

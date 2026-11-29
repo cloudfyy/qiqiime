@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/ctrlutil.h"
 #include "common/dpi.h"
 #include "common/skin.h"

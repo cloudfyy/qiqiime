@@ -7,7 +7,7 @@
 #include <optional>
 #include "common/contrast.h"
 #include "common/RAII.h"
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/logger.h"
 
 namespace qiqi {

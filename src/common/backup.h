@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/dictimports.h"
 
 #include <cstdint>

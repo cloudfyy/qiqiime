@@ -3,6 +3,7 @@
 
 #include "ime/tsf/trace.h"
 #include "common/support.h"
+#include "common/config.h"
 #include "ime/tsf/mocks.h"
 #include "ime/svc/service.h"
 #include "ime/svc/lifecycle.h"

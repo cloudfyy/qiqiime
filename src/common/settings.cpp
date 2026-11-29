@@ -3,6 +3,7 @@
 
 #include "common/settings.h"
 
+#include "common/config.h"
 #include "common/comobj.h"
 #include "common/controls.h"
 #include "common/dlgutil.h"

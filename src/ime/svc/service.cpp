@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "common/config.h"
 #include "ime/tsf/catmgr.h"
 #include "ime/tsf/dispattr.h"
 #include "ime/comp/target.h"

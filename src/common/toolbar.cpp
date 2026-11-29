@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/toolbar.h"
+#include "common/config.h"
 #include "common/theme.h"
 #include "common/uiutil.h"
 

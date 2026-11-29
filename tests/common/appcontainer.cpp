@@ -3,6 +3,7 @@
 
 #include "common/syncutil.h"
 #include "common/appcontainer.h"
+#include "common/config.h"
 #include "common/configclient.h"
 #include "common/skin.h"
 #include "common/sharedsnapshot.h"

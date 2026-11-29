@@ -13,7 +13,7 @@
 #include <cstdint>
 
 #include "common/changesync.h"
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "ime/engine/dict.h"
 #include "ime/fsm/fsm.h"
 

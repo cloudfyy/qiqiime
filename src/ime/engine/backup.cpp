@@ -3,6 +3,7 @@
 
 #include "ime/engine/backup.h"
 
+#include "common/config.h"
 #include "common/dictcodec.h"
 #include "common/fileutil.h"
 #include "common/logger.h"

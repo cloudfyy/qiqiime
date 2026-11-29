@@ -6,7 +6,7 @@
 #include <gsl/gsl>
 #include <array>
 #include <cwchar>
-#include "common/config.h"
+#include "common/cfgtypes.h"
 
 namespace qiqi {
 

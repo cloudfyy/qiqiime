@@ -54,7 +54,10 @@
   appearance 和备份提示为 `qiqi_ui`；`skin` 数据头不再包含 theme，
   `sharedsnapshot` 不再包含配置或 Broker 发布 API，高对比度查询位于独立
   `contrast`；CMake 配置期禁止 common/engine/Broker store 直接链接 UI。
-  仍待拆配置 schema/model、registry reader/writer 与 client，以及最终目录移动。
+  第二阶段已提取 `cfgtypes`、`cfgschema`、`cfgmodel` 到 `qiqi_cfgmodel`：
+  类型、默认值、校验、字段集合及设置合并不再依赖 registry/client/UI，
+  `config.h` 只保留配置后端与路径协调入口，字段定义仍唯一。
+  仍待拆 registry reader/writer 与 client，以及最终目录移动。
 
 - [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
   WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、
@@ -180,7 +183,7 @@
 “未做”表示当前引擎、配置、按键及数据中未见对应实现。本次只整理文档，
 未运行功能测试，也不代表新增真实宿主验收。
 
-核对依据：[配置与默认值](../src/common/config.h)、
+核对依据：[配置类型与默认值](../src/common/cfgtypes.h)、
 [设置控件](../src/tools/settings/controls.cpp)、
 [引擎处理](../src/ime/engine/engine.cpp)、
 [查词与造词](../src/ime/engine/dictutil.cpp)、

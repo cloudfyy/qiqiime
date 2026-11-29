@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/configwire.h"
+#include "common/cfgschema.h"
 #include "common/dictcodec.h"
 #include "common/fileutil.h"
 #include "common/logger.h"

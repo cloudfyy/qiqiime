@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "common/comobj.h"
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include "common/controls.h"
 #include "common/ctrlutil.h"
 #include "common/dpi.h"

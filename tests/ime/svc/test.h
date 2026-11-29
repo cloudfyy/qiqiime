@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support.h"
+#include "common/config.h"
 #include "ime/tsf/mocks.h"
 #include "common/guids.h"
 #include "common/i18n.h"

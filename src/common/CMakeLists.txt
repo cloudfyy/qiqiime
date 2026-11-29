@@ -49,6 +49,27 @@ if(QIQI_METRICS_BENCHMARK_BASELINE)
         QIQI_METRICS_BENCHMARK_BASELINE)
 endif()
 
+set(QIQI_CFGMODEL_SOURCES
+    cfgmodel.cpp
+    cfgschema.h
+    cfgtypes.h
+)
+add_library(qiqi_cfgmodel STATIC
+    ${QIQI_CFGMODEL_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_CFGMODEL_SOURCES})
+target_include_directories(
+    qiqi_cfgmodel
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_cfgmodel
+    PUBLIC Microsoft.GSL::GSL)
+qiqi_forbid_link(qiqi_cfgmodel qiqi_common)
+qiqi_forbid_link(qiqi_cfgmodel qiqi_log)
+qiqi_forbid_link(qiqi_cfgmodel qiqi_ui)
+
 set(QIQI_COMMON_SOURCES
     appcontainer.cpp
     appcontainer.h
@@ -102,6 +123,7 @@ target_include_directories(qiqi_common PUBLIC
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(qiqi_common PUBLIC
+    qiqi_cfgmodel
     qiqi_log
     Microsoft.GSL::GSL
     advapi32

@@ -1038,23 +1038,6 @@ HRESULT BumpConfigRegistrySequenceResult(HKEY key) noexcept {
     return BumpRegistrySequenceResult(key);
 }
 
-void MergeSettingsConfig(
-    QiQiConfig& external, const QiQiConfig& baseline, const QiQiConfig& local) {
-    ForEachConfigField([&](const auto& field) noexcept {
-        if (field.HasSettingsChange(baseline, local)) {
-            external.*(field.member) = local.*(field.member);
-        }
-    });
-    ForEachConfigStringField([&](const auto& field) {
-        if (field.HasSettingsChange(baseline, local)) {
-            external.*(field.member) = local.*(field.member);
-        }
-    });
-    if (local.primary_dict_path != baseline.primary_dict_path) {
-        external.primary_dict_path = local.primary_dict_path;
-    }
-}
-
 uint64_t QueryRegistryConfigSequence(const wchar_t* subkey) noexcept {
     const ScopedRegKey key = OpenOrCreateConfigRegKey(subkey, KEY_READ);
     if (!key) {

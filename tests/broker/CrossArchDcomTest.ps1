@@ -3,7 +3,11 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('Debug', 'Release')]
+    [ValidateSet(
+        'Debug',
+        'Release',
+        'MinSizeRel',
+        'RelWithDebInfo')]
     [string] $Configuration = 'Release',
     [string] $X64BuildDirectory = (Join-Path `
             $PSScriptRoot `

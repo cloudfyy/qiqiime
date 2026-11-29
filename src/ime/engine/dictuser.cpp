@@ -3,6 +3,7 @@
 
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/builtindict.h"
+#include "common/config.h"
 #include "common/guids.h"
 #include "common/logger.h"
 

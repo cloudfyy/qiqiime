@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/cfgtypes.h"
 #include <array>
 #include <optional>
 #include <span>
