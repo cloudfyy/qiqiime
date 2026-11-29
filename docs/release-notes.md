@@ -1,3 +1,45 @@
+# QiQiIME 1.3.7 词典协同与受限宿主共享（2026-11-29）
+
+数字版本：`1.3.7`；发行标签：`v1.3.7`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
+
+## 主要变更
+
+- **用户词条导入来源**：独立记录原文件名、内容指纹、关联词条和导入次数，
+  支持查看、改名及仅移除来源记录；普通文本导出和运行同步仍只包含词条。
+- **词典管理**：列表支持复选、Ctrl/Shift 多选和批量删除；编辑、保存与单行删除
+  集中在操作列，保留用户词删除、系统词屏蔽及置顶/词频原语义。
+- **替换系统主词库共享**：桌面进程发布只读 `snapshot.qdict`，AppContainer/LPAC
+  通过 Broker 或只读注册表取得同步目录，不直接读取外部原文件；原文件不会因卸载删除。
+- **Broker 配置**：配置协议增加主词库同步目录，读取与首次初始化职责分离，
+  低权限 Broker 不执行注册表写入；补齐损坏、截断、非法类型和尾随数据测试。
+- **测试宿主**：新增 x64/x86 MinGW 输入测试应用及构建验证。
+
+## 验证边界
+
+- 相关 Engine、ChangeSync、Settings、DictManager、Broker、AppContainer、
+  Installer 与跨架构 DCOM 定向回归已在 x64/x86 验证。
+- 标签工作流负责重新构建、测试和发布安装包；本地不制作 MSI，
+  自动测试不替代真实宿主的安装、升级和卸载验收。
+
+## English
+
+Source version `1.3.7`; release tag `v1.3.7`.
+
+- Record user-entry import sources separately, with filename and content
+  fingerprints, source display labels and linked entries. Forgetting a source
+  never deletes words; text export and runtime synchronization remain entry-only.
+- Add multi-selection, bulk deletion, and inline row actions to Dictionary
+  Manager while preserving system-entry suppression and pin/frequency semantics.
+- Publish a read-only replacement-primary snapshot for AppContainer/LPAC access
+  through Broker or registry routing. The original external dictionary is
+  never copied into LocalLow or removed by uninstall.
+- Add the primary dictionary sync address to the configuration transport, keep
+  Broker reads side-effect free, and cover malformed request decoding.
+- Add MinGW x64/x86 input hosts. Focused cross-architecture runtime and tool
+  regressions pass; the tag workflow remains authoritative for build, test, MSI,
+  ZIP and symbol publication.
+
 # QiQiIME 1.3.6 五笔繁简输出与离线反查（2026-11-28）
 
 数字版本：`1.3.6`；发行标签：`v1.3.6`。安装包、运行组件和调试符号
