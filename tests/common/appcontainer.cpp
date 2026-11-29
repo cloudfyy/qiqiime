@@ -5,6 +5,7 @@
 #include "common/appcontainer.h"
 #include "common/configclient.h"
 #include "common/skin.h"
+#include "common/sharedsnapshot.h"
 
 namespace qiqi::test::changesync {
 namespace {
@@ -68,7 +69,16 @@ void ProbeDictionaryOrder(const std::filesystem::path& directory, const wchar_t*
     const auto source = directory / L"user_dict.txt";
     if (registry_read) {
         QIQI_TEST_CHECK(snapshot.revision != 0 &&
-            snapshot.user_dict_sync_directory == GetSyncChannelDirectoryForFile(source));
+            snapshot.user_dict_sync_directory == GetSyncChannelDirectoryForFile(source) &&
+            !snapshot.primary_dict_sync_directory.empty());
+        WubiEngine primary;
+        const PrimaryDictLoadSummary loaded =
+            primary.LoadConfiguredPrimaryDictionaries(
+                snapshot.value, {}, false,
+                snapshot.primary_dict_sync_directory);
+        QIQI_TEST_CHECK(!loaded.used_fallback && loaded.loaded_count == 1 &&
+            primary.LookupExact(L"uvuv") ==
+                std::vector<std::wstring>{L"共享主词"});
     } else {
         QIQI_TEST_CHECK(snapshot.revision == 0 && snapshot.user_dict_sync_directory.empty());
     }
@@ -295,6 +305,21 @@ void HoldReader(const std::filesystem::path& directory, std::wstring_view mode,
 void TestAppContainerTransport(const std::filesystem::path& peer) {
     const TestStage stage(__func__);
     Fixture fixture(L"appcontainer");
+    std::wstring previous_local_appdata(32768, L'\0');
+    DWORD local_length = ::GetEnvironmentVariableW(
+        L"LOCALAPPDATA", previous_local_appdata.data(),
+        gsl::narrow_cast<DWORD>(previous_local_appdata.size()));
+    QIQI_TEST_CHECK(local_length < previous_local_appdata.size());
+    previous_local_appdata.resize(local_length);
+    const auto test_local_appdata = fixture.directory / L"LocalAppData";
+    QIQI_TEST_CHECK(::SetEnvironmentVariableW(
+        L"LOCALAPPDATA", test_local_appdata.c_str()));
+    const auto restore_environment = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::SetEnvironmentVariableW(
+            L"LOCALAPPDATA",
+            previous_local_appdata.empty()
+                ? nullptr : previous_local_appdata.c_str()));
+    });
     const auto registry_subkey = L"Software\\QiQiIME_SharedPath_" + GuidText();
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey.c_str());
     const auto registry_cleanup = gsl::finally([&]() noexcept {
@@ -328,7 +353,28 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     QIQI_TEST_CHECK(host_engine.AddUserEntry(L"qrst", L"短语二", user_dict));
     QIQI_TEST_CHECK(host_engine.AddUserEntry(kPinnedCode, kPinnedWord, user_dict));
     QIQI_TEST_CHECK(host_engine.PinUserEntry(kPinnedCode, kPinnedWord, user_dict));
-    QIQI_TEST_CHECK(SaveConfigToRegistry(QiQiConfig{}) && EnsureBuiltinImeSkinCatalog() == S_OK);
+    const auto primary_source = fixture.directory / L"custom-primary.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        primary_source,
+        codec::AsByteSpan(std::string_view("uvuv 共享主词\n"))));
+    QiQiConfig custom;
+    custom.primary_dict = PrimaryDict::Custom;
+    custom.primary_dict_path = primary_source.wstring();
+    QIQI_TEST_CHECK(SaveConfigToRegistry(custom) && EnsureBuiltinImeSkinCatalog() == S_OK);
+    WubiEngine primary_writer;
+    QIQI_TEST_CHECK(primary_writer.LoadConfiguredPrimaryDictionaries(
+        custom, {}, false).loaded_count == 1);
+    QIQI_TEST_CHECK(primary_writer.PublishPrimaryDictionarySnapshotResult() == S_OK);
+    const auto primary_directory =
+        shared_snapshot::DefaultDirectory(
+            SharedDictionaryKind::SystemPrimaryDictionary);
+    QIQI_TEST_CHECK(std::filesystem::exists(
+        shared_snapshot::SnapshotPath(
+            SharedDictionaryKind::SystemPrimaryDictionary,
+            primary_directory)));
+    QIQI_TEST_CHECK(std::filesystem::exists(primary_source));
+    QIQI_TEST_CHECK(::SetFileSecurityW(primary_source.c_str(),
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, raw));
     QIQI_TEST_CHECK(host_engine.InitializeUserDictionarySharing() == S_OK);
     QIQI_TEST_CHECK(::SetFileSecurityW(user_dict.c_str(),
         DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, raw));

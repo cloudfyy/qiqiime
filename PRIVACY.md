@@ -38,6 +38,10 @@ of Windows, the application receiving input, your browser, or storage services.
   `.zip` backups, and any externally retained legacy `.qbak` files may contain
   user phrases or selection information. They are not encrypted vaults and must
   be protected like the original data.
+  A replacement system primary dictionary can also be published as a read-only
+  `%LOCALAPPDATA%\QiQiIME\primary_dict.qdict.sync\snapshot.qdict` for
+  AppContainer/LPAC use. It contains dictionary entries but not user provenance
+  or the original source path.
 - Recognized private input scopes suppress learning/persistence; recognized
   password/PIN fields use temporary English mode. Host recognition is not
   universal. Do not rely on this as a guarantee for every sensitive field.
@@ -99,7 +103,8 @@ delete the initiating user's settings under `HKCU\Software\QiQiIME`, and/or dele
 their managed dictionary data. The latter includes default `user_dict.txt` /
 `user_dict.qsrc` / `user_dict.qdict` / `phrase_freq.qfreq` files in the default profile's Local AppData
 `QiQiIME` directory, known generated dictionary caches, and known snapshot,
-journal, metadata and lock files in the default `.sync` directories. Selecting
+journal, metadata and lock files in the default `.sync` directories, including
+the managed replacement primary dictionary snapshot. Selecting
 and confirming authorizes permanent deletion at uninstall commit; upgrade removal
 does not opt into either choice. The three bundled dictionaries in the program
 directory are ordinary application payload and are always removed.
@@ -162,7 +167,7 @@ before release. This policy does not certify third-party services or operating-s
   用户路径会脱敏；报告分文件保存在用户选择的目录或本机 Local AppData 中，
   不上传、不自动修复、也不自动提权，分享前仍需检查。
 - 卸载默认保留个人设置和用户数据；未发布的向导把配置、词典数据分成两个默认未选中
-  的选项，词典数据包含默认用户词库、导入来源 `user_dict.qsrc`、词频及已知编译缓存和同步文件。
+  的选项，词典数据包含默认用户词库、导入来源 `user_dict.qsrc`、词频、已知编译缓存、用户同步文件及受管主词库快照。
   外部源词库、导出、备份、其他账户及未知文件保留；升级不清理，静默卸载也默认保留。
   被占用的旧缓存可隔离后登记重启删除；受保护的本机操作状态记录身份、待删目标及启动会话，
   在所需重启和清理核验前阻止重装，不上传这些信息。新版 ZIP 注销脚本可显式加 `-RemoveUserData`，

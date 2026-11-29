@@ -67,7 +67,9 @@ void RunSettingsCleanupTests() {
         write(directory / name);
     }
     write(outside / L"user_dict.txt");
-    for (const auto* name : {L"user_dict.txt.sync", L"phrase_freq.qfreq.sync"}) {
+    for (const auto* name : {
+             L"user_dict.txt.sync", L"phrase_freq.qfreq.sync",
+             L"primary_dict.qdict.sync"}) {
         const auto sync = directory / name;
         QIQI_TEST_CHECK(std::filesystem::create_directory(sync));
         for (const auto* file : {L"snapshot.txt", L"snapshot.qdict", L"snapshot.qfreq",
@@ -92,6 +94,7 @@ void RunSettingsCleanupTests() {
     for (const auto* name : {L"user_dict.txt", L"user_dict.qsrc", L"user_dict.qdict", L"phrase_freq.qfreq",
                             L"user_dict.txt.sync\\snapshot.txt", L"user_dict.txt.sync\\snapshot.qdict",
                             L"phrase_freq.qfreq.sync\\snapshot.qfreq",
+                            L"primary_dict.qdict.sync\\snapshot.qdict",
                             L"phrase_freq.qfreq.sync\\journal.bin", L"user_dict.txt.sync\\source.meta",
                             L"user_dict.txt.sync\\writer.lock"}) {
         QIQI_TEST_CHECK(!std::filesystem::exists(directory / name));

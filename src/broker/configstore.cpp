@@ -153,6 +153,14 @@ HRESULT ConfigStore::ReadLocked(
                 ERROR_FILE_NOT_FOUND)) {
         return result;
     }
+    result = LoadSharedDictionarySyncDirectoryFromRegistry(
+        SharedDictionaryKind::SystemPrimaryDictionary,
+        snapshot.primary_dict_sync_directory,
+        subkey);
+    if (result != S_OK &&
+        result != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
+        return result;
+    }
     result = CurrentRevision(
         subkey,
         snapshot.revision);
@@ -275,12 +283,33 @@ HRESULT ConfigStore::PublishSyncDirectory(
     uint64_t expected_revision,
     const std::filesystem::path& directory,
     config::Snapshot& output) noexcept {
+    return PublishSyncDirectory(
+        expected_revision, SharedDictionaryKind::UserDictionary, directory, output);
+}
+
+HRESULT ConfigStore::PublishSyncDirectory(
+    uint64_t expected_revision,
+    const std::filesystem::path& directory,
+    const trace::Context& trace,
+    const GUID& broker_activity_id,
+    config::Snapshot& output) noexcept {
+    return PublishSyncDirectory(
+        expected_revision, SharedDictionaryKind::UserDictionary, directory,
+        trace, broker_activity_id, output);
+}
+
+HRESULT ConfigStore::PublishSyncDirectory(
+    uint64_t expected_revision,
+    SharedDictionaryKind kind,
+    const std::filesystem::path& directory,
+    config::Snapshot& output) noexcept {
     return Locked(
         mutex_,
         "publish-sync-directory",
         [&]() -> HRESULT {
             return PublishSyncDirectoryLocked(
                 expected_revision,
+                kind,
                 directory,
                 nullptr,
                 nullptr,
@@ -290,6 +319,7 @@ HRESULT ConfigStore::PublishSyncDirectory(
 
 HRESULT ConfigStore::PublishSyncDirectory(
     uint64_t expected_revision,
+    SharedDictionaryKind kind,
     const std::filesystem::path& directory,
     const trace::Context& trace,
     const GUID& broker_activity_id,
@@ -304,6 +334,7 @@ HRESULT ConfigStore::PublishSyncDirectory(
         [&]() -> HRESULT {
             return PublishSyncDirectoryLocked(
                 expected_revision,
+                kind,
                 directory,
                 &trace,
                 &broker_activity_id,
@@ -313,6 +344,7 @@ HRESULT ConfigStore::PublishSyncDirectory(
 
 HRESULT ConfigStore::PublishSyncDirectoryLocked(
     uint64_t expected_revision,
+    SharedDictionaryKind kind,
     const std::filesystem::path& directory,
     const trace::Context* trace,
     const GUID* broker_activity_id,
@@ -328,7 +360,8 @@ HRESULT ConfigStore::PublishSyncDirectoryLocked(
     }
     bool changed = false;
     result =
-        SaveUserDictSyncDirectoryToRegistry(
+        SaveSharedDictionarySyncDirectoryToRegistry(
+            kind,
             directory,
             subkey,
             trace

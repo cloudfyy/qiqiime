@@ -137,6 +137,19 @@ and incremental changes. Source names, original filenames, hashes, timestamps
 and ownership links remain with the full-trust Dictionary Manager. A low-integrity
 input host is not a second metadata writer or authority.
 
+A replacement system primary dictionary uses the same managed publication
+infrastructure but a separate read-only channel:
+`primary_dict.qdict.sync\snapshot.qdict`. Desktop Settings, Dictionary Manager
+or the active desktop IME validates and compiles the selected source into this
+snapshot, then publishes its absolute directory through the Broker. LPAC `lpacCom`
+receives the path in the configuration snapshot; the `registryRead` route reads
+the same `PrimaryDictSyncDirectory` registry value. A capability-free host keeps
+bundled defaults. UWP/AppContainer readers never open the original external
+source path or write the shared channel. Missing, inaccessible or invalid
+snapshots retain the current mapping when reloading and otherwise fall back to
+the bundled Jidian dictionary. Uninstalling dictionary data removes only this
+managed snapshot directory, not the original selected file.
+
 The user dictionary file is authoritative. Desktop writers ask the Broker to
 publish the absolute read-only channel address. The Broker updates
 `HKCU\Software\QiQiIME\UserDictSyncDirectory` and the configuration sequence in

@@ -100,6 +100,12 @@ inline constexpr GUID kGuidSyncSourcePhraseFrequency = {
 };
 
 // {8E7B9D31-5A42-4C81-9F11-20261029000D}
+// Cross-process change_sync Source GUID for replacement system primary dictionary channels.
+inline constexpr GUID kGuidSyncSourcePrimaryDictionary = {
+    0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x0d}
+};
+
+// {8E7B9D31-5A42-4C81-9F11-20261029000D}
 // COM CLSID for the out-of-process configuration broker.
 inline constexpr CLSID kClsidQiQiConfigBroker = {
     0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x0d}

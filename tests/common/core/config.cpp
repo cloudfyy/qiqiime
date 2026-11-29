@@ -112,6 +112,10 @@ void TestConfigTransport() {
             HRESULT_FROM_WIN32(
                 ERROR_RETRY),
         .value = value,
+        .user_dict_sync_directory =
+            L"C:\\QiQiIME\\user_dict.txt.sync",
+        .primary_dict_sync_directory =
+            L"C:\\QiQiIME\\primary_dict.qdict.sync",
     };
     QIQI_TEST_CHECK(
         MakeBuiltinImeSkinCatalog(
@@ -145,6 +149,11 @@ void TestConfigTransport() {
                 decoded.notification_result ==
                 snapshot.notification_result);
             equal(decoded.value, snapshot.value);
+            QIQI_TEST_CHECK(
+                decoded.user_dict_sync_directory ==
+                    snapshot.user_dict_sync_directory &&
+                decoded.primary_dict_sync_directory ==
+                    snapshot.primary_dict_sync_directory);
             QIQI_TEST_CHECK(
                 decoded.skin_catalog.id ==
                 snapshot.skin_catalog.id);
@@ -244,6 +253,7 @@ void TestConfigTransport() {
 
     config::SyncDirectoryRequest sync{
         .expected_revision = 11,
+        .kind = SharedDictionaryKind::SystemPrimaryDictionary,
         .directory =
             L"C:\\Users\\user\\AppData\\Local"
             L"\\QiQiIME\\user_dict.txt.sync",
@@ -259,6 +269,8 @@ void TestConfigTransport() {
     QIQI_TEST_CHECK(
         decoded_sync.expected_revision ==
         sync.expected_revision);
+    QIQI_TEST_CHECK(
+        decoded_sync.kind == sync.kind);
     QIQI_TEST_CHECK(
         decoded_sync.directory ==
         sync.directory);
@@ -814,6 +826,19 @@ void TestIniConfiguration() {
     QIQI_TEST_CHECK(LoadUserDictSyncDirectory(directory) == S_OK && directory == maximum_path);
     QIQI_TEST_CHECK(SaveUserDictSyncDirectory({}) == S_OK);
     QIQI_TEST_CHECK(LoadUserDictSyncDirectory(directory) == S_OK && directory.empty());
+    const auto primary_directory = GetDefaultUserDictPath().parent_path() / L"primary_dict.qdict.sync";
+    QIQI_TEST_CHECK(LoadSharedDictionarySyncDirectory(
+        SharedDictionaryKind::SystemPrimaryDictionary, directory) ==
+            HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(SaveSharedDictionarySyncDirectory(
+        SharedDictionaryKind::SystemPrimaryDictionary, primary_directory) == S_OK);
+    QIQI_TEST_CHECK(LoadSharedDictionarySyncDirectory(
+        SharedDictionaryKind::SystemPrimaryDictionary, directory) == S_OK &&
+            directory == primary_directory);
+    QIQI_TEST_CHECK(SaveSharedDictionarySyncDirectory(
+        SharedDictionaryKind::SystemPrimaryDictionary, L"relative.sync") == E_INVALIDARG);
+    QIQI_TEST_CHECK(SaveSharedDictionarySyncDirectory(
+        SharedDictionaryKind::SystemPrimaryDictionary, {}) == S_OK);
     {
         ScopedRegKey key;
         QIQI_TEST_CHECK(::RegOpenKeyExW(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/dict/test.h"
+#include "common/sharedsnapshot.h"
 
 namespace qiqi::test::dict_cases {
 
@@ -240,6 +241,7 @@ void TestCustomPrimaryDictionaryAndFallback() {
     });
 
     const auto bundled_jidian = temp_dir / L"wubi86_jidian.txt";
+    const auto bundled_extra = temp_dir / L"wubi86_jidian_extra.txt";
     const auto custom_txt = temp_dir / L"my_custom_primary.txt";
     const auto custom_qdict = temp_dir / L"standalone_custom.qdict";
     const auto empty_txt = temp_dir / L"empty_dict.txt";
@@ -252,6 +254,9 @@ void TestCustomPrimaryDictionaryAndFallback() {
         "aaaa 自定义首选词 自定义次选词\n"
         "bbbb 自定义专属词\n";
     QIQI_TEST_CHECK(WriteFileAtomically(bundled_jidian, codec::AsByteSpan(kBundledContent)));
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        bundled_extra,
+        codec::AsByteSpan(std::string_view("dddd 极点扩展词\n"))));
     QIQI_TEST_CHECK(WriteFileAtomically(custom_txt, codec::AsByteSpan(kCustomContent)));
     QIQI_TEST_CHECK(WriteFileAtomically(empty_txt, codec::AsByteSpan(std::string_view("# comments only\n"))));
     QIQI_TEST_CHECK(WriteFileAtomically(invalid_txt, codec::AsByteSpan(std::string_view("123456789 987654321\n"))));
@@ -365,9 +370,156 @@ void TestCustomPrimaryDictionaryAndFallback() {
     cfg.primary_dict = PrimaryDict::Custom;
     cfg.primary_dict_path = custom_txt.wstring();
     cfg.dynamic_phrase_freq = true;
+    cfg.enable_jidian_extra = true;
     engine.ApplyConfig(cfg);
     const auto load_summary = engine.LoadConfiguredPrimaryDictionaries(cfg, temp_dir, true);
     QIQI_TEST_CHECK(SUCCEEDED(load_summary.hr) && !load_summary.used_fallback && load_summary.loaded_count == 1);
+    {
+        std::wstring previous_local_appdata(32768, L'\0');
+        const DWORD local_length = ::GetEnvironmentVariableW(
+            L"LOCALAPPDATA", previous_local_appdata.data(),
+            gsl::narrow_cast<DWORD>(previous_local_appdata.size()));
+        QIQI_TEST_CHECK(local_length < previous_local_appdata.size());
+        previous_local_appdata.resize(local_length);
+        const auto local_appdata = temp_dir / L"LocalAppData";
+        QIQI_TEST_CHECK(::SetEnvironmentVariableW(
+            L"LOCALAPPDATA", local_appdata.c_str()));
+        const auto restore_environment = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetEnvironmentVariableW(
+                L"LOCALAPPDATA",
+                previous_local_appdata.empty()
+                    ? nullptr : previous_local_appdata.c_str()));
+        });
+        const std::wstring subkey =
+            L"Software\\QiQiIME_PrimarySnapshot_" +
+            std::to_wstring(::GetCurrentProcessId());
+        SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
+        const auto restore_registry = gsl::finally([&]() noexcept {
+            SetConfigRegistrySubKeyOverrideForTest(nullptr);
+            QIQI_TEST_CHECK_CLEANUP(
+                ::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) ==
+                    ERROR_SUCCESS);
+        });
+        const HRESULT published_primary =
+            engine.PublishPrimaryDictionarySnapshotResult();
+        if (FAILED(published_primary)) {
+            std::cerr << "Primary snapshot publish hr=0x"
+                << std::hex << published_primary << "\n";
+        }
+        QIQI_TEST_CHECK(published_primary == S_OK);
+        const auto primary_directory =
+            shared_snapshot::DefaultDirectory(
+                SharedDictionaryKind::SystemPrimaryDictionary);
+        {
+            constexpr size_t kLargeSnapshotBytes =
+                64u * 1024u * 1024u + 1u;
+            const auto large_directory =
+                temp_dir / L"large_primary_snapshot";
+            const std::vector<uint8_t> large_bytes(
+                kLargeSnapshotBytes, 0x5A);
+            QIQI_TEST_CHECK(WriteFileAtomically(
+                shared_snapshot::SnapshotPath(
+                    SharedDictionaryKind::SystemPrimaryDictionary,
+                    large_directory),
+                large_bytes));
+            std::vector<uint8_t> read_back;
+            QIQI_TEST_CHECK(shared_snapshot::ReadSnapshot(
+                SharedDictionaryKind::SystemPrimaryDictionary,
+                large_directory, read_back) == S_OK &&
+                read_back == large_bytes);
+        }
+        std::filesystem::path published;
+        QIQI_TEST_CHECK(LoadSharedDictionarySyncDirectory(
+            SharedDictionaryKind::SystemPrimaryDictionary, published) ==
+                S_OK && published == primary_directory);
+        WubiEngine snapshot_reader;
+        const auto snapshot_summary =
+            snapshot_reader.LoadConfiguredPrimaryDictionaries(
+                cfg, temp_dir, false, primary_directory);
+        QIQI_TEST_CHECK(SUCCEEDED(snapshot_summary.hr) &&
+            snapshot_summary.loaded_count == 1 &&
+            snapshot_reader.LookupExact(L"bbbb") ==
+                std::vector<std::wstring>{L"自定义专属词"});
+        QIQI_TEST_CHECK(
+            snapshot_reader.SynchronizePrimaryDictionary(
+                sync::InputBoundary::NewInput) == S_OK);
+        std::vector<uint8_t> published_bytes;
+        QIQI_TEST_CHECK(shared_snapshot::ReadSnapshot(
+            SharedDictionaryKind::SystemPrimaryDictionary,
+            primary_directory, published_bytes) == S_OK);
+        QIQI_TEST_CHECK(std::filesystem::remove(
+            shared_snapshot::SnapshotPath(
+                SharedDictionaryKind::SystemPrimaryDictionary,
+                primary_directory)));
+        WubiEngine recovering_reader;
+        QiQiConfig fallback_cfg = cfg;
+        fallback_cfg.primary_dict = PrimaryDict::Jidian;
+        QIQI_TEST_CHECK(SUCCEEDED(
+            recovering_reader.LoadConfiguredPrimaryDictionaries(
+                fallback_cfg, temp_dir, false).hr));
+        QIQI_TEST_CHECK(!recovering_reader.LookupExact(
+            L"dddd").empty());
+        const auto recovering_fallback =
+            recovering_reader.LoadConfiguredPrimaryDictionaries(
+                cfg, temp_dir, true, primary_directory);
+        QIQI_TEST_CHECK(
+            FAILED(recovering_fallback.hr) &&
+            recovering_fallback.used_fallback &&
+            recovering_fallback.retained_previous);
+        sync::Version recovery_publish_version{};
+        QIQI_TEST_CHECK(shared_snapshot::PublishBytes(
+            SharedDictionaryKind::SystemPrimaryDictionary,
+            primary_directory,
+            published_bytes,
+            recovery_publish_version) == S_OK);
+        QIQI_TEST_CHECK(
+            recovering_reader.SynchronizePrimaryDictionary(
+                sync::InputBoundary::NewInput) == S_OK);
+        QIQI_TEST_CHECK(
+            recovering_reader.LookupExact(L"bbbb") ==
+                std::vector<std::wstring>{L"自定义专属词"});
+        QIQI_TEST_CHECK(
+            recovering_reader.LookupExact(L"dddd").empty());
+        QIQI_TEST_CHECK(WriteFileAtomically(
+            custom_txt,
+            codec::AsByteSpan(
+                std::string_view("cccc 共享主词更新\n"))));
+        std::filesystem::last_write_time(
+            custom_txt,
+            std::filesystem::file_time_type::clock::now() +
+                std::chrono::seconds(2),
+            ec);
+        QIQI_TEST_CHECK(!ec);
+        QIQI_TEST_CHECK(engine.HasModifiedMappedDictionary());
+        QIQI_TEST_CHECK(engine.SynchronizeCrossProcessChanges(
+            sync::InputBoundary::NewInput));
+        QIQI_TEST_CHECK(
+            engine.LookupExact(L"cccc") ==
+                std::vector<std::wstring>{L"共享主词更新"});
+        QIQI_TEST_CHECK(
+            snapshot_reader.SynchronizePrimaryDictionary(
+                sync::InputBoundary::NewInput) == S_OK &&
+            snapshot_reader.LookupExact(L"cccc") ==
+                std::vector<std::wstring>{L"共享主词更新"});
+        QIQI_TEST_CHECK(
+            snapshot_reader.LookupExact(L"bbbb").empty());
+        cfg.primary_dict = PrimaryDict::Jidian;
+        QIQI_TEST_CHECK(SUCCEEDED(
+            engine.LoadConfiguredPrimaryDictionaries(
+                cfg, temp_dir, false).hr));
+        QIQI_TEST_CHECK(
+            engine.PublishPrimaryDictionarySnapshotResult() == S_OK);
+        QIQI_TEST_CHECK(LoadSharedDictionarySyncDirectory(
+            SharedDictionaryKind::SystemPrimaryDictionary,
+            published) == S_OK && published.empty());
+        QIQI_TEST_CHECK(WriteFileAtomically(
+            custom_txt, codec::AsByteSpan(kCustomContent)));
+        cfg.primary_dict = PrimaryDict::Custom;
+        cfg.primary_dict_path = custom_txt.wstring();
+        QIQI_TEST_CHECK(SUCCEEDED(
+            engine.LoadConfiguredPrimaryDictionaries(
+                cfg, temp_dir, true).hr));
+    }
 
     engine.AddEntry(L"aaaa", L"用户补充词");
     engine.PinEntry(L"aaaa", L"手动置顶词");

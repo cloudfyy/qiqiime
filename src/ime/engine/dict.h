@@ -168,6 +168,10 @@ public:
     bool IsValid() const noexcept { return !code_index_.empty(); }
     bool IsMemoryMapped() const noexcept { return !mapping_.Bytes().empty(); }
     bool IsSourceModified() const noexcept;
+    std::span<const uint8_t> BinaryImage() const noexcept {
+        const auto mapped = mapping_.Bytes();
+        return !mapped.empty() ? mapped : std::span<const uint8_t>(fallback_buffer_);
+    }
     const std::filesystem::path& SourcePath() const noexcept { return source_path_; }
     size_t CodeCount() const noexcept { return code_index_.size(); }
     size_t WordCount() const noexcept { return word_slices_.size(); }

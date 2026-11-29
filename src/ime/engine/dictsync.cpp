@@ -5,6 +5,7 @@
 #include "common/fileutil.h"
 #include "common/guids.h"
 #include "common/logger.h"
+#include "common/sharedsnapshot.h"
 
 #include <algorithm>
 #include <tuple>
@@ -328,8 +329,16 @@ bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
     if (boundary == sync::InputBoundary::Composing) {
         return false;
     }
+    HRESULT primary_publish_hr = S_OK;
+    if (primary_dict_publication_pending_ && !IsProcessAppContainer()) {
+        primary_publish_hr = PublishPrimaryDictionarySnapshotResult();
+        std::ignore = log::CheckHResult(
+            primary_publish_hr,
+            "Retry primary dictionary snapshot publication");
+    }
     const HRESULT dict_hr = SynchronizeUserDictionary(boundary);
     const HRESULT freq_hr = dynamic_phrase_freq_ ? SynchronizePhraseFrequencies(boundary) : S_OK;
+    const HRESULT primary_hr = SynchronizePrimaryDictionary(boundary);
     for (auto& mapped : mapped_dicts_) {
         if (mapped && mapped->IsSourceModified()) {
             const std::filesystem::path src_path = mapped->SourcePath();
@@ -346,10 +355,54 @@ bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
                     extra_mapped_dict_ = reloaded;
                 }
                 mapped = std::move(reloaded);
+                if (primary && primary_dict_is_custom_ && !IsProcessAppContainer()) {
+                    const HRESULT published = PublishPrimaryDictionarySnapshotResult();
+                    std::ignore = log::CheckHResult(
+                        published, "Synchronize primary dictionary snapshot");
+                }
             }
         }
     }
-    return SUCCEEDED(dict_hr) && SUCCEEDED(freq_hr);
+    return SUCCEEDED(primary_publish_hr) &&
+        SUCCEEDED(dict_hr) &&
+        SUCCEEDED(freq_hr) &&
+        SUCCEEDED(primary_hr);
+}
+
+HRESULT WubiEngine::SynchronizePrimaryDictionary(sync::InputBoundary boundary) {
+    if (boundary == sync::InputBoundary::Composing) return S_FALSE;
+    if (primary_dict_sync_directory_.empty()) {
+        return S_OK;
+    }
+    constexpr SharedDictionaryKind kind =
+        SharedDictionaryKind::SystemPrimaryDictionary;
+    const sync::Source source = shared_snapshot::Source(kind);
+    const sync::Channel channel(primary_dict_sync_directory_, source);
+    const auto reload = [&]() -> HRESULT {
+        std::vector<uint8_t> bytes;
+        const HRESULT read = shared_snapshot::ReadSnapshot(
+            kind, primary_dict_sync_directory_, bytes);
+        if (FAILED(read)) return read;
+        auto reloaded =
+            WubiMappedDict::LoadFromBinaryBuffer(std::move(bytes));
+        if (!reloaded || !reloaded->IsValid()) {
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        }
+        const auto previous = primary_mapped_dict_;
+        const auto previous_extra = extra_mapped_dict_;
+        if (!AttachMappedDictionary(reloaded)) return E_FAIL;
+        std::erase(mapped_dicts_, previous);
+        std::erase(mapped_dicts_, previous_extra);
+        primary_mapped_dict_ = std::move(reloaded);
+        extra_mapped_dict_.reset();
+        primary_dict_is_custom_ = true;
+        return S_OK;
+    };
+    return channel.Synchronize(
+        primary_dict_sync_version_,
+        boundary,
+        reload,
+        [reload](std::span<const sync::Change>) -> HRESULT { return reload(); });
 }
 
 } // namespace qiqi

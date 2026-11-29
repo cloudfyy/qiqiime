@@ -216,6 +216,7 @@ void OptionCombinations() {
         L"user_dict.txt", L"user_dict.qdict", L"phrase_freq.qfreq", L"user_dict.qsrc",
         L"user_dict.txt.sync\\snapshot.txt", L"user_dict.txt.sync\\source.meta",
         L"phrase_freq.qfreq.sync\\snapshot.qfreq", L"phrase_freq.qfreq.sync\\journal.bin",
+        L"primary_dict.qdict.sync\\snapshot.qdict", L"primary_dict.qdict.sync\\journal.bin",
         L"cache\\wubi86_jidian.qdict", L"cache\\my_dictionary-0123456789ABCDEF.qdict"};
     constexpr std::array retained{
         L"custom.txt", L"custom.qdict", L"export.txt", L"backup.qbak",

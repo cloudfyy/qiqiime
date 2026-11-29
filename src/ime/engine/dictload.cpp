@@ -4,9 +4,11 @@
 #include "ime/engine/engine.h"
 #include "common/fileutil.h"
 #include "common/logger.h"
+#include "common/sharedsnapshot.h"
 
 #include <algorithm>
 #include <utility>
+#include <limits>
 
 namespace qiqi {
 
@@ -44,13 +46,56 @@ bool WubiEngine::LoadDictionaryFile(const std::filesystem::path& file_path) {
     return AttachMappedDictionary(std::move(mapped));
 }
 
+HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
+    constexpr SharedDictionaryKind kind =
+        SharedDictionaryKind::SystemPrimaryDictionary;
+    if (IsProcessAppContainer()) return E_ACCESSDENIED;
+    primary_dict_publication_pending_ = true;
+    if (!primary_dict_is_custom_ || !primary_mapped_dict_) {
+        const HRESULT cleared = shared_snapshot::PublishDirectory(
+            kind, {}, nullptr, true);
+        if (SUCCEEDED(cleared)) {
+            primary_dict_published_hash_ = 0;
+            primary_dict_publication_pending_ = false;
+        }
+        return cleared;
+    }
+    const auto image = primary_mapped_dict_->BinaryImage();
+    if (image.empty()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    const uint64_t hash = codec::ComputeFnv1a64(image);
+    const auto directory = shared_snapshot::DefaultDirectory(kind);
+    if (directory.empty()) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
+    if (hash != primary_dict_published_hash_) {
+        HRESULT published = HRESULT_FROM_WIN32(ERROR_RETRY);
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            published = shared_snapshot::PublishBytes(
+                kind, directory, image, primary_dict_sync_version_);
+            if (published != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) break;
+            ::SwitchToThread();
+        }
+        if (!log::CheckHResult(
+                published, "PublishPrimaryDictionarySnapshot::bytes")) return published;
+    }
+    const HRESULT announced =
+        shared_snapshot::PublishDirectory(
+            kind, directory, nullptr, true);
+    if (!log::CheckHResult(
+            announced, "PublishPrimaryDictionarySnapshot::directory")) return announced;
+    primary_dict_published_hash_ = hash;
+    primary_dict_publication_pending_ = false;
+    return S_OK;
+}
+
 PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
     const QiQiConfig& config,
     const std::filesystem::path& module_dir,
-    bool retain_existing_on_custom_failure) {
+    bool retain_existing_on_custom_failure,
+    const std::filesystem::path& shared_primary_sync_directory) {
     PrimaryDictLoadSummary summary{};
     const auto prev_primary = primary_mapped_dict_;
     const auto prev_extra = extra_mapped_dict_;
+    const bool previous_custom = primary_dict_is_custom_;
+    bool retry_shared_primary_snapshot = false;
 
     PrimaryDict effective_primary = config.primary_dict;
     if (config.primary_dict == PrimaryDict::Custom) {
@@ -61,28 +106,81 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
                 log::Keyword::Dictionary,
                 "PrimaryDict::Custom configured with empty PrimaryDictPath; falling back to bundled Jidian primary dictionary");
         } else {
-            const std::filesystem::path custom_path =
-                ResolveConfiguredDictionaryPath(module_dir, config.primary_dict_path);
-            const PrimaryDictValidationResult validation =
-                WubiMappedDict::ValidateAndLoadPrimaryDictionary(custom_path);
-            if (validation) {
+            const auto shared_snapshot_path =
+                shared_snapshot::SnapshotPath(
+                    SharedDictionaryKind::SystemPrimaryDictionary,
+                    shared_primary_sync_directory);
+            const std::filesystem::path custom_path = !shared_primary_sync_directory.empty()
+                ? shared_snapshot_path
+                : (IsProcessAppContainer()
+                    ? std::filesystem::path{}
+                    : ResolveConfiguredDictionaryPath(module_dir, config.primary_dict_path));
+            if (custom_path.empty()) {
+                summary.used_fallback = true;
+                summary.hr = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+                QIQI_LOG_CAT_WARN(log::Keyword::Dictionary,
+                    "Replacement system primary dictionary unavailable to AppContainer: no shared snapshot directory");
+                effective_primary = PrimaryDict::Jidian;
+            } else {
+            if (!shared_primary_sync_directory.empty()) {
+                retry_shared_primary_snapshot = true;
+            }
+            std::shared_ptr<const WubiMappedDict> selected_dictionary;
+            HRESULT selected_error = S_OK;
+            if (!shared_primary_sync_directory.empty()) {
+                std::vector<uint8_t> snapshot;
+                selected_error = shared_snapshot::ReadSnapshot(
+                    SharedDictionaryKind::SystemPrimaryDictionary,
+                    shared_primary_sync_directory,
+                    snapshot);
+                if (SUCCEEDED(selected_error)) {
+                    selected_dictionary =
+                        WubiMappedDict::LoadFromBinaryBuffer(
+                            std::move(snapshot));
+                    if (!selected_dictionary) {
+                        selected_error =
+                            HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+                    }
+                }
+            } else {
+                const PrimaryDictValidationResult validation =
+                    WubiMappedDict::ValidateAndLoadPrimaryDictionary(
+                        custom_path);
+                selected_dictionary = validation.dictionary;
+                if (!validation) {
+                    const DWORD err =
+                        validation.win32_error != ERROR_SUCCESS
+                            ? validation.win32_error
+                            : ERROR_INVALID_DATA;
+                    selected_error = HRESULT_FROM_WIN32(err);
+                }
+            }
+            if (selected_dictionary) {
                 ClearExternalDictionaries();
-                if (AttachMappedDictionary(validation.dictionary)) {
-                    primary_mapped_dict_ = validation.dictionary;
-                    summary.primary_dict = validation.dictionary;
+                if (AttachMappedDictionary(selected_dictionary)) {
+                    primary_mapped_dict_ = selected_dictionary;
+                    primary_dict_is_custom_ = true;
+                    const auto next_shared_directory = shared_primary_sync_directory;
+                    if (primary_dict_sync_directory_ != next_shared_directory) {
+                        primary_dict_sync_directory_ = next_shared_directory;
+                        primary_dict_sync_version_ = {};
+                    }
+                    summary.primary_dict = selected_dictionary;
                     summary.loaded_count = 1;
                     return summary;
                 }
                 summary.hr = E_FAIL;
             } else {
-                const DWORD err = validation.win32_error != ERROR_SUCCESS
-                    ? validation.win32_error
-                    : ERROR_INVALID_DATA;
-                summary.hr = HRESULT_FROM_WIN32(err);
+                summary.hr = selected_error;
             }
 
             summary.used_fallback = true;
             if (retain_existing_on_custom_failure && prev_primary) {
+                if (!shared_primary_sync_directory.empty()) {
+                    primary_dict_sync_directory_ =
+                        shared_primary_sync_directory;
+                    primary_dict_sync_version_ = {};
+                }
                 ClearExternalDictionaries();
                 if (AttachMappedDictionary(prev_primary)) {
                     primary_mapped_dict_ = prev_primary;
@@ -95,6 +193,7 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
                     ++summary.loaded_count;
                 }
                 summary.retained_previous = true;
+                primary_dict_is_custom_ = previous_custom;
                 QIQI_LOG_CAT_WARN(
                     log::Keyword::Dictionary,
                     "Custom primary dictionary '{}' unavailable (hr=0x{:08X}); retained previously active primary dictionary",
@@ -109,10 +208,19 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
                 WideToUtf8(custom_path.wstring()),
                 gsl::narrow_cast<unsigned int>(summary.hr));
             effective_primary = PrimaryDict::Jidian;
+            }
         }
     }
 
     ClearExternalDictionaries();
+    primary_dict_is_custom_ = false;
+    if (retry_shared_primary_snapshot) {
+        primary_dict_sync_directory_ = shared_primary_sync_directory;
+        primary_dict_sync_version_ = {};
+    } else {
+        primary_dict_sync_directory_.clear();
+        if (IsProcessAppContainer()) primary_dict_sync_version_ = {};
+    }
     if (module_dir.empty()) {
         return summary;
     }

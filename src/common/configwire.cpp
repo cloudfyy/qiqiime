@@ -17,7 +17,7 @@ namespace qiqi::config {
 namespace {
 
 constexpr uint32_t kConfigTransportMagic = 0x47464351u;
-constexpr uint32_t kConfigTransportVersion = 1;
+constexpr uint32_t kConfigTransportVersion = 2;
 constexpr uint32_t kSnapshotKind = 1;
 constexpr uint32_t kSaveRequestKind = 2;
 constexpr uint32_t kSyncDirectoryRequestKind = 3;
@@ -294,6 +294,10 @@ HRESULT EncodeSnapshot(
             bytes,
             snapshot.user_dict_sync_directory
                 .native());
+        codec::AppendWString(
+            bytes,
+            snapshot.primary_dict_sync_directory
+                .native());
         result =
             AppendCatalog(
                 bytes,
@@ -351,6 +355,20 @@ HRESULT DecodeSnapshot(
                 ? result
                 : HRESULT_FROM_WIN32(
                       ERROR_INVALID_DATA);
+        }
+        std::wstring primary_sync_directory;
+        result = ReadWString(
+            reader,
+            kMaxConfigPathChars,
+            primary_sync_directory);
+        snapshot.primary_dict_sync_directory =
+            std::move(primary_sync_directory);
+        if (FAILED(result) ||
+            !snapshot.primary_dict_sync_directory.empty() &&
+                !snapshot.primary_dict_sync_directory.is_absolute()) {
+            return FAILED(result)
+                ? result
+                : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
         result = ReadCatalog(
             reader,
@@ -451,6 +469,13 @@ HRESULT EncodeSyncDirectoryRequest(
             bytes,
             kSyncDirectoryRequestKind,
             request.expected_revision);
+        if (request.kind != SharedDictionaryKind::UserDictionary &&
+            request.kind != SharedDictionaryKind::SystemPrimaryDictionary) {
+            return E_INVALIDARG;
+        }
+        codec::AppendLe32(
+            bytes,
+            std::to_underlying(request.kind));
         codec::AppendWString(
             bytes,
             request.directory.native());
@@ -484,6 +509,13 @@ HRESULT DecodeSyncDirectoryRequest(
             status);
         if (FAILED(result)) {
             return result;
+        }
+        request.kind =
+            static_cast<SharedDictionaryKind>(
+                reader.ReadLe32());
+        if (request.kind != SharedDictionaryKind::UserDictionary &&
+            request.kind != SharedDictionaryKind::SystemPrimaryDictionary) {
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
         std::wstring path;
         result = ReadWString(

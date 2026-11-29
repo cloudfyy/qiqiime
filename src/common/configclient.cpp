@@ -992,6 +992,14 @@ HRESULT ReadSnapshotFromRegistry(
             return result;
         }
         result =
+            LoadSharedDictionarySyncDirectoryFromRegistry(
+                SharedDictionaryKind::SystemPrimaryDictionary,
+                snapshot.primary_dict_sync_directory);
+        if (FAILED(result) &&
+            result != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
+            return result;
+        }
+        result =
             LoadConfigCommitTraceFromRegistry(
                 snapshot.commit_trace_id,
                 snapshot.commit_activity_id,

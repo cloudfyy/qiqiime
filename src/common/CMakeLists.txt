@@ -31,6 +31,8 @@ set(QIQI_COMMON_SOURCES
     dictcodec.h
     dictimports.cpp
     dictimports.h
+    sharedsnapshot.cpp
+    sharedsnapshot.h
     dicttypes.h
     dictui.h
     wubicode.h

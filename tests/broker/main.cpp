@@ -613,6 +613,29 @@ int main() {
             subkey.c_str()) == S_OK);
     QIQI_TEST_CHECK(
         published == directory);
+    const auto primary_directory =
+        std::filesystem::temp_directory_path() /
+        L"QiQiIME_PrimarySnapshot";
+    QIQI_TEST_CHECK(
+        store.PublishSyncDirectory(
+            saved.revision,
+            qiqi::SharedDictionaryKind::SystemPrimaryDictionary,
+            primary_directory,
+            trace::CreateContext(),
+            trace::CreateContext()
+                .caller_activity_id,
+            saved) == S_OK);
+    QIQI_TEST_CHECK(
+        saved.primary_dict_sync_directory ==
+            primary_directory);
+    std::filesystem::path published_primary;
+    QIQI_TEST_CHECK(
+        qiqi::LoadSharedDictionarySyncDirectory(
+            qiqi::SharedDictionaryKind::SystemPrimaryDictionary,
+            published_primary,
+            subkey.c_str()) == S_OK);
+    QIQI_TEST_CHECK(
+        published_primary == primary_directory);
 
     const uint64_t before_reset =
         saved.revision;

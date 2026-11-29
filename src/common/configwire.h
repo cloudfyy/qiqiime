@@ -25,6 +25,7 @@ struct Snapshot {
     uint64_t commit_revision = 0;
     QiQiConfig value;
     std::filesystem::path user_dict_sync_directory;
+    std::filesystem::path primary_dict_sync_directory;
     ImeSkinCatalog skin_catalog;
 };
 
@@ -35,6 +36,7 @@ struct SaveRequest {
 
 struct SyncDirectoryRequest {
     uint64_t expected_revision = 0;
+    SharedDictionaryKind kind = SharedDictionaryKind::UserDictionary;
     std::filesystem::path directory;
 };
 

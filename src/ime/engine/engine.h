@@ -74,7 +74,8 @@ public:
     PrimaryDictLoadSummary LoadConfiguredPrimaryDictionaries(
         const QiQiConfig& config,
         const std::filesystem::path& module_dir,
-        bool retain_existing_on_custom_failure = false);
+        bool retain_existing_on_custom_failure = false,
+        const std::filesystem::path& shared_primary_sync_directory = {});
     // Load additional dictionary from an in-memory .qdict binary buffer.
     bool LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes);
     void ClearExternalDictionaries() noexcept {
@@ -220,6 +221,8 @@ public:
         return SynchronizeUserDictionary(IsComposing() ? sync::InputBoundary::Composing : sync::InputBoundary::NewInput);
     }
     HRESULT SynchronizePhraseFrequencies(sync::InputBoundary boundary);
+    HRESULT PublishPrimaryDictionarySnapshotResult();
+    HRESULT SynchronizePrimaryDictionary(sync::InputBoundary boundary);
     HRESULT SynchronizePhraseFrequencies() {
         return SynchronizePhraseFrequencies(
             IsComposing() ? sync::InputBoundary::Composing : sync::InputBoundary::NewInput);
@@ -333,6 +336,7 @@ public:
     std::vector<std::wstring> LookupOutputCandidates(std::wstring_view code) const;
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
     const auto& MappedDictionaries() const noexcept { return mapped_dicts_; }
+    bool HasSharedPrimaryDictionary() const noexcept { return !primary_dict_sync_directory_.empty(); }
     size_t MappedDictionaryCount() const noexcept { return mapped_dicts_.size(); }
     bool HasModifiedMappedDictionary() const noexcept;
 
@@ -447,6 +451,7 @@ private:
     std::filesystem::path phrase_freq_path_;
     sync::Version user_dict_sync_version_{};
     sync::Version phrase_freq_sync_version_{};
+    sync::Version primary_dict_sync_version_{};
     uint64_t user_dict_incremental_syncs_ = 0;
     uint64_t user_dict_snapshot_syncs_ = 0;
     uint64_t phrase_freq_incremental_syncs_ = 0;
@@ -454,6 +459,10 @@ private:
     std::vector<std::shared_ptr<const WubiMappedDict>> mapped_dicts_;
     std::shared_ptr<const WubiMappedDict> primary_mapped_dict_;
     std::shared_ptr<const WubiMappedDict> extra_mapped_dict_;
+    std::filesystem::path primary_dict_sync_directory_;
+    bool primary_dict_is_custom_ = false;
+    bool primary_dict_publication_pending_ = false;
+    uint64_t primary_dict_published_hash_ = 0;
     std::wstring raw_code_;
     std::vector<std::wstring> all_candidates_;
     std::vector<std::wstring> all_display_candidates_;

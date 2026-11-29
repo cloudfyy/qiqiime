@@ -55,9 +55,24 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
     }
     const std::filesystem::path dll_dir = module_path.parent_path();
 
+    std::filesystem::path shared_primary_sync_directory;
+    if (IsProcessAppContainer() &&
+        config_.primary_dict == PrimaryDict::Custom) {
+        const HRESULT shared = LoadSharedDictionarySyncDirectory(
+            SharedDictionaryKind::SystemPrimaryDictionary,
+            shared_primary_sync_directory);
+        if (shared != S_OK) {
+            std::ignore = log::CheckHResult(
+                shared, "LoadExternalDictionary::primary snapshot directory");
+        }
+    }
     const PrimaryDictLoadSummary primary_summary =
-        engine_.LoadConfiguredPrimaryDictionaries(config_, dll_dir, true);
+        engine_.LoadConfiguredPrimaryDictionaries(
+            config_, dll_dir, true, shared_primary_sync_directory);
     result.Observe(primary_summary.hr);
+    if (!IsProcessAppContainer()) {
+        result.Observe(engine_.PublishPrimaryDictionarySnapshotResult());
+    }
     bool loaded_any = (primary_summary.loaded_count > 0);
     const bool has_custom_user_path = !config_.user_dict_path.empty();
     const std::filesystem::path user_path = has_custom_user_path

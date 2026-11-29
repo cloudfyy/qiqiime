@@ -13,6 +13,7 @@
 #include "common/theme.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/dict.h"
+#include "ime/engine/engine.h"
 #include "ime/engine/fullcode.h"
 #include "ime/engine/pinyin.h"
 
@@ -103,6 +104,23 @@ std::filesystem::path settings_detail::GetSettingsModuleDirectory(
 }
 
 namespace {
+
+HRESULT PublishReplacementPrimaryDictionary(
+    const DialogContext& context,
+    const QiQiConfig& edited) {
+    if (HasConfigRegistrySubKeyOverride()) return S_OK;
+    WubiEngine publisher;
+    if (edited.primary_dict == PrimaryDict::Custom) {
+        const auto load = publisher.LoadConfiguredPrimaryDictionaries(
+            edited, GetSettingsModuleDirectory(context), false);
+        if (FAILED(load.hr) || load.used_fallback) {
+            return FAILED(load.hr)
+                ? load.hr
+                : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        }
+    }
+    return publisher.PublishPrimaryDictionarySnapshotResult();
+}
 
 bool ValidateSettingsPrimaryDictionary(HWND hwnd, const DialogContext& ctx, const QiQiConfig& edited) {
     if (edited.primary_dict != PrimaryDict::Custom) {
@@ -416,6 +434,17 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                         return;
                     }
                     notification_failed = FAILED(published.notification_result);
+                    const HRESULT shared_primary =
+                        PublishReplacementPrimaryDictionary(
+                            ctx, edited);
+                    if (FAILED(shared_primary)) {
+                        notification_failed = true;
+                        QIQI_LOG_CAT_ERROR(
+                            log::Keyword::Dictionary,
+                            "Settings primary dictionary snapshot publication failed (hr=0x{:08X})",
+                            gsl::narrow_cast<unsigned long>(
+                                shared_primary));
+                    }
                     saved_language = edited.ui_language;
                 }
                 ctx.baseline_config = std::move(baseline);

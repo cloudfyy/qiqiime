@@ -119,9 +119,15 @@ and AppContainer guides are available in English.
   high-contrast, text-scale and DPI updates preserve source selection and name drafts.
   Selecting dictionary-data removal during uninstall also removes `.qsrc`.
   Source-based word deletion remains deferred.
-  Settings' replacement system primary dictionary is only selected, validated and referenced
-  as an external dictionary; it is not merged into the user dictionary and therefore
-  does not create import-source `.qsrc` records.
+  Settings' replacement system primary dictionary is selected, validated and
+  compiled by a desktop process. A managed
+  `primary_dict.qdict.sync\snapshot.qdict` channel lets AppContainer/LPAC readers
+  use it through the Broker or a registry-published read-only directory without
+  opening the original external path. The replacement is not merged into the
+  user dictionary and does not create import-source `.qsrc` records. Missing,
+  inaccessible or invalid snapshots keep an existing mapping, and initial
+  failures fall back to the bundled dictionary. Uninstall removes only the
+  managed snapshot, never the original external file.
 - Optional four-code unique-candidate commit, fifth-key commit, empty-code
   clearing, wildcard lookup, code hints, and a `z`-prefixed temporary English mode.
 - **Leading `z` pinyin lookup** (off by default, under Settings → Input):

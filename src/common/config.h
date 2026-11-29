@@ -29,6 +29,11 @@ enum class PrimaryDict {
     Custom       // User-selected custom Wubi 86 primary dictionary file (primary_dict_path)
 };
 
+enum class SharedDictionaryKind : uint8_t {
+    UserDictionary = 1,
+    SystemPrimaryDictionary = 2,
+};
+
 enum class UiLanguage {
     Auto,  // Follow Windows user default UI language (default)
     ZhCn,  // Simplified Chinese (zh-CN)
@@ -463,6 +468,29 @@ HRESULT SaveUserDictSyncDirectoryToRegistry(
     const GUID* commit_activity_id = nullptr,
     bool* changed = nullptr);
 HRESULT LoadUserDictSyncDirectoryFromRegistry(
+    std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
+HRESULT SaveSharedDictionarySyncDirectory(
+    SharedDictionaryKind kind,
+    const std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
+HRESULT SaveSharedDictionarySyncDirectoryAndWait(
+    SharedDictionaryKind kind,
+    const std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
+HRESULT LoadSharedDictionarySyncDirectory(
+    SharedDictionaryKind kind,
+    std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
+HRESULT SaveSharedDictionarySyncDirectoryToRegistry(
+    SharedDictionaryKind kind,
+    const std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr,
+    const GUID* commit_trace_id = nullptr,
+    const GUID* broker_activity_id = nullptr,
+    bool* changed = nullptr);
+HRESULT LoadSharedDictionarySyncDirectoryFromRegistry(
+    SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey = nullptr);
 

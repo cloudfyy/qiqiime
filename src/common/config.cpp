@@ -491,8 +491,23 @@ HRESULT WriteCommitTraceResult(
 }
 
 const wchar_t* g_config_reg_subkey_override = nullptr;
-std::atomic<bool>
-    g_sync_directory_publish_inflight{false};
+std::array<std::atomic<bool>, 2>
+    g_sync_directory_publish_inflight{};
+
+constexpr std::wstring_view SyncDirectoryRegistryValue(SharedDictionaryKind kind) noexcept {
+    return kind == SharedDictionaryKind::SystemPrimaryDictionary
+        ? std::wstring_view(L"PrimaryDictSyncDirectory")
+        : std::wstring_view(L"UserDictSyncDirectory");
+}
+
+constexpr bool ValidSharedDictionaryKind(SharedDictionaryKind kind) noexcept {
+    return kind == SharedDictionaryKind::UserDictionary ||
+        kind == SharedDictionaryKind::SystemPrimaryDictionary;
+}
+
+constexpr size_t SyncDirectoryInflightIndex(SharedDictionaryKind kind) noexcept {
+    return kind == SharedDictionaryKind::SystemPrimaryDictionary ? 1u : 0u;
+}
 
 } // namespace
 
@@ -1060,12 +1075,14 @@ uint64_t QueryRegistryConfigSequence(const wchar_t* subkey) noexcept {
     return 0;
 }
 
-HRESULT SaveUserDictSyncDirectoryToRegistry(
+HRESULT SaveSharedDictionarySyncDirectoryToRegistry(
+    SharedDictionaryKind kind,
     const std::filesystem::path& directory,
     const wchar_t* subkey,
     const GUID* commit_trace_id,
     const GUID* commit_activity_id,
     bool* changed) {
+    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (changed) {
         *changed = false;
     }
@@ -1080,10 +1097,11 @@ HRESULT SaveUserDictSyncDirectoryToRegistry(
         ScopedRegKey key = OpenOrCreateConfigRegKey(subkey, KEY_READ | KEY_WRITE, txn.Get(), &open_error);
         if (!key) return HRESULT_FROM_WIN32(open_error);
         std::wstring previous;
-        const HRESULT read_hr = ReadRegStringResult(key.Get(), L"UserDictSyncDirectory", previous);
+        const auto value_name = std::wstring(SyncDirectoryRegistryValue(kind));
+        const HRESULT read_hr = ReadRegStringResult(key.Get(), value_name.c_str(), previous);
         if (SUCCEEDED(read_hr) && previous == path) return S_OK;
         if (FAILED(read_hr) && read_hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return read_hr;
-        const HRESULT write_hr = WriteRegStringResult(key.Get(), L"UserDictSyncDirectory", path);
+        const HRESULT write_hr = WriteRegStringResult(key.Get(), value_name.c_str(), path);
         if (FAILED(write_hr)) return write_hr;
         uint64_t revision = 0;
         const HRESULT sequence_hr =
@@ -1123,18 +1141,21 @@ HRESULT SaveUserDictSyncDirectoryToRegistry(
             hr = access_result;
         }
     }
-    std::ignore = log::CheckHResult(hr, "SaveUserDictSyncDirectory");
+    std::ignore = log::CheckHResult(hr, "SaveSharedDictionarySyncDirectory");
     return hr;
 }
 
-HRESULT LoadUserDictSyncDirectoryFromRegistry(
+HRESULT LoadSharedDictionarySyncDirectoryFromRegistry(
+    SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey) {
+    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     directory.clear();
     LSTATUS open_error = ERROR_SUCCESS;
     const ScopedRegKey key = OpenOrCreateConfigRegKey(subkey, KEY_READ, nullptr, &open_error);
     std::wstring path;
-    HRESULT hr = key ? ReadRegStringResult(key.Get(), L"UserDictSyncDirectory", path) :
+    HRESULT hr = key ? ReadRegStringResult(key.Get(), std::wstring(
+        SyncDirectoryRegistryValue(kind)).c_str(), path) :
         HRESULT_FROM_WIN32(open_error);
     if (SUCCEEDED(hr) && !path.empty()) {
         directory = std::filesystem::path(path);
@@ -1143,19 +1164,38 @@ HRESULT LoadUserDictSyncDirectoryFromRegistry(
             hr = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
     }
-    std::ignore = log::CheckHResult(hr, "LoadUserDictSyncDirectory");
+    std::ignore = log::CheckHResult(hr, "LoadSharedDictionarySyncDirectory");
     return hr;
 }
 
-HRESULT SaveUserDictSyncDirectory(
+HRESULT SaveUserDictSyncDirectoryToRegistry(
+    const std::filesystem::path& directory,
+    const wchar_t* subkey,
+    const GUID* commit_trace_id,
+    const GUID* commit_activity_id,
+    bool* changed) {
+    return SaveSharedDictionarySyncDirectoryToRegistry(
+        SharedDictionaryKind::UserDictionary, directory, subkey,
+        commit_trace_id, commit_activity_id, changed);
+}
+
+HRESULT LoadUserDictSyncDirectoryFromRegistry(
+    std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    return LoadSharedDictionarySyncDirectoryFromRegistry(
+        SharedDictionaryKind::UserDictionary, directory, subkey);
+}
+
+HRESULT SaveSharedDictionarySyncDirectory(
+    SharedDictionaryKind kind,
     const std::filesystem::path& directory,
     const wchar_t* subkey) {
+    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (subkey ||
         g_config_reg_subkey_override) {
         const HRESULT result =
-            SaveUserDictSyncDirectoryToRegistry(
-            directory,
-            subkey);
+            SaveSharedDictionarySyncDirectoryToRegistry(
+                kind, directory, subkey);
         return result;
     }
     config::Snapshot snapshot;
@@ -1167,12 +1207,15 @@ HRESULT SaveUserDictSyncDirectory(
     if (snapshot.revision == 0) {
         return E_UNEXPECTED;
     }
-    if (snapshot.user_dict_sync_directory ==
-        directory) {
+    const auto& published = kind == SharedDictionaryKind::SystemPrimaryDictionary
+        ? snapshot.primary_dict_sync_directory : snapshot.user_dict_sync_directory;
+    if (published == directory) {
         return S_OK;
     }
+    auto& in_flight = g_sync_directory_publish_inflight.at(
+        SyncDirectoryInflightIndex(kind));
     bool expected = false;
-    if (!g_sync_directory_publish_inflight
+    if (!in_flight
              .compare_exchange_strong(
                  expected,
                  true,
@@ -1184,11 +1227,12 @@ HRESULT SaveUserDictSyncDirectory(
             config::PublishSyncDirectoryAsync(
                 {
                     snapshot.revision,
+                    kind,
                     directory,
                 },
-                [](HRESULT publish_result,
+                [&in_flight](HRESULT publish_result,
                    const config::Snapshot&) {
-                    g_sync_directory_publish_inflight
+                    in_flight
                         .store(
                             false,
                             std::memory_order_release);
@@ -1204,14 +1248,14 @@ HRESULT SaveUserDictSyncDirectory(
                     }
                 });
         if (FAILED(submit_result)) {
-            g_sync_directory_publish_inflight
+            in_flight
                 .store(
                     false,
                     std::memory_order_release);
         }
         return submit_result;
     } catch (const std::bad_alloc&) {
-        g_sync_directory_publish_inflight
+        in_flight
             .store(
                 false,
                 std::memory_order_release);
@@ -1219,14 +1263,57 @@ HRESULT SaveUserDictSyncDirectory(
     }
 }
 
-HRESULT LoadUserDictSyncDirectory(
+HRESULT SaveSharedDictionarySyncDirectoryAndWait(
+    SharedDictionaryKind kind,
+    const std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
+    if (subkey || g_config_reg_subkey_override) {
+        return SaveSharedDictionarySyncDirectoryToRegistry(
+            kind, directory, subkey);
+    }
+    HRESULT published = HRESULT_FROM_WIN32(ERROR_RETRY);
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        config::Snapshot snapshot;
+        HRESULT result = config::CopyCachedSnapshot(snapshot);
+        if (result == S_FALSE) {
+            result = config::ReadSnapshot(snapshot);
+        }
+        if (FAILED(result)) return result;
+        if (result != S_OK || snapshot.revision == 0) {
+            return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        }
+        const auto& current =
+            kind == SharedDictionaryKind::SystemPrimaryDictionary
+                ? snapshot.primary_dict_sync_directory
+                : snapshot.user_dict_sync_directory;
+        if (current == directory) return S_OK;
+        published = config::PublishSyncDirectory(
+            {
+                snapshot.revision,
+                kind,
+                directory,
+            },
+            snapshot);
+        if (published == S_OK) return S_OK;
+        if (published != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH) &&
+            published != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
+        published != HRESULT_FROM_WIN32(ERROR_RETRY)) {
+            return published;
+        }
+        ::SwitchToThread();
+    }
+    return published;
+}
+
+HRESULT LoadSharedDictionarySyncDirectory(
+    SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey) {
+    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (subkey ||
         g_config_reg_subkey_override) {
-        return LoadUserDictSyncDirectoryFromRegistry(
-            directory,
-            subkey);
+        return LoadSharedDictionarySyncDirectoryFromRegistry(kind, directory, subkey);
     }
     config::Snapshot snapshot;
     const HRESULT result =
@@ -1247,9 +1334,23 @@ HRESULT LoadUserDictSyncDirectory(
         std::ignore = log::CheckHResult(E_UNEXPECTED, "LoadUserDictSyncDirectory::SnapshotRevision");
         return E_UNEXPECTED;
     }
-    directory =
-        snapshot.user_dict_sync_directory;
+    directory = kind == SharedDictionaryKind::SystemPrimaryDictionary
+        ? snapshot.primary_dict_sync_directory : snapshot.user_dict_sync_directory;
     return S_OK;
+}
+
+HRESULT SaveUserDictSyncDirectory(
+    const std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    return SaveSharedDictionarySyncDirectory(
+        SharedDictionaryKind::UserDictionary, directory, subkey);
+}
+
+HRESULT LoadUserDictSyncDirectory(
+    std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    return LoadSharedDictionarySyncDirectory(
+        SharedDictionaryKind::UserDictionary, directory, subkey);
 }
 
 bool SaveConfig(const QiQiConfig& config) noexcept {

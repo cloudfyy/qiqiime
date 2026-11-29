@@ -239,7 +239,11 @@ HRESULT DictManagerModel::SelectValidatedCustomPrimaryDictionary(
             "DictManagerModel::SelectCustomPrimaryDictionary failed to persist configuration");
         return E_FAIL;
     }
-    return ReloadAllResult();
+    const HRESULT reloaded = ReloadAllResult();
+    if (HasConfigRegistrySubKeyOverride()) return reloaded;
+    const HRESULT published =
+        engine_.PublishPrimaryDictionarySnapshotResult();
+    return FAILED(published) ? published : reloaded;
 }
 
 bool DictManagerModel::RestoreDefaultPrimaryDictionary() {
@@ -255,7 +259,11 @@ HRESULT DictManagerModel::RestoreDefaultPrimaryDictionaryResult() {
             "DictManagerModel::RestoreDefaultPrimaryDictionary failed to persist configuration");
         return E_FAIL;
     }
-    return ReloadAllResult();
+    const HRESULT reloaded = ReloadAllResult();
+    if (HasConfigRegistrySubKeyOverride()) return reloaded;
+    const HRESULT published =
+        engine_.PublishPrimaryDictionarySnapshotResult();
+    return FAILED(published) ? published : reloaded;
 }
 
 void DictManagerModel::RebuildRecords() {

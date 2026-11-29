@@ -448,6 +448,7 @@ HRESULT Runtime::PublishSyncDirectory(
     const HRESULT result =
         store_.PublishSyncDirectory(
             request.expected_revision,
+            request.kind,
             request.directory,
             trace,
             trace_result

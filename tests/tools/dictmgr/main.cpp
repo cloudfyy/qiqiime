@@ -30,6 +30,12 @@ int main(int argc, char** argv) try {
         std::cout << "[PASS] QiQi dictionary row action tests\n";
         return 0;
     }
+    if (argc == 2 && std::string_view(gsl::at(args, 1)) ==
+            "--primary-dictionary-test") {
+        TestDictionarySourceSelection();
+        std::cout << "[PASS] QiQi primary dictionary tests\n";
+        return 0;
+    }
     TestVersionResource();
     TestSmartSearch();
     TestDictionarySourceSelection();

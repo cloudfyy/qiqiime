@@ -50,6 +50,18 @@ public:
         const trace::Context& trace,
         const GUID& broker_activity_id,
         config::Snapshot& output) noexcept;
+    HRESULT PublishSyncDirectory(
+        uint64_t expected_revision,
+        SharedDictionaryKind kind,
+        const std::filesystem::path& directory,
+        config::Snapshot& output) noexcept;
+    HRESULT PublishSyncDirectory(
+        uint64_t expected_revision,
+        SharedDictionaryKind kind,
+        const std::filesystem::path& directory,
+        const trace::Context& trace,
+        const GUID& broker_activity_id,
+        config::Snapshot& output) noexcept;
 
 private:
     HRESULT ReadLocked(
@@ -62,6 +74,7 @@ private:
         config::Snapshot& output);
     HRESULT PublishSyncDirectoryLocked(
         uint64_t expected_revision,
+        SharedDictionaryKind kind,
         const std::filesystem::path& directory,
         const trace::Context* trace,
         const GUID* broker_activity_id,
