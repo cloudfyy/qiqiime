@@ -36,7 +36,7 @@ function Read-PaletteValues {
     return @($values | ForEach-Object { Convert-Rgb24 $_.Value })
 }
 
-$skinHeaderPath = Join-Path $RepositoryRoot 'src\common\skin.h'
+$skinHeaderPath = Join-Path $RepositoryRoot 'src\common\skindata.h'
 $skinHeaderText = [IO.File]::ReadAllText($skinHeaderPath, [Text.Encoding]::UTF8)
 $enumColorMatch = [regex]::Match(
     $skinHeaderText,

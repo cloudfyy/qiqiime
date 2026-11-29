@@ -5,9 +5,9 @@
 
 #include "common/cfgtypes.h"
 #include "common/dicttypes.h"
-#include "common/skin.h"
-#include "common/trace.h"
+#include "common/skindata.h"
 
+#include <cguid.h>
 #include <cstdint>
 #include <filesystem>
 #include <span>

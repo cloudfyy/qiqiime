@@ -95,6 +95,65 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_cfgreg qiqi_common)
 qiqi_forbid_link(qiqi_cfgreg qiqi_ui)
 
+set(QIQI_SKINDATA_SOURCES
+    skindata.cpp
+    skindata.h
+)
+add_library(qiqi_skindata STATIC
+    ${QIQI_SKINDATA_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_SKINDATA_SOURCES})
+target_include_directories(
+    qiqi_skindata
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_skindata
+    PUBLIC
+        qiqi_cfgmodel
+        Microsoft.GSL::GSL)
+qiqi_forbid_link(
+    qiqi_skindata
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_skindata
+    qiqi_log)
+qiqi_forbid_link(
+    qiqi_skindata
+    qiqi_ui)
+
+set(QIQI_CFGWIRE_SOURCES
+    configwire.cpp
+    configwire.h
+)
+add_library(qiqi_cfgwire STATIC
+    ${QIQI_CFGWIRE_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_CFGWIRE_SOURCES})
+target_include_directories(
+    qiqi_cfgwire
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_cfgwire
+    PUBLIC
+        qiqi_cfgmodel
+        qiqi_skindata
+        qiqi_log
+        Microsoft.GSL::GSL
+        ole32)
+qiqi_forbid_link(
+    qiqi_cfgwire
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_cfgwire
+    qiqi_cfgreg)
+qiqi_forbid_link(
+    qiqi_cfgwire
+    qiqi_ui)
+
 set(QIQI_COMMON_SOURCES
     appcontainer.cpp
     appcontainer.h
@@ -118,8 +177,6 @@ set(QIQI_COMMON_SOURCES
     configclient.cpp
     configclient.h
     configrpc.h
-    configwire.cpp
-    configwire.h
     cfgjson.cpp
     cfgjson.h
     contrast.cpp
@@ -148,8 +205,10 @@ target_include_directories(qiqi_common PUBLIC
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(qiqi_common PUBLIC
+    qiqi_cfgwire
     qiqi_cfgreg
     qiqi_cfgmodel
+    qiqi_skindata
     qiqi_log
     Microsoft.GSL::GSL
     advapi32

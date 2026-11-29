@@ -6,7 +6,6 @@
 #include "common/fileutil.h"
 #include "common/i18n.h"
 #include "common/logger.h"
-#include <cmath>
 #include <new>
 #include <ranges>
 #include <utility>
@@ -46,43 +45,9 @@ constexpr std::array<BuiltinImeSkin, 21> kBuiltinSkins{{
     {ImeSkinId::PeachBlossom, L"桃夭", L"Peach Blossom", {MakePalette({0x00f9d8df, 0x00c39299, 0x009d3d4b, 0x00672d38, 0x0086525b, 0x00b63115, 0x00ffffff, 0x00ad6773, 0x0086525b, 0x009d3d4b, 0x0086525b, 0x00f0beca, 0x00672d38}), MakePalette({0x0035232a, 0x00b27c86, 0x00f1a599, 0x00f9e4e9, 0x00d9adb9, 0x00803d37, 0x00fff1e5, 0x00e7a3b2, 0x00d9adb9, 0x00f1a599, 0x00d9adb9, 0x004d2e35, 0x00f9e4e9})}},
     {ImeSkinId::EmeraldHaze, L"翠微", L"Emerald Haze", {MakePalette({0x00d0f2e8, 0x0076a89a, 0x00155f65, 0x00134a48, 0x00406f68, 0x00126f78, 0x00ffffff, 0x0045877e, 0x00406f68, 0x00155f65, 0x00406f68, 0x00ade3d1, 0x00134a48}), MakePalette({0x00172f2c, 0x00579981, 0x008cddd7, 0x00e1f7ef, 0x00abd7c8, 0x00235f5b, 0x00f0fcf7, 0x0082c5ac, 0x00abd7c8, 0x008cddd7, 0x00abd7c8, 0x00244640, 0x00e1f7ef})}},
 }};
-
-constexpr HRESULT kInvalidSkinData = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-
-bool ValidCatalogId(std::wstring_view id) noexcept {
-    return !id.empty() && id.size() <= 64 && id.front() >= L'a' && id.front() <= L'z' &&
-        std::ranges::all_of(id, [](wchar_t ch) noexcept {
-            return (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-';
-        });
-}
-
-HRESULT ValidateName(std::wstring_view name) noexcept {
-    if (name.empty() || name.size() > 128 ||
-        std::ranges::any_of(name, [](wchar_t ch) noexcept { return ch < L' '; })) return kInvalidSkinData;
-    if (!::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(),
-            gsl::narrow_cast<int>(name.size()), nullptr, 0, nullptr, nullptr)) {
-        return HRESULT_FROM_WIN32(::GetLastError());
-    }
-    return S_OK;
-}
-
-HRESULT ValidatePalette(const SkinPalette& palette) noexcept {
-    if (std::ranges::any_of(palette.colors, [](COLORREF value) noexcept {
-            return (value & 0xff000000u) != 0;
-        })) return kInvalidSkinData;
-    for (const auto role : {SkinColor::CodeText, SkinColor::CandidateText, SkinColor::SecondaryText,
-            SkinColor::EmptyText, SkinColor::PageEnabledText, SkinColor::PageDisabledText}) {
-        if (ColorContrastRatio(palette.Get(role), palette.Get(SkinColor::Background)) < 4.5)
-            return kInvalidSkinData;
-    }
-    if (ColorContrastRatio(palette.Get(SkinColor::SelectedText),
-            palette.Get(SkinColor::SelectedBackground)) < 4.5 ||
-        ColorContrastRatio(palette.Get(SkinColor::MenuHoverText),
-            palette.Get(SkinColor::MenuHoverBackground)) < 4.5 ||
-        ColorContrastRatio(palette.Get(SkinColor::SelectedBorder),
-            palette.Get(SkinColor::Background)) < 3.0) return kInvalidSkinData;
-    return S_OK;
-}
+static_assert(
+    kBuiltinSkins.size() ==
+    kBuiltinImeSkinCount);
 
 template <typename Operation>
 HRESULT SkinOperation(std::string_view name, Operation operation) noexcept {
@@ -202,7 +167,7 @@ HRESULT PublishCatalog(const ImeSkinCatalog& catalog, const wchar_t* subkey, boo
         std::wstring active;
         result = ReadRegistryStringResult(skins.Get(), L"ActiveCatalog", active);
         if (SUCCEEDED(result)) {
-            if (!ValidCatalogId(active)) return kInvalidSkinData;
+            if (!IsValidImeSkinCatalogId(active)) return kInvalidSkinData;
             ScopedRegKey active_key;
             result = OpenSkinKey(skins.Get(), (L"Catalogs\\" + active).c_str(), active_key, transaction.Get());
             if (FAILED(result)) return result;
@@ -285,42 +250,6 @@ std::wstring_view ImeSkinDisplayName(const ImeSkinCatalog& catalog, ImeSkinId id
     return ResolveUiLanguage(language) == UiLanguage::EnUs ? skin->name_en : skin->name_zh;
 }
 
-double ColorContrastRatio(COLORREF first, COLORREF second) noexcept {
-    const auto luminance = [](COLORREF color) noexcept {
-        const auto linear = [](BYTE channel) noexcept {
-            const double value = static_cast<double>(channel) / 255.0;
-            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * linear(GetRValue(color)) + 0.7152 * linear(GetGValue(color)) + 0.0722 * linear(GetBValue(color));
-    };
-    const double a = luminance(first);
-    const double b = luminance(second);
-    return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
-}
-
-HRESULT ValidateImeSkinCatalog(const ImeSkinCatalog& catalog) noexcept {
-    if (!ValidCatalogId(catalog.id) || catalog.skins.size() != kBuiltinSkins.size()) return kInvalidSkinData;
-    std::array<bool, 22> ids{};
-    std::array<bool, 22> orders{};
-    for (const auto& skin : catalog.skins) {
-        const auto id = gsl::narrow_cast<size_t>(std::to_underlying(skin.id));
-        if (id == 0 || id >= ids.size() || gsl::at(ids, id) ||
-            skin.display_order == 0 || skin.display_order >= orders.size() ||
-            gsl::at(orders, skin.display_order)) return kInvalidSkinData;
-        gsl::at(ids, id) = true;
-        gsl::at(orders, skin.display_order) = true;
-        HRESULT result = ValidateName(skin.name_zh);
-        if (FAILED(result)) return result;
-        result = ValidateName(skin.name_en);
-        if (FAILED(result)) return result;
-        result = ValidatePalette(skin.palettes.light);
-        if (FAILED(result)) return result;
-        result = ValidatePalette(skin.palettes.dark);
-        if (FAILED(result)) return result;
-    }
-    return S_OK;
-}
-
 HRESULT LoadImeSkinCatalog(ImeSkinCatalog& output, const wchar_t* subkey) noexcept {
     return SkinOperation("LoadImeSkinCatalog", [&]() {
         ScopedRegKey root;
@@ -332,7 +261,7 @@ HRESULT LoadImeSkinCatalog(ImeSkinCatalog& output, const wchar_t* subkey) noexce
         ImeSkinCatalog catalog;
         result = ReadRegistryStringResult(skins.Get(), L"ActiveCatalog", catalog.id);
         if (FAILED(result)) return result;
-        if (!ValidCatalogId(catalog.id)) return kInvalidSkinData;
+        if (!IsValidImeSkinCatalogId(catalog.id)) return kInvalidSkinData;
         ScopedRegKey key;
         result = OpenSkinKey(skins.Get(), (L"Catalogs\\" + catalog.id).c_str(), key);
         if (FAILED(result)) return result;

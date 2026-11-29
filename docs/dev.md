@@ -51,6 +51,10 @@ types, defaults, validation, field schema and settings merges; it does not link
 UI, logging, registry or Broker code. `qiqi_cfgreg` owns the registry key,
 primitive value, transaction, revision/commit trace and `QiQiConfig` read/write
 backend; it links the model and log targets, never UI or Broker client code.
+`qiqi_skindata` owns skin catalog types, color math and validation without
+registry or UI code. `qiqi_cfgwire` owns the binary snapshot/request wire format
+and depends on the model, skin data and log targets; it does not depend on the
+registry, client cache or common façade.
 `qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns shared Win32
 controls, window utilities and theme
 implementation and depends on `qiqi_common`. The engine and Broker Store must

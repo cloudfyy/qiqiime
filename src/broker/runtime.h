@@ -8,6 +8,7 @@
 #include "broker/configstore.h"
 
 #include "common/brokerctrl.h"
+#include "common/trace.h"
 
 #include <atomic>
 #include <filesystem>

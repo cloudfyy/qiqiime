@@ -4,10 +4,10 @@
 #include "common/configwire.h"
 #include "common/cfgschema.h"
 #include "common/dictcodec.h"
-#include "common/fileutil.h"
 #include "common/logger.h"
 
 #include <gsl/gsl>
+#include <objbase.h>
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -230,7 +230,7 @@ HRESULT ReadCatalog(
             return result;
         }
         const uint32_t count = reader.ReadLe32();
-        if (count != GetBuiltinImeSkins().size()) {
+        if (count != kBuiltinImeSkinCount) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
         catalog.skins.reserve(count);

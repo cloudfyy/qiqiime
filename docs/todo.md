@@ -59,6 +59,9 @@
   `config.h` 只保留配置后端与路径协调入口，字段定义仍唯一。
   registry reader/writer 已提取到 `qiqi_cfgreg`，包括值读取写入、事务、
   revision/commit trace、字段 schema 和配置加载保存；它不依赖 client 或 UI。
+  skin 纯数据、调色板/目录校验已提取到 `qiqi_skindata`；二进制配置
+  snapshot/request 编解码已提取到 `qiqi_cfgwire`，不依赖 registry、client
+  cache 或 UI，原 wire version、字段顺序和校验不变。
   `config` façade 暂留 Broker client 路由、同步目录编排及 skin ACL 刷新。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。

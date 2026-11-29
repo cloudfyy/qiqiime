@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/configwire.h"
+#include "common/trace.h"
 
 #include <filesystem>
 #include <mutex>
