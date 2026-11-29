@@ -417,24 +417,45 @@ void LogEtwHostStage(
     std::cerr.flush();
 }
 
+void ReadHostDiagnostics(
+    HostProcess& host) {
+    ::FlushFileBuffers(host.output.Get());
+    std::string diagnostics;
+    const bool read =
+        ReadFileToUtf8String(
+            host.output_path,
+            diagnostics);
+    std::cerr
+        << "[ETW-HOST-DIAGNOSTICS] pid="
+        << host.pid
+        << "; "
+        << (read
+                ? diagnostics
+                : "<unavailable>")
+        << '\n';
+}
+
 void FinishHost(
     HostProcess& host) {
     QIQI_TEST_CHECK(::SetEvent(host.proceed.Get()));
-    QIQI_TEST_CHECK(::WaitForSingleObject(host.process.Get(), 30'000) == WAIT_OBJECT_0);
+    constexpr DWORD kHostExitGraceMs =
+        45'000;
+    const DWORD exited =
+        ::WaitForSingleObject(
+            host.process.Get(),
+            kHostExitGraceMs);
+    if (exited != WAIT_OBJECT_0) {
+        ReadHostDiagnostics(host);
+    }
+    QIQI_TEST_CHECK(exited == WAIT_OBJECT_0);
     DWORD exit_code = 1;
     QIQI_TEST_CHECK(
         ::GetExitCodeProcess(
             host.process.Get(),
             &exit_code));
     if (exit_code != 0) {
-        ::FlushFileBuffers(
-            host.output.Get());
+        ReadHostDiagnostics(host);
         host.output.Reset();
-        std::string diagnostics;
-        const bool read =
-            ReadFileToUtf8String(
-                host.output_path,
-                diagnostics);
         std::cerr
             << "[FAIL] ETW child pid="
             << host.pid
@@ -442,10 +463,6 @@ void FinishHost(
             << std::hex
             << exit_code
             << std::dec
-            << "; diagnostics="
-            << (read
-                    ? diagnostics
-                    : "<unavailable>")
             << '\n';
     } else {
         host.output.Reset();

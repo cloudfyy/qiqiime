@@ -3,6 +3,8 @@
 
 #include "test.h"
 
+#include <limits>
+
 namespace qiqi::dict_manager::tests {
 
 namespace {
@@ -122,6 +124,24 @@ void TestSavedDisplayPreferences() {
     QIQI_TEST_CHECK(custom_width > target);
     QIQI_TEST_CHECK(::SetWindowPos(window.Handle(), nullptr, 0, 0,
         ScalePxByDpi(1400, dpi), ScalePxByDpi(680, dpi), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+    ListView_Scroll(
+        list,
+        -std::numeric_limits<int16_t>::max(),
+        0);
+    ListView_EnsureVisible(
+        list, selected, FALSE);
+    RECT current_client{};
+    QIQI_TEST_CHECK(
+        ::GetClientRect(
+            window.Handle(),
+            &current_client));
+    ::SendMessageW(
+        window.Handle(),
+        WM_SIZE,
+        SIZE_RESTORED,
+        MAKELPARAM(
+            current_client.right,
+            current_client.bottom));
     for (const auto control : {EditWordInput, EditCodeInput, InlineSave}) {
         RECT bounds{};
         QIQI_TEST_CHECK((::GetWindowLongPtrW(Child(window, control), GWL_STYLE) & WS_VISIBLE) != 0);
