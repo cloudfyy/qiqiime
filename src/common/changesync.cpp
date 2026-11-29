@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/changesync.h"
-#include "common/config.h"
 #include "common/dictcodec.h"
 #include "common/dictfiles.h"
+#include "common/datapath.h"
 #include "common/fileutil.h"
 #include "common/logger.h"
 

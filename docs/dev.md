@@ -72,9 +72,10 @@ shared Win32 controls, window utilities and theme
 implementation and depends on `qiqi_common`. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
 their UI tests link it directly. `qiqi_common` remains the transitional
-aggregate for registry/configuration facade, platform, storage and appearance
-data; later synchronization and skin backends must be extracted without
-introducing a reverse link from that core target to UI or tools. The IME opens
+aggregate for headers and compatibility linkage. Storage now separates into
+`qiqi_changesync`, `qiqi_sharedsnapshot`, `qiqi_cfgjson`, `qiqi_zip`,
+`qiqi_backup`, `qiqi_dictimports` and `qiqi_contrast`; none links configuration
+client or UI. The IME opens
 Settings through the neutral common launch bridge and the standalone EXE.
 
 ## Build and test

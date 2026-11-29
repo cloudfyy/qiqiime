@@ -73,6 +73,10 @@
   文件解析或 DACL 实现。
   `config.cpp/h` 已成为独立 `qiqi_config` façade，承担 Load/Save 协调、
   同步目录发布编排及成功后的 skin ACL 调用，不再编入 `qiqi_common`。
+  同步 journal/channel 与共享快照分别为 `qiqi_changesync`、
+  `qiqi_sharedsnapshot`；配置 JSON、ZIP、备份格式、导入来源元数据及高对比度
+  查询分别为 `qiqi_cfgjson`、`qiqi_zip`、`qiqi_backup`、
+  `qiqi_dictimports` 与 `qiqi_contrast`，均不依赖 common/UI/client。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。
 
