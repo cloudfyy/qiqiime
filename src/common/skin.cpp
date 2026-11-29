@@ -7,8 +7,12 @@
 #include "common/fileutil.h"
 #include "common/i18n.h"
 #include "common/logger.h"
+
+#include <aclapi.h>
+#include <sddl.h>
 #include <new>
 #include <ranges>
+#include <stdexcept>
 #include <utility>
 
 namespace qiqi {
@@ -63,6 +67,314 @@ HRESULT SkinOperation(std::string_view name, Operation operation) noexcept {
             name, static_cast<unsigned long>(result));
     }
     return result;
+}
+
+HRESULT ApplyAppContainerReadAccess(
+    HKEY key,
+    const std::vector<std::wstring>&
+        package_sids) {
+    PACL old_dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor =
+        nullptr;
+    const DWORD security_error =
+        ::GetSecurityInfo(
+            key,
+            SE_REGISTRY_KEY,
+            DACL_SECURITY_INFORMATION,
+            nullptr,
+            nullptr,
+            &old_dacl,
+            nullptr,
+            &descriptor);
+    if (security_error != ERROR_SUCCESS) {
+        QIQI_LOG_WARN(
+            "ApplyAppContainerReadAccess::"
+            "GetSecurityInfo failed "
+            "(error={})",
+            security_error);
+        return HRESULT_FROM_WIN32(
+            security_error);
+    }
+    const ScopedLocalAlloc
+        descriptor_guard(descriptor);
+
+    std::vector<std::wstring> sid_texts{
+        L"S-1-15-2-1",
+        L"S-1-15-2-2",
+    };
+    sid_texts.insert(
+        sid_texts.end(),
+        package_sids.begin(),
+        package_sids.end());
+    std::vector<PSID> sids;
+    std::vector<ScopedLocalAlloc>
+        sid_owners;
+    sids.reserve(sid_texts.size());
+    sid_owners.reserve(sid_texts.size());
+    for (const auto& sid_text :
+         sid_texts) {
+        PSID sid = nullptr;
+        if (!::ConvertStringSidToSidW(
+                sid_text.c_str(),
+                &sid)) {
+            const HRESULT result =
+                HRESULT_FROM_WIN32(
+                    ::GetLastError());
+            QIQI_LOG_WARN(
+                "ApplyAppContainerReadAccess::"
+                "ConvertStringSidToSidW failed "
+                "(hr=0x{:08X})",
+                gsl::narrow_cast<
+                    unsigned long>(
+                        result));
+            return result;
+        }
+        sid_owners.emplace_back(sid);
+        sids.push_back(sid);
+    }
+
+    if (sids.empty()) {
+        return E_UNEXPECTED;
+    }
+    std::vector<EXPLICIT_ACCESS_W>
+        entries(sids.size());
+    for (size_t index = 0;
+         index < sids.size();
+         ++index) {
+        auto& entry =
+            entries.at(index);
+        entry.grfAccessPermissions =
+            KEY_READ;
+        entry.grfAccessMode =
+            GRANT_ACCESS;
+        entry.grfInheritance =
+            SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+        entry.Trustee.TrusteeForm =
+            TRUSTEE_IS_SID;
+        entry.Trustee.TrusteeType =
+            TRUSTEE_IS_GROUP;
+        entry.Trustee.ptstrName =
+            static_cast<LPWSTR>(
+                gsl::at(sids, index));
+    }
+
+    PACL new_dacl = nullptr;
+    const DWORD acl_error =
+        ::SetEntriesInAclW(
+            gsl::narrow_cast<ULONG>(
+                entries.size()),
+            entries.data(),
+            old_dacl,
+            &new_dacl);
+    if (acl_error != ERROR_SUCCESS) {
+        QIQI_LOG_WARN(
+            "ApplyAppContainerReadAccess::"
+            "SetEntriesInAclW failed "
+            "(error={})",
+            acl_error);
+        return HRESULT_FROM_WIN32(
+            acl_error);
+    }
+    if (!new_dacl) {
+        QIQI_LOG_ERROR(
+            "ApplyAppContainerReadAccess::"
+            "SetEntriesInAclW returned an "
+            "empty DACL");
+        return E_UNEXPECTED;
+    }
+    const ScopedLocalAlloc
+        dacl_guard(new_dacl);
+    const DWORD set_error =
+        ::SetSecurityInfo(
+            key,
+            SE_REGISTRY_KEY,
+            DACL_SECURITY_INFORMATION,
+            nullptr,
+            nullptr,
+            new_dacl,
+            nullptr);
+    if (set_error != ERROR_SUCCESS) {
+        QIQI_LOG_WARN(
+            "ApplyAppContainerReadAccess::"
+            "SetSecurityInfo failed "
+            "(error={})",
+            set_error);
+        return HRESULT_FROM_WIN32(
+            set_error);
+    }
+    return S_OK;
+}
+
+HRESULT
+EnsureConfigAppContainerReadAccessImpl(
+    const wchar_t* subkey) {
+    ScopedRegKey root;
+    HRESULT result =
+        OpenConfigRegistryKeyResult(
+            root.Put(),
+            KEY_READ |
+                WRITE_DAC |
+                READ_CONTROL,
+            subkey);
+    if (FAILED(result)) {
+        return result;
+    }
+    std::vector<std::wstring>
+        package_sids;
+    result =
+        DiscoverWindowsSearchPackageSids(
+            package_sids);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        ApplyAppContainerReadAccess(
+            root.Get(),
+            package_sids);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ScopedRegKey skins;
+    const LSTATUS open_skins =
+        ::RegOpenKeyExW(
+            root.Get(),
+            L"Skins",
+            0,
+            KEY_READ |
+                WRITE_DAC |
+                READ_CONTROL,
+            skins.Put());
+    if (open_skins ==
+        ERROR_FILE_NOT_FOUND) {
+        return S_OK;
+    }
+    if (open_skins != ERROR_SUCCESS) {
+        return HRESULT_FROM_WIN32(
+            open_skins);
+    }
+    result =
+        ApplyAppContainerReadAccess(
+            skins.Get(),
+            package_sids);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    std::wstring active_catalog;
+    result =
+        ReadRegistryStringResult(
+            skins.Get(),
+            L"ActiveCatalog",
+            active_catalog);
+    if (result ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND)) {
+        return S_OK;
+    }
+    if (FAILED(result)) {
+        return result;
+    }
+    ScopedRegKey catalogs;
+    const LSTATUS open_catalogs =
+        ::RegOpenKeyExW(
+            skins.Get(),
+            L"Catalogs",
+            0,
+            KEY_READ |
+                WRITE_DAC |
+                READ_CONTROL,
+            catalogs.Put());
+    if (open_catalogs !=
+        ERROR_SUCCESS) {
+        return HRESULT_FROM_WIN32(
+            open_catalogs);
+    }
+    result =
+        ApplyAppContainerReadAccess(
+            catalogs.Get(),
+            package_sids);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ScopedRegKey catalog;
+    const LSTATUS open_catalog =
+        ::RegOpenKeyExW(
+            catalogs.Get(),
+            active_catalog.c_str(),
+            0,
+            KEY_READ |
+                WRITE_DAC |
+                READ_CONTROL,
+            catalog.Put());
+    if (open_catalog !=
+        ERROR_SUCCESS) {
+        return HRESULT_FROM_WIN32(
+            open_catalog);
+    }
+    result =
+        ApplyAppContainerReadAccess(
+            catalog.Get(),
+            package_sids);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    for (const auto& builtin :
+         GetBuiltinImeSkins()) {
+        const std::wstring skin_id =
+            Utf8ToWide(
+                ImeSkinIdToString(
+                    builtin.id));
+        ScopedRegKey skin;
+        const LSTATUS open_skin =
+            ::RegOpenKeyExW(
+                catalog.Get(),
+                skin_id.c_str(),
+                0,
+                KEY_READ |
+                    WRITE_DAC |
+                    READ_CONTROL,
+                skin.Put());
+        if (open_skin != ERROR_SUCCESS) {
+            return HRESULT_FROM_WIN32(
+                open_skin);
+        }
+        result =
+            ApplyAppContainerReadAccess(
+                skin.Get(),
+                package_sids);
+        if (FAILED(result)) {
+            return result;
+        }
+        for (const wchar_t* variant :
+             {L"Light", L"Dark"}) {
+            ScopedRegKey palette;
+            const LSTATUS open_palette =
+                ::RegOpenKeyExW(
+                    skin.Get(),
+                    variant,
+                    0,
+                    KEY_READ |
+                        WRITE_DAC |
+                        READ_CONTROL,
+                    palette.Put());
+            if (open_palette !=
+                ERROR_SUCCESS) {
+                return HRESULT_FROM_WIN32(
+                    open_palette);
+            }
+            result =
+                ApplyAppContainerReadAccess(
+                    palette.Get(),
+                    package_sids);
+            if (FAILED(result)) {
+                return result;
+            }
+        }
+    }
+    return S_OK;
 }
 
 HRESULT CheckKeyShape(HKEY key, DWORD children, DWORD values) noexcept {
@@ -223,6 +535,24 @@ HRESULT PublishCatalog(const ImeSkinCatalog& catalog, const wchar_t* subkey, boo
 }
 
 } // namespace
+
+HRESULT EnsureConfigAppContainerReadAccess(
+    const wchar_t* subkey) noexcept {
+    try {
+        return
+            EnsureConfigAppContainerReadAccessImpl(
+                subkey);
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR(
+            "EnsureConfigAppContainerReadAccess "
+            "allocation failed");
+        return E_OUTOFMEMORY;
+    } catch (
+        const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
 
 std::span<const BuiltinImeSkin> GetBuiltinImeSkins() noexcept { return kBuiltinSkins; }
 

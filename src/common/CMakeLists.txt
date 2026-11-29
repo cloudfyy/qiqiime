@@ -120,6 +120,32 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_win qiqi_common)
 qiqi_forbid_link(qiqi_win qiqi_ui)
 
+set(QIQI_PATHS_SOURCES
+    datapath.cpp
+    datapath.h
+)
+add_library(qiqi_paths STATIC
+    ${QIQI_PATHS_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_PATHS_SOURCES})
+target_include_directories(
+    qiqi_paths
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_paths
+    PUBLIC qiqi_win)
+qiqi_forbid_link(
+    qiqi_paths
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_paths
+    qiqi_log)
+qiqi_forbid_link(
+    qiqi_paths
+    qiqi_ui)
+
 set(QIQI_BROKERCTRL_SOURCES
     brokerctrl.cpp
     brokerctrl.h
@@ -316,6 +342,7 @@ target_link_libraries(qiqi_common PUBLIC
     qiqi_skindata
     qiqi_skinreg
     qiqi_log
+    qiqi_paths
     qiqi_win
     Microsoft.GSL::GSL
     advapi32

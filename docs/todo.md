@@ -68,7 +68,11 @@
   不再由 `qiqi_common` 编译实现。
   `qiqi_cfgclient` 已拥有版本缓存、同步/异步 COM、Broker handoff、AppContainer
   route、worker 通知与 snapshot 提交；不再依赖 `config.h`、common 或 UI。
-  `config` façade 暂留 Load/Save 协调、同步目录发布编排及 skin ACL 刷新。
+  默认词库路径、同步目录名、bundled data 解析已提取到 `qiqi_paths`；
+  config/skin registry ACL 刷新已归入 `qiqi_skinreg`，`config.cpp` 不再持有
+  文件解析或 DACL 实现。
+  `config` façade 暂留 Load/Save 协调、同步目录发布编排及成功后的 skin ACL
+  调用。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。
 

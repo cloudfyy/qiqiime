@@ -17,6 +17,10 @@ const ImeSkin* FindImeSkin(const ImeSkinCatalog& catalog, ImeSkinId id) noexcept
 std::wstring_view ImeSkinDisplayName(
     const ImeSkinCatalog& catalog, ImeSkinId id, UiLanguage language) noexcept;
 
+HRESULT EnsureConfigAppContainerReadAccess(
+    const wchar_t* config_subkey =
+        nullptr) noexcept;
+
 // Only desktop initialization/publishing writes. Readers preserve their output on failure.
 HRESULT EnsureBuiltinImeSkinCatalog(const wchar_t* config_subkey = nullptr) noexcept;
 HRESULT PublishImeSkinCatalog(

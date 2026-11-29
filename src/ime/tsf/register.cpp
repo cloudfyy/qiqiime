@@ -8,6 +8,7 @@
 #include "common/i18n.h"
 #include "common/logger.h"
 #include "common/RAII.h"
+#include "common/skin.h"
 #include "common/version.h"
 #include "ime/engine/dict.h"
 

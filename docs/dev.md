@@ -62,8 +62,11 @@ but not common or UI. Neither configuration transport target depends on the
 common façade.
 `qiqi_win` owns AppContainer capability queries and Win32 file/system helpers;
 `qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
-system libraries, but not common, UI or storage. `qiqi_log` owns logger, metrics
-and trace output. `qiqi_ui` owns shared Win32 controls, window utilities and theme
+system libraries, but not common, UI or storage. `qiqi_paths` owns
+default/shared data path resolution and sync-channel naming.
+The skin registry target owns AppContainer registry ACL refresh for config and
+skin keys. `qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns
+shared Win32 controls, window utilities and theme
 implementation and depends on `qiqi_common`. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
 their UI tests link it directly. `qiqi_common` remains the transitional

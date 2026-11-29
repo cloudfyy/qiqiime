@@ -6,6 +6,7 @@
 #include "common/appcontainer.h"
 #include "common/cfgreg.h"
 #include "common/cfgschema.h"
+#include "common/datapath.h"
 #include "common/dicttypes.h"
 #include "common/trace.h"
 
@@ -17,13 +18,6 @@
 #include <windows.h>
 
 namespace qiqi {
-
-std::filesystem::path ResolveConfiguredDictionaryPath(
-    const std::filesystem::path& module_dir,
-    std::wstring_view configured_path);
-
-HRESULT EnsureConfigAppContainerReadAccess(
-    const wchar_t* subkey = nullptr) noexcept;
 
 HRESULT SaveUserDictSyncDirectory(
     const std::filesystem::path& directory,
@@ -59,18 +53,6 @@ SaveSharedDictionarySyncDirectoryToRegistry(
     const GUID* commit_trace_id = nullptr,
     const GUID* broker_activity_id = nullptr,
     bool* changed = nullptr);
-
-std::filesystem::path
-GetDefaultUserDictPath();
-std::filesystem::path
-GetDefaultPhraseFreqPath();
-std::filesystem::path
-GetSyncChannelDirectoryForFile(
-    const std::filesystem::path&
-        file_path);
-std::filesystem::path ResolveBundledDataFile(
-    const std::filesystem::path& dll_dir,
-    std::wstring_view file_name);
 
 QiQiConfig LoadConfig(
     void* module_handle = nullptr) noexcept;
