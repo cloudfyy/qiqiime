@@ -414,12 +414,18 @@ int main() {
     qiqi::broker::ConfigStore store(
         subkey);
     qiqi::config::Snapshot first;
+    first.revision = 1234;
+    first.value.page_size = 7;
+    const qiqi::config::Snapshot uninitialized_output =
+        first;
     const HRESULT first_read =
         store.Read(first);
-    if (FAILED(first_read)) {
+    if (first_read !=
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND)) {
         std::cerr
-            << "Initial Broker store read "
-               "failed hr=0x"
+            << "Unexpected initial Broker "
+               "store read hr=0x"
             << std::hex
             << gsl::narrow_cast<
                 unsigned long>(
@@ -428,7 +434,16 @@ int main() {
             << '\n';
     }
     QIQI_TEST_CHECK(
-        first_read == S_OK);
+        first_read ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(
+        first.revision ==
+            uninitialized_output.revision &&
+        first.value.page_size ==
+            uninitialized_output.value.page_size);
+    QIQI_TEST_CHECK(
+        store.Initialize(first) == S_OK);
     CheckWindowsSearchPackageAccess(
         subkey);
     QIQI_TEST_CHECK(

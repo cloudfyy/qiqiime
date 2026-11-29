@@ -21,6 +21,8 @@ public:
     ConfigStore(ConfigStore&&) = delete;
     ConfigStore& operator=(ConfigStore&&) = delete;
 
+    HRESULT Initialize(
+        config::Snapshot& output) noexcept;
     HRESULT Read(config::Snapshot& output) noexcept;
     HRESULT Save(
         uint64_t expected_revision,
@@ -64,6 +66,8 @@ public:
         config::Snapshot& output) noexcept;
 
 private:
+    HRESULT InitializeLocked(
+        config::Snapshot& output);
     HRESULT ReadLocked(
         config::Snapshot& output);
     HRESULT SaveLocked(

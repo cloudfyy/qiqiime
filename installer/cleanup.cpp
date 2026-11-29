@@ -555,7 +555,7 @@ HRESULT LocatePersistedQuarantine(
             if (candidate.size() >= 3 && candidate.back() == L'\\' &&
                 ((candidate.front() >= L'A' && candidate.front() <= L'Z') ||
                  (candidate.front() >= L'a' && candidate.front() <= L'z')) &&
-                candidate[1] == L':') {
+                gsl::at(candidate, 1) == L':') {
                 active_volume = candidate;
                 break;
             }

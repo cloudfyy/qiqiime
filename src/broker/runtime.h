@@ -27,6 +27,7 @@ public:
     Runtime(Runtime&&) = delete;
     Runtime& operator=(Runtime&&) = delete;
 
+    HRESULT InitializeConfiguration() noexcept;
     HRESULT ValidateCaller(
         CallerAccess access) const noexcept;
 

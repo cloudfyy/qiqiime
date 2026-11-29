@@ -257,6 +257,12 @@ Runtime::Runtime(std::wstring subkey)
     Touch();
 }
 
+HRESULT Runtime::InitializeConfiguration() noexcept {
+    if (!CanWriteConfiguration()) return S_OK;
+    config::Snapshot snapshot;
+    return store_.Initialize(snapshot);
+}
+
 HRESULT Runtime::ValidateCaller(
     CallerAccess access) const noexcept {
     ImpersonationScope impersonation;

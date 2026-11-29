@@ -93,41 +93,37 @@ HRESULT ConfigStore::Read(
         });
 }
 
-HRESULT ConfigStore::ReadLocked(
+HRESULT ConfigStore::Initialize(
+    config::Snapshot& output) noexcept {
+    return Locked(
+        mutex_,
+        "initialize",
+        [&]() -> HRESULT {
+            return InitializeLocked(output);
+        });
+}
+
+HRESULT ConfigStore::InitializeLocked(
     config::Snapshot& output) {
     const wchar_t* const subkey =
         OptionalSubkey(subkey_);
-    QiQiConfig value;
-    if (!LoadConfigFromRegistry(
-            value,
-            nullptr,
-            subkey)) {
-        value = {};
-        const HRESULT save_result =
-            SaveConfigToRegistryResult(
-                value,
-                subkey);
-        if (FAILED(save_result)) {
-            return save_result;
-        }
-        if (!LoadConfigFromRegistry(
-                value,
-                nullptr,
-                subkey)) {
-            return E_FAIL;
-        }
-    }
-
+    uint64_t revision = 0;
     HRESULT result =
-        EnsureBuiltinImeSkinCatalog(subkey);
-    if (FAILED(result)) {
+        CurrentRevision(subkey, revision);
+    if (result ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND)) {
+        result =
+            SaveConfigToRegistryResult(
+                QiQiConfig{}, subkey);
+        if (FAILED(result)) {
+            return result;
+        }
+    } else if (FAILED(result)) {
         return result;
     }
-    config::Snapshot snapshot;
-    snapshot.value = std::move(value);
-    result = LoadImeSkinCatalog(
-        snapshot.skin_catalog,
-        subkey);
+    result =
+        EnsureBuiltinImeSkinCatalog(subkey);
     if (FAILED(result)) {
         return result;
     }
@@ -144,6 +140,34 @@ HRESULT ConfigStore::ReadLocked(
                 unsigned long>(
                 result));
     }
+    return ReadLocked(output);
+}
+
+HRESULT ConfigStore::ReadLocked(
+    config::Snapshot& output) {
+    const wchar_t* const subkey =
+        OptionalSubkey(subkey_);
+    config::Snapshot snapshot;
+    HRESULT result =
+        CurrentRevision(
+            subkey,
+            snapshot.revision);
+    if (FAILED(result)) {
+        return result;
+    }
+    if (!LoadConfigFromRegistry(
+            snapshot.value,
+            nullptr,
+            subkey)) {
+        return HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA);
+    }
+    result = LoadImeSkinCatalog(
+        snapshot.skin_catalog,
+        subkey);
+    if (FAILED(result)) {
+        return result;
+    }
     result = LoadUserDictSyncDirectoryFromRegistry(
         snapshot.user_dict_sync_directory,
         subkey);
@@ -159,12 +183,6 @@ HRESULT ConfigStore::ReadLocked(
         subkey);
     if (result != S_OK &&
         result != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
-        return result;
-    }
-    result = CurrentRevision(
-        subkey,
-        snapshot.revision);
-    if (FAILED(result)) {
         return result;
     }
     result =

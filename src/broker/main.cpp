@@ -598,6 +598,17 @@ HRESULT RunServer(
     try {
         qiqi::broker::Runtime runtime(
             std::move(subkey));
+        const HRESULT initialize_result =
+            runtime.InitializeConfiguration();
+        if (FAILED(initialize_result)) {
+            QIQI_LOG_CAT_ERROR(
+                qiqi::log::Keyword::Config,
+                "Broker configuration initialization "
+                "failed (hr=0x{:08X})",
+                gsl::narrow_cast<unsigned long>(
+                    initialize_result));
+            return initialize_result;
+        }
         const auto factory =
             qiqi::broker::
                 CreateConfigBrokerFactory(
