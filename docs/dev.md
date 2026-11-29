@@ -55,8 +55,10 @@ backend; it links the model and log targets, never UI or Broker client code.
 registry or UI code. `qiqi_cfgwire` owns the binary snapshot/request wire format
 and depends on the model, skin data and log targets; it does not depend on the
 registry, client cache or common façade.
-`qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns shared Win32
-controls, window utilities and theme
+`qiqi_win` owns AppContainer capability queries and Win32 file/system helpers;
+`qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
+system libraries, but not common, UI or storage. `qiqi_log` owns logger, metrics
+and trace output. `qiqi_ui` owns shared Win32 controls, window utilities and theme
 implementation and depends on `qiqi_common`. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
 their UI tests link it directly. `qiqi_common` remains the transitional

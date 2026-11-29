@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "common/appcontainer.h"
 #include "common/cfgreg.h"
 #include "common/cfgschema.h"
 #include "common/dicttypes.h"
@@ -66,8 +67,6 @@ LoadSharedDictionarySyncDirectoryFromRegistry(
     SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey = nullptr);
-
-bool IsProcessAppContainer() noexcept;
 
 std::filesystem::path
 GetDefaultUserDictPath();

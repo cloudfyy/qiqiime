@@ -51,6 +51,8 @@ struct AppContainerCapabilityState {
     bool has_registry_read = false;
 };
 
+bool IsProcessAppContainer() noexcept;
+
 HRESULT QueryCurrentProcessAppContainerCapabilities(
     AppContainerCapabilityState& output) noexcept;
 

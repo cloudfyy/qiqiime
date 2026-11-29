@@ -95,6 +95,59 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_cfgreg qiqi_common)
 qiqi_forbid_link(qiqi_cfgreg qiqi_ui)
 
+set(QIQI_WIN_SOURCES
+    appcontainer.cpp
+    appcontainer.h
+    fileutil.cpp
+    fileutil.h
+)
+add_library(qiqi_win STATIC
+    ${QIQI_WIN_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_WIN_SOURCES})
+target_include_directories(
+    qiqi_win
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_win
+    PUBLIC
+        qiqi_log
+        Microsoft.GSL::GSL
+        advapi32
+        OneCoreUAP)
+qiqi_forbid_link(qiqi_win qiqi_common)
+qiqi_forbid_link(qiqi_win qiqi_ui)
+
+set(QIQI_BROKERCTRL_SOURCES
+    brokerctrl.cpp
+    brokerctrl.h
+)
+add_library(qiqi_brokerctrl STATIC
+    ${QIQI_BROKERCTRL_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_BROKERCTRL_SOURCES})
+target_include_directories(
+    qiqi_brokerctrl
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_brokerctrl
+    PUBLIC
+        qiqi_log
+        Microsoft.GSL::GSL
+        advapi32
+        ole32
+        OneCoreUAP)
+qiqi_forbid_link(
+    qiqi_brokerctrl
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_brokerctrl
+    qiqi_ui)
+
 set(QIQI_SKINDATA_SOURCES
     skindata.cpp
     skindata.h
@@ -155,8 +208,6 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_COMMON_SOURCES
-    appcontainer.cpp
-    appcontainer.h
     backup.cpp
     backup.h
     dictcodec.h
@@ -172,8 +223,6 @@ set(QIQI_COMMON_SOURCES
     changesync.h
     config.cpp
     config.h
-    brokerctrl.cpp
-    brokerctrl.h
     configclient.cpp
     configclient.h
     configrpc.h
@@ -181,8 +230,6 @@ set(QIQI_COMMON_SOURCES
     cfgjson.h
     contrast.cpp
     contrast.h
-    fileutil.cpp
-    fileutil.h
     guids.h
     i18n.h
     RAII.h
@@ -205,11 +252,13 @@ target_include_directories(qiqi_common PUBLIC
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(qiqi_common PUBLIC
+    qiqi_brokerctrl
     qiqi_cfgwire
     qiqi_cfgreg
     qiqi_cfgmodel
     qiqi_skindata
     qiqi_log
+    qiqi_win
     Microsoft.GSL::GSL
     advapi32
     bcrypt

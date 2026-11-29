@@ -118,6 +118,27 @@ HRESULT AppendPackageSids(
 
 } // namespace
 
+bool IsProcessAppContainer() noexcept {
+    ScopedKernelHandle token;
+    if (!::OpenProcessToken(
+            ::GetCurrentProcess(),
+            TOKEN_QUERY,
+            token.Put())) {
+        return false;
+    }
+    DWORD is_app_container = 0;
+    DWORD return_length = 0;
+    if (::GetTokenInformation(
+            token.Get(),
+            TokenIsAppContainer,
+            &is_app_container,
+            sizeof(is_app_container),
+            &return_length)) {
+        return is_app_container != 0;
+    }
+    return false;
+}
+
 DerivedCapabilitySids::DerivedCapabilitySids(
     const wchar_t* name) noexcept
     : name_(name) {}
