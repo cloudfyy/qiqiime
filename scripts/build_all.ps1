@@ -6,10 +6,12 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1 -SkipTests
 #   powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1 -Package
+#   powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1 -Package -TestRegex '^QiQiDictManagerTest$'
 param(
     [ValidateSet("Release", "Debug")]
     [string]$Config = "Release",
     [string]$Generator = "",
+    [string]$TestRegex = "",
     [switch]$Package,
     [switch]$SkipTests
 )
@@ -53,7 +55,11 @@ foreach ($t in $targets) {
         Write-QiQiWarn "Skipping CTest for $($t.Name) ($Config) because -SkipTests was requested."
     } else {
         Write-QiQiStep "Testing $($t.Name) ($Config)"
-        & ctest --test-dir $t.BuildDir -C $Config --output-on-failure
+        $testArguments = @("--test-dir", $t.BuildDir, "-C", $Config, "--output-on-failure")
+        if (-not [string]::IsNullOrWhiteSpace($TestRegex)) {
+            $testArguments += @("-R", $TestRegex)
+        }
+        & ctest @testArguments
         if ($LASTEXITCODE -ne 0) {
             $testExitCode = $LASTEXITCODE
             Write-Error "CTest ($($t.Name), $Config) failed with exit code $testExitCode." -ErrorAction Continue
@@ -64,6 +70,8 @@ foreach ($t in $targets) {
 
 if ($SkipTests) {
     Write-QiQiWarn "Both x64 and x86 ($Config) builds succeeded; CTest was intentionally skipped."
+} elseif (-not [string]::IsNullOrWhiteSpace($TestRegex)) {
+    Write-Host "`nBoth x64 and x86 ($Config) builds and selected tests succeeded ($TestRegex)!" -ForegroundColor Green
 } else {
     Write-Host "`nBoth x64 and x86 ($Config) builds and unit tests succeeded!" -ForegroundColor Green
 }

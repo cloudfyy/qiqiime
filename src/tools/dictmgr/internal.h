@@ -52,6 +52,7 @@ inline constexpr int kListMinimumHeight = 80;
 inline constexpr int kListBottomInset = 40;
 inline constexpr int kStatusBottomOffset = 32;
 inline constexpr int kStatusHeight = 24;
+inline constexpr int kEditorRightEdgeToleranceDip = 4;
 inline constexpr int kEditorCellInsetPx = 1;
 inline constexpr int kInlineSaveButtonSize = 26;
 inline constexpr int kEditIconSize = 16;

@@ -256,6 +256,33 @@ void TestSavedDisplayPreferences() {
     QIQI_TEST_CHECK(::SetWindowPos(window.Handle(), nullptr, 0, 0,
         ScalePxByDpi(1400, dpi), ScalePxByDpi(680, dpi), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
     QIQI_TEST_CHECK(selected >= 0);
+    RECT list_client{}, action_cell{};
+    QIQI_TEST_CHECK(::GetClientRect(list, &list_client));
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(
+        list,
+        selected,
+        std::to_underlying(ColumnId::Action),
+        LVIR_BOUNDS,
+        &action_cell));
+    const int action_width = ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Action));
+    constexpr int overflow = 4;
+    const int adjusted_width = action_width + overflow - gsl::narrow_cast<int>(
+        action_cell.right - list_client.right);
+    QIQI_TEST_CHECK(adjusted_width > 0);
+    QIQI_TEST_CHECK(ListView_SetColumnWidth(
+        list,
+        std::to_underlying(ColumnId::Action),
+        adjusted_width));
+    QIQI_TEST_CHECK(::GetClientRect(list, &list_client));
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(
+        list,
+        selected,
+        std::to_underlying(ColumnId::Action),
+        LVIR_BOUNDS,
+        &action_cell));
+    QIQI_TEST_CHECK(action_cell.right - list_client.right == overflow);
     QIQI_TEST_CHECK(WaitForInlineEditorLayout(window, list, selected));
     for (const auto control : {EditWordInput, EditCodeInput, InlineSave}) {
         RECT bounds{};

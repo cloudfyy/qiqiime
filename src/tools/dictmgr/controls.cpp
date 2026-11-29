@@ -319,12 +319,20 @@ void DictManagerWindow::Impl::PositionEditor() noexcept {
     ::MapWindowPoints(nullptr, list, reinterpret_cast<POINT*>(&header), 2);
     std::array<RECT, 3> cells{};
     constexpr std::array columns{ColumnId::Code, ColumnId::Word, ColumnId::Action};
+    const int right_edge_tolerance = theme.ScaleDipPx(layout::kEditorRightEdgeToleranceDip);
+    const auto fully_visible = [&](const RECT& bounds) noexcept {
+        return bounds.top >= header.bottom && bounds.bottom <= client.bottom &&
+            bounds.left >= 0 && bounds.right <= client.right + right_edge_tolerance;
+    };
     for (size_t i = 0; i < cells.size(); ++i) {
         auto& cell = gsl::at(cells, i);
         const int column = std::to_underlying(gsl::at(columns, i));
 #pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
-        if (!ListView_GetSubItemRect(list, editing_row, column, LVIR_BOUNDS, &cell) ||
-            cell.top < header.bottom || cell.bottom > client.bottom || cell.left < 0 || cell.right > client.right) {
+        if (!ListView_GetSubItemRect(list, editing_row, column, LVIR_BOUNDS, &cell)) {
+            hide();
+            return;
+        }
+        if (!fully_visible(cell)) {
             hide();
             return;
         }
