@@ -57,7 +57,11 @@
   第二阶段已提取 `cfgtypes`、`cfgschema`、`cfgmodel` 到 `qiqi_cfgmodel`：
   类型、默认值、校验、字段集合及设置合并不再依赖 registry/client/UI，
   `config.h` 只保留配置后端与路径协调入口，字段定义仍唯一。
-  仍待拆 registry reader/writer 与 client，以及最终目录移动。
+  registry reader/writer 已提取到 `qiqi_cfgreg`，包括值读取写入、事务、
+  revision/commit trace、字段 schema 和配置加载保存；它不依赖 client 或 UI。
+  `config` façade 暂留 Broker client 路由、同步目录编排及 skin ACL 刷新。
+  仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
+  以及最终目录移动。
 
 - [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
   WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "common/cfgreg.h"
 #include "common/cfgschema.h"
 #include "common/dicttypes.h"
 #include "common/trace.h"
@@ -20,60 +21,7 @@ std::filesystem::path ResolveConfiguredDictionaryPath(
     const std::filesystem::path& module_dir,
     std::wstring_view configured_path);
 
-inline constexpr const wchar_t* kDefaultConfigRegSubKey =
-    L"Software\\QiQiIME";
-
-void SetConfigRegistrySubKeyOverrideForTest(
-    const wchar_t* subkey_or_null) noexcept;
-const wchar_t*
-GetActiveConfigRegistrySubKey() noexcept;
-bool HasConfigRegistrySubKeyOverride() noexcept;
-
-HRESULT OpenConfigRegistryKeyResult(
-    HKEY* key,
-    REGSAM access,
-    const wchar_t* subkey = nullptr,
-    HANDLE transaction = nullptr) noexcept;
-HRESULT WriteRegistryDwordResult(
-    HKEY key,
-    const wchar_t* name,
-    DWORD value) noexcept;
-HRESULT ReadRegistryDwordResult(
-    HKEY key,
-    const wchar_t* name,
-    DWORD& value) noexcept;
-HRESULT WriteRegistryStringResult(
-    HKEY key,
-    const wchar_t* name,
-    std::wstring_view value) noexcept;
-HRESULT ReadRegistryStringResult(
-    HKEY key,
-    const wchar_t* name,
-    std::wstring& value);
-HRESULT BumpConfigRegistrySequenceResult(
-    HKEY key) noexcept;
-
-HRESULT SaveConfigToRegistryResult(
-    const QiQiConfig& config,
-    const wchar_t* subkey = nullptr,
-    const GUID* commit_trace_id = nullptr,
-    const GUID* commit_activity_id =
-        nullptr) noexcept;
-HRESULT LoadConfigCommitTraceFromRegistry(
-    GUID& trace_id,
-    GUID& activity_id,
-    uint64_t& revision,
-    const wchar_t* subkey = nullptr) noexcept;
 HRESULT EnsureConfigAppContainerReadAccess(
-    const wchar_t* subkey = nullptr) noexcept;
-bool SaveConfigToRegistry(
-    const QiQiConfig& config,
-    const wchar_t* subkey = nullptr) noexcept;
-bool LoadConfigFromRegistry(
-    QiQiConfig& out_config,
-    uint64_t* out_sequence = nullptr,
-    const wchar_t* subkey = nullptr) noexcept;
-uint64_t QueryRegistryConfigSequence(
     const wchar_t* subkey = nullptr) noexcept;
 
 HRESULT SaveUserDictSyncDirectory(

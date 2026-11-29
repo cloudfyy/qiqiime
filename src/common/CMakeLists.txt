@@ -70,6 +70,31 @@ qiqi_forbid_link(qiqi_cfgmodel qiqi_common)
 qiqi_forbid_link(qiqi_cfgmodel qiqi_log)
 qiqi_forbid_link(qiqi_cfgmodel qiqi_ui)
 
+set(QIQI_CFGREG_SOURCES
+    cfgreg.cpp
+    cfgreg.h
+)
+add_library(qiqi_cfgreg STATIC
+    ${QIQI_CFGREG_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_CFGREG_SOURCES})
+target_include_directories(
+    qiqi_cfgreg
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_cfgreg
+    PUBLIC
+        qiqi_cfgmodel
+        qiqi_log
+        Microsoft.GSL::GSL
+        advapi32
+        ktmw32
+)
+qiqi_forbid_link(qiqi_cfgreg qiqi_common)
+qiqi_forbid_link(qiqi_cfgreg qiqi_ui)
+
 set(QIQI_COMMON_SOURCES
     appcontainer.cpp
     appcontainer.h
@@ -123,6 +148,7 @@ target_include_directories(qiqi_common PUBLIC
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(qiqi_common PUBLIC
+    qiqi_cfgreg
     qiqi_cfgmodel
     qiqi_log
     Microsoft.GSL::GSL

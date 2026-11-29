@@ -48,8 +48,11 @@ point (for example `main.cpp` versus `main.cpp`), avoiding collisions in
 MSVC module-dependency scan output.
 Native dependency boundaries are explicit: `qiqi_cfgmodel` owns configuration
 types, defaults, validation, field schema and settings merges; it does not link
-UI, logging, registry or Broker code. `qiqi_log` owns logger, metrics and trace
-output. `qiqi_ui` owns shared Win32 controls, window utilities and theme
+UI, logging, registry or Broker code. `qiqi_cfgreg` owns the registry key,
+primitive value, transaction, revision/commit trace and `QiQiConfig` read/write
+backend; it links the model and log targets, never UI or Broker client code.
+`qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns shared Win32
+controls, window utilities and theme
 implementation and depends on `qiqi_common`. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
 their UI tests link it directly. `qiqi_common` remains the transitional
