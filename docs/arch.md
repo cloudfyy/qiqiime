@@ -34,7 +34,7 @@ it does not imply shared mutable runtime objects.
 
 | Build target | Source | Responsibility |
 | --- | --- | --- |
-| `qiqi_common` | [common](../src/common) | Configuration, backup format/codecs, sync, ETW, RAII, theme/DPI, shared controls, Settings launch/toast bridge |
+| `qiqi_support` and focused `qiqi_*` targets | [common](../src/common) | Header utilities, configuration model/registry/client, sync, storage, skin data/backend, backup/ZIP and shared UI split by concrete target |
 | `qiqi_engine` | [engine](../src/ime/engine), [FSM](../src/ime/fsm) | Wubi rules, lookup, candidates, user dictionaries, phrase ordering and backup execution |
 | `qiqiime` | [service](../src/ime/svc), [TSF](../src/ime/tsf), [composition](../src/ime/comp), [IME UI](../src/ime/ui) | COM service and actual host edits/presentation |
 | `qiqi_settings_ui` | [settings](../src/tools/settings) | Standalone Settings window and its tool-only backup/selection UI |
@@ -45,9 +45,10 @@ depends on Windows/common code and can perform dictionary/configuration I/O;
 static-library separation is not a pure-computation or nonblocking guarantee.
 Tests mirror production module boundaries. Build commands are in the
 [development guide](dev.md#build-and-test).
-The dependency remains one-way: `qiqi_common` must not include or link `ime` or
-tool targets. Archive contracts, pure dictionary text parsing and shared prompts
-belong to `common`; complete backup execution stays in `ime/engine`, where it
+The dependency remains one-way: common-layer targets do not include or link
+`ime` or tool targets. Archive contracts, pure dictionary text parsing and
+shared prompts belong to `qiqi_backup`/`qiqi_ui`; complete backup execution stays
+in `ime/engine`, where it
 can own `WubiEngine` and validate custom primary dictionaries.
 The IME also must not include or link a tool target. The common Settings bridge
 activates an existing standalone Settings process or launches the adjacent

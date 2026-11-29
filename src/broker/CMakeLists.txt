@@ -96,9 +96,20 @@ target_include_directories(qiqi_config_broker_store PUBLIC
     "${PROJECT_SOURCE_DIR}/src"
 )
 target_link_libraries(qiqi_config_broker_store PUBLIC
-    qiqi_common
+    qiqi_cfgreg
+    qiqi_cfgsync
+    qiqi_cfgwire
+    qiqi_log
+    qiqi_skinreg
+    qiqi_support
 )
 qiqi_forbid_link(qiqi_config_broker_store qiqi_ui)
+qiqi_forbid_link(
+    qiqi_config_broker_store
+    qiqi_cfgclient)
+qiqi_forbid_link(
+    qiqi_config_broker_store
+    qiqi_config)
 
 set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
 set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
@@ -138,7 +149,11 @@ target_include_directories(
 )
 target_link_libraries(
     QiQiIMEConfigBroker PRIVATE
+    qiqi_brokerctrl
+    qiqi_log
     qiqi_config_broker_store
+    qiqi_support
+    qiqi_win
     advapi32
     ole32
     oleaut32

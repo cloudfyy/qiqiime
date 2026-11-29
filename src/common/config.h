@@ -6,6 +6,7 @@
 #include "common/appcontainer.h"
 #include "common/cfgreg.h"
 #include "common/cfgschema.h"
+#include "common/cfgsync.h"
 #include "common/datapath.h"
 #include "common/dicttypes.h"
 #include "common/trace.h"
@@ -25,13 +26,6 @@ HRESULT SaveUserDictSyncDirectory(
 HRESULT LoadUserDictSyncDirectory(
     std::filesystem::path& directory,
     const wchar_t* subkey = nullptr);
-HRESULT SaveUserDictSyncDirectoryToRegistry(
-    const std::filesystem::path& directory,
-    const wchar_t* subkey = nullptr,
-    const GUID* commit_trace_id = nullptr,
-    const GUID* commit_activity_id =
-        nullptr,
-    bool* changed = nullptr);
 HRESULT SaveSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     const std::filesystem::path& directory,
@@ -45,14 +39,6 @@ HRESULT LoadSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey = nullptr);
-HRESULT
-SaveSharedDictionarySyncDirectoryToRegistry(
-    SharedDictionaryKind kind,
-    const std::filesystem::path& directory,
-    const wchar_t* subkey = nullptr,
-    const GUID* commit_trace_id = nullptr,
-    const GUID* broker_activity_id = nullptr,
-    bool* changed = nullptr);
 
 QiQiConfig LoadConfig(
     void* module_handle = nullptr) noexcept;

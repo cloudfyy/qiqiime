@@ -18,7 +18,14 @@ add_library(qiqi_diag STATIC
     report.cpp
 )
 target_link_libraries(qiqi_diag PUBLIC
-    qiqi_common
+    qiqi_brokerctrl
+    qiqi_cfgclient
+    qiqi_cfgjson
+    qiqi_config
+    qiqi_log
+    qiqi_skinreg
+    qiqi_support
+    qiqi_win
     qiqi_ui
 )
 target_link_libraries(qiqi_diag PRIVATE

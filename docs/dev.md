@@ -72,9 +72,10 @@ shared Win32 controls, window utilities and theme
 implementation and links the concrete config, skin, backup, log and Win32
 targets. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
-their UI tests link it directly. `qiqi_common` remains the transitional
-UI and Engine now depend directly on their concrete common-layer targets rather
-than the aggregate. `qiqi_common` remains only for compatibility consumers.
+their UI tests link it directly. UI, Engine, Broker Store, standalone tools and
+tests all link concrete targets directly; the old `qiqi_common` aggregate has
+been removed. `qiqi_support` is header-only and supplies shared utility headers
+plus generated version includes.
 Storage now separates into
 `qiqi_changesync`, `qiqi_sharedsnapshot`, `qiqi_cfgjson`, `qiqi_zip`,
 `qiqi_backup`, `qiqi_dictimports` and `qiqi_contrast`; none links configuration
@@ -407,10 +408,11 @@ Reset/final cleanup shares ChangeSync's 2-second, sharing-violation-only cleanup
 helper and diagnostics; it never retries a partially applied restore.
 `qiqi_dict_manager_test.exe --backup-restore-test` runs this private scenario
 without the unrelated GUI suites; it does not replace full-suite validation.
-Backup layering is one-way: `common/backup` owns the archive format, strict parsing,
-result types and shared UI prompts; `ime/engine/backup` owns `WubiEngine` execution
-and custom-primary validation. `qiqi_common` must not include or link `ime`/tool
-code, and Settings and Dictionary Manager must not include each other.
+Backup layering is one-way: `qiqi_backup` owns the archive format and strict
+parsing; `qiqi_ui` owns shared prompts; `ime/engine/backup` owns `WubiEngine`
+execution and custom-primary validation. Common-layer targets must not include
+or link `ime`/tool code, and Settings and Dictionary Manager must not include
+each other.
 Fixture setup also uses the model's HRESULT-preserving phrase-promotion API.
 An unexpected initialization failure flushes `FIXTURE-FAIL` with its reset
 number, PID, private directory and original HRESULT before exiting with failure; do not

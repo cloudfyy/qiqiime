@@ -9,7 +9,11 @@ target_include_directories(qiqi_broker_test PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
 )
 target_link_libraries(qiqi_broker_test PRIVATE
+    qiqi_brokerctrl
+    qiqi_cfgclient
+    qiqi_config
     qiqi_config_broker_store
+    qiqi_support
 )
 add_test(
     NAME QiQiConfigBrokerStoreTest
@@ -26,7 +30,8 @@ target_include_directories(qiqi_broker_launchlow PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
 )
 target_link_libraries(qiqi_broker_launchlow PRIVATE
-    qiqi_common
+    qiqi_brokerctrl
+    qiqi_support
 )
 
 add_executable(qiqi_broker_probe
@@ -36,7 +41,10 @@ target_include_directories(qiqi_broker_probe PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
 )
 target_link_libraries(qiqi_broker_probe PRIVATE
-    qiqi_common
+    qiqi_brokerctrl
+    qiqi_cfgclient
+    qiqi_log
+    qiqi_support
     ole32
     oleaut32
     uuid

@@ -34,7 +34,7 @@
   运行时验收需确认 UWP `lpacCom`、registryRead、缺权限回退和来源文件更新后
   的 reload；卸载只删除受管快照，不删除外部原文件。
 
-- [ ] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**
+- [x] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**
   保留一份配置字段定义，先分出 `qiqi_win`、`qiqi_log`、`qiqi_ui` 和
   `qiqi_cfgmodel`；再拆配置 wire、client、registry reader/writer、
   skin data/read/write、同步快照与 ZIP/备份格式。
@@ -77,8 +77,18 @@
   `qiqi_sharedsnapshot`；配置 JSON、ZIP、备份格式、导入来源元数据及高对比度
   查询分别为 `qiqi_cfgjson`、`qiqi_zip`、`qiqi_backup`、
   `qiqi_dictimports` 与 `qiqi_contrast`，均不依赖 common/UI/client。
-  仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
-  以及最终目录移动。
+  云端 CI 于 `a65450b1` 暴露：`qiqi_common` 已只有头文件时，干净
+  Release 构建不生成 `qiqi_common.lib`；本地旧 RelWithDebInfo 产物会掩盖该
+  链接错误。剩余 Broker/工具/测试消费者必须直接链接已拆出的 target，
+  之后删除 `qiqi_common`，不能靠保留空静态库规避。该清理已完成，并由
+  x64/x86 干净 Release 全量构建复验。
+  配置同步目录 registry-only 写路径已成为 `qiqi_cfgsync`；Broker Store
+  直接链接 registry/sync/wire/skin，不链接 client、facade 或 common。
+  UI、Engine、Broker Store、工具和测试均已移除 `qiqi_common` 聚合链接，
+  `qiqi_support` 只提供 header 及生成版本目录；旧 target 已删除。
+  x64/x86 干净 Release 全量构建不再要求空的 `qiqi_common.lib`。
+  Engine/CompleteBackup 的全局配置与发布时序重构继续由
+  [WubiEngine 拆分](#wubi-engine-runtime-split) 管理，不算入 target 拆分门槛。
 
 - [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
   WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、

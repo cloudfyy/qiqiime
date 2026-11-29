@@ -24,7 +24,24 @@ add_executable(qiqi_common_test ${QIQI_COMMON_TEST_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_TEST_SOURCES})
 target_include_directories(qiqi_common_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_common_test PRIVATE
-    qiqi_common
+    qiqi_backup
+    qiqi_cfgclient
+    qiqi_cfgjson
+    qiqi_cfgmodel
+    qiqi_cfgreg
+    qiqi_cfgwire
+    qiqi_changesync
+    qiqi_config
+    qiqi_contrast
+    qiqi_dictimports
+    qiqi_log
+    qiqi_paths
+    qiqi_sharedsnapshot
+    qiqi_skindata
+    qiqi_skinreg
+    qiqi_support
+    qiqi_win
+    qiqi_zip
     qiqi_ui
     miniz::miniz
     ole32
@@ -33,7 +50,7 @@ target_link_libraries(qiqi_common_test PRIVATE
     tdh
 )
 add_library(qiqi_module_callback_fixture SHARED core/module_callback_fixture.cpp)
-target_link_libraries(qiqi_module_callback_fixture PRIVATE qiqi_common)
+target_link_libraries(qiqi_module_callback_fixture PRIVATE qiqi_support)
 add_dependencies(qiqi_common_test qiqi_module_callback_fixture)
 add_test(NAME QiQiCommonTest COMMAND qiqi_common_test)
 add_test(NAME QiQiModuleCallbackTest COMMAND qiqi_common_test --module-callback-test)
@@ -46,13 +63,27 @@ add_executable(qiqi_change_sync_test
     appcontainer.cpp
 )
 target_include_directories(qiqi_change_sync_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-target_link_libraries(qiqi_change_sync_test PRIVATE qiqi_engine qiqi_common ole32 userenv)
+target_link_libraries(qiqi_change_sync_test PRIVATE
+    qiqi_cfgclient
+    qiqi_cfgreg
+    qiqi_changesync
+    qiqi_config
+    qiqi_engine
+    qiqi_sharedsnapshot
+    qiqi_skinreg
+    qiqi_support
+    qiqi_win
+    ole32
+    userenv)
 add_test(NAME QiQiChangeSyncTest COMMAND qiqi_change_sync_test)
 set_tests_properties(QiQiChangeSyncTest PROPERTIES TIMEOUT 90)
 
 add_executable(qiqi_metrics_test metric.cpp etw.cpp)
 target_include_directories(qiqi_metrics_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-target_link_libraries(qiqi_metrics_test PRIVATE qiqi_common tdh)
+target_link_libraries(qiqi_metrics_test PRIVATE
+    qiqi_log
+    qiqi_support
+    tdh)
 add_test(NAME QiQiMetricsTest COMMAND qiqi_metrics_test)
 add_test(NAME QiQiMetricsEtwTest COMMAND qiqi_metrics_test --etw)
 set_tests_properties(QiQiMetricsTest PROPERTIES TIMEOUT 30)

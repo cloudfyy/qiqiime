@@ -66,7 +66,6 @@ target_include_directories(
 target_link_libraries(
     qiqi_cfgmodel
     PUBLIC Microsoft.GSL::GSL)
-qiqi_forbid_link(qiqi_cfgmodel qiqi_common)
 qiqi_forbid_link(qiqi_cfgmodel qiqi_log)
 qiqi_forbid_link(qiqi_cfgmodel qiqi_ui)
 
@@ -92,7 +91,6 @@ target_link_libraries(
         advapi32
         ktmw32
 )
-qiqi_forbid_link(qiqi_cfgreg qiqi_common)
 qiqi_forbid_link(qiqi_cfgreg qiqi_ui)
 
 set(QIQI_WIN_SOURCES
@@ -117,7 +115,6 @@ target_link_libraries(
         Microsoft.GSL::GSL
         advapi32
         OneCoreUAP)
-qiqi_forbid_link(qiqi_win qiqi_common)
 qiqi_forbid_link(qiqi_win qiqi_ui)
 
 set(QIQI_PATHS_SOURCES
@@ -136,9 +133,6 @@ target_include_directories(
 target_link_libraries(
     qiqi_paths
     PUBLIC qiqi_win)
-qiqi_forbid_link(
-    qiqi_paths
-    qiqi_common)
 qiqi_forbid_link(
     qiqi_paths
     qiqi_log)
@@ -169,9 +163,6 @@ target_link_libraries(
         OneCoreUAP)
 qiqi_forbid_link(
     qiqi_brokerctrl
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_brokerctrl
     qiqi_ui)
 
 set(QIQI_SKINDATA_SOURCES
@@ -192,9 +183,6 @@ target_link_libraries(
     PUBLIC
         qiqi_cfgmodel
         Microsoft.GSL::GSL)
-qiqi_forbid_link(
-    qiqi_skindata
-    qiqi_common)
 qiqi_forbid_link(
     qiqi_skindata
     qiqi_log)
@@ -223,9 +211,6 @@ target_link_libraries(
         qiqi_log
         Microsoft.GSL::GSL
         ole32)
-qiqi_forbid_link(
-    qiqi_cfgwire
-    qiqi_common)
 qiqi_forbid_link(
     qiqi_cfgwire
     qiqi_cfgreg)
@@ -258,9 +243,6 @@ target_link_libraries(
         ktmw32)
 qiqi_forbid_link(
     qiqi_skinreg
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_skinreg
     qiqi_ui)
 
 set(QIQI_CFGCLIENT_SOURCES
@@ -290,9 +272,34 @@ target_link_libraries(
         ole32)
 qiqi_forbid_link(
     qiqi_cfgclient
-    qiqi_common)
+    qiqi_ui)
+
+set(QIQI_CFGSYNC_SOURCES
+    cfgsync.cpp
+    cfgsync.h
+)
+add_library(qiqi_cfgsync STATIC
+    ${QIQI_CFGSYNC_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_CFGSYNC_SOURCES})
+target_include_directories(
+    qiqi_cfgsync
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_cfgsync
+    PUBLIC
+        qiqi_cfgreg
+        qiqi_log
+        qiqi_skinreg
+        qiqi_win
+        Microsoft.GSL::GSL)
 qiqi_forbid_link(
-    qiqi_cfgclient
+    qiqi_cfgsync
+    qiqi_cfgclient)
+qiqi_forbid_link(
+    qiqi_cfgsync
     qiqi_ui)
 
 set(QIQI_CONFIG_SOURCES
@@ -313,14 +320,12 @@ target_link_libraries(
     PUBLIC
         qiqi_cfgclient
         qiqi_cfgreg
+        qiqi_cfgsync
         qiqi_log
         qiqi_paths
         qiqi_skinreg
         qiqi_win
         Microsoft.GSL::GSL)
-qiqi_forbid_link(
-    qiqi_config
-    qiqi_common)
 qiqi_forbid_link(
     qiqi_config
     qiqi_ui)
@@ -348,9 +353,6 @@ target_link_libraries(
         advapi32)
 qiqi_forbid_link(
     qiqi_changesync
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_changesync
     qiqi_config)
 qiqi_forbid_link(
     qiqi_changesync
@@ -375,9 +377,6 @@ target_link_libraries(
         qiqi_changesync
         qiqi_win
         Microsoft.GSL::GSL)
-qiqi_forbid_link(
-    qiqi_sharedsnapshot
-    qiqi_common)
 qiqi_forbid_link(
     qiqi_sharedsnapshot
     qiqi_config)
@@ -411,9 +410,6 @@ target_link_libraries(
         nlohmann_json::nlohmann_json)
 qiqi_forbid_link(
     qiqi_cfgjson
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_cfgjson
     qiqi_config)
 qiqi_forbid_link(
     qiqi_cfgjson
@@ -441,7 +437,6 @@ target_link_libraries(
 target_link_libraries(
     qiqi_zip
     PRIVATE miniz::miniz)
-qiqi_forbid_link(qiqi_zip qiqi_common)
 qiqi_forbid_link(qiqi_zip qiqi_ui)
 
 set(QIQI_BACKUP_SOURCES
@@ -469,9 +464,6 @@ target_link_libraries(
     PRIVATE
         Microsoft.GSL::GSL
         nlohmann_json::nlohmann_json)
-qiqi_forbid_link(
-    qiqi_backup
-    qiqi_common)
 qiqi_forbid_link(qiqi_backup qiqi_ui)
 
 set(QIQI_DICTIMPORTS_SOURCES
@@ -501,9 +493,6 @@ target_link_libraries(
         ole32)
 qiqi_forbid_link(
     qiqi_dictimports
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_dictimports
     qiqi_ui)
 
 set(QIQI_CONTRAST_SOURCES
@@ -521,12 +510,9 @@ target_include_directories(
     PUBLIC "${PROJECT_SOURCE_DIR}/src")
 qiqi_forbid_link(
     qiqi_contrast
-    qiqi_common)
-qiqi_forbid_link(
-    qiqi_contrast
     qiqi_ui)
 
-set(QIQI_COMMON_SOURCES
+set(QIQI_SUPPORT_SOURCES
     dictcodec.h
     dicttypes.h
     wubicode.h
@@ -550,43 +536,9 @@ target_include_directories(
 target_sources(
     qiqi_support
     INTERFACE
-        ${QIQI_COMMON_SOURCES}
+        ${QIQI_SUPPORT_SOURCES}
         "${QIQIIME_GENERATED_DIR}/common/version.h")
 
-add_library(qiqi_common STATIC
-    ${QIQI_COMMON_SOURCES}
-    "${QIQIIME_GENERATED_DIR}/common/version.h"
-)
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_SOURCES})
-target_include_directories(qiqi_common PUBLIC
-    "${PROJECT_SOURCE_DIR}/src"
-    "${QIQIIME_GENERATED_DIR}"
-)
-target_link_libraries(qiqi_common PUBLIC
-    qiqi_backup
-    qiqi_brokerctrl
-    qiqi_cfgjson
-    qiqi_cfgwire
-    qiqi_cfgreg
-    qiqi_cfgmodel
-    qiqi_changesync
-    qiqi_config
-    qiqi_contrast
-    qiqi_dictimports
-    qiqi_skindata
-    qiqi_skinreg
-    qiqi_log
-    qiqi_paths
-    qiqi_sharedsnapshot
-    qiqi_win
-    Microsoft.GSL::GSL
-    advapi32
-    bcrypt
-    ole32
-    ktmw32
-    user32
-    OneCoreUAP
-)
 set(QIQI_UI_SOURCES
     dialog.cpp
     dialog.h
@@ -645,4 +597,3 @@ target_link_libraries(qiqi_ui PUBLIC
     shell32
     ole32
 )
-qiqi_forbid_link(qiqi_common qiqi_ui)

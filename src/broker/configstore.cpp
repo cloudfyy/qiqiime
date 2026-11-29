@@ -3,8 +3,10 @@
 
 #include "broker/configstore.h"
 
+#include "common/cfgreg.h"
+#include "common/cfgsync.h"
+#include "common/configwire.h"
 #include "common/comobj.h"
-#include "common/config.h"
 #include "common/logger.h"
 #include "common/skin.h"
 
