@@ -540,6 +540,19 @@ set(QIQI_COMMON_SOURCES
     version.h.in
     version.rc.in
 )
+add_library(qiqi_support INTERFACE
+)
+target_include_directories(
+    qiqi_support
+    INTERFACE
+        "${PROJECT_SOURCE_DIR}/src"
+        "${QIQIIME_GENERATED_DIR}")
+target_sources(
+    qiqi_support
+    INTERFACE
+        ${QIQI_COMMON_SOURCES}
+        "${QIQIIME_GENERATED_DIR}/common/version.h")
+
 add_library(qiqi_common STATIC
     ${QIQI_COMMON_SOURCES}
     "${QIQIIME_GENERATED_DIR}/common/version.h"
@@ -612,7 +625,16 @@ target_include_directories(qiqi_ui PUBLIC
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(qiqi_ui PUBLIC
-    qiqi_common
+    qiqi_backup
+    qiqi_cfgclient
+    qiqi_cfgmodel
+    qiqi_config
+    qiqi_contrast
+    qiqi_log
+    qiqi_skindata
+    qiqi_skinreg
+    qiqi_support
+    qiqi_win
     user32
     gdi32
     comctl32

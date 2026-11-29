@@ -69,10 +69,13 @@ default/shared data path resolution and sync-channel naming.
 The skin registry target owns AppContainer registry ACL refresh for config and
 skin keys. `qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns
 shared Win32 controls, window utilities and theme
-implementation and depends on `qiqi_common`. The engine and Broker Store must
+implementation and links the concrete config, skin, backup, log and Win32
+targets. The engine and Broker Store must
 not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
 their UI tests link it directly. `qiqi_common` remains the transitional
-aggregate for headers and compatibility linkage. Storage now separates into
+UI and Engine now depend directly on their concrete common-layer targets rather
+than the aggregate. `qiqi_common` remains only for compatibility consumers.
+Storage now separates into
 `qiqi_changesync`, `qiqi_sharedsnapshot`, `qiqi_cfgjson`, `qiqi_zip`,
 `qiqi_backup`, `qiqi_dictimports` and `qiqi_contrast`; none links configuration
 client or UI. The IME opens

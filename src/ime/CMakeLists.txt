@@ -33,7 +33,18 @@ set(QIQI_ENGINE_SOURCES
 )
 add_library(qiqi_engine STATIC ${QIQI_ENGINE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_ENGINE_SOURCES})
-target_link_libraries(qiqi_engine PUBLIC qiqi_common)
+target_link_libraries(qiqi_engine PUBLIC
+    qiqi_backup
+    qiqi_cfgmodel
+    qiqi_changesync
+    qiqi_config
+    qiqi_dictimports
+    qiqi_log
+    qiqi_paths
+    qiqi_sharedsnapshot
+    qiqi_support
+    qiqi_win
+)
 qiqi_forbid_link(qiqi_engine qiqi_ui)
 
 configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/full.idx" COPYONLY)
