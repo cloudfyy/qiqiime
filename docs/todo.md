@@ -34,6 +34,46 @@
   运行时验收需确认 UWP `lpacCom`、registryRead、缺权限回退和来源文件更新后
   的 reload；卸载只删除受管快照，不删除外部原文件。
 
+- [ ] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**
+  保留一份配置字段定义，先分出 `qiqi_win`、`qiqi_log`、`qiqi_ui` 和
+  `qiqi_cfgmodel`；再拆配置 wire、client、registry reader/writer、
+  skin data/read/write、同步快照与 ZIP/备份格式。
+  `config` 的类型与 schema 不能依赖 UI 或注册表写入；AppContainer 只读路径、
+  Broker 客户端缓存和注册表写入必须是不同 target。
+  skin 数据不得包含 `theme` / HWND 依赖；同步快照与 ZIP 归档不得隐式访问
+  Broker、全局配置或窗口交互。引擎和 `CompleteBackup` 改为接收配置、路径和
+  同步目录，发布注册表地址由 Settings、词典管理器或 IME service 编排。
+  实施顺序为：先拆 CMake target 和函数，不改 include 路径；解除
+  `skin → theme`、`snapshot → config client`、`backup → UI` 三条反向依赖；
+  再拆配置模型/客户端/后端；最后移动目录并删除兼容聚合。
+  新文件名保持简短、不使用下划线；禁止 `engine` 依赖 Broker client/registry
+  writer/UI，禁止 Broker 依赖 client/UI，禁止 storage 依赖全局配置或弹窗。
+  完成标准是 `qiqi_common` 聚合层可删除，x64/x86、Engine、ChangeSync、Broker、
+  Settings、DictManager、Skin 和 Installer 回归保持不变。
+
+- [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
+  WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、
+  `DictionaryStore`、`DictionaryRuntime`、`CandidateQuery` 和 `InputSession`；
+  只拆职责，不先改 FSM、虚拟键或候选顺序。
+  `DictionaryState` 成组拥有用户词、置顶、屏蔽、词序及主/扩展映射引用，
+  并复用现有 `SwapDictionaryState` 语义；同步暂存不再构造临时 `WubiEngine`。
+  Store 只接收明确路径和共享目录，负责加载、写锁、导入来源、journal/snapshot
+  与同步版本；Runtime 提供词典工具和输入法共同 API，不读取全局配置、
+  不主动发布 Broker 地址。
+  CandidateQuery 返回对齐的原始、提交、显示候选快照，不持有分页或当前选择；
+  InputSession 持有编码、FSM、模式、候选快照、分页与选择，不持有文件路径或
+  同步版本。复杂转换去重必须保持三类候选的索引映射一致。
+  词典管理器、完整备份和 Settings 主词库发布改用 DictionaryRuntime，
+  不再为词典操作实例化完整输入状态机。Full-code、拼音和转换资源先由协调层
+  加载，再只传入有效只读索引；加载失败不改变已生效选项。
+  实施顺序为先提取 DictionaryState，再提取 Store/Runtime，随后 Query，
+  最后收缩 Session；置顶、删除、屏蔽与延迟学习保持当前时序，
+  不把 edit session 获准等同于宿主提交成功。
+  新文件名保持简短、无下划线；禁止 InputSession 依赖 Store/UI/config client，
+  禁止 Store 访问全局配置或 UI。
+  完成标准是词典管理和备份不依赖 FSM，同步不创建完整引擎，Engine、TSF、Tool、
+  ChangeSync 与跨架构 AppContainer 回归保持不变。
+
 ## 输入法工程借鉴待办（2026-11-28）
 
 汇总此前的输入法工程对照分析；
