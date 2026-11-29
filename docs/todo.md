@@ -71,8 +71,8 @@
   默认词库路径、同步目录名、bundled data 解析已提取到 `qiqi_paths`；
   config/skin registry ACL 刷新已归入 `qiqi_skinreg`，`config.cpp` 不再持有
   文件解析或 DACL 实现。
-  `config` façade 暂留 Load/Save 协调、同步目录发布编排及成功后的 skin ACL
-  调用。
+  `config.cpp/h` 已成为独立 `qiqi_config` façade，承担 Load/Save 协调、
+  同步目录发布编排及成功后的 skin ACL 调用，不再编入 `qiqi_common`。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。
 

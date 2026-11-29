@@ -59,7 +59,9 @@ and depends on the model, skin data and log targets; `qiqi_cfgclient` owns the
 cache, route selection, synchronous/asynchronous COM calls, handoff and
 callbacks. It depends on wire/registry/skin backends, win and broker control,
 but not common or UI. Neither configuration transport target depends on the
-common façade.
+common façade. `qiqi_config` is the Load/Save façade and sync-directory
+publication coordinator; it depends on the extracted configuration targets
+and no longer lives in `qiqi_common`.
 `qiqi_win` owns AppContainer capability queries and Win32 file/system helpers;
 `qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
 system libraries, but not common, UI or storage. `qiqi_paths` owns
