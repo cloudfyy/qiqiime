@@ -55,8 +55,11 @@ backend; it links the model and log targets, never UI or Broker client code.
 registry or UI code; `qiqi_skinreg` owns builtin catalog construction plus
 registry read/write and snapshot lookup. `qiqi_cfgwire` owns the binary
 snapshot/request wire format
-and depends on the model, skin data and log targets; it does not depend on the
-registry, client cache or common façade.
+and depends on the model, skin data and log targets; `qiqi_cfgclient` owns the
+cache, route selection, synchronous/asynchronous COM calls, handoff and
+callbacks. It depends on wire/registry/skin backends, win and broker control,
+but not common or UI. Neither configuration transport target depends on the
+common façade.
 `qiqi_win` owns AppContainer capability queries and Win32 file/system helpers;
 `qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
 system libraries, but not common, UI or storage. `qiqi_log` owns logger, metrics

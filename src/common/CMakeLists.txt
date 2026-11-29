@@ -237,6 +237,38 @@ qiqi_forbid_link(
     qiqi_skinreg
     qiqi_ui)
 
+set(QIQI_CFGCLIENT_SOURCES
+    configclient.cpp
+    configclient.h
+    configrpc.h
+)
+add_library(qiqi_cfgclient STATIC
+    ${QIQI_CFGCLIENT_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_CFGCLIENT_SOURCES})
+target_include_directories(
+    qiqi_cfgclient
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_cfgclient
+    PUBLIC
+        qiqi_brokerctrl
+        qiqi_cfgreg
+        qiqi_cfgwire
+        qiqi_log
+        qiqi_skinreg
+        qiqi_win
+        Microsoft.GSL::GSL
+        ole32)
+qiqi_forbid_link(
+    qiqi_cfgclient
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_cfgclient
+    qiqi_ui)
+
 set(QIQI_COMMON_SOURCES
     backup.cpp
     backup.h
@@ -253,9 +285,6 @@ set(QIQI_COMMON_SOURCES
     changesync.h
     config.cpp
     config.h
-    configclient.cpp
-    configclient.h
-    configrpc.h
     cfgjson.cpp
     cfgjson.h
     contrast.cpp
@@ -297,6 +326,7 @@ target_link_libraries(qiqi_common PUBLIC
     OneCoreUAP
 )
 target_link_libraries(qiqi_common PRIVATE
+    qiqi_cfgclient
     nlohmann_json::nlohmann_json
     miniz::miniz
 )

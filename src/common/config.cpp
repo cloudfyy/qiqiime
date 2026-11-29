@@ -170,17 +170,6 @@ HRESULT ApplyAppContainerReadAccess(
 std::array<std::atomic<bool>, 2>
     g_sync_directory_publish_inflight{};
 
-constexpr std::wstring_view SyncDirectoryRegistryValue(SharedDictionaryKind kind) noexcept {
-    return kind == SharedDictionaryKind::SystemPrimaryDictionary
-        ? std::wstring_view(L"PrimaryDictSyncDirectory")
-        : std::wstring_view(L"UserDictSyncDirectory");
-}
-
-constexpr bool ValidSharedDictionaryKind(SharedDictionaryKind kind) noexcept {
-    return kind == SharedDictionaryKind::UserDictionary ||
-        kind == SharedDictionaryKind::SystemPrimaryDictionary;
-}
-
 constexpr size_t SyncDirectoryInflightIndex(SharedDictionaryKind kind) noexcept {
     return kind == SharedDictionaryKind::SystemPrimaryDictionary ? 1u : 0u;
 }
@@ -439,7 +428,7 @@ HRESULT SaveSharedDictionarySyncDirectoryToRegistry(
     const GUID* commit_trace_id,
     const GUID* commit_activity_id,
     bool* changed) {
-    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
+    if (!IsValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (changed) {
         *changed = false;
     }
@@ -464,7 +453,10 @@ HRESULT SaveSharedDictionarySyncDirectoryToRegistry(
             return open_result;
         }
         std::wstring previous;
-        const auto value_name = std::wstring(SyncDirectoryRegistryValue(kind));
+        const auto value_name =
+            std::wstring(
+                SharedDictionarySyncDirectoryRegistryValue(
+                    kind));
         const HRESULT read_hr =
             ReadRegistryStringResult(
                 key.Get(),
@@ -520,40 +512,6 @@ HRESULT SaveSharedDictionarySyncDirectoryToRegistry(
     return hr;
 }
 
-HRESULT LoadSharedDictionarySyncDirectoryFromRegistry(
-    SharedDictionaryKind kind,
-    std::filesystem::path& directory,
-    const wchar_t* subkey) {
-    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
-    directory.clear();
-    ScopedRegKey key;
-    const HRESULT open_result =
-        OpenConfigRegistryKeyResult(
-            key.Put(),
-            KEY_READ,
-            subkey);
-    std::wstring path;
-    HRESULT hr =
-        SUCCEEDED(open_result)
-            ? ReadRegistryStringResult(
-                  key.Get(),
-                  std::wstring(
-                      SyncDirectoryRegistryValue(
-                          kind))
-                      .c_str(),
-                  path)
-            : open_result;
-    if (SUCCEEDED(hr) && !path.empty()) {
-        directory = std::filesystem::path(path);
-        if (!directory.is_absolute()) {
-            directory.clear();
-            hr = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-        }
-    }
-    std::ignore = log::CheckHResult(hr, "LoadSharedDictionarySyncDirectory");
-    return hr;
-}
-
 HRESULT SaveUserDictSyncDirectoryToRegistry(
     const std::filesystem::path& directory,
     const wchar_t* subkey,
@@ -565,18 +523,11 @@ HRESULT SaveUserDictSyncDirectoryToRegistry(
         commit_trace_id, commit_activity_id, changed);
 }
 
-HRESULT LoadUserDictSyncDirectoryFromRegistry(
-    std::filesystem::path& directory,
-    const wchar_t* subkey) {
-    return LoadSharedDictionarySyncDirectoryFromRegistry(
-        SharedDictionaryKind::UserDictionary, directory, subkey);
-}
-
 HRESULT SaveSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     const std::filesystem::path& directory,
     const wchar_t* subkey) {
-    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
+    if (!IsValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (subkey ||
         HasConfigRegistrySubKeyOverride()) {
         const HRESULT result =
@@ -654,7 +605,7 @@ HRESULT SaveSharedDictionarySyncDirectoryAndWait(
     const std::filesystem::path& directory,
     const wchar_t* subkey) noexcept {
     try {
-        if (!ValidSharedDictionaryKind(kind)) {
+        if (!IsValidSharedDictionaryKind(kind)) {
             return E_INVALIDARG;
         }
         if (subkey ||
@@ -742,7 +693,7 @@ HRESULT LoadSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     std::filesystem::path& directory,
     const wchar_t* subkey) {
-    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
+    if (!IsValidSharedDictionaryKind(kind)) return E_INVALIDARG;
     if (subkey ||
         HasConfigRegistrySubKeyOverride()) {
         return LoadSharedDictionarySyncDirectoryFromRegistry(kind, directory, subkey);

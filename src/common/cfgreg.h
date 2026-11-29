@@ -4,8 +4,10 @@
 #pragma once
 
 #include "common/cfgschema.h"
+#include "common/dicttypes.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -25,6 +27,28 @@ constexpr bool IsValidConfigRegistryString(
     return value.size() <
         kMaxConfigRegistryStringBytes /
             sizeof(wchar_t);
+}
+
+constexpr bool IsValidSharedDictionaryKind(
+    SharedDictionaryKind kind) noexcept {
+    return kind ==
+            SharedDictionaryKind::
+                UserDictionary ||
+        kind ==
+            SharedDictionaryKind::
+                SystemPrimaryDictionary;
+}
+
+constexpr std::wstring_view
+SharedDictionarySyncDirectoryRegistryValue(
+    SharedDictionaryKind kind) noexcept {
+    return kind ==
+            SharedDictionaryKind::
+                SystemPrimaryDictionary
+        ? std::wstring_view(
+              L"PrimaryDictSyncDirectory")
+        : std::wstring_view(
+              L"UserDictSyncDirectory");
 }
 
 void SetConfigRegistrySubKeyOverrideForTest(
@@ -90,5 +114,14 @@ bool LoadConfigFromRegistry(
 uint64_t QueryRegistryConfigSequence(
     const wchar_t* subkey =
         nullptr) noexcept;
+HRESULT
+LoadSharedDictionarySyncDirectoryFromRegistry(
+    SharedDictionaryKind kind,
+    std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
+HRESULT
+LoadUserDictSyncDirectoryFromRegistry(
+    std::filesystem::path& directory,
+    const wchar_t* subkey = nullptr);
 
 } // namespace qiqi

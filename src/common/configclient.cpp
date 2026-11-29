@@ -4,8 +4,8 @@
 #include "common/configclient.h"
 
 #include "common/appcontainer.h"
+#include "common/cfgreg.h"
 #include "common/comobj.h"
-#include "common/config.h"
 #include "common/configrpc.h"
 #include "common/guids.h"
 #include "common/logger.h"

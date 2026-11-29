@@ -66,7 +66,9 @@
   已拥有 Broker handoff/process 控制；`IsProcessAppContainer` 归入前者。
   skin registry catalog、初始化、发布与 snapshot 已提取到 `qiqi_skinreg`，
   不再由 `qiqi_common` 编译实现。
-  `config` façade 暂留 Broker client 路由、同步目录编排及 skin ACL 刷新。
+  `qiqi_cfgclient` 已拥有版本缓存、同步/异步 COM、Broker handoff、AppContainer
+  route、worker 通知与 snapshot 提交；不再依赖 `config.h`、common 或 UI。
+  `config` façade 暂留 Load/Save 协调、同步目录发布编排及 skin ACL 刷新。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。
 

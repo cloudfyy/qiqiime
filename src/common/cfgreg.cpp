@@ -1091,4 +1091,61 @@ uint64_t QueryRegistryConfigSequence(
     return 0;
 }
 
+HRESULT
+LoadSharedDictionarySyncDirectoryFromRegistry(
+    SharedDictionaryKind kind,
+    std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    if (!IsValidSharedDictionaryKind(
+            kind)) {
+        return E_INVALIDARG;
+    }
+    directory.clear();
+    ScopedRegKey key;
+    const HRESULT open_result =
+        OpenConfigRegistryKeyResult(
+            key.Put(),
+            KEY_READ,
+            subkey);
+    std::wstring path;
+    HRESULT result =
+        SUCCEEDED(open_result)
+            ? ReadRegistryStringResult(
+                  key.Get(),
+                  std::wstring(
+                      SharedDictionarySyncDirectoryRegistryValue(
+                          kind))
+                      .c_str(),
+                  path)
+            : open_result;
+    if (SUCCEEDED(result) &&
+        !path.empty()) {
+        directory =
+            std::filesystem::path(path);
+        if (!directory.is_absolute()) {
+            directory.clear();
+            result =
+                HRESULT_FROM_WIN32(
+                    ERROR_INVALID_DATA);
+        }
+    }
+    std::ignore =
+        log::CheckHResult(
+            result,
+            "LoadSharedDictionarySyncDirectory");
+    return result;
+}
+
+HRESULT
+LoadUserDictSyncDirectoryFromRegistry(
+    std::filesystem::path& directory,
+    const wchar_t* subkey) {
+    return
+        LoadSharedDictionarySyncDirectoryFromRegistry(
+            SharedDictionaryKind::
+                UserDictionary,
+            directory,
+            subkey);
+}
+
 } // namespace qiqi

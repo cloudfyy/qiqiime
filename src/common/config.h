@@ -38,9 +38,6 @@ HRESULT SaveUserDictSyncDirectoryToRegistry(
     const GUID* commit_activity_id =
         nullptr,
     bool* changed = nullptr);
-HRESULT LoadUserDictSyncDirectoryFromRegistry(
-    std::filesystem::path& directory,
-    const wchar_t* subkey = nullptr);
 HRESULT SaveSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     const std::filesystem::path& directory,
@@ -62,11 +59,6 @@ SaveSharedDictionarySyncDirectoryToRegistry(
     const GUID* commit_trace_id = nullptr,
     const GUID* broker_activity_id = nullptr,
     bool* changed = nullptr);
-HRESULT
-LoadSharedDictionarySyncDirectoryFromRegistry(
-    SharedDictionaryKind kind,
-    std::filesystem::path& directory,
-    const wchar_t* subkey = nullptr);
 
 std::filesystem::path
 GetDefaultUserDictPath();
