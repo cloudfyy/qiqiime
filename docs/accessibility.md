@@ -75,8 +75,8 @@ Tab 栏的背景、文字、选中态、焦点及横向翻页箭头使用所选�
 恢复备份和创建备份位于现有“词库”页，不额外挤占固定底栏。
 下拉框采用固定基础宽度并右对齐；页大小与候选排列方式并排显示。
 操作按钮紧凑排列，候选预览以横向布局节省空间，空间不足时换行。
-Browse 和 Dictionary Manager 与自定义主词库选项并排，空间不足时移到其下一行。
-仅选中自定义主词库时 Browse 可用，Dictionary Manager 不受该选项限制。
+Browse 和 Dictionary Manager 与“替换系统主词库”选项并排，空间不足时移到其下一行。
+仅选中替换系统主词库时 Browse 可用，Dictionary Manager 不受该选项限制。
 单击 Custom 仅选中该方案并启用 Browse，不自动打开文件对话框；
 使用 Browse 选择文件后才能保存有效的自定义词库配置。
 自定义词库的路径或未选择提示与 Custom 选项的文字左对齐。
@@ -110,9 +110,9 @@ ZIP 使用 miniz 读写，包含 `manifest.json`、`config.json`、
 `user-dictionary.txt`、`phrase-order.txt`；有用户词库导入来源时还包含
 `user-dictionary.qsrc`，与用户词库分开存放来源 ID、名称、文件名、规范化内容
 SHA-256 和“编码＋词条”关联。`.txt` 本身保持纯码表，不嵌入来源注释。
-当前选择自定义主词库时还包含 `custom-primary.txt` 或 `custom-primary.qdict`。
+当前替换系统主词库时还包含 `custom-primary.txt` 或 `custom-primary.qdict`。
 清单使用固定的可移植文件名；
-自定义主词库恢复到本机用户数据目录，不恢复机器原始绝对路径。
+替换系统主词库恢复到本机用户数据目录，不恢复机器原始绝对路径。
 Settings 与词库管理器复用同一套备份执行器和同一恢复语义。
 
 `config.json` 仍使用 `format: "qiqiime-config"`、整数 `version: 1` 和
@@ -135,7 +135,7 @@ Settings 与词库管理器复用同一套备份执行器和同一恢复语义�
 候选字体的 `candidate_font_family` 是可携带的 UTF-8 字族字符串（空字符串表示自动），
 `candidate_font_size` 是 0（自动）或 6–72 的整数磅值，`candidate_font_italic` 是 JSON 布尔值。
 关怀模式 `easy_reading: true` 要求最终字号至少 `150%`；如当前字号较小，
-备份配置仍须同时包含可满足约束的 `ui_text_scale`。自定义主词库不携带原始路径；
+备份配置仍须同时包含可满足约束的 `ui_text_scale`。替换系统主词库不携带原始路径；
 恢复时使用随 ZIP 恢复的本机副本，并沿用词库有效性检查。
 `full_code_practice` 是 JSON 布尔值；ZIP 只携带开关，不携带随程序安装的
 [全码索引](../data/full.idx)。还原需要写入开启全码练习的配置时，先验证

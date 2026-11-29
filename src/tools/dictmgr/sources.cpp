@@ -294,7 +294,7 @@ HRESULT CreateImportSourcesWindow(
     const auto monitor = QueryActiveMonitor(owner);
     const auto bounds = ComputeCenteredToolWindowRect(monitor, 980, 560, monitor.dpi);
     ScopedWindow window(::CreateWindowExW(WS_EX_CONTROLPARENT, kSourcesClass,
-        context->Text(L"词库导入来源", L"Dictionary Import Sources"),
+        context->Text(L"用户词条导入来源", L"User Entry Import Sources"),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VSCROLL, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, owner, nullptr, instance, context.get()));
     if (!window) return HRESULT_FROM_WIN32(::GetLastError());

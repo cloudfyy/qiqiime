@@ -62,7 +62,7 @@ void RunSettingsCleanupTests() {
         constexpr std::array<uint8_t, 4> bytes{'d', 'a', 't', 'a'};
         QIQI_TEST_CHECK(WriteFileAtomicallyResult(path, bytes) == S_OK);
     };
-    for (const auto* name : {L"user_dict.txt", L"user_dict.qdict", L"phrase_freq.qfreq",
+    for (const auto* name : {L"user_dict.txt", L"user_dict.qsrc", L"user_dict.qdict", L"phrase_freq.qfreq",
                             L"custom.txt", L"export.txt", L"backup.qbak"}) {
         write(directory / name);
     }
@@ -89,7 +89,7 @@ void RunSettingsCleanupTests() {
     }
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(directory, subkey.c_str()) == S_OK);
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(directory, subkey.c_str()) == S_OK);
-    for (const auto* name : {L"user_dict.txt", L"user_dict.qdict", L"phrase_freq.qfreq",
+    for (const auto* name : {L"user_dict.txt", L"user_dict.qsrc", L"user_dict.qdict", L"phrase_freq.qfreq",
                             L"user_dict.txt.sync\\snapshot.txt", L"user_dict.txt.sync\\snapshot.qdict",
                             L"phrase_freq.qfreq.sync\\snapshot.qfreq",
                             L"phrase_freq.qfreq.sync\\journal.bin", L"user_dict.txt.sync\\source.meta",

@@ -100,7 +100,7 @@ and AppContainer guides are available in English.
   their dictionary files. Pin, suppression and ordering records retain their
   existing unpin, restore and remove-order semantics. Save or cancel an active
   edit before deleting. Partial failures report counts and the actual HRESULT.
-  **File → Import Sources** shows source filenames, import times/counts, linked
+  **File → User Entry Import Sources** shows source filenames, import times/counts, linked
   and protected entry counts. Rename a display label or forget a source record
   without deleting words. Within one user dictionary, repeat detection uses the
   original filename (case-insensitive) plus SHA-256 of normalized valid entries,
@@ -117,8 +117,9 @@ and AppContainer guides are available in English.
   sidecar records that the words remain protected. Embedded-comment metadata from
   an earlier unreleased format is not migrated. Live theme,
   high-contrast, text-scale and DPI updates preserve source selection and name drafts.
-  Source-based word deletion and optional uninstall cleanup remain deferred.
-  Settings' custom primary dictionary is only selected, validated and referenced
+  Selecting dictionary-data removal during uninstall also removes `.qsrc`.
+  Source-based word deletion remains deferred.
+  Settings' replacement system primary dictionary is only selected, validated and referenced
   as an external dictionary; it is not merged into the user dictionary and therefore
   does not create import-source `.qsrc` records.
 - Optional four-code unique-candidate commit, fifth-key commit, empty-code

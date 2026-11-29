@@ -268,6 +268,12 @@ void TestGuiWindow() {
                 const HMENU menu = ::GetMenu(window.Handle());
                 QIQI_TEST_CHECK(MenuText(menu, ClearFreq) == (english ? L"Reset Phrase Ordering" : L"重置词组排序"));
                 QIQI_TEST_CHECK(MenuText(menu, Promote) == (english ? L"Prioritize Phrase" : L"词组置前"));
+                QIQI_TEST_CHECK(MenuText(menu, Import) == (english
+                    ? L"Import User Entries..." : L"导入用户词条..."));
+                QIQI_TEST_CHECK(MenuText(menu, ImportSources) == (english
+                    ? L"User Entry Import Sources..." : L"用户词条导入来源..."));
+                QIQI_TEST_CHECK(MenuText(menu, SelectPrimaryDict) == (english
+                    ? L"Replace System Primary Dict..." : L"替换系统主词库..."));
                 QIQI_TEST_CHECK(ControlText(Child(window, Status)).find(
                     english ? L"Phrase ordering" : L"词组排序") != std::wstring::npos);
                 std::array<wchar_t, 64> edit_tip{};

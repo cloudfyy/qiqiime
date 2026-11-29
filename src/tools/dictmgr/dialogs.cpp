@@ -27,7 +27,7 @@ void DictManagerWindow::Impl::SelectPrimaryDictDialog() {
     if (SUCCEEDED(model.SelectValidatedCustomPrimaryDictionary(selected, validation))) {
         last_message = std::format(
             L"{}: {}",
-            Text(L"已切换自定义主词库", L"Switched custom primary dictionary"),
+            Text(L"已替换系统主词库", L"Replaced system primary dictionary"),
             selected.filename().wstring());
         RebuildRows();
         UpdateStatus();
@@ -61,7 +61,7 @@ void DictManagerWindow::Impl::ExecuteRestoreDefaultPrimaryDict() {
 void DictManagerWindow::Impl::ImportUserDictDialog() {
     std::array<wchar_t, kWin32PathBufferChars> path{};
     if (!dialog_detail::PromptForFile(hwnd,
-            Text(L"导入用户词库文件 (UTF-8)", L"Import User Dictionary File (UTF-8)"),
+            Text(L"导入用户词条文件 (UTF-8)", L"Import User Entries File (UTF-8)"),
             Text(L"文本词库 (*.txt)\0*.txt\0所有文件\0*.*\0", L"Text Dictionary (*.txt)\0*.txt\0All files\0*.*\0"),
             path, dialog_detail::FileDialogMode::Open)) return;
     dict_import::ImportSummary summary;

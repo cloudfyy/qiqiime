@@ -32,7 +32,8 @@ of Windows, the application receiving input, your browser, or storage services.
   optional and disabled by default.
 - Settings are stored under `HKCU\Software\QiQiIME`. Desktop defaults place user
   data under `%LOCALAPPDATA%\QiQiIME`, including `user_dict.txt` and, when enabled,
-  `phrase_freq.qfreq`. Custom paths and permissions can change the actual location.
+  `phrase_freq.qfreq`. Dictionary import provenance is stored separately in
+  `user_dict.qsrc`. Custom paths and permissions can change the actual location.
 - `.qdict` caches, `.sync` snapshots/journals, exported dictionaries, complete
   `.zip` backups, and any externally retained legacy `.qbak` files may contain
   user phrases or selection information. They are not encrypted vaults and must
@@ -96,7 +97,7 @@ Personal settings and user data are **kept by default**. Interactive uninstall
 in the unreleased wizard has two independent, initially unchecked choices:
 delete the initiating user's settings under `HKCU\Software\QiQiIME`, and/or delete
 their managed dictionary data. The latter includes default `user_dict.txt` /
-`user_dict.qdict` / `phrase_freq.qfreq` files in the default profile's Local AppData
+`user_dict.qsrc` / `user_dict.qdict` / `phrase_freq.qfreq` files in the default profile's Local AppData
 `QiQiIME` directory, known generated dictionary caches, and known snapshot,
 journal, metadata and lock files in the default `.sync` directories. Selecting
 and confirming authorizes permanent deletion at uninstall commit; upgrade removal
@@ -161,7 +162,7 @@ before release. This policy does not certify third-party services or operating-s
   用户路径会脱敏；报告分文件保存在用户选择的目录或本机 Local AppData 中，
   不上传、不自动修复、也不自动提权，分享前仍需检查。
 - 卸载默认保留个人设置和用户数据；未发布的向导把配置、词典数据分成两个默认未选中
-  的选项，词典数据包含默认用户词库、词频及已知编译缓存和同步文件。
+  的选项，词典数据包含默认用户词库、导入来源 `user_dict.qsrc`、词频及已知编译缓存和同步文件。
   外部源词库、导出、备份、其他账户及未知文件保留；升级不清理，静默卸载也默认保留。
   被占用的旧缓存可隔离后登记重启删除；受保护的本机操作状态记录身份、待删目标及启动会话，
   在所需重启和清理核验前阻止重装，不上传这些信息。新版 ZIP 注销脚本可显式加 `-RemoveUserData`，

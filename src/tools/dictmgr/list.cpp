@@ -248,7 +248,7 @@ void DictManagerWindow::Impl::UpdateStatus() {
     if (model.ActivePrimaryDict() == PrimaryDict::Custom && !model.ActivePrimaryDictPath().empty()) {
         status += std::format(
             L" | {}: {}",
-            Text(L"自定义主词库", L"Custom dict"),
+            Text(L"替换系统主词库", L"Replacement system dict"),
             model.ActivePrimaryDictPath().filename().wstring());
     }
     if (!last_message.empty()) {

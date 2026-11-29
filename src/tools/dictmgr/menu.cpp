@@ -41,10 +41,10 @@ const wchar_t* DictManagerWindow::Impl::CommandText(ControlId id) const noexcept
     switch (id) {
     case Reload: return Text(L"刷新", L"Reload");
     case Copy: return Text(L"复制", L"Copy");
-    case Import: return Text(L"导入词库...", L"Import...");
-    case ImportSources: return Text(L"导入来源管理...", L"Import Sources...");
+    case Import: return Text(L"导入用户词条...", L"Import User Entries...");
+    case ImportSources: return Text(L"用户词条导入来源...", L"User Entry Import Sources...");
     case Export: return Text(L"导出快照...", L"Export...");
-    case SelectPrimaryDict: return Text(L"选择自定义主词库...", L"Select Custom Primary Dict...");
+    case SelectPrimaryDict: return Text(L"替换系统主词库...", L"Replace System Primary Dict...");
     case RestoreDefaultPrimaryDict: return Text(L"恢复默认主词库 (极点 86)", L"Restore Default Primary Dict (Jidian 86)");
     case Backup: return Text(L"备份全部...", L"Backup...");
     case Restore: return Text(L"恢复备份...", L"Restore...");

@@ -14,7 +14,7 @@
   <String Id="WizardTitle" Value="奇奇五笔卸载向导" />
   <String Id="UninstallDescription" Value="选择要删除的个人数据。" />
   <String Id="RemoveConfiguration" Value="删除当前用户配置" />
-  <String Id="RemoveDictionaries" Value="删除当前用户词典数据：用户自定义词库、编译缓存、词频和同步文件" />
+  <String Id="RemoveDictionaries" Value="删除当前用户词典数据：用户自定义词库、导入来源、编译缓存、词频和同步文件" />
   <String Id="RemoveUserDataWarning" Value="勾选的数据将永久删除，请先备份并关闭使用输入法的应用。被占用的缓存可能需要重启后清理。" />
   <String Id="UninstallProgress" Value="第二步：正在卸载程序并处理所选内容，请稍候。" />
   <String Id="CancelUninstall" Value="停止卸载？已删除的个人数据不能依靠安装回滚恢复。若仍在卸载，请尽量等待完成。" />

@@ -48,6 +48,8 @@ void TestSettingsDictionaryDependencies() {
     };
     const HWND browse = ::GetDlgItem(dialog.Get(), kIdBtnBrowsePrimaryDict);
     const HWND extra = ::GetDlgItem(dialog.Get(), kIdChkExtraDict);
+    QIQI_TEST_CHECK(ControlText(::GetDlgItem(dialog.Get(), kIdRadioCustom)) ==
+        GetUiStrings(UiLanguage::EnUs).dlg_radio_custom);
     QIQI_TEST_CHECK(!::IsWindowEnabled(browse) && !::IsWindowEnabled(extra));
     QIQI_TEST_CHECK(::IsDlgButtonChecked(dialog.Get(), kIdChkExtraDict) == BST_UNCHECKED);
     std::array<wchar_t, 128> title{};

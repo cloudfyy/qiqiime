@@ -14,7 +14,7 @@
   <String Id="WizardTitle" Value="QiQi Uninstall Wizard" />
   <String Id="UninstallDescription" Value="Choose personal data to delete." />
   <String Id="RemoveConfiguration" Value="Delete this user's settings" />
-  <String Id="RemoveDictionaries" Value="Delete this user's dictionary data: user dictionary, known compiled caches, frequencies and sync files" />
+  <String Id="RemoveDictionaries" Value="Delete this user's dictionary data: user dictionary, import-source metadata, known compiled caches, frequencies and sync files" />
   <String Id="RemoveUserDataWarning" Value="Selected data is permanently deleted. Back up and close apps using QiQi first. In-use old caches may need a restart to finish cleanup; no immediate restart is forced." />
   <String Id="UninstallProgress" Value="Step 2: Removing the program and processing selected data. Please wait." />
   <String Id="CancelUninstall" Value="Stop uninstalling? Installer rollback cannot restore personal data that has already been deleted. If uninstall is still progressing, allow it to finish if possible." />
