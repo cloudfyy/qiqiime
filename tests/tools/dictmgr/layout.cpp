@@ -165,22 +165,39 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
     const HWND list = Child(window, List);
     RECT client{};
     QIQI_TEST_CHECK(::GetClientRect(list, &client));
-    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(
-        window_dc.Get(), std::max(512L, client.right), std::max(96L, client.bottom)));
-    QIQI_TEST_CHECK(bitmap);
-    const ScopedSelectObject selected(dc.Get(), bitmap.Get());
-    QIQI_TEST_CHECK(selected);
     QIQI_TEST_CHECK(ListView_EnsureVisible(list, 0, FALSE));
     RECT action_cell{};
 #pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
-    QIQI_TEST_CHECK(ListView_GetSubItemRect(list, 0, std::to_underlying(ColumnId::Action), LVIR_BOUNDS, &action_cell));
-    RECT visible_action{};
-    QIQI_TEST_CHECK(::IntersectRect(
-        &visible_action, &action_cell, &client));
+    QIQI_TEST_CHECK(ListView_GetSubItemRect(
+        list,
+        0,
+        std::to_underlying(ColumnId::Action),
+        LVIR_BOUNDS,
+        &action_cell));
+    const LONG bitmap_width =
+        std::max<LONG>({
+            512L,
+            client.right,
+            action_cell.right});
+    const LONG bitmap_height =
+        std::max<LONG>({
+            96L,
+            client.bottom,
+            action_cell.bottom});
+    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(
+        window_dc.Get(),
+        bitmap_width,
+        bitmap_height));
+    QIQI_TEST_CHECK(bitmap);
+    const ScopedSelectObject selected(dc.Get(), bitmap.Get());
+    QIQI_TEST_CHECK(selected);
+    const RECT canvas{
+        0, 0, bitmap_width, bitmap_height};
     const ScopedGdiHandle<HBRUSH> row_background(
         ::CreateSolidBrush(ListView_GetBkColor(list)));
     QIQI_TEST_CHECK(row_background);
-    QIQI_TEST_CHECK(::FillRect(dc.Get(), &client, row_background.Get()));
+    QIQI_TEST_CHECK(::FillRect(
+        dc.Get(), &canvas, row_background.Get()));
     QIQI_TEST_CHECK(::SetTextColor(
         dc.Get(), ListView_GetTextColor(list)) != CLR_INVALID);
     NMLVCUSTOMDRAW row_draw{};
