@@ -8,6 +8,99 @@
 namespace qiqi::dict_manager::tests {
 
 namespace {
+void ReportInlineEditorLayout(HWND parent, HWND list, int row) noexcept {
+    RECT parent_rect{}, parent_client{}, list_rect{}, list_client{}, header{};
+    ::GetWindowRect(parent, &parent_rect);
+    ::GetClientRect(parent, &parent_client);
+    ::GetWindowRect(list, &list_rect);
+    ::GetClientRect(list, &list_client);
+    ::GetWindowRect(ListView_GetHeader(list), &header);
+    ::MapWindowPoints(nullptr, list, reinterpret_cast<POINT*>(&header), 2);
+    std::fprintf(
+        stderr,
+        "[DICT-LAYOUT] row=%d count=%d selected=%d top=%d "
+        "parent=(%ld,%ld,%ld,%ld) parent-client=(%ld,%ld) "
+        "list=(%ld,%ld,%ld,%ld) list-client=(%ld,%ld) header=(%ld,%ld,%ld,%ld)\n",
+        row,
+        ListView_GetItemCount(list),
+        ListView_GetNextItem(list, -1, LVNI_SELECTED),
+        ListView_GetTopIndex(list),
+        parent_rect.left,
+        parent_rect.top,
+        parent_rect.right,
+        parent_rect.bottom,
+        parent_client.right,
+        parent_client.bottom,
+        list_rect.left,
+        list_rect.top,
+        list_rect.right,
+        list_rect.bottom,
+        list_client.right,
+        list_client.bottom,
+        header.left,
+        header.top,
+        header.right,
+        header.bottom);
+    RECT item{};
+#pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
+    const BOOL item_ok = ListView_GetItemRect(list, row, &item, LVIR_BOUNDS);
+    std::fprintf(
+        stderr,
+        "[DICT-LAYOUT] item ok=%d rect=(%ld,%ld,%ld,%ld)\n",
+        item_ok,
+        item.left,
+        item.top,
+        item.right,
+        item.bottom);
+    for (const auto column : {ColumnId::Code, ColumnId::Word, ColumnId::Action}) {
+        RECT cell{};
+        const int index = std::to_underlying(column);
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+        const BOOL ok = ListView_GetSubItemRect(list, row, index, LVIR_BOUNDS, &cell);
+        std::fprintf(
+            stderr,
+            "[DICT-LAYOUT] column=%d width=%d scroll=%d ok=%d rect=(%ld,%ld,%ld,%ld)\n",
+            index,
+            ListView_GetColumnWidth(list, index),
+            ::GetScrollPos(list, SB_HORZ),
+            ok,
+            cell.left,
+            cell.top,
+            cell.right,
+            cell.bottom);
+    }
+    for (const auto bar : {SB_HORZ, SB_VERT}) {
+        SCROLLINFO scroll{};
+        scroll.cbSize = sizeof(scroll);
+        scroll.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_TRACKPOS;
+        const BOOL ok = ::GetScrollInfo(list, bar, &scroll);
+        std::fprintf(
+            stderr,
+            "[DICT-LAYOUT] scroll-bar=%d ok=%d min=%d max=%d page=%u pos=%d track=%d\n",
+            bar,
+            ok,
+            scroll.nMin,
+            scroll.nMax,
+            scroll.nPage,
+            scroll.nPos,
+            scroll.nTrackPos);
+    }
+    for (const auto id : {EditCodeInput, EditWordInput, InlineSave}) {
+        const HWND control = GetChildControl(parent, id);
+        RECT bounds{};
+        ::GetWindowRect(control, &bounds);
+        std::fprintf(
+            stderr,
+            "[DICT-LAYOUT] control=%d visible=%d rect=(%ld,%ld,%ld,%ld)\n",
+            std::to_underlying(id),
+            (::GetWindowLongPtrW(control, GWL_STYLE) & WS_VISIBLE) != 0,
+            bounds.left,
+            bounds.top,
+            bounds.right,
+            bounds.bottom);
+    }
+}
+
 bool WaitForInlineEditorLayout(
     const DictManagerWindow& window,
     HWND list,
@@ -42,6 +135,7 @@ bool WaitForInlineEditorLayout(
         if (visible) return true;
         if (attempt + 1 < kAttempts) ::Sleep(kRetryDelayMs);
     }
+    ReportInlineEditorLayout(window.Handle(), list, selected);
     return false;
 }
 
