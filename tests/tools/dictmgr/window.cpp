@@ -15,11 +15,8 @@ bool WaitForInlineEditorLayout(
     constexpr int kAttempts = 20;
     constexpr DWORD kRetryDelayMs = 10;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
-        ListView_Scroll(
-            list,
-            -std::numeric_limits<int16_t>::max(),
-            0);
-        ListView_EnsureVisible(list, selected, FALSE);
+        qiqi::test::FlushWindowSizeMessages(window.Handle());
+        qiqi::test::FlushWindowSizeMessages(list);
         RECT current_client{};
         if (!::GetClientRect(window.Handle(), &current_client)) return false;
         ::SendMessageW(
@@ -29,7 +26,14 @@ bool WaitForInlineEditorLayout(
             MAKELPARAM(
                 current_client.right,
                 current_client.bottom));
-        ::UpdateWindow(window.Handle());
+        qiqi::test::FlushWindowSizeMessages(window.Handle());
+        qiqi::test::FlushWindowSizeMessages(list);
+        ListView_Scroll(
+            list,
+            -std::numeric_limits<int16_t>::max(),
+            0);
+        ListView_EnsureVisible(list, selected, FALSE);
+        ::UpdateWindow(list);
         bool visible = true;
         for (const auto control : {EditWordInput, EditCodeInput, InlineSave}) {
             visible = visible &&

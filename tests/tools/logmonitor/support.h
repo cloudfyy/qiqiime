@@ -11,9 +11,7 @@
 
 namespace qiqi::monitor::tests {
 inline void FlushToolWindowLayout(HWND window) noexcept {
-    MSG message{};
-    while (::PeekMessageW(&message, window, WM_SIZE, WM_SIZE, PM_REMOVE))
-        ::DispatchMessageW(&message);
+    qiqi::test::FlushWindowSizeMessages(window);
 }
 
 inline std::optional<RECT> ClippedControlBounds(HWND child) {

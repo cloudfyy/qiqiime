@@ -17,6 +17,14 @@ namespace qiqi::test {
 // Borrowed from the TSF runner; other test executables keep stderr-only diagnostics.
 inline std::ostream* retained_failure_log = nullptr;
 
+inline void FlushWindowSizeMessages(HWND window) noexcept {
+    if (!window) return;
+    MSG message{};
+    while (::PeekMessageW(&message, window, WM_SIZE, WM_SIZE, PM_REMOVE)) {
+        ::DispatchMessageW(&message);
+    }
+}
+
 inline void WriteTestFailureLine(
     std::ostream& output, const char* file, int line, const char* expression, bool keyboard_state) {
     output << "[FAIL] " << file << ":" << line << ": " << expression;
