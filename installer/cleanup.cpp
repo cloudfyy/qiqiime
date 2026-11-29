@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <cstring>
 #include <cwchar>
+#include <span>
+#include <iterator>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -491,7 +493,7 @@ HRESULT LocateQuarantine(const CleanupRequest& request, const std::filesystem::p
     const Context& context, Quarantine& quarantine, CleanupOperation* operation = nullptr) {
     const auto volume_root = profile.root_path();
     if (!ValidLocalPath(profile.wstring()) || volume_root.wstring().size() != 3) return E_INVALIDARG;
-    HRESULT error = OpenQuarantineVolume(
+    const HRESULT error = OpenQuarantineVolume(
         volume_root, context, quarantine, operation);
     if (FAILED(error)) return error;
     if (context.sandbox) {
@@ -524,7 +526,8 @@ HRESULT LocatePersistedQuarantine(
         bool resolved = false;
         for (unsigned int attempt = 0; attempt < 2; ++attempt) {
             mount_points.assign(length ? length : 256, L'\0');
-            DWORD returned = gsl::narrow_cast<DWORD>(mount_points.size());
+            const DWORD returned =
+                gsl::narrow_cast<DWORD>(mount_points.size());
             if (::GetVolumePathNamesForVolumeNameW(
                     volume_name.c_str(), mount_points.data(), returned, &length)) {
                 resolved = true;
@@ -538,8 +541,17 @@ HRESULT LocatePersistedQuarantine(
         if (!resolved) {
             return HRESULT_FROM_WIN32(ERROR_MORE_DATA);
         }
-        for (const wchar_t* name = mount_points.data(); *name; ) {
-            const std::wstring_view candidate(name);
+        const size_t path_bytes =
+            std::min<size_t>(length, mount_points.size());
+        std::span<const wchar_t> remaining(
+            mount_points.data(), path_bytes);
+        while (!remaining.empty() && remaining.front() != L'\0') {
+            const auto end = std::ranges::find(remaining, L'\0');
+            const size_t candidate_length =
+                gsl::narrow_cast<size_t>(
+                    std::distance(remaining.begin(), end));
+            const std::wstring_view candidate(
+                remaining.first(candidate_length));
             if (candidate.size() >= 3 && candidate.back() == L'\\' &&
                 ((candidate.front() >= L'A' && candidate.front() <= L'Z') ||
                  (candidate.front() >= L'a' && candidate.front() <= L'z')) &&
@@ -547,13 +559,15 @@ HRESULT LocatePersistedQuarantine(
                 active_volume = candidate;
                 break;
             }
-            name += candidate.size() + 1;
+            if (end == remaining.end()) break;
+            remaining = remaining.subspan(
+                candidate_length + 1);
         }
         if (active_volume.empty()) {
             return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
         }
     }
-    HRESULT error = OpenQuarantineVolume(
+    const HRESULT error = OpenQuarantineVolume(
         active_volume, context, quarantine, nullptr, volume_name, volume_serial);
     if (FAILED(error)) return error;
     quarantine.identity.root = context.sandbox

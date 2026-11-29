@@ -20,7 +20,8 @@
 namespace qiqi::dict_manager {
 namespace {
 
-constexpr wchar_t kSourcesClass[] = L"QiQiIMEImportSourcesWindow";
+constexpr std::wstring_view kSourcesClass =
+    L"QiQiIMEImportSourcesWindow";
 
 struct SourcesContext {
     explicit SourcesContext(DictManagerModel& value, UiLanguage ui) : model(value), language(ui) {}
@@ -140,7 +141,7 @@ struct SourcesContext {
         ListView_DeleteAllItems(list);
         for (size_t row = 0; row < state.sources.size(); ++row) {
             const auto& source = gsl::at(state.sources, row);
-            FILETIME time{gsl::narrow_cast<DWORD>(source.last_import & 0xffffffff),
+            const FILETIME time{gsl::narrow_cast<DWORD>(source.last_import & 0xffffffff),
                 gsl::narrow_cast<DWORD>(source.last_import >> 32)};
             SYSTEMTIME utc{};
             if (!::FileTimeToSystemTime(&time, &utc)) {
@@ -275,9 +276,21 @@ LRESULT CALLBACK SourcesProcedure(HWND window, UINT message, WPARAM wparam, LPAR
         default: break;
         }
     } catch (const std::bad_alloc&) {
-        context->Report(E_OUTOFMEMORY);
+        try {
+            context->Report(E_OUTOFMEMORY);
+        } catch (...) {
+            std::ignore = log::CheckHResult(
+                E_OUTOFMEMORY,
+                "Import source out-of-memory report");
+        }
     } catch (const std::exception&) {
-        context->Report(E_UNEXPECTED);
+        try {
+            context->Report(E_UNEXPECTED);
+        } catch (...) {
+            std::ignore = log::CheckHResult(
+                E_UNEXPECTED,
+                "Import source exception report");
+        }
     }
     return ::DefWindowProcW(window, message, wparam, lparam);
 }
@@ -288,12 +301,14 @@ HRESULT CreateImportSourcesWindow(
     HINSTANCE instance, HWND owner, DictManagerModel& model, UiLanguage language, ScopedWindow& output) {
     auto context = std::make_unique<SourcesContext>(model, ResolveUiLanguage(language));
     context->instance = instance;
-    if (!dialog_detail::RegisterDialogWindowClass(instance, kSourcesClass, SourcesProcedure)) {
+    if (!dialog_detail::RegisterDialogWindowClass(
+            instance, kSourcesClass.data(), SourcesProcedure)) {
         return HRESULT_FROM_WIN32(::GetLastError());
     }
     const auto monitor = QueryActiveMonitor(owner);
     const auto bounds = ComputeCenteredToolWindowRect(monitor, 980, 560, monitor.dpi);
-    ScopedWindow window(::CreateWindowExW(WS_EX_CONTROLPARENT, kSourcesClass,
+    ScopedWindow window(::CreateWindowExW(
+        WS_EX_CONTROLPARENT, kSourcesClass.data(),
         context->Text(L"用户词条导入来源", L"User Entry Import Sources"),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VSCROLL, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, owner, nullptr, instance, context.get()));

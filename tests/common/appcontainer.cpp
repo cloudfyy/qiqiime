@@ -306,7 +306,7 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     const TestStage stage(__func__);
     Fixture fixture(L"appcontainer");
     std::wstring previous_local_appdata(32768, L'\0');
-    DWORD local_length = ::GetEnvironmentVariableW(
+    const DWORD local_length = ::GetEnvironmentVariableW(
         L"LOCALAPPDATA", previous_local_appdata.data(),
         gsl::narrow_cast<DWORD>(previous_local_appdata.size()));
     QIQI_TEST_CHECK(local_length < previous_local_appdata.size());

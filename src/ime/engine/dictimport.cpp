@@ -24,7 +24,8 @@ HRESULT NewSourceId(std::wstring& output) {
 uint64_t ImportTime() noexcept {
     FILETIME time{};
     ::GetSystemTimeAsFileTime(&time);
-    return (uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
+    return (static_cast<uint64_t>(time.dwHighDateTime) << 32) |
+        time.dwLowDateTime;
 }
 
 } // namespace

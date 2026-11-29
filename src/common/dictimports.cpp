@@ -27,7 +27,7 @@ void Require(bool condition) {
     if (!condition) throw InvalidMetadata{};
 }
 
-HRESULT Invalid() {
+HRESULT Invalid() noexcept {
     constexpr HRESULT error = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     std::ignore = log::CheckHResult(error, "Dictionary import metadata");
     return error;
@@ -171,6 +171,7 @@ EntrySet LiveEntries(const WordMap& entries) {
 HRESULT Fingerprint(std::string_view text, std::string& output) {
     if (text.size() > (std::numeric_limits<ULONG>::max)()) return E_INVALIDARG;
     std::array<UCHAR, 32> digest{};
+#pragma warning(suppress : 26492) // BCryptHash's input is read-only despite its PUCHAR signature.
     const NTSTATUS status = ::BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
         reinterpret_cast<PUCHAR>(const_cast<char*>(text.data())),
         gsl::narrow_cast<ULONG>(text.size()), digest.data(), gsl::narrow_cast<ULONG>(digest.size()));
@@ -316,7 +317,7 @@ void Protect(State& state, const Entry& entry) {
     if (state.present) state.protected_entries.insert(entry);
 }
 
-void RemoveEntry(State& state, const Entry& entry) {
+void RemoveEntry(State& state, const Entry& entry) noexcept {
     state.protected_entries.erase(entry);
     for (auto& source : state.sources) source.entries.erase(entry);
 }

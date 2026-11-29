@@ -135,7 +135,7 @@ HRESULT PublishBytes(
         if (FAILED(created)) return created;
         const sync::Channel channel(directory, source);
         sync::Batch current;
-        sync::Version expected = version;
+        const sync::Version expected = version;
         const HRESULT read = channel.Read(expected, current);
         if (FAILED(read)) return read;
         version = current.version;

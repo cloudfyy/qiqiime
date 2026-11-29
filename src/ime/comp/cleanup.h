@@ -71,7 +71,7 @@ struct CompositionExitOutcome {
 
 struct CompositionCleanup {
     explicit CompositionCleanup(CompositionExitPolicy exit_policy =
-        MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup))
+        MakeCompositionExitPolicy(CompositionExitReason::OwnedCleanup)) noexcept
         : policy(exit_policy) {}
     ~CompositionCleanup() noexcept;
     CompositionCleanup(const CompositionCleanup&) = delete;

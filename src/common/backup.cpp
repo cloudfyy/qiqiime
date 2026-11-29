@@ -358,7 +358,11 @@ HRESULT WriteBackupArchiveFileResult(
         if (FAILED(result)) return result;
 
         std::vector<ZipArchiveEntry> entries;
-        entries.reserve((has_custom ? 5 : 4) + (payload.import_sources.empty() ? 0 : 1));
+        entries.reserve(
+            size_t{4} +
+            (has_custom ? size_t{1} : size_t{0}) +
+            (payload.import_sources.empty()
+                ? size_t{0} : size_t{1}));
         entries.push_back(ToEntry(
             kBackupManifestEntry,
             SerializeManifest(payload.custom_primary_dictionary, !payload.import_sources.empty())));
@@ -413,7 +417,10 @@ HRESULT ReadBackupArchiveFileResult(
         ParseManifest(
             Text(manifest_entry.data), custom_primary_binary, has_import_sources);
         const bool has_custom = custom_primary_binary.has_value();
-        const size_t expected_count = 4 + (has_custom ? 1 : 0) + (has_import_sources ? 1 : 0);
+        const size_t expected_count =
+            size_t{4} +
+            (has_custom ? size_t{1} : size_t{0}) +
+            (has_import_sources ? size_t{1} : size_t{0});
         if (entries.size() != expected_count) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }

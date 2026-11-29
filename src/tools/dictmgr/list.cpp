@@ -282,9 +282,14 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
                 RECT cell{};
                 const HWND list = Child(List);
-#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
                 const int row = gsl::narrow_cast<int>(draw.nmcd.dwItemSpec);
-                if (!ListView_GetSubItemRect(list, row, draw.iSubItem, LVIR_BOUNDS, &cell)) {
+                cell.left = draw.iSubItem;
+                cell.top = LVIR_BOUNDS;
+                if (!::SendMessageW(
+                        list,
+                        LVM_GETSUBITEMRECT,
+                        static_cast<WPARAM>(row),
+                        reinterpret_cast<LPARAM>(&cell))) {
                     ReportCommandError(this, "ListView_GetSubItemRect(row buttons)", ERROR_NOT_FOUND);
                     return CDRF_DODEFAULT;
                 }

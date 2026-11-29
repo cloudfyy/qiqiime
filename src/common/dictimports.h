@@ -67,7 +67,7 @@ HRESULT Reconcile(const WordMap& entries, State& state);
 bool SameSource(const Source& source, std::wstring_view file_name, std::string_view fingerprint) noexcept;
 bool ValidName(std::wstring_view name) noexcept;
 void Protect(State& state, const Entry& entry);
-void RemoveEntry(State& state, const Entry& entry);
+void RemoveEntry(State& state, const Entry& entry) noexcept;
 void ForgetSource(State& state, std::wstring_view id);
 HRESULT MergeMetadata(State& target, const State& incoming);
 

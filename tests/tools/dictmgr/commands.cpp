@@ -53,9 +53,17 @@ void TestRowSelectionAndActions() {
         RECT cell{};
 #pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
         QIQI_TEST_CHECK(ListView_GetItemRect(list, 0, &cell, LVIR_BOUNDS));
-        const LPARAM point = MAKELPARAM(
-            cell.left + ListView_GetColumnWidth(list, std::to_underlying(ColumnId::Select)) / 2,
-            (cell.top + cell.bottom) / 2);
+        const int x = gsl::narrow_cast<int>(
+            static_cast<int64_t>(cell.left) +
+            static_cast<int64_t>(
+                ListView_GetColumnWidth(
+                    list,
+                    std::to_underlying(
+                        ColumnId::Select))) / 2);
+        const int y = gsl::narrow_cast<int>(
+            (static_cast<int64_t>(cell.top) +
+                static_cast<int64_t>(cell.bottom)) / 2);
+        const LPARAM point = MAKELPARAM(x, y);
         ::SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, point);
         QIQI_TEST_CHECK(::GetCapture() == list);
         InvokeCommand(window, Reload);
