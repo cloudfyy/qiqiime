@@ -191,7 +191,7 @@ HRESULT SaveSharedDictionarySyncDirectoryAndWait(
             "Save shared dictionary sync directory");
         return E_OUTOFMEMORY;
     } catch (const std::length_error&) {
-        const HRESULT result =
+        constexpr HRESULT result =
             HRESULT_FROM_WIN32(
                 ERROR_ARITHMETIC_OVERFLOW);
         std::ignore = log::CheckHResult(

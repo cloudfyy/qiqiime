@@ -418,7 +418,7 @@ void LogEtwHostStage(
 }
 
 void ReadHostDiagnostics(
-    HostProcess& host) {
+    const HostProcess& host) {
     ::FlushFileBuffers(host.output.Get());
     std::string diagnostics;
     const bool read =
