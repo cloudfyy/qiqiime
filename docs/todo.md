@@ -64,6 +64,8 @@
   cache 或 UI，原 wire version、字段顺序和校验不变。
   `qiqi_win` 已拥有 AppContainer 能力与文件/系统工具，`qiqi_brokerctrl`
   已拥有 Broker handoff/process 控制；`IsProcessAppContainer` 归入前者。
+  skin registry catalog、初始化、发布与 snapshot 已提取到 `qiqi_skinreg`，
+  不再由 `qiqi_common` 编译实现。
   `config` façade 暂留 Broker client 路由、同步目录编排及 skin ACL 刷新。
   仍待拆 client/cache/notification、同步目录与 AppContainer 后端，
   以及最终目录移动。

@@ -207,6 +207,36 @@ qiqi_forbid_link(
     qiqi_cfgwire
     qiqi_ui)
 
+set(QIQI_SKINREG_SOURCES
+    skin.cpp
+    skin.h
+)
+add_library(qiqi_skinreg STATIC
+    ${QIQI_SKINREG_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_SKINREG_SOURCES})
+target_include_directories(
+    qiqi_skinreg
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_skinreg
+    PUBLIC
+        qiqi_cfgreg
+        qiqi_log
+        qiqi_skindata
+        qiqi_win
+        Microsoft.GSL::GSL
+        advapi32
+        ktmw32)
+qiqi_forbid_link(
+    qiqi_skinreg
+    qiqi_common)
+qiqi_forbid_link(
+    qiqi_skinreg
+    qiqi_ui)
+
 set(QIQI_COMMON_SOURCES
     backup.cpp
     backup.h
@@ -234,8 +264,6 @@ set(QIQI_COMMON_SOURCES
     i18n.h
     RAII.h
     sound.h
-    skin.cpp
-    skin.h
     threadpool.h
     version.h.in
     version.rc.in
@@ -257,6 +285,7 @@ target_link_libraries(qiqi_common PUBLIC
     qiqi_cfgreg
     qiqi_cfgmodel
     qiqi_skindata
+    qiqi_skinreg
     qiqi_log
     qiqi_win
     Microsoft.GSL::GSL
