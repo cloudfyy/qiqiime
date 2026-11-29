@@ -19,6 +19,7 @@
 #include <atomic>
 #include <bit>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1266,44 +1267,90 @@ HRESULT SaveSharedDictionarySyncDirectory(
 HRESULT SaveSharedDictionarySyncDirectoryAndWait(
     SharedDictionaryKind kind,
     const std::filesystem::path& directory,
-    const wchar_t* subkey) {
-    if (!ValidSharedDictionaryKind(kind)) return E_INVALIDARG;
-    if (subkey || g_config_reg_subkey_override) {
-        return SaveSharedDictionarySyncDirectoryToRegistry(
-            kind, directory, subkey);
+    const wchar_t* subkey) noexcept {
+    try {
+        if (!ValidSharedDictionaryKind(kind)) {
+            return E_INVALIDARG;
+        }
+        if (subkey ||
+            g_config_reg_subkey_override) {
+            return SaveSharedDictionarySyncDirectoryToRegistry(
+                kind, directory, subkey);
+        }
+        HRESULT published =
+            HRESULT_FROM_WIN32(ERROR_RETRY);
+        for (int attempt = 0;
+             attempt < 4;
+             ++attempt) {
+            config::Snapshot snapshot;
+            HRESULT result =
+                config::CopyCachedSnapshot(snapshot);
+            if (result == S_FALSE) {
+                result =
+                    config::ReadSnapshot(snapshot);
+            }
+            if (FAILED(result)) {
+                return result;
+            }
+            if (result != S_OK ||
+                snapshot.revision == 0) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_NOT_READY);
+            }
+            const auto& current =
+                kind == SharedDictionaryKind::
+                    SystemPrimaryDictionary
+                    ? snapshot
+                        .primary_dict_sync_directory
+                    : snapshot
+                        .user_dict_sync_directory;
+            if (current == directory) {
+                return S_OK;
+            }
+            published =
+                config::PublishSyncDirectory(
+                    {
+                        snapshot.revision,
+                        kind,
+                        directory,
+                    },
+                    snapshot);
+            if (published == S_OK) {
+                return S_OK;
+            }
+            if (published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_REVISION_MISMATCH) &&
+                published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_LOCK_VIOLATION) &&
+                published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_RETRY)) {
+                return published;
+            }
+            ::SwitchToThread();
+        }
+        return published;
+    } catch (const std::bad_alloc&) {
+        std::ignore = log::CheckHResult(
+            E_OUTOFMEMORY,
+            "Save shared dictionary sync directory");
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        const HRESULT result =
+            HRESULT_FROM_WIN32(
+                ERROR_ARITHMETIC_OVERFLOW);
+        std::ignore = log::CheckHResult(
+            result,
+            "Save shared dictionary sync directory");
+        return result;
+    } catch (...) {
+        std::ignore = log::CheckHResult(
+            E_UNEXPECTED,
+            "Save shared dictionary sync directory");
+        return E_UNEXPECTED;
     }
-    HRESULT published = HRESULT_FROM_WIN32(ERROR_RETRY);
-    for (int attempt = 0; attempt < 4; ++attempt) {
-        config::Snapshot snapshot;
-        HRESULT result = config::CopyCachedSnapshot(snapshot);
-        if (result == S_FALSE) {
-            result = config::ReadSnapshot(snapshot);
-        }
-        if (FAILED(result)) return result;
-        if (result != S_OK || snapshot.revision == 0) {
-            return HRESULT_FROM_WIN32(ERROR_NOT_READY);
-        }
-        const auto& current =
-            kind == SharedDictionaryKind::SystemPrimaryDictionary
-                ? snapshot.primary_dict_sync_directory
-                : snapshot.user_dict_sync_directory;
-        if (current == directory) return S_OK;
-        published = config::PublishSyncDirectory(
-            {
-                snapshot.revision,
-                kind,
-                directory,
-            },
-            snapshot);
-        if (published == S_OK) return S_OK;
-        if (published != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH) &&
-            published != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
-        published != HRESULT_FROM_WIN32(ERROR_RETRY)) {
-            return published;
-        }
-        ::SwitchToThread();
-    }
-    return published;
 }
 
 HRESULT LoadSharedDictionarySyncDirectory(

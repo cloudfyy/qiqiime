@@ -85,11 +85,6 @@ struct BackupRestoreResult {
     bool effects_possible = false;
 };
 
-std::optional<BackupConflictMode> PromptBackupRestoreConflictMode(
-    HWND owner, UiLanguage language) noexcept;
-std::wstring FormatBackupRestoreMessage(
-    const BackupRestoreResult& result, UiLanguage language);
-
 HRESULT WriteBackupArchiveFileResult(
     const std::filesystem::path& path, const BackupArchivePayload& payload);
 HRESULT ReadBackupArchiveFileResult(

@@ -98,6 +98,7 @@ target_include_directories(qiqi_config_broker_store PUBLIC
 target_link_libraries(qiqi_config_broker_store PUBLIC
     qiqi_common
 )
+qiqi_forbid_link(qiqi_config_broker_store qiqi_ui)
 
 set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
 set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)

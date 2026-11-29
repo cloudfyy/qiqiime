@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/changesync.h"
-#include "common/config.h"
+#include "common/dicttypes.h"
 #include "common/dictfiles.h"
 
 #include <filesystem>
@@ -24,15 +24,6 @@ std::filesystem::path DefaultDirectory(Kind kind);
 std::filesystem::path SnapshotPath(Kind kind, const std::filesystem::path& directory);
 sync::Source Source(Kind kind) noexcept;
 
-HRESULT SaveDirectoryToRegistry(
-    Kind kind, const std::filesystem::path& directory, const wchar_t* subkey = nullptr,
-    const GUID* commit_trace_id = nullptr, const GUID* broker_activity_id = nullptr,
-    bool* changed = nullptr);
-HRESULT LoadDirectoryFromRegistry(
-    Kind kind, std::filesystem::path& directory, const wchar_t* subkey = nullptr);
-HRESULT PublishDirectory(
-    Kind kind, const std::filesystem::path& directory, const wchar_t* subkey = nullptr,
-    bool wait_for_completion = false) noexcept;
 HRESULT ReadSnapshot(
     Kind kind, const std::filesystem::path& directory, std::vector<uint8_t>& bytes) noexcept;
 

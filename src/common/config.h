@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "common/dicttypes.h"
 #include "common/trace.h"
 
 #include <windows.h>
@@ -27,11 +28,6 @@ enum class PrimaryDict {
     Haifeng,     // wubi86_haifeng.txt
     BuiltinOnly, // Built-in core dictionary only
     Custom       // User-selected custom Wubi 86 primary dictionary file (primary_dict_path)
-};
-
-enum class SharedDictionaryKind : uint8_t {
-    UserDictionary = 1,
-    SystemPrimaryDictionary = 2,
 };
 
 enum class UiLanguage {
@@ -477,7 +473,7 @@ HRESULT SaveSharedDictionarySyncDirectory(
 HRESULT SaveSharedDictionarySyncDirectoryAndWait(
     SharedDictionaryKind kind,
     const std::filesystem::path& directory,
-    const wchar_t* subkey = nullptr);
+    const wchar_t* subkey = nullptr) noexcept;
 HRESULT LoadSharedDictionarySyncDirectory(
     SharedDictionaryKind kind,
     std::filesystem::path& directory,

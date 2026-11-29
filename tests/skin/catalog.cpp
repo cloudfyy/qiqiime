@@ -3,6 +3,7 @@
 
 #include "common/core/test.h"
 #include "common/skin.h"
+#include "common/skinui.h"
 #include <sddl.h>
 #include <cstdint>
 #include <utility>

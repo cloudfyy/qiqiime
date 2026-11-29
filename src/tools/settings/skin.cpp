@@ -4,6 +4,7 @@
 #include "tools/settings/internal.h"
 #include "common/dlgutil.h"
 #include "common/i18n.h"
+#include "common/skinui.h"
 #include "common/uiutil.h"
 #include "common/window.h"
 #include <cwchar>

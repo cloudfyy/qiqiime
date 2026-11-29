@@ -3,8 +3,12 @@
 
 #pragma once
 
-#include "common/theme.h"
+#include "common/config.h"
+#include <array>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -77,11 +81,6 @@ struct ImeSkinSnapshot {
     bool operator==(const ImeSkinSnapshot&) const noexcept = default;
 };
 
-struct ImeSkinAppearance {
-    DisplayAppearance display;
-    SkinPalette colors;
-};
-
 std::span<const BuiltinImeSkin> GetBuiltinImeSkins() noexcept;
 HRESULT MakeBuiltinImeSkinCatalog(ImeSkinCatalog& output) noexcept;
 const ImeSkin* FindImeSkin(const ImeSkinCatalog& catalog, ImeSkinId id) noexcept;
@@ -103,10 +102,5 @@ HRESULT UpdateImeSkinSnapshot(
     ImeSkinId id,
     const ImeSkinCatalog& catalog,
     std::optional<ImeSkinSnapshot>& snapshot) noexcept;
-ImeSkinAppearance ResolveImeSkinAppearance(
-    const DisplayPreferences& preferences, const std::optional<ImeSkinSnapshot>& snapshot,
-    SystemThemeSource source = SystemThemeSource::App) noexcept;
-ImeSkinAppearance ApplyImeSkinAppearance(
-    const DisplayAppearance& appearance, const std::optional<ImeSkinSnapshot>& snapshot) noexcept;
 
 } // namespace qiqi

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/skin.h"
+#include "common/skinui.h"
 #include <optional>
 
 namespace qiqi::test::candidate_cases {

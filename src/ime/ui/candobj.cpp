@@ -3,6 +3,7 @@
 
 #include "ime/ui/candobj.h"
 #include "common/guids.h"
+#include "common/skinui.h"
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 

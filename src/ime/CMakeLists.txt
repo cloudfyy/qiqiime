@@ -34,6 +34,7 @@ set(QIQI_ENGINE_SOURCES
 add_library(qiqi_engine STATIC ${QIQI_ENGINE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_ENGINE_SOURCES})
 target_link_libraries(qiqi_engine PUBLIC qiqi_common)
+qiqi_forbid_link(qiqi_engine qiqi_ui)
 
 configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/full.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data/pinyin.idx" COPYONLY)
@@ -103,6 +104,7 @@ if(QIQI_METRICS_BENCHMARK_BASELINE)
 endif()
 target_link_libraries(qiqiime PRIVATE
     qiqi_engine
+    qiqi_ui
     dwmapi
     shell32
     ole32

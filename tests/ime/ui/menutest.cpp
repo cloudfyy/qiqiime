@@ -7,6 +7,7 @@
 #include "common/guids.h"
 #include "common/i18n.h"
 #include "common/dpi.h"
+#include "common/skinui.h"
 #include "common/theme.h"
 #include "common/uiutil.h"
 #include "ime/ui/fltbarbtn.h"

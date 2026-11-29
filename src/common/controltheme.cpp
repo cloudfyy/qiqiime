@@ -8,30 +8,14 @@
 #include "common/uiutil.h"
 #include "common/paintutil.h"
 
-#include <optional>
-#include <tuple>
-
 namespace qiqi {
 namespace {
-std::optional<bool> high_contrast_override;
 constexpr int kCaptionFontSize = 12;
 } // namespace
 
 COLORREF DisabledControlText(const FluentD2DThemeContext& theme) noexcept {
     if (theme.appearance.system_high_contrast) return ::GetSysColor(COLOR_GRAYTEXT);
     return theme.appearance.high_contrast ? theme.appearance.palette.text_secondary : RGB(145, 145, 145);
-}
-
-void SetHighContrastOverrideForTest(std::optional<bool> enabled) noexcept {
-    high_contrast_override = enabled;
-}
-
-bool IsHighContrastEnabled() noexcept {
-    if (high_contrast_override) return *high_contrast_override;
-    HIGHCONTRASTW contrast{};
-    contrast.cbSize = sizeof(contrast);
-    return ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-           (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
 }
 
 HBRUSH ApplyFluentControlColors(HDC dc, const FluentD2DThemeContext& theme, bool input) noexcept {

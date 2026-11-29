@@ -19,6 +19,7 @@ add_library(qiqi_diag STATIC
 )
 target_link_libraries(qiqi_diag PUBLIC
     qiqi_common
+    qiqi_ui
 )
 target_link_libraries(qiqi_diag PRIVATE
     nlohmann_json::nlohmann_json

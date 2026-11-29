@@ -542,7 +542,7 @@ HRESULT DecodeSyncDirectoryRequest(
 HRESULT AllocateRpcBuffer(
     std::span<const uint8_t> bytes,
     ULONG& output_size,
-    byte*& output) noexcept {
+    uint8_t*& output) noexcept {
     output_size = 0;
     output = nullptr;
     if (bytes.size() >
@@ -553,14 +553,14 @@ HRESULT AllocateRpcBuffer(
     if (bytes.empty()) {
         return S_OK;
     }
-    byte* allocated =
-        static_cast<byte*>(
+    uint8_t* allocated =
+        static_cast<uint8_t*>(
             ::CoTaskMemAlloc(
                 bytes.size()));
     if (!allocated) {
         return E_OUTOFMEMORY;
     }
-    const std::span<byte> allocated_bytes(
+    const std::span<uint8_t> allocated_bytes(
         allocated,
         bytes.size());
     std::ranges::copy(
@@ -576,7 +576,7 @@ HRESULT AllocateRpcBuffer(
 
 HRESULT ReadRpcBuffer(
     ULONG size,
-    const byte* bytes,
+    const uint8_t* bytes,
     std::vector<uint8_t>& output) noexcept {
     if (size >
         kMaxConfigTransportBytes) {
@@ -595,7 +595,7 @@ HRESULT ReadRpcBuffer(
     }
     try {
         const std::span<
-            const byte> input(
+            const uint8_t> input(
                 bytes,
                 size);
         output.assign(

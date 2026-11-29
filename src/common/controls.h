@@ -7,6 +7,7 @@
 #include "common/ctrlutil.h"
 #include "common/dpi.h"
 #include "common/skin.h"
+#include "common/theme.h"
 
 #include <gsl/util>
 #include <span>
@@ -118,9 +119,6 @@ constexpr DisplayPreferences NormalizeDisplayPreferences(DisplayPreferences pref
     }
     return preferences;
 }
-
-bool IsHighContrastEnabled() noexcept;
-void SetHighContrastOverrideForTest(std::optional<bool> enabled) noexcept;
 
 struct FluentCardSpec {
     D2D1_RECT_F rect{};

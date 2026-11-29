@@ -7,6 +7,7 @@
 #include "common/config.h"
 #include "common/toolbar.h"
 #include "common/controls.h"
+#include "common/backupui.h"
 #include "common/fileutil.h"
 #include "common/i18n.h"
 #include "common/logger.h"

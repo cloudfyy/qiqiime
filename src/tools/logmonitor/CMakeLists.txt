@@ -12,7 +12,7 @@ set(QIQI_MONITOR_SOURCES
 )
 add_library(qiqi_log_monitor STATIC ${QIQI_MONITOR_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_MONITOR_SOURCES})
-target_link_libraries(qiqi_log_monitor PUBLIC qiqi_common tdh comdlg32 uxtheme)
+target_link_libraries(qiqi_log_monitor PUBLIC qiqi_common qiqi_ui tdh comdlg32 uxtheme)
 target_link_options(qiqi_log_monitor INTERFACE
     "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'")
 

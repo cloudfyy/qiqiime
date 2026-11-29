@@ -4,6 +4,7 @@
 #pragma once
 
 #include "tools/settings/window.h"
+#include "common/backupui.h"
 #include "common/dlgutil.h"
 #include "common/backup.h"
 

@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <optional>
+#include "common/contrast.h"
 #include "common/RAII.h"
 #include "common/config.h"
 #include "common/logger.h"
@@ -78,7 +79,6 @@ inline constexpr ThemePalette kHighContrastThemePalette{
     RGB(255, 255, 0), RGB(0, 0, 0), RGB(255, 255, 0)
 };
 
-bool IsHighContrastEnabled() noexcept;
 inline bool IsSystemDarkTheme() noexcept;
 inline bool IsTaskbarDarkTheme() noexcept;
 constexpr const ThemePalette& GetThemePalette(bool is_dark) noexcept;

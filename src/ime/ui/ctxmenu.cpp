@@ -7,6 +7,7 @@
 #include "common/logger.h"
 #include "common/dpi.h"
 #include "common/theme.h"
+#include "common/skinui.h"
 #include "common/uiutil.h"
 #include <windowsx.h>
 

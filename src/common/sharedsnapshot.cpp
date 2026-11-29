@@ -3,13 +3,10 @@
 
 #include "common/sharedsnapshot.h"
 
-#include "common/config.h"
 #include "common/fileutil.h"
 #include "common/guids.h"
-#include "common/logger.h"
 
 #include <gsl/gsl>
-#include <limits>
 #include <utility>
 
 namespace qiqi::shared_snapshot {
@@ -36,36 +33,6 @@ std::filesystem::path SnapshotPath(Kind kind, const std::filesystem::path& direc
 sync::Source Source(Kind kind) noexcept {
     return {sync::DataType::Dictionary,
         kind == Kind::SystemPrimaryDictionary ? kGuidSyncSourcePrimaryDictionary : kGuidSyncSourceDictionary};
-}
-
-HRESULT SaveDirectoryToRegistry(
-    Kind kind, const std::filesystem::path& directory, const wchar_t* subkey,
-    const GUID* commit_trace_id, const GUID* broker_activity_id, bool* changed) {
-    return SaveSharedDictionarySyncDirectoryToRegistry(
-        kind, directory, subkey, commit_trace_id, broker_activity_id, changed);
-}
-
-HRESULT LoadDirectoryFromRegistry(
-    Kind kind, std::filesystem::path& directory, const wchar_t* subkey) {
-    return LoadSharedDictionarySyncDirectoryFromRegistry(kind, directory, subkey);
-}
-
-HRESULT PublishDirectory(
-    Kind kind, const std::filesystem::path& directory, const wchar_t* subkey,
-    bool wait_for_completion) noexcept {
-    try {
-        return wait_for_completion
-            ? SaveSharedDictionarySyncDirectoryAndWait(
-                kind, directory, subkey)
-            : SaveSharedDictionarySyncDirectory(
-                kind, directory, subkey);
-    } catch (const std::bad_alloc&) {
-        std::ignore = log::CheckHResult(E_OUTOFMEMORY, "Publish shared dictionary directory");
-        return E_OUTOFMEMORY;
-    } catch (...) {
-        std::ignore = log::CheckHResult(E_UNEXPECTED, "Publish shared dictionary directory");
-        return E_UNEXPECTED;
-    }
 }
 
 HRESULT ReadSnapshot(

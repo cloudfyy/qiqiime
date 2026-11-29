@@ -50,6 +50,11 @@
   writer/UI，禁止 Broker 依赖 client/UI，禁止 storage 依赖全局配置或弹窗。
   完成标准是 `qiqi_common` 聚合层可删除，x64/x86、Engine、ChangeSync、Broker、
   Settings、DictManager、Skin 和 Installer 回归保持不变。
+  第一阶段边界已建立：日志/指标/trace 为 `qiqi_log`，控件/窗口、skin
+  appearance 和备份提示为 `qiqi_ui`；`skin` 数据头不再包含 theme，
+  `sharedsnapshot` 不再包含配置或 Broker 发布 API，高对比度查询位于独立
+  `contrast`；CMake 配置期禁止 common/engine/Broker store 直接链接 UI。
+  仍待拆配置 schema/model、registry reader/writer 与 client，以及最终目录移动。
 
 - [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
   WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、

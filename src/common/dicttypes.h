@@ -9,6 +9,11 @@
 
 namespace qiqi {
 
+enum class SharedDictionaryKind : uint8_t {
+    UserDictionary = 1,
+    SystemPrimaryDictionary = 2,
+};
+
 enum class DictionaryLineError : uint8_t {
     InvalidCode,
     MissingWord,

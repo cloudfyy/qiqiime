@@ -21,20 +21,45 @@ configure_file(
     @ONLY
 )
 
+set(QIQI_LOG_SOURCES
+    logger.cpp
+    logger.h
+    metric.cpp
+    metric.h
+    trace.cpp
+    trace.h
+    etwreg.h
+    etwwrite.h
+)
+add_library(qiqi_log STATIC
+    ${QIQI_LOG_SOURCES}
+)
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_LOG_SOURCES})
+target_include_directories(qiqi_log PUBLIC
+    "${PROJECT_SOURCE_DIR}/src"
+    "${QIQIIME_GENERATED_DIR}"
+)
+target_link_libraries(qiqi_log PUBLIC
+    Microsoft.GSL::GSL
+    advapi32
+    ole32
+)
+if(QIQI_METRICS_BENCHMARK_BASELINE)
+    target_compile_definitions(qiqi_log PRIVATE
+        QIQI_METRICS_BENCHMARK_BASELINE)
+endif()
+
 set(QIQI_COMMON_SOURCES
     appcontainer.cpp
     appcontainer.h
     backup.cpp
     backup.h
-    dialog.cpp
-    dialog.h
     dictcodec.h
     dictimports.cpp
     dictimports.h
     sharedsnapshot.cpp
     sharedsnapshot.h
     dicttypes.h
-    dictui.h
     wubicode.h
     dictfiles.h
     comobj.h
@@ -49,10 +74,55 @@ set(QIQI_COMMON_SOURCES
     configrpc.h
     configwire.cpp
     configwire.h
-    configwnd.cpp
-    configwnd.h
     cfgjson.cpp
     cfgjson.h
+    contrast.cpp
+    contrast.h
+    fileutil.cpp
+    fileutil.h
+    guids.h
+    i18n.h
+    RAII.h
+    sound.h
+    skin.cpp
+    skin.h
+    threadpool.h
+    version.h.in
+    version.rc.in
+    zip.cpp
+    zip.h
+)
+add_library(qiqi_common STATIC
+    ${QIQI_COMMON_SOURCES}
+    "${QIQIIME_GENERATED_DIR}/common/version.h"
+)
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_SOURCES})
+target_include_directories(qiqi_common PUBLIC
+    "${PROJECT_SOURCE_DIR}/src"
+    "${QIQIIME_GENERATED_DIR}"
+)
+target_link_libraries(qiqi_common PUBLIC
+    qiqi_log
+    Microsoft.GSL::GSL
+    advapi32
+    bcrypt
+    ole32
+    ktmw32
+    user32
+    OneCoreUAP
+)
+target_link_libraries(qiqi_common PRIVATE
+    nlohmann_json::nlohmann_json
+    miniz::miniz
+)
+
+set(QIQI_UI_SOURCES
+    dialog.cpp
+    dialog.h
+    backupui.cpp
+    backupui.h
+    configwnd.cpp
+    configwnd.h
     controls.cpp
     controltheme.cpp
     candidate.cpp
@@ -63,54 +133,28 @@ set(QIQI_COMMON_SOURCES
     paintutil.h
     ctrlutil.h
     dlgutil.h
-    etwreg.h
-    etwwrite.h
-    fileutil.cpp
-    fileutil.h
-    guids.h
-    i18n.h
-    logger.cpp
-    logger.h
-    metric.cpp
-    metric.h
     dpi.h
-    RAII.h
-    sound.h
-    skin.cpp
-    skin.h
+    dictui.h
     settings.cpp
     settings.h
-    threadpool.h
-    trace.cpp
-    trace.h
+    skinui.cpp
+    skinui.h
     theme.h
     window.h
     toolbar.cpp
     toolbar.h
-    version.h.in
-    version.rc.in
     uiutil.h
-    zip.cpp
-    zip.h
 )
-add_library(qiqi_common STATIC
-    ${QIQI_COMMON_SOURCES}
-    "${QIQIIME_GENERATED_DIR}/common/version.h"
+add_library(qiqi_ui STATIC
+    ${QIQI_UI_SOURCES}
 )
-if(QIQI_METRICS_BENCHMARK_BASELINE)
-    target_compile_definitions(qiqi_common PRIVATE QIQI_METRICS_BENCHMARK_BASELINE)
-endif()
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_SOURCES})
-target_include_directories(qiqi_common PUBLIC
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_UI_SOURCES})
+target_include_directories(qiqi_ui PUBLIC
     "${PROJECT_SOURCE_DIR}/src"
     "${QIQIIME_GENERATED_DIR}"
 )
-target_link_libraries(qiqi_common PUBLIC
-    Microsoft.GSL::GSL
-    advapi32
-    bcrypt
-    ole32
-    ktmw32
+target_link_libraries(qiqi_ui PUBLIC
+    qiqi_common
     user32
     gdi32
     comctl32
@@ -119,9 +163,6 @@ target_link_libraries(qiqi_common PUBLIC
     dwrite
     dwmapi
     shell32
-    OneCoreUAP
+    ole32
 )
-target_link_libraries(qiqi_common PRIVATE
-    nlohmann_json::nlohmann_json
-    miniz::miniz
-)
+qiqi_forbid_link(qiqi_common qiqi_ui)

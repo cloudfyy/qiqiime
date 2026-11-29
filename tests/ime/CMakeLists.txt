@@ -211,6 +211,7 @@ add_executable(QiQiTsfTestHost WIN32
 target_include_directories(QiQiTsfTestHost PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(QiQiTsfTestHost PRIVATE
     qiqi_common
+    qiqi_ui
     comctl32
     ole32
     oleaut32

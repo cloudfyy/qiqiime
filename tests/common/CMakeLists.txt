@@ -25,6 +25,7 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_TEST_SOURCES
 target_include_directories(qiqi_common_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_common_test PRIVATE
     qiqi_common
+    qiqi_ui
     miniz::miniz
     ole32
     oleaut32

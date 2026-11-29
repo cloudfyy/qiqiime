@@ -52,8 +52,9 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     primary_dict_publication_pending_ = true;
     if (!primary_dict_is_custom_ || !primary_mapped_dict_) {
-        const HRESULT cleared = shared_snapshot::PublishDirectory(
-            kind, {}, nullptr, true);
+        const HRESULT cleared =
+            SaveSharedDictionarySyncDirectoryAndWait(
+                kind, {});
         if (SUCCEEDED(cleared)) {
             primary_dict_published_hash_ = 0;
             primary_dict_publication_pending_ = false;
@@ -77,8 +78,8 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
                 published, "PublishPrimaryDictionarySnapshot::bytes")) return published;
     }
     const HRESULT announced =
-        shared_snapshot::PublishDirectory(
-            kind, directory, nullptr, true);
+        SaveSharedDictionarySyncDirectoryAndWait(
+            kind, directory);
     if (!log::CheckHResult(
             announced, "PublishPrimaryDictionarySnapshot::directory")) return announced;
     primary_dict_published_hash_ = hash;

@@ -46,10 +46,15 @@ Share helpers through headers; do not include test `.cpp` files.
 Use distinct test-entry basenames when a target also compiles the production entry
 point (for example `main.cpp` versus `main.cpp`), avoiding collisions in
 MSVC module-dependency scan output.
-Dependency direction is common ← engine ← IME/tools: IME and tool targets may
-consume `qiqi_common`; tools may consume `qiqi_engine`; neither `qiqi_common` nor
-production `qiqiime` may include or link a `tools` target. The IME opens Settings
-through the neutral common launch bridge and the standalone EXE.
+Native dependency boundaries are explicit: `qiqi_log` owns logger, metrics and
+trace output; `qiqi_ui` owns the shared Win32 controls, window utilities and
+theme implementation and depends on `qiqi_common`. The engine and Broker Store
+must not link `qiqi_ui`. IME, Settings, Dictionary Manager, Log Monitor, Diag and
+their UI tests link it directly. `qiqi_common` remains the transitional core
+aggregate for configuration, platform, storage and appearance data; the later
+configuration, synchronization and skin backends must be extracted without
+introducing a reverse link from that core target to UI or tools. The IME opens
+Settings through the neutral common launch bridge and the standalone EXE.
 
 ## Build and test
 
