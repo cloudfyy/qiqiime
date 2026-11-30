@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/dict.h"
 #include "ime/engine/dictdetail.h"
+#include "ime/engine/dictmap.h"
+#include "common/support/dictcodec.h"
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"
 
@@ -346,39 +349,6 @@ bool ComputeBoundedDictDiff(
         }
     }
     return !out_ops.empty() && out_ops.size() <= max_ops;
-}
-
-bool EraseWordFromCodeMap(
-    std::map<uint32_t, std::vector<std::wstring>>& entries,
-    uint32_t packed,
-    std::wstring_view word) {
-    if (const auto it = entries.find(packed); it != entries.end()) {
-        const size_t removed = std::erase(it->second, word);
-        if (it->second.empty()) {
-            entries.erase(it);
-        }
-        return removed > 0;
-    }
-    return false;
-}
-
-bool ReplaceWordInCodeMap(
-    std::map<uint32_t, std::vector<std::wstring>>& entries,
-    uint32_t packed,
-    std::wstring_view old_word,
-    std::wstring_view new_word) {
-    if (const auto it = entries.find(packed); it != entries.end()) {
-        const auto pos = std::find(it->second.begin(), it->second.end(), old_word);
-        if (pos != it->second.end()) {
-            if (std::find(it->second.begin(), it->second.end(), new_word) == it->second.end()) {
-                *pos = std::wstring(new_word);
-            } else {
-                it->second.erase(pos);
-            }
-            return true;
-        }
-    }
-    return false;
 }
 
 } // namespace qiqi::dictdetail

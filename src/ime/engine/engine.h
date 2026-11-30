@@ -15,6 +15,7 @@
 #include "common/sync/changesync.h"
 #include "common/config/cfgtypes.h"
 #include "ime/engine/dict.h"
+#include "ime/engine/dictstate.h"
 #include "ime/fsm/fsm.h"
 
 namespace qiqi {
@@ -79,9 +80,7 @@ public:
     // Load additional dictionary from an in-memory .qdict binary buffer.
     bool LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes);
     void ClearExternalDictionaries() noexcept {
-        mapped_dicts_.clear();
-        primary_mapped_dict_.reset();
-        extra_mapped_dict_.reset();
+        dictionary_state_.ClearMappedDictionaries();
     }
 
     // Add, remove, or modify an entry in the mutable user dictionary overlay.
@@ -210,10 +209,18 @@ public:
         std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& file_path = {});
     HRESULT ClearPhraseFrequenciesResult(const std::filesystem::path& file_path = {});
-    const std::map<uint32_t, std::vector<std::wstring>>& UserDictionaryEntries() const noexcept { return dict_; }
-    const std::map<uint32_t, std::vector<std::wstring>>& PinnedEntries() const noexcept { return pinned_entries_; }
-    const std::map<uint32_t, std::vector<std::wstring>>& BlockedEntries() const noexcept { return removed_entries_; }
-    const std::map<uint32_t, std::vector<std::wstring>>& PromotedPhrases() const noexcept { return promoted_phrases_; }
+    const DictionaryState::Entries& UserDictionaryEntries() const noexcept {
+        return dictionary_state_.UserEntries();
+    }
+    const DictionaryState::Entries& PinnedEntries() const noexcept {
+        return dictionary_state_.PinnedEntries();
+    }
+    const DictionaryState::Entries& BlockedEntries() const noexcept {
+        return dictionary_state_.BlockedEntries();
+    }
+    const DictionaryState::Entries& PromotedPhrases() const noexcept {
+        return dictionary_state_.PromotedPhrases();
+    }
 
     // Synchronize cross-process dictionary and phrase-frequency changes at a safe input boundary.
     HRESULT SynchronizeUserDictionary(sync::InputBoundary boundary);
@@ -335,9 +342,13 @@ public:
         std::wstring_view code, std::vector<std::wstring>* out_display_labels = nullptr) const;
     std::vector<std::wstring> LookupOutputCandidates(std::wstring_view code) const;
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
-    const auto& MappedDictionaries() const noexcept { return mapped_dicts_; }
+    const auto& MappedDictionaries() const noexcept {
+        return dictionary_state_.ActiveDictionaries();
+    }
     bool HasSharedPrimaryDictionary() const noexcept { return !primary_dict_sync_directory_.empty(); }
-    size_t MappedDictionaryCount() const noexcept { return mapped_dicts_.size(); }
+    size_t MappedDictionaryCount() const noexcept {
+        return dictionary_state_.ActiveDictionaries().size();
+    }
     bool HasModifiedMappedDictionary() const noexcept;
 
 private:
@@ -420,7 +431,7 @@ private:
 
     bool IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const;
     void ClearUserDictionaryEntries() noexcept;
-    void SwapDictionaryState(WubiEngine& other) noexcept;
+    void SwapDictionaryState(DictionaryState& other) noexcept;
     bool CheckAndPublishExternalUserDictChanges(const std::filesystem::path& dict_path);
     template <typename FileMutator, typename MemoryMutator>
     HRESULT MutateUserDictionaryEntry(
@@ -440,10 +451,7 @@ private:
         const std::function<HRESULT(dict_import::WordMap&, dict_import::State&)>& mutate,
         bool* effects_possible = nullptr);
 
-    std::map<uint32_t, std::vector<std::wstring>> dict_;
-    std::map<uint32_t, std::vector<std::wstring>> pinned_entries_;
-    std::map<uint32_t, std::vector<std::wstring>> removed_entries_;
-    std::map<uint32_t, std::vector<std::wstring>> promoted_phrases_;
+    DictionaryState dictionary_state_;
     std::filesystem::path user_dict_path_;
     std::filesystem::path shared_user_dict_directory_;
     bool user_dict_sharing_ = false;
@@ -456,9 +464,6 @@ private:
     uint64_t user_dict_snapshot_syncs_ = 0;
     uint64_t phrase_freq_incremental_syncs_ = 0;
     uint64_t phrase_freq_snapshot_syncs_ = 0;
-    std::vector<std::shared_ptr<const WubiMappedDict>> mapped_dicts_;
-    std::shared_ptr<const WubiMappedDict> primary_mapped_dict_;
-    std::shared_ptr<const WubiMappedDict> extra_mapped_dict_;
     std::filesystem::path primary_dict_sync_directory_;
     bool primary_dict_is_custom_ = false;
     bool primary_dict_publication_pending_ = false;

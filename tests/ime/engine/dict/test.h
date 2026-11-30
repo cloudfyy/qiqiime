@@ -33,6 +33,7 @@ void ReadBinaryValue(const std::vector<uint8_t>& buffer, size_t offset, T& value
 }
 
 void TestPhraseFrequencySaveFailures();
+void TestDictionaryStateSwap();
 void TestSyncFailureAtomicity();
 void TestBinaryDictBufferValidation();
 void TestAddEntryAndLookupEdgeCases();

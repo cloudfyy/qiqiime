@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/engine.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/builtindict.h"
 #include "ime/engine/fullcode.h"
@@ -12,135 +13,42 @@
 
 namespace qiqi {
 
-using dictdetail::EraseWordFromCodeMap;
-using dictdetail::ReplaceWordInCodeMap;
 using dictdetail::SplitUtf16Codepoints;
 
 bool WubiEngine::IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const {
-    if (const auto it = removed_entries_.find(packed_code); it != removed_entries_.end()) {
-        return std::ranges::contains(it->second, word);
-    }
-    return false;
+    return dictionary_state_.IsEntryRemoved(packed_code, word);
 }
 
-void WubiEngine::SwapDictionaryState(WubiEngine& other) noexcept {
-    dict_.swap(other.dict_);
-    pinned_entries_.swap(other.pinned_entries_);
-    removed_entries_.swap(other.removed_entries_);
-    promoted_phrases_.swap(other.promoted_phrases_);
+void WubiEngine::SwapDictionaryState(DictionaryState& other) noexcept {
+    dictionary_state_.Swap(other);
 }
 
 void WubiEngine::AddEntry(std::wstring_view code, std::wstring_view word) {
-    if (word.empty()) {
-        return;
-    }
-    if (word.starts_with(L'^')) {
-        word.remove_prefix(1);
-        PinEntry(code, word);
-        return;
-    }
-    if (word.starts_with(L'!')) {
-        word.remove_prefix(1);
-        BlockEntry(code, word);
-        return;
-    }
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0) {
-        return;
-    }
-    EraseWordFromCodeMap(removed_entries_, packed, word);
-    AppendUniqueWord(dict_[packed], word);
+    dictionary_state_.AddEntry(code, word);
 }
 
 bool WubiEngine::RemoveEntry(std::wstring_view code, std::wstring_view word) {
-    if (word.empty()) {
-        return false;
-    }
-    if (word.starts_with(L'^')) {
-        word.remove_prefix(1);
-        return UnpinEntry(code, word);
-    }
-    if (word.starts_with(L'!')) {
-        word.remove_prefix(1);
-        return UnblockEntry(code, word);
-    }
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0) {
-        return false;
-    }
-    EraseWordFromCodeMap(dict_, packed, word);
-    EraseWordFromCodeMap(pinned_entries_, packed, word);
-    EraseWordFromCodeMap(promoted_phrases_, packed, word);
-    return true;
+    return dictionary_state_.RemoveEntry(code, word);
 }
 
 void WubiEngine::PinEntry(std::wstring_view code, std::wstring_view word) {
-    if (word.empty()) {
-        return;
-    }
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0) {
-        return;
-    }
-    EraseWordFromCodeMap(removed_entries_, packed, word);
-    auto& list = pinned_entries_[packed];
-    std::erase(list, word);
-    list.insert(list.begin(), std::wstring(word));
-    AppendUniqueWord(dict_[packed], word);
+    dictionary_state_.PinEntry(code, word);
 }
 
 bool WubiEngine::UnpinEntry(std::wstring_view code, std::wstring_view word) {
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0 || word.empty()) {
-        return false;
-    }
-    const bool removed = EraseWordFromCodeMap(pinned_entries_, packed, word);
-    if (removed) {
-        AppendUniqueWord(dict_[packed], word);
-    }
-    return removed;
+    return dictionary_state_.UnpinEntry(code, word);
 }
 
 void WubiEngine::BlockEntry(std::wstring_view code, std::wstring_view word) {
-    if (word.empty()) {
-        return;
-    }
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0) {
-        return;
-    }
-    EraseWordFromCodeMap(dict_, packed, word);
-    EraseWordFromCodeMap(pinned_entries_, packed, word);
-    EraseWordFromCodeMap(promoted_phrases_, packed, word);
-    AppendUniqueWord(removed_entries_[packed], word);
+    dictionary_state_.BlockEntry(code, word);
 }
 
 bool WubiEngine::UnblockEntry(std::wstring_view code, std::wstring_view word) {
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0 || word.empty()) {
-        return false;
-    }
-    return EraseWordFromCodeMap(removed_entries_, packed, word);
+    return dictionary_state_.UnblockEntry(code, word);
 }
 
 bool WubiEngine::ModifyEntry(std::wstring_view code, std::wstring_view old_word, std::wstring_view new_word) {
-    if (old_word.empty() || new_word.empty()) {
-        return false;
-    }
-    const uint32_t packed = PackWubiCode(code);
-    if (packed == 0) {
-        return false;
-    }
-    if (old_word == new_word) {
-        return true;
-    }
-    if (ReplaceWordInCodeMap(dict_, packed, old_word, new_word)) {
-        EraseWordFromCodeMap(removed_entries_, packed, new_word);
-        return true;
-    }
-    BlockEntry(code, old_word);
-    AddEntry(code, new_word);
-    return true;
+    return dictionary_state_.ModifyEntry(code, old_word, new_word);
 }
 
 std::wstring WubiEngine::LookupCharacterCode(std::wstring_view ch) const {
@@ -148,7 +56,7 @@ std::wstring WubiEngine::LookupCharacterCode(std::wstring_view ch) const {
         return {};
     }
     std::wstring best;
-    for (const auto& mapped : mapped_dicts_) {
+    for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
         std::wstring code = mapped->FindLongestCodeForWord(ch);
         if (code.size() > best.size()) {
             best = std::move(code);
@@ -157,7 +65,7 @@ std::wstring WubiEngine::LookupCharacterCode(std::wstring_view ch) const {
             }
         }
     }
-    for (const auto& [packed, words] : dict_) {
+    for (const auto& [packed, words] : dictionary_state_.UserEntries()) {
         if (std::find(words.begin(), words.end(), ch) != words.end()) {
             std::wstring code = UnpackWubiCode(packed);
             if (code.size() > best.size()) {

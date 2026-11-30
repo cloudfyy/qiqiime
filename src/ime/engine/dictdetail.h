@@ -3,7 +3,10 @@
 
 #pragma once
 
-#include "ime/engine/engine.h"
+#include <windows.h>
+#include <gsl/gsl>
+
+#include "common/sync/changesync.h"
 #include "common/storage/dictimports.h"
 
 #include <cstddef>
@@ -14,6 +17,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace qiqi {
+class FullCodeIndex;
+}
 
 namespace qiqi::dictdetail {
 
@@ -115,16 +122,5 @@ bool ComputeBoundedDictDiff(
     const std::map<uint32_t, std::vector<std::wstring>>& new_entries,
     std::vector<DictDiffOp>& out_ops,
     size_t max_ops = kMaxIncrementalDictDiffOperations);
-
-bool EraseWordFromCodeMap(
-    std::map<uint32_t, std::vector<std::wstring>>& entries,
-    uint32_t packed,
-    std::wstring_view word);
-
-bool ReplaceWordInCodeMap(
-    std::map<uint32_t, std::vector<std::wstring>>& entries,
-    uint32_t packed,
-    std::wstring_view old_word,
-    std::wstring_view new_word);
 
 } // namespace qiqi::dictdetail

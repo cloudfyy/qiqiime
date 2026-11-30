@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/engine.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/builtindict.h"
 
@@ -228,20 +229,21 @@ std::vector<std::wstring> WubiEngine::LookupExact(uint32_t packed, const FullCod
             AppendUniqueWord(results, word);
         }
     };
-    if (const auto pin_it = pinned_entries_.find(packed); pin_it != pinned_entries_.end()) {
+    const auto& state = dictionary_state_;
+    if (const auto pin_it = state.PinnedEntries().find(packed); pin_it != state.PinnedEntries().end()) {
         for (const auto& w : pin_it->second) {
             append_exact_word(w);
         }
     }
     const size_t pinned_count = results.size();
 
-    for (const auto& mapped : mapped_dicts_) {
+    for (const auto& mapped : state.ActiveDictionaries()) {
         mapped->LookupExact(packed, results, single_character_mode_, full_codes);
     }
-    if (!removed_entries_.empty()) {
+    if (!state.BlockedEntries().empty()) {
         std::erase_if(results, [&](const std::wstring& w) { return IsEntryRemoved(packed, w); });
     }
-    if (const auto it = dict_.find(packed); it != dict_.end()) {
+    if (const auto it = state.UserEntries().find(packed); it != state.UserEntries().end()) {
         for (const auto& w : it->second) {
             append_exact_word(w);
         }
@@ -255,7 +257,7 @@ std::vector<std::wstring> WubiEngine::LookupExact(uint32_t packed, const FullCod
     }
 
     if (!single_character_mode_ && dynamic_phrase_freq_ && results.size() > pinned_count + 1) {
-        if (const auto pit = promoted_phrases_.find(packed); pit != promoted_phrases_.end()) {
+        if (const auto pit = state.PromotedPhrases().find(packed); pit != state.PromotedPhrases().end()) {
             // Keep manually pinned entries at the very front and single-character entries in their fixed positions;
             // reorder only non-pinned multi-character phrase slots so promoted phrases appear first.
             std::vector<size_t> phrase_slots;
@@ -315,13 +317,13 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
             }
             return results.size() >= kMaxCandidateResults;
         };
-        for (const auto& mapped : mapped_dicts_) {
+        for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
             mapped->LookupWildcard(code, results, kMaxCandidateResults, out_display_labels, single_character_mode_);
             if (results.size() >= kMaxCandidateResults) {
                 return results;
             }
         }
-        for (const auto& [k, words] : dict_) {
+        for (const auto& [k, words] : dictionary_state_.UserEntries()) {
             if (MatchesWildcardPattern(k, code)) {
                 for (const auto& w : words) {
                     if (append_wildcard_word(k, w)) {
@@ -366,7 +368,7 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
         }
         return results.size() >= kMaxCandidateResults;
     };
-    for (const auto& mapped : mapped_dicts_) {
+    for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
         mapped->LookupPrefix(
             exact_code, exact_code, prefix_hi, results, kMaxCandidateResults, code, out_display_labels,
             single_character_mode_);
@@ -374,7 +376,10 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
             return results;
         }
     }
-    for (auto it = dict_.upper_bound(exact_code); it != dict_.end() && it->first <= prefix_hi; ++it) {
+    const auto& user_entries = dictionary_state_.UserEntries();
+    for (auto it = user_entries.upper_bound(exact_code);
+        it != user_entries.end() && it->first <= prefix_hi;
+        ++it) {
         for (const auto& w : it->second) {
             if (!IsEntryRemoved(it->first, w) && append_prefix_word(it->first, w)) {
                 return results;

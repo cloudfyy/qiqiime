@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/engine.h"
 #include "ime/engine/dictdetail.h"
+#include "ime/engine/dictmap.h"
 #include "ime/engine/builtindict.h"
 #include "common/config/config.h"
 #include "common/support/guids.h"
@@ -101,7 +103,7 @@ HRESULT WubiEngine::MutateUserDictionaryEntry(
         return found != entries.end() && std::ranges::contains(found->second, word);
     };
     if (target_path.empty()) {
-        if (require_original && !contains_original(dict_)) {
+        if (require_original && !contains_original(dictionary_state_.UserEntries())) {
             std::ignore = log::CheckHResult(HRESULT_FROM_WIN32(ERROR_NOT_FOUND), "ReplaceUserEntry original missing");
             return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         }
@@ -364,7 +366,7 @@ bool WubiEngine::DeleteOrBlockUserOrSystemEntry(
         std::error_code ec;
         const std::wstring user_canon =
             target_path.empty() ? std::wstring{} : std::filesystem::weakly_canonical(target_path, ec).wstring();
-        for (const auto& mapped : mapped_dicts_) {
+        for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
             if (!mapped) continue;
             if (!user_canon.empty() && !mapped->SourcePath().empty() &&
                 std::filesystem::weakly_canonical(mapped->SourcePath(), ec).wstring() == user_canon) {

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/engine.h"
 #include "ime/engine/dictdetail.h"
+#include "ime/engine/dictmap.h"
 #include "common/config/config.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
@@ -73,11 +75,11 @@ HRESULT WubiEngine::PromoteUserPhraseFrequencyResult(
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
     if (target_path.empty()) {
-        PromotePhraseInMap(promoted_phrases_, packed, word);
+        PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         return S_OK;
     }
     if (IsProcessAppContainer()) {
-        PromotePhraseInMap(promoted_phrases_, packed, word);
+        PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         return E_ACCESSDENIED;
     }
     SetPhraseFreqPath(target_path);
@@ -91,7 +93,7 @@ HRESULT WubiEngine::PromoteUserPhraseFrequencyResult(
         // Synchronization can remove an orphaned journal when the source is missing.
         std::ignore = SynchronizePhraseFrequencies(sync::InputBoundary::NewInput);
         const HRESULT create_hr = sync::Channel::Create(channel_dir, source);
-        PromotePhraseInMap(promoted_phrases_, packed, word);
+        PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         if (FAILED(create_hr)) {
             if (!SavePhraseFrequencies(target_path)) {
                 QIQI_LOG_CAT_WARN(log::Keyword::Dictionary, "PromoteUserPhraseFrequency: in-memory order updated but persistence failed");
@@ -111,7 +113,8 @@ HRESULT WubiEngine::PromoteUserPhraseFrequencyResult(
             sync::Operation::Reorder,
             payload,
             [&]() -> HRESULT {
-                const std::vector<uint8_t> snapshot_bytes = EncodePhraseFreqSnapshot(promoted_phrases_);
+                const std::vector<uint8_t> snapshot_bytes =
+                    EncodePhraseFreqSnapshot(dictionary_state_.PromotedPhrases());
                 const HRESULT file_hr = WriteFileAtomicallyResult(target_path, snapshot_bytes);
                 if (FAILED(file_hr)) {
                     return file_hr;
@@ -152,7 +155,7 @@ HRESULT WubiEngine::RemovePhraseFrequencyResult(
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
     if (target_path.empty()) {
-        return EraseWordFromCodeMap(promoted_phrases_, packed, word)
+        return EraseWordFromCodeMap(dictionary_state_.PromotedPhrases(), packed, word)
             ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     }
     if (IsProcessAppContainer()) {
@@ -197,7 +200,7 @@ HRESULT WubiEngine::RemovePhraseFrequencyResult(
             },
             committed);
         if (hr == S_OK) {
-            promoted_phrases_.swap(staged);
+            dictionary_state_.PromotedPhrases().swap(staged);
             phrase_freq_sync_version_ = committed;
             return S_OK;
         }
@@ -213,7 +216,7 @@ HRESULT WubiEngine::RemovePhraseFrequencyResult(
 HRESULT WubiEngine::ClearPhraseFrequenciesResult(const std::filesystem::path& file_path) {
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
     if (target_path.empty()) {
-        promoted_phrases_.clear();
+        dictionary_state_.PromotedPhrases().clear();
         return S_OK;
     }
     if (IsProcessAppContainer()) {
@@ -233,7 +236,7 @@ HRESULT WubiEngine::ClearPhraseFrequenciesResult(const std::filesystem::path& fi
     const HRESULT saved = WritePhraseFreqSnapshot(target_path, {});
     if (FAILED(saved)) return saved;
     SetPhraseFreqPath(target_path);
-    promoted_phrases_.clear();
+    dictionary_state_.PromotedPhrases().clear();
     phrase_freq_sync_version_ = {};
     const sync::Channel channel(channel_dir, {sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency});
     sync::Batch batch;
@@ -265,7 +268,7 @@ bool WubiEngine::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
         WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw_bytes)), parsed);
         FilterMultiCharacterPhrasesOnly(parsed);
     }
-    promoted_phrases_ = std::move(parsed);
+    dictionary_state_.PromotedPhrases() = std::move(parsed);
 
     std::error_code ec;
     if (std::filesystem::exists(channel_dir / L"journal.bin", ec)) {
@@ -283,7 +286,7 @@ bool WubiEngine::SavePhraseFrequencies(const std::filesystem::path& file_path) c
         std::ignore = log::CheckHResult(file_path.empty() ? E_INVALIDARG : E_ACCESSDENIED, "SavePhraseFrequencies");
         return false;
     }
-    return SUCCEEDED(WritePhraseFreqSnapshot(file_path, promoted_phrases_));
+    return SUCCEEDED(WritePhraseFreqSnapshot(file_path, dictionary_state_.PromotedPhrases()));
 }
 
 HRESULT WubiEngine::SynchronizePhraseFrequencies(sync::InputBoundary boundary) {
@@ -342,12 +345,12 @@ HRESULT WubiEngine::SynchronizePhraseFrequencies(sync::InputBoundary boundary) {
             if (!DecodePhraseFreqSnapshot(bytes, loaded)) {
                 return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
             }
-            promoted_phrases_.swap(loaded);
+            dictionary_state_.PromotedPhrases().swap(loaded);
             ++phrase_freq_snapshot_syncs_;
             return S_OK;
         },
         [&](std::span<const sync::Change> changes) -> HRESULT {
-            auto staged = promoted_phrases_;
+            auto staged = dictionary_state_.PromotedPhrases();
             for (const auto& change : changes) {
                 uint32_t packed = 0;
                 std::wstring word;
@@ -366,7 +369,7 @@ HRESULT WubiEngine::SynchronizePhraseFrequencies(sync::InputBoundary boundary) {
                     return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
                 }
             }
-            promoted_phrases_.swap(staged);
+            dictionary_state_.PromotedPhrases().swap(staged);
             phrase_freq_incremental_syncs_ += changes.size();
             return S_OK;
         });

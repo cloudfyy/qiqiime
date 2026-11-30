@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ime/engine/engine.h"
 #include "ime/engine/dictdetail.h"
 #include "common/config/config.h"
 #include "common/platform/fileutil.h"
@@ -166,9 +167,7 @@ bool WubiEngine::CheckAndPublishExternalUserDictChanges(const std::filesystem::p
 }
 
 void WubiEngine::ClearUserDictionaryEntries() noexcept {
-    dict_.clear();
-    pinned_entries_.clear();
-    removed_entries_.clear();
+    dictionary_state_.ClearUserEntries();
 }
 
 HRESULT WubiEngine::InitializeUserDictionarySharing() {
@@ -212,7 +211,7 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
         }
         if (!source_exists) {
             ClearUserDictionaryEntries();
-            std::erase_if(mapped_dicts_, [&dict_path](const auto& dictionary) {
+            std::erase_if(dictionary_state_.ActiveDictionaries(), [&dict_path](const auto& dictionary) {
                 return dictionary && dictionary->SourcePath() == dict_path;
             });
         }
@@ -245,8 +244,8 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
                 shared_reader || std::filesystem::exists(snapshot_path, ec) ? snapshot_path : dict_path;
             const HRESULT read_hr = ReadDictEntriesFromFileResult(read_path, loaded, nullptr, !shared_reader);
             if (FAILED(read_hr)) return read_hr;
-            WubiEngine staged;
-            staged.promoted_phrases_ = promoted_phrases_;
+            DictionaryState staged = dictionary_state_;
+            staged.ClearUserEntries();
             for (const auto& [packed, words] : loaded) {
                 const std::wstring code = UnpackWubiCode(packed);
                 for (const auto& w : words) {
@@ -260,7 +259,6 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
                     }
                 }
             }
-            auto staged_mapped = mapped_dicts_;
             if (!is_startup_sync && !shared_reader) {
                 // Refresh any existing mapped view of `dict_path` in place when reloading after a remote change.
                 WubiMappedDict::InvalidateProcessCacheForPath(dict_path);
@@ -270,7 +268,7 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
                         "Dictionary sync: canonical path failed (error={})", ec.value());
                     return E_FAIL;
                 }
-                for (auto& m : staged_mapped) {
+                for (auto& m : staged.ActiveDictionaries()) {
                     if (!m || m->SourcePath().empty()) continue;
                     std::error_code m_ec;
                     const auto canonical = std::filesystem::weakly_canonical(m->SourcePath(), m_ec);
@@ -282,22 +280,23 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
                     if (canonical.wstring() == target_canon) {
                         auto refreshed = WubiMappedDict::LoadFromTextOrCache(dict_path);
                         if (!refreshed) return E_FAIL;
+                        if (m == staged.PrimaryDictionary()) {
+                            staged.PrimaryDictionary() = refreshed;
+                        }
+                        if (m == staged.ExtraDictionary()) {
+                            staged.ExtraDictionary() = refreshed;
+                        }
                         m = std::move(refreshed);
                     }
                 }
             }
             SwapDictionaryState(staged);
-            mapped_dicts_.swap(staged_mapped);
             ++user_dict_snapshot_syncs_;
             return S_OK;
         },
         [&](std::span<const sync::Change> changes) -> HRESULT {
             // Reuse entry semantics without exposing a partially applied batch.
-            WubiEngine staged;
-            staged.dict_ = dict_;
-            staged.pinned_entries_ = pinned_entries_;
-            staged.removed_entries_ = removed_entries_;
-            staged.promoted_phrases_ = promoted_phrases_;
+            DictionaryState staged = dictionary_state_;
             for (const auto& change : changes) {
                 uint32_t packed = 0;
                 std::wstring word;
@@ -340,20 +339,20 @@ bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
     const HRESULT dict_hr = SynchronizeUserDictionary(boundary);
     const HRESULT freq_hr = dynamic_phrase_freq_ ? SynchronizePhraseFrequencies(boundary) : S_OK;
     const HRESULT primary_hr = SynchronizePrimaryDictionary(boundary);
-    for (auto& mapped : mapped_dicts_) {
+    for (auto& mapped : dictionary_state_.ActiveDictionaries()) {
         if (mapped && mapped->IsSourceModified()) {
             const std::filesystem::path src_path = mapped->SourcePath();
             WubiMappedDict::InvalidateProcessCacheForPath(src_path);
-            const bool primary = mapped == primary_mapped_dict_;
+            const bool primary = mapped == dictionary_state_.PrimaryDictionary();
             auto reloaded = primary
                 ? WubiMappedDict::ValidateAndLoadPrimaryDictionary(src_path).dictionary
                 : WubiMappedDict::LoadFromTextOrCache(src_path);
             if (reloaded) {
-                if (mapped == primary_mapped_dict_) {
-                    primary_mapped_dict_ = reloaded;
+                if (mapped == dictionary_state_.PrimaryDictionary()) {
+                    dictionary_state_.PrimaryDictionary() = reloaded;
                 }
-                if (mapped == extra_mapped_dict_) {
-                    extra_mapped_dict_ = reloaded;
+                if (mapped == dictionary_state_.ExtraDictionary()) {
+                    dictionary_state_.ExtraDictionary() = reloaded;
                 }
                 mapped = std::move(reloaded);
                 if (primary && primary_dict_is_custom_ && !IsProcessAppContainer()) {
@@ -389,13 +388,13 @@ HRESULT WubiEngine::SynchronizePrimaryDictionary(sync::InputBoundary boundary) {
         if (!reloaded || !reloaded->IsValid()) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
-        const auto previous = primary_mapped_dict_;
-        const auto previous_extra = extra_mapped_dict_;
+        const auto previous = dictionary_state_.PrimaryDictionary();
+        const auto previous_extra = dictionary_state_.ExtraDictionary();
         if (!AttachMappedDictionary(reloaded)) return E_FAIL;
-        std::erase(mapped_dicts_, previous);
-        std::erase(mapped_dicts_, previous_extra);
-        primary_mapped_dict_ = std::move(reloaded);
-        extra_mapped_dict_.reset();
+        std::erase(dictionary_state_.ActiveDictionaries(), previous);
+        std::erase(dictionary_state_.ActiveDictionaries(), previous_extra);
+        dictionary_state_.PrimaryDictionary() = std::move(reloaded);
+        dictionary_state_.ExtraDictionary().reset();
         primary_dict_is_custom_ = true;
         return S_OK;
     };

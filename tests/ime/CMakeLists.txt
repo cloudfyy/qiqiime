@@ -7,6 +7,7 @@ set(QIQI_ENGINE_TEST_SOURCES
     engine/dict/binary.cpp
     engine/dict/external.cpp
     engine/dict/lookup.cpp
+    engine/dict/state.cpp
     engine/dict/sync.cpp
     engine/input.cpp
     engine/fsm.cpp

@@ -108,6 +108,9 @@
   实施顺序为先提取 DictionaryState，再提取 Store/Runtime，随后 Query，
   最后收缩 Session；置顶、删除、屏蔽与延迟学习保持当前时序，
   不把 edit session 获准等同于宿主提交成功。
+  `DictionaryState` 已提取为独立状态所有者，包含用户、置顶、屏蔽、
+  词序覆盖层和主/扩展/活动映射引用；同步暂存已直接复制并交换该状态，
+  不再构造临时 `WubiEngine`。Store/Runtime、Query 和 Session 仍待继续。
   新文件名保持简短、无下划线；禁止 InputSession 依赖 Store/UI/config client，
   禁止 Store 访问全局配置或 UI。
   完成标准是词典管理和备份不依赖 FSM，同步不创建完整引擎，Engine、TSF、Tool、

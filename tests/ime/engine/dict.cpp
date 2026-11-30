@@ -7,6 +7,7 @@ namespace qiqi::test {
 
 void RunEngineDictTests() {
     using namespace dict_cases;
+    TestDictionaryStateSwap();
     TestPhraseFrequencySaveFailures();
     TestSyncFailureAtomicity();
     TestBinaryDictBufferValidation();

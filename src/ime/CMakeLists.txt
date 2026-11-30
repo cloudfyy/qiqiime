@@ -8,6 +8,9 @@ set(QIQI_ENGINE_SOURCES
     engine/conversion.h
     engine/dict.cpp
     engine/dict.h
+    engine/dictmap.h
+    engine/dictstate.cpp
+    engine/dictstate.h
     fsm/fsm.h
     fsm/keymap.h
     fsm/pagination.h

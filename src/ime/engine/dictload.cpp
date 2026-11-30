@@ -18,7 +18,7 @@ bool WubiEngine::LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes
     if (!mapped) {
         return false;
     }
-    mapped_dicts_.push_back(std::move(mapped));
+    dictionary_state_.ActiveDictionaries().push_back(std::move(mapped));
     return true;
 }
 
@@ -26,13 +26,14 @@ bool WubiEngine::AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> ma
     if (!mapped || !mapped->IsValid()) {
         return false;
     }
-    if (std::find(mapped_dicts_.begin(), mapped_dicts_.end(), mapped) == mapped_dicts_.end()) {
+    auto& dictionaries = dictionary_state_.ActiveDictionaries();
+    if (std::find(dictionaries.begin(), dictionaries.end(), mapped) == dictionaries.end()) {
         QIQI_LOG_INFO("Attached external dictionary '{}' ({} codes, {} words, mapped={})",
                       WideToUtf8(mapped->SourcePath().wstring()),
                       mapped->CodeCount(),
                       mapped->WordCount(),
                       mapped->IsMemoryMapped());
-        mapped_dicts_.push_back(std::move(mapped));
+        dictionaries.push_back(std::move(mapped));
     }
     return true;
 }
@@ -52,7 +53,7 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
         SharedDictionaryKind::SystemPrimaryDictionary;
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     primary_dict_publication_pending_ = true;
-    if (!primary_dict_is_custom_ || !primary_mapped_dict_) {
+    if (!primary_dict_is_custom_ || !dictionary_state_.PrimaryDictionary()) {
         const HRESULT cleared =
             SaveSharedDictionarySyncDirectoryAndWait(
                 kind, {});
@@ -62,7 +63,7 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
         }
         return cleared;
     }
-    const auto image = primary_mapped_dict_->BinaryImage();
+    const auto image = dictionary_state_.PrimaryDictionary()->BinaryImage();
     if (image.empty()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     const uint64_t hash = codec::ComputeFnv1a64(image);
     const auto directory = shared_snapshot::DefaultDirectory(kind);
@@ -94,8 +95,8 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
     bool retain_existing_on_custom_failure,
     const std::filesystem::path& shared_primary_sync_directory) {
     PrimaryDictLoadSummary summary{};
-    const auto prev_primary = primary_mapped_dict_;
-    const auto prev_extra = extra_mapped_dict_;
+    const auto prev_primary = dictionary_state_.PrimaryDictionary();
+    const auto prev_extra = dictionary_state_.ExtraDictionary();
     const bool previous_custom = primary_dict_is_custom_;
     bool retry_shared_primary_snapshot = false;
 
@@ -160,7 +161,7 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
             if (selected_dictionary) {
                 ClearExternalDictionaries();
                 if (AttachMappedDictionary(selected_dictionary)) {
-                    primary_mapped_dict_ = selected_dictionary;
+                    dictionary_state_.PrimaryDictionary() = selected_dictionary;
                     primary_dict_is_custom_ = true;
                     const auto next_shared_directory = shared_primary_sync_directory;
                     if (primary_dict_sync_directory_ != next_shared_directory) {
@@ -185,12 +186,12 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
                 }
                 ClearExternalDictionaries();
                 if (AttachMappedDictionary(prev_primary)) {
-                    primary_mapped_dict_ = prev_primary;
+                    dictionary_state_.PrimaryDictionary() = prev_primary;
                     summary.primary_dict = prev_primary;
                     summary.loaded_count = 1;
                 }
                 if (prev_extra && AttachMappedDictionary(prev_extra)) {
-                    extra_mapped_dict_ = prev_extra;
+                    dictionary_state_.ExtraDictionary() = prev_extra;
                     summary.extra_dict = prev_extra;
                     ++summary.loaded_count;
                 }
@@ -249,10 +250,10 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
             continue;
         }
         if (source.role == DictionarySourceRole::Primary) {
-            primary_mapped_dict_ = dict;
+            dictionary_state_.PrimaryDictionary() = dict;
             summary.primary_dict = std::move(dict);
         } else {
-            extra_mapped_dict_ = dict;
+            dictionary_state_.ExtraDictionary() = dict;
             summary.extra_dict = std::move(dict);
         }
         ++summary.loaded_count;
@@ -261,7 +262,7 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
 }
 
 bool WubiEngine::HasModifiedMappedDictionary() const noexcept {
-    for (const auto& dict : mapped_dicts_) {
+    for (const auto& dict : dictionary_state_.ActiveDictionaries()) {
         if (dict && dict->IsSourceModified()) {
             return true;
         }
