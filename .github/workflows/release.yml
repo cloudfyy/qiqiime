@@ -44,10 +44,10 @@ jobs:
           dotnet tool install --global wix
           & "$env:USERPROFILE\.dotnet\tools\wix.exe" eula accept wix7 2>$null | Out-Null
 
-      - name: Build, run DictManager tests, package and verify (ZIP, x64/x86 MSI and symbols ZIP)
+      - name: Build, test, package and verify (ZIP, x64/x86 MSI and symbols ZIP)
         shell: pwsh
         run: |
-          powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1 -Package -TestRegex '^QiQiDictManagerTest$'
+          powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1 -Package
 
       - name: Verify PDB archive exists
         shell: pwsh
