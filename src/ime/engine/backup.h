@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/storage/backup.h"
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 
 namespace qiqi {
 
@@ -22,7 +22,7 @@ public:
 private:
     HRESULT ReloadStateResult();
 
-    WubiEngine engine_;
+    DictionaryRuntime runtime_;
     std::filesystem::path module_dir_;
     std::filesystem::path user_dict_path_;
     std::filesystem::path phrase_freq_path_;

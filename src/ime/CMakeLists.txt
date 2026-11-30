@@ -9,8 +9,13 @@ set(QIQI_ENGINE_SOURCES
     engine/dict.cpp
     engine/dict.h
     engine/dictmap.h
+    engine/dictpublish.cpp
+    engine/dictpublish.h
     engine/dictstate.cpp
     engine/dictstate.h
+    engine/dictstore.h
+    engine/dictruntime.h
+    engine/dictbridge.cpp
     fsm/fsm.h
     fsm/keymap.h
     fsm/pagination.h

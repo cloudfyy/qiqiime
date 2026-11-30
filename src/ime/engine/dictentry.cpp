@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/builtindict.h"
 #include "ime/engine/fullcode.h"
@@ -15,43 +15,43 @@ namespace qiqi {
 
 using dictdetail::SplitUtf16Codepoints;
 
-bool WubiEngine::IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const {
+bool DictionaryStore::IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const {
     return dictionary_state_.IsEntryRemoved(packed_code, word);
 }
 
-void WubiEngine::SwapDictionaryState(DictionaryState& other) noexcept {
+void DictionaryStore::SwapDictionaryState(DictionaryState& other) noexcept {
     dictionary_state_.Swap(other);
 }
 
-void WubiEngine::AddEntry(std::wstring_view code, std::wstring_view word) {
+void DictionaryStore::AddEntry(std::wstring_view code, std::wstring_view word) {
     dictionary_state_.AddEntry(code, word);
 }
 
-bool WubiEngine::RemoveEntry(std::wstring_view code, std::wstring_view word) {
+bool DictionaryStore::RemoveEntry(std::wstring_view code, std::wstring_view word) {
     return dictionary_state_.RemoveEntry(code, word);
 }
 
-void WubiEngine::PinEntry(std::wstring_view code, std::wstring_view word) {
+void DictionaryStore::PinEntry(std::wstring_view code, std::wstring_view word) {
     dictionary_state_.PinEntry(code, word);
 }
 
-bool WubiEngine::UnpinEntry(std::wstring_view code, std::wstring_view word) {
+bool DictionaryStore::UnpinEntry(std::wstring_view code, std::wstring_view word) {
     return dictionary_state_.UnpinEntry(code, word);
 }
 
-void WubiEngine::BlockEntry(std::wstring_view code, std::wstring_view word) {
+void DictionaryStore::BlockEntry(std::wstring_view code, std::wstring_view word) {
     dictionary_state_.BlockEntry(code, word);
 }
 
-bool WubiEngine::UnblockEntry(std::wstring_view code, std::wstring_view word) {
+bool DictionaryStore::UnblockEntry(std::wstring_view code, std::wstring_view word) {
     return dictionary_state_.UnblockEntry(code, word);
 }
 
-bool WubiEngine::ModifyEntry(std::wstring_view code, std::wstring_view old_word, std::wstring_view new_word) {
+bool DictionaryStore::ModifyEntry(std::wstring_view code, std::wstring_view old_word, std::wstring_view new_word) {
     return dictionary_state_.ModifyEntry(code, old_word, new_word);
 }
 
-std::wstring WubiEngine::LookupCharacterCode(std::wstring_view ch) const {
+std::wstring DictionaryRuntime::LookupCharacterCode(std::wstring_view ch) const {
     if (ch.empty()) {
         return {};
     }
@@ -134,7 +134,7 @@ std::wstring EncodePhraseFromCodes(std::span<const std::wstring_view> chars, con
 
 } // namespace
 
-std::wstring WubiEngine::EncodePhraseWubi86(std::wstring_view phrase) const {
+std::wstring DictionaryRuntime::EncodePhraseWubi86(std::wstring_view phrase) const {
     const auto characters = SplitUtf16Codepoints(phrase);
     return EncodePhraseFromCodes(characters, [this](std::wstring_view character) {
         return LookupCharacterCode(character);
@@ -154,7 +154,7 @@ bool dictdetail::MatchesFullWubiCode(const FullCodeIndex& index, uint32_t packed
     }));
 }
 
-bool WubiEngine::AddUserPhrase(std::wstring_view phrase, const std::filesystem::path& user_dict_path) {
+bool DictionaryRuntime::AddUserPhrase(std::wstring_view phrase, const std::filesystem::path& user_dict_path) {
     const std::wstring code = EncodePhraseWubi86(phrase);
     if (code.empty()) {
         return false;

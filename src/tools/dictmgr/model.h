@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/storage/backup.h"
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -134,13 +134,11 @@ public:
 private:
     void RebuildRecords();
 
-    WubiEngine engine_;
+    DictionaryRuntime runtime_;
     std::filesystem::path module_dir_;
     std::filesystem::path user_dict_path_;
     bool publish_user_dict_directory_ = false;
     std::filesystem::path phrase_freq_path_;
-    std::shared_ptr<const WubiMappedDict> primary_dict_;
-    std::shared_ptr<const WubiMappedDict> extra_dict_;
     PrimaryDict active_primary_dict_ = PrimaryDict::Jidian;
     std::filesystem::path active_primary_dict_path_;
     uint64_t config_registry_sequence_ = 0;

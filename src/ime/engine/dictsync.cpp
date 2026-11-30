@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
-#include "common/config/config.h"
+#include "common/platform/appcontainer.h"
+#include "common/platform/datapath.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
@@ -28,7 +29,17 @@ using dictdetail::SerializeDictEntriesToUtf8;
 using dictdetail::SourceMeta;
 using dictdetail::WriteSourceMeta;
 
-bool WubiEngine::CheckAndPublishExternalUserDictChanges(const std::filesystem::path& dict_path) {
+void DictionaryStore::SetUserDictPath(std::filesystem::path path) noexcept {
+    if (user_dict_path_ != path) {
+        user_dict_path_ = std::move(path);
+        user_dict_sync_version_ = {};
+        if (user_dict_sharing_) {
+            ClearUserDictionaryEntries();
+        }
+    }
+}
+
+bool DictionaryStore::CheckAndPublishExternalUserDictChanges(const std::filesystem::path& dict_path) {
     if (dict_path.empty() || IsProcessAppContainer()) {
         return false;
     }
@@ -166,34 +177,34 @@ bool WubiEngine::CheckAndPublishExternalUserDictChanges(const std::filesystem::p
     return false;
 }
 
-void WubiEngine::ClearUserDictionaryEntries() noexcept {
+void DictionaryStore::ClearUserDictionaryEntries() noexcept {
     dictionary_state_.ClearUserEntries();
 }
 
-HRESULT WubiEngine::InitializeUserDictionarySharing() {
+HRESULT DictionaryStore::InitializeUserDictionarySharing(
+    const std::filesystem::path& shared_directory,
+    HRESULT shared_status) {
     user_dict_sharing_ = true;
     if (IsProcessAppContainer()) {
-        std::filesystem::path directory;
-        const HRESULT hr = LoadUserDictSyncDirectory(directory);
-        shared_user_dict_status_ = hr;
-        if (directory != shared_user_dict_directory_) {
-            shared_user_dict_directory_ = std::move(directory);
+        shared_user_dict_status_ = shared_status;
+        if (shared_directory != shared_user_dict_directory_) {
+            shared_user_dict_directory_ = shared_directory;
             user_dict_sync_version_ = {};
             ClearUserDictionaryEntries();
         }
-        if (FAILED(hr)) return hr;
+        if (FAILED(shared_status)) return shared_status;
         return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
     }
     return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
 }
 
-HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
+HRESULT DictionaryStore::SynchronizeUserDictionary(sync::InputBoundary boundary) {
     if (boundary == sync::InputBoundary::Composing) {
         return S_FALSE;
     }
     const bool shared_reader = user_dict_sharing_ && IsProcessAppContainer();
-    const std::filesystem::path dict_path = shared_reader ? std::filesystem::path{} :
-        (!user_dict_path_.empty() ? user_dict_path_ : GetDefaultUserDictPath());
+    const std::filesystem::path dict_path =
+        shared_reader ? std::filesystem::path{} : user_dict_path_;
     if (shared_reader && shared_user_dict_directory_.empty()) return shared_user_dict_status_;
     if (!shared_reader && dict_path.empty()) {
         return S_OK;
@@ -222,7 +233,11 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
             std::ignore = log::CheckHResult(error, "SynchronizeUserDictionary::snapshot");
             return error;
         }
-        const HRESULT publish_hr = SaveUserDictSyncDirectory(ready ? channel_dir : std::filesystem::path{});
+        if (!user_directory_publisher_) {
+            return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        }
+        const HRESULT publish_hr = user_directory_publisher_(
+            ready ? channel_dir : std::filesystem::path{});
         if (FAILED(publish_hr)) return publish_hr;
     }
     if (!std::filesystem::exists(channel_dir / L"journal.bin", ec)) {
@@ -325,7 +340,7 @@ HRESULT WubiEngine::SynchronizeUserDictionary(sync::InputBoundary boundary) {
         });
 }
 
-bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
+bool DictionaryRuntime::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
     if (boundary == sync::InputBoundary::Composing) {
         return false;
     }
@@ -369,7 +384,7 @@ bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
         SUCCEEDED(primary_hr);
 }
 
-HRESULT WubiEngine::SynchronizePrimaryDictionary(sync::InputBoundary boundary) {
+HRESULT DictionaryRuntime::SynchronizePrimaryDictionary(sync::InputBoundary boundary) {
     if (boundary == sync::InputBoundary::Composing) return S_FALSE;
     if (primary_dict_sync_directory_.empty()) {
         return S_OK;

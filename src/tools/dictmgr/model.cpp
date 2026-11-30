@@ -9,6 +9,7 @@
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"
 #include "ime/engine/backup.h"
+#include "ime/engine/dictpublish.h"
 
 #include <gsl/gsl>
 #include <algorithm>
@@ -89,9 +90,8 @@ void DictManagerModel::ReloadAll() {
 HRESULT DictManagerModel::ReloadAllResult() {
     const GUID activity_id = log::CreateActivityId();
     QIQI_LOG_ACT_START(log::Level::debug, log::Keyword::Dictionary, &activity_id, nullptr, "DictManagerModel::ReloadAll(begin)");
-    engine_ = WubiEngine{};
-    primary_dict_.reset();
-    extra_dict_.reset();
+    runtime_ = DictionaryRuntime{};
+    dictionary_publish::ConfigurePublishers(runtime_);
     HRESULT result = S_OK;
     const auto check = [&result](HRESULT error) {
         if (FAILED(error) && SUCCEEDED(result)) result = error;
@@ -104,23 +104,22 @@ HRESULT DictManagerModel::ReloadAllResult() {
     };
 
     QiQiConfig cfg = LoadConfig();
-    cfg.full_code_practice = false;
     if (publish_user_dict_directory_) {
         user_dict_path_ = cfg.user_dict_path.empty() ? GetDefaultUserDictPath() :
             ResolveConfiguredDictionaryPath(module_dir_, cfg.user_dict_path);
     }
-    check(engine_.ApplyConfig(cfg));
-    engine_.SetDynamicPhraseFreq(true);
+    runtime_.SetDynamicPhraseFreq(true);
 
     const PrimaryDictLoadSummary primary_summary =
-        engine_.LoadConfiguredPrimaryDictionaries(cfg, module_dir_, false);
-    primary_dict_ = primary_summary.primary_dict;
-    extra_dict_ = primary_summary.extra_dict;
+        runtime_.LoadConfiguredPrimaryDictionaries(cfg, module_dir_, false);
     active_primary_dict_ = primary_summary.used_fallback ? PrimaryDict::Jidian : cfg.primary_dict;
-    active_primary_dict_path_ = primary_dict_ ? primary_dict_->SourcePath() : std::filesystem::path{};
+    const auto& primary_dictionary = runtime_.PrimaryDictionary();
+    active_primary_dict_path_ = primary_dictionary
+        ? primary_dictionary->SourcePath()
+        : std::filesystem::path{};
     check(primary_summary.hr);
 
-    engine_.SetUserDictPath(user_dict_path_);
+    runtime_.SetUserDictPath(user_dict_path_);
     if (!user_dict_path_.empty()) {
         std::string raw_utf8;
         const bool user_file_exists = exists(user_dict_path_);
@@ -135,23 +134,27 @@ HRESULT DictManagerModel::ReloadAllResult() {
                     if (w.starts_with(L'^') || w.starts_with(L'!')) {
                         continue;
                     }
-                    engine_.AddEntry(code, w);
+                    runtime_.AddEntry(code, w);
                 }
                 for (auto it = words.rbegin(); it != words.rend(); ++it) {
                     if (it->starts_with(L'^') || it->starts_with(L'!')) {
-                        engine_.AddEntry(code, *it);
+                        runtime_.AddEntry(code, *it);
                     }
                 }
             }
         }
-        check(publish_user_dict_directory_ ? engine_.InitializeUserDictionarySharing() :
-            engine_.SynchronizeUserDictionary(sync::InputBoundary::NewInput));
+        if (publish_user_dict_directory_) {
+            check(dictionary_publish::InitializeUserSharing(runtime_));
+        } else {
+            check(runtime_.SynchronizeUserDictionary(
+                sync::InputBoundary::NewInput));
+        }
     }
 
-    engine_.SetPhraseFreqPath(phrase_freq_path_);
+    runtime_.SetPhraseFreqPath(phrase_freq_path_);
     if (!phrase_freq_path_.empty()) {
-        if (exists(phrase_freq_path_) && !engine_.LoadPhraseFrequencies(phrase_freq_path_)) check(E_FAIL);
-        check(engine_.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput));
+        if (exists(phrase_freq_path_) && !runtime_.LoadPhraseFrequencies(phrase_freq_path_)) check(E_FAIL);
+        check(runtime_.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput));
     }
 
     RebuildRecords();
@@ -180,18 +183,18 @@ bool DictManagerModel::PollExternalChanges() {
         return true;
     }
 
-    const uint64_t prev_user_inc = engine_.UserDictIncrementalSyncCount();
-    const uint64_t prev_user_snap = engine_.UserDictSnapshotSyncCount();
-    const uint64_t prev_freq_inc = engine_.PhraseFreqIncrementalSyncCount();
-    const uint64_t prev_freq_snap = engine_.PhraseFreqSnapshotSyncCount();
+    const uint64_t prev_user_inc = runtime_.UserDictIncrementalSyncCount();
+    const uint64_t prev_user_snap = runtime_.UserDictSnapshotSyncCount();
+    const uint64_t prev_freq_inc = runtime_.PhraseFreqIncrementalSyncCount();
+    const uint64_t prev_freq_snap = runtime_.PhraseFreqSnapshotSyncCount();
 
-    std::ignore = engine_.SynchronizeUserDictionary(sync::InputBoundary::NewInput);
-    std::ignore = engine_.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput);
+    std::ignore = runtime_.SynchronizeUserDictionary(sync::InputBoundary::NewInput);
+    std::ignore = runtime_.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput);
 
-    if (engine_.UserDictIncrementalSyncCount() != prev_user_inc ||
-        engine_.UserDictSnapshotSyncCount() != prev_user_snap ||
-        engine_.PhraseFreqIncrementalSyncCount() != prev_freq_inc ||
-        engine_.PhraseFreqSnapshotSyncCount() != prev_freq_snap) {
+    if (runtime_.UserDictIncrementalSyncCount() != prev_user_inc ||
+        runtime_.UserDictSnapshotSyncCount() != prev_user_snap ||
+        runtime_.PhraseFreqIncrementalSyncCount() != prev_freq_inc ||
+        runtime_.PhraseFreqSnapshotSyncCount() != prev_freq_snap) {
         RebuildRecords();
         return true;
     }
@@ -242,7 +245,7 @@ HRESULT DictManagerModel::SelectValidatedCustomPrimaryDictionary(
     const HRESULT reloaded = ReloadAllResult();
     if (HasConfigRegistrySubKeyOverride()) return reloaded;
     const HRESULT published =
-        engine_.PublishPrimaryDictionarySnapshotResult();
+        runtime_.PublishPrimaryDictionarySnapshotResult();
     return FAILED(published) ? published : reloaded;
 }
 
@@ -262,7 +265,7 @@ HRESULT DictManagerModel::RestoreDefaultPrimaryDictionaryResult() {
     const HRESULT reloaded = ReloadAllResult();
     if (HasConfigRegistrySubKeyOverride()) return reloaded;
     const HRESULT published =
-        engine_.PublishPrimaryDictionarySnapshotResult();
+        runtime_.PublishPrimaryDictionarySnapshotResult();
     return FAILED(published) ? published : reloaded;
 }
 
@@ -275,7 +278,7 @@ void DictManagerModel::RebuildRecords() {
     system_entry_count_ = 0;
     uint64_t next_id = 1;
 
-    for (const auto& [packed, words] : engine_.PinnedEntries()) {
+    for (const auto& [packed, words] : runtime_.PinnedEntries()) {
         const std::wstring code = UnpackWubiCode(packed);
         uint32_t rank = 1;
         for (const auto& w : words) {
@@ -285,7 +288,7 @@ void DictManagerModel::RebuildRecords() {
         }
     }
 
-    for (const auto& [packed, words] : engine_.UserDictionaryEntries()) {
+    for (const auto& [packed, words] : runtime_.UserDictionaryEntries()) {
         const std::wstring code = UnpackWubiCode(packed);
         uint32_t rank = 1;
         for (const auto& w : words) {
@@ -295,7 +298,7 @@ void DictManagerModel::RebuildRecords() {
         }
     }
 
-    for (const auto& [packed, words] : engine_.BlockedEntries()) {
+    for (const auto& [packed, words] : runtime_.BlockedEntries()) {
         const std::wstring code = UnpackWubiCode(packed);
         uint32_t rank = 1;
         for (const auto& w : words) {
@@ -305,7 +308,7 @@ void DictManagerModel::RebuildRecords() {
         }
     }
 
-    for (const auto& [packed, words] : engine_.PromotedPhrases()) {
+    for (const auto& [packed, words] : runtime_.PromotedPhrases()) {
         const std::wstring code = UnpackWubiCode(packed);
         uint32_t rank = 1;
         for (const auto& w : words) {
@@ -315,36 +318,40 @@ void DictManagerModel::RebuildRecords() {
         }
     }
 
-    if (primary_dict_) {
+    const auto& primary_dictionary = runtime_.PrimaryDictionary();
+    if (primary_dictionary) {
         uint32_t last_code = 0;
         uint32_t rank = 1;
         std::wstring code_str;
-        primary_dict_->ForEachEntry([&](uint32_t packed, std::wstring_view word) {
-            if (packed != last_code) {
-                last_code = packed;
-                code_str = UnpackWubiCode(packed);
-                rank = 1;
-            }
-            records_.push_back(DictRecord{
-                next_id++, packed, code_str, std::wstring(word), DictEntrySource::PrimaryDict, rank++});
-            ++system_entry_count_;
-        });
+        primary_dictionary->ForEachEntry(
+            [&](uint32_t packed, std::wstring_view word) {
+                if (packed != last_code) {
+                    last_code = packed;
+                    code_str = UnpackWubiCode(packed);
+                    rank = 1;
+                }
+                records_.push_back(DictRecord{
+                    next_id++, packed, code_str, std::wstring(word), DictEntrySource::PrimaryDict, rank++});
+                ++system_entry_count_;
+            });
     }
 
-    if (extra_dict_) {
+    const auto& extra_dictionary = runtime_.ExtraDictionary();
+    if (extra_dictionary) {
         uint32_t last_code = 0;
         uint32_t rank = 1;
         std::wstring code_str;
-        extra_dict_->ForEachEntry([&](uint32_t packed, std::wstring_view word) {
-            if (packed != last_code) {
-                last_code = packed;
-                code_str = UnpackWubiCode(packed);
-                rank = 1;
-            }
-            records_.push_back(DictRecord{
-                next_id++, packed, code_str, std::wstring(word), DictEntrySource::ExtraDict, rank++});
-            ++system_entry_count_;
-        });
+        extra_dictionary->ForEachEntry(
+            [&](uint32_t packed, std::wstring_view word) {
+                if (packed != last_code) {
+                    last_code = packed;
+                    code_str = UnpackWubiCode(packed);
+                    rank = 1;
+                }
+                records_.push_back(DictRecord{
+                    next_id++, packed, code_str, std::wstring(word), DictEntrySource::ExtraDict, rank++});
+                ++system_entry_count_;
+            });
     }
 }
 
@@ -365,9 +372,9 @@ std::wstring DictManagerModel::ComputeAutoCode(std::wstring_view word) const {
     if (trimmed.empty()) {
         return {};
     }
-    std::wstring code = engine_.EncodePhraseWubi86(trimmed);
+    std::wstring code = runtime_.EncodePhraseWubi86(trimmed);
     if (code.empty()) {
-        code = engine_.LookupCharacterCode(trimmed);
+        code = runtime_.LookupCharacterCode(trimmed);
     }
     return code;
 }
@@ -383,7 +390,7 @@ HRESULT DictManagerModel::AddOrUpdateUserEntryResult(std::wstring_view code, std
         std::ignore = log::CheckHResult(E_INVALIDARG, "DictManager::AddOrUpdateUserEntry");
         return E_INVALIDARG;
     }
-    const HRESULT hr = engine_.AddUserEntryResult(norm_code, norm_word, user_dict_path_);
+    const HRESULT hr = runtime_.AddUserEntryResult(norm_code, norm_word, user_dict_path_);
     if (FAILED(hr)) return hr;
     RebuildRecords();
     return S_OK;
@@ -397,7 +404,7 @@ bool DictManagerModel::ModifyUserEntry(
     if (PackWubiCode(norm_code) == 0 || norm_old.empty() || norm_new.empty()) {
         return false;
     }
-    if (!engine_.ModifyUserEntry(norm_code, norm_old, norm_new, user_dict_path_)) {
+    if (!runtime_.ModifyUserEntry(norm_code, norm_old, norm_new, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -407,7 +414,7 @@ bool DictManagerModel::ModifyUserEntry(
 bool DictManagerModel::RemoveUserEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.RemoveUserEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.RemoveUserEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -429,7 +436,7 @@ HRESULT DictManagerModel::ReplaceUserEntryResult(
         std::ignore = log::CheckHResult(E_INVALIDARG, "DictManager::ReplaceUserEntry");
         return E_INVALIDARG;
     }
-    const HRESULT hr = engine_.ReplaceUserEntryResult(old_code, old_word, code, word, user_dict_path_);
+    const HRESULT hr = runtime_.ReplaceUserEntryResult(old_code, old_word, code, word, user_dict_path_);
     if (FAILED(hr)) return hr;
     RebuildRecords();
     return S_OK;
@@ -438,7 +445,7 @@ HRESULT DictManagerModel::ReplaceUserEntryResult(
 bool DictManagerModel::PinUserEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.PinUserEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.PinUserEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -448,7 +455,7 @@ bool DictManagerModel::PinUserEntry(std::wstring_view code, std::wstring_view wo
 bool DictManagerModel::UnpinUserEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.UnpinUserEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.UnpinUserEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -458,7 +465,7 @@ bool DictManagerModel::UnpinUserEntry(std::wstring_view code, std::wstring_view 
 bool DictManagerModel::BlockSystemEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.BlockSystemEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.BlockSystemEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -468,7 +475,7 @@ bool DictManagerModel::BlockSystemEntry(std::wstring_view code, std::wstring_vie
 bool DictManagerModel::UnblockSystemEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.UnblockSystemEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.UnblockSystemEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -478,7 +485,7 @@ bool DictManagerModel::UnblockSystemEntry(std::wstring_view code, std::wstring_v
 bool DictManagerModel::DeleteOrBlockEntry(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.DeleteOrBlockUserOrSystemEntry(norm_code, norm_word, user_dict_path_)) {
+    if (!runtime_.DeleteOrBlockUserOrSystemEntry(norm_code, norm_word, user_dict_path_)) {
         return false;
     }
     RebuildRecords();
@@ -492,20 +499,20 @@ HRESULT DictManagerModel::DeleteRecordsResult(std::span<const DictRecord> record
         HRESULT hr = E_INVALIDARG;
         switch (record.source) {
         case DictEntrySource::UserDict:
-            hr = engine_.RemoveUserEntryResult(record.code, record.word, user_dict_path_);
+            hr = runtime_.RemoveUserEntryResult(record.code, record.word, user_dict_path_);
             break;
         case DictEntrySource::Pinned:
-            hr = engine_.UnpinUserEntryResult(record.code, record.word, user_dict_path_);
+            hr = runtime_.UnpinUserEntryResult(record.code, record.word, user_dict_path_);
             break;
         case DictEntrySource::Blocked:
-            hr = engine_.UnblockSystemEntryResult(record.code, record.word, user_dict_path_);
+            hr = runtime_.UnblockSystemEntryResult(record.code, record.word, user_dict_path_);
             break;
         case DictEntrySource::PhraseFreq:
-            hr = engine_.RemovePhraseFrequencyResult(record.code, record.word, phrase_freq_path_);
+            hr = runtime_.RemovePhraseFrequencyResult(record.code, record.word, phrase_freq_path_);
             break;
         case DictEntrySource::PrimaryDict:
         case DictEntrySource::ExtraDict:
-            hr = engine_.BlockSystemEntryResult(record.code, record.word, user_dict_path_);
+            hr = runtime_.BlockSystemEntryResult(record.code, record.word, user_dict_path_);
             break;
         default:
             break;
@@ -527,7 +534,7 @@ bool DictManagerModel::PromotePhraseFrequency(std::wstring_view code, std::wstri
 HRESULT DictManagerModel::PromotePhraseFrequencyResult(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    const HRESULT hr = engine_.PromoteUserPhraseFrequencyResult(norm_code, norm_word, phrase_freq_path_);
+    const HRESULT hr = runtime_.PromoteUserPhraseFrequencyResult(norm_code, norm_word, phrase_freq_path_);
     if (FAILED(hr)) return hr;
     RebuildRecords();
     return hr;
@@ -536,7 +543,7 @@ HRESULT DictManagerModel::PromotePhraseFrequencyResult(std::wstring_view code, s
 bool DictManagerModel::RemovePhraseFrequency(std::wstring_view code, std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!engine_.RemovePhraseFrequency(norm_code, norm_word, phrase_freq_path_)) {
+    if (!runtime_.RemovePhraseFrequency(norm_code, norm_word, phrase_freq_path_)) {
         return false;
     }
     RebuildRecords();
@@ -544,7 +551,7 @@ bool DictManagerModel::RemovePhraseFrequency(std::wstring_view code, std::wstrin
 }
 
 bool DictManagerModel::ClearAllPhraseFrequencies() {
-    if (FAILED(engine_.ClearPhraseFrequenciesResult(phrase_freq_path_))) {
+    if (FAILED(runtime_.ClearPhraseFrequenciesResult(phrase_freq_path_))) {
         return false;
     }
     RebuildRecords();
@@ -575,7 +582,7 @@ HRESULT DictManagerModel::ImportUserEntriesFromFileResult(
         std::ignore = log::CheckHResult(HRESULT_FROM_WIN32(ERROR_INVALID_DATA), "Dictionary import entries");
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
-    const HRESULT imported = engine_.ImportUserEntriesResult(
+    const HRESULT imported = runtime_.ImportUserEntriesResult(
         parsed, import_path.filename().wstring(), summary, user_dict_path_);
     summary.invalid_lines = diagnostics.invalid_lines;
     std::ignore = log::CheckHResult(imported, "Dictionary import");
@@ -584,18 +591,18 @@ HRESULT DictManagerModel::ImportUserEntriesFromFileResult(
 }
 
 HRESULT DictManagerModel::ReadImportSourcesResult(dict_import::State& state) const {
-    return engine_.ReadImportSourcesResult(state);
+    return runtime_.ReadImportSourcesResult(state);
 }
 
 HRESULT DictManagerModel::RenameImportSourceResult(std::wstring_view id, std::wstring_view name) {
-    const HRESULT hr = engine_.RenameImportSourceResult(id, TrimWhitespace(name));
+    const HRESULT hr = runtime_.RenameImportSourceResult(id, TrimWhitespace(name));
     std::ignore = log::CheckHResult(hr, "Rename dictionary import source");
     if (SUCCEEDED(hr)) RebuildRecords();
     return hr;
 }
 
 HRESULT DictManagerModel::ForgetImportSourceResult(std::wstring_view id) {
-    const HRESULT hr = engine_.ForgetImportSourceResult(id);
+    const HRESULT hr = runtime_.ForgetImportSourceResult(id);
     std::ignore = log::CheckHResult(hr, "Forget dictionary import source");
     if (SUCCEEDED(hr)) RebuildRecords();
     return hr;

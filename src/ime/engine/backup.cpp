@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/backup.h"
+#include "ime/engine/dictpublish.h"
 
 #include "common/config/config.h"
 #include "common/support/dictcodec.h"
@@ -30,9 +31,9 @@
 namespace qiqi {
 namespace {
 
-std::string SerializePhraseOrderBackup(const WubiEngine& engine) {
+std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
     std::string output;
-    for (const auto& [packed, words] : engine.PromotedPhrases()) {
+    for (const auto& [packed, words] : runtime.PromotedPhrases()) {
         const std::string code = WideToUtf8(UnpackWubiCode(packed));
         for (const auto& word : words) {
             if (!word.empty()) {
@@ -142,7 +143,8 @@ CompleteBackup::CompleteBackup(
 }
 
 HRESULT CompleteBackup::ReloadStateResult() {
-    engine_ = WubiEngine{};
+    runtime_ = DictionaryRuntime{};
+    dictionary_publish::ConfigurePublishers(runtime_);
     active_primary_path_.clear();
     HRESULT result = S_OK;
     const auto check = [&result](HRESULT error) {
@@ -158,17 +160,15 @@ HRESULT CompleteBackup::ReloadStateResult() {
         return present && !error;
     };
     QiQiConfig config = LoadConfig();
-    config.full_code_practice = false;
     if (publish_user_dict_directory_) {
         user_dict_path_ = config.user_dict_path.empty()
             ? GetDefaultUserDictPath()
             : ResolveConfiguredDictionaryPath(
                 module_dir_, config.user_dict_path);
     }
-    check(engine_.ApplyConfig(config));
-    engine_.SetDynamicPhraseFreq(true);
+    runtime_.SetDynamicPhraseFreq(true);
     const PrimaryDictLoadSummary primary =
-        engine_.LoadConfiguredPrimaryDictionaries(
+        runtime_.LoadConfiguredPrimaryDictionaries(
             config, module_dir_, false);
     active_primary_ = primary.used_fallback
         ? PrimaryDict::Jidian
@@ -178,7 +178,7 @@ HRESULT CompleteBackup::ReloadStateResult() {
         : std::filesystem::path{};
     check(primary.hr);
 
-    engine_.SetUserDictPath(user_dict_path_);
+    runtime_.SetUserDictPath(user_dict_path_);
     if (!user_dict_path_.empty()) {
         std::string raw;
         const bool present = exists(user_dict_path_);
@@ -194,27 +194,29 @@ HRESULT CompleteBackup::ReloadStateResult() {
                 const std::wstring code = UnpackWubiCode(packed);
                 for (const auto& word : words) {
                     if (word.starts_with(L'^')) {
-                        engine_.PinEntry(code, word.substr(1));
+                        runtime_.PinEntry(code, word.substr(1));
                     } else if (word.starts_with(L'!')) {
-                        engine_.BlockEntry(code, word.substr(1));
+                        runtime_.BlockEntry(code, word.substr(1));
                     } else {
-                        engine_.AddEntry(code, word);
+                        runtime_.AddEntry(code, word);
                     }
                 }
             }
         }
-        check(publish_user_dict_directory_
-            ? engine_.InitializeUserDictionarySharing()
-            : engine_.SynchronizeUserDictionary(
+        if (publish_user_dict_directory_) {
+            check(dictionary_publish::InitializeUserSharing(runtime_));
+        } else {
+            check(runtime_.SynchronizeUserDictionary(
                 sync::InputBoundary::NewInput));
+        }
     }
-    engine_.SetPhraseFreqPath(phrase_freq_path_);
+    runtime_.SetPhraseFreqPath(phrase_freq_path_);
     if (!phrase_freq_path_.empty()) {
         if (exists(phrase_freq_path_) &&
-            !engine_.LoadPhraseFrequencies(phrase_freq_path_)) {
+            !runtime_.LoadPhraseFrequencies(phrase_freq_path_)) {
             check(E_FAIL);
         }
-        check(engine_.SynchronizePhraseFrequencies(
+        check(runtime_.SynchronizePhraseFrequencies(
             sync::InputBoundary::NewInput));
     }
     return result;
@@ -239,7 +241,7 @@ HRESULT CompleteBackup::CreateFileResult(
                 dictionary_entries, import_sources, payload.import_sources);
             if (FAILED(encoded)) return encoded;
         }
-        payload.phrase_order = SerializePhraseOrderBackup(engine_);
+        payload.phrase_order = SerializePhraseOrderBackup(runtime_);
         if (payload.config.primary_dict == PrimaryDict::Custom) {
             if (active_primary_ != PrimaryDict::Custom ||
                 active_primary_path_.empty()) {
@@ -344,17 +346,11 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         }
     }
 
-    engine_ = WubiEngine{};
-    auto engine_config = LoadConfig();
-    engine_config.full_code_practice = false;
-    if (const HRESULT configured = engine_.ApplyConfig(engine_config); FAILED(configured)) {
-        result.stage = BackupRestoreStage::Prepare;
-        result.error = configured;
-        return result;
-    }
-    engine_.SetDynamicPhraseFreq(true);
-    engine_.SetUserDictPath(user_dict_path_);
-    engine_.SetPhraseFreqPath(phrase_freq_path_);
+    runtime_ = DictionaryRuntime{};
+    dictionary_publish::ConfigurePublishers(runtime_);
+    runtime_.SetDynamicPhraseFreq(true);
+    runtime_.SetUserDictPath(user_dict_path_);
+    runtime_.SetPhraseFreqPath(phrase_freq_path_);
     result.operations_failed = 0;
     result.error = S_OK;
     const auto fail = [&result](
@@ -436,7 +432,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
             return finish();
         }
         result.effects_possible = true;
-        const HRESULT phrases = engine_.ClearPhraseFrequenciesResult(phrase_freq_path_);
+        const HRESULT phrases = runtime_.ClearPhraseFrequenciesResult(phrase_freq_path_);
         if (FAILED(phrases)) {
             fail(BackupRestoreStage::Prepare, phrases);
             return finish();
@@ -458,7 +454,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         size_t count = 0;
         for (const auto& [packed, words] : plan.user_entries) count += words.size();
         result.effects_possible = true;
-        const HRESULT restored = engine_.RestoreUserDictionaryResult(plan.user_entries, plan.import_sources);
+        const HRESULT restored = runtime_.RestoreUserDictionaryResult(plan.user_entries, plan.import_sources);
         if (SUCCEEDED(restored)) {
             result.summary.user_entries_applied += count;
             ++result.operations_succeeded;
@@ -475,20 +471,20 @@ BackupRestoreResult CompleteBackup::RestoreFile(
                     continue;
                 }
                 result.effects_possible = true;
-                user_operation(engine_.AddUserEntryResult(
+                user_operation(runtime_.AddUserEntryResult(
                     code, word, user_dict_path_));
             }
             for (auto iterator = words.rbegin();
                  iterator != words.rend(); ++iterator) {
                 if (iterator->starts_with(L'^')) {
                     result.effects_possible = true;
-                    user_operation(engine_.PinUserEntryResult(
+                    user_operation(runtime_.PinUserEntryResult(
                         code,
                         std::wstring_view(*iterator).substr(1),
                         user_dict_path_));
                 } else if (iterator->starts_with(L'!')) {
                     result.effects_possible = true;
-                    user_operation(engine_.BlockSystemEntryResult(
+                    user_operation(runtime_.BlockSystemEntryResult(
                         code,
                         std::wstring_view(*iterator).substr(1),
                         user_dict_path_));
@@ -503,7 +499,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
              iterator != words.rend(); ++iterator) {
             result.effects_possible = true;
             const HRESULT error =
-                engine_.PromoteUserPhraseFrequencyResult(
+                runtime_.PromoteUserPhraseFrequencyResult(
                     code, *iterator, phrase_freq_path_);
             if (SUCCEEDED(error)) {
                 ++result.summary.phrase_freq_applied;

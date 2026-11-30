@@ -110,7 +110,11 @@
   不把 edit session 获准等同于宿主提交成功。
   `DictionaryState` 已提取为独立状态所有者，包含用户、置顶、屏蔽、
   词序覆盖层和主/扩展/活动映射引用；同步暂存已直接复制并交换该状态，
-  不再构造临时 `WubiEngine`。Store/Runtime、Query 和 Session 仍待继续。
+  不再构造临时 `WubiEngine`。`DictionaryStore` 已承接明确路径、词库状态
+  变更、journal/snapshot、导入来源和同步版本；`DictionaryRuntime` 承接查询、
+  主词库加载和输入/工具共同 API，不读取全局配置。目录发布通过显式注入的
+  adapter 完成，词典管理器、完整备份和 Settings 主词库发布不再构造 FSM。
+  Query 和 Session 仍待继续。
   新文件名保持简短、无下划线；禁止 InputSession 依赖 Store/UI/config client，
   禁止 Store 访问全局配置或 UI。
   完成标准是词典管理和备份不依赖 FSM，同步不创建完整引擎，Engine、TSF、Tool、

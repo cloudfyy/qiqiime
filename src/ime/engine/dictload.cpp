@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
-#include "common/config/config.h"
+#include "ime/engine/dictruntime.h"
+#include "common/platform/appcontainer.h"
+#include "common/platform/datapath.h"
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"
 #include "common/sync/sharedsnapshot.h"
@@ -13,7 +14,7 @@
 
 namespace qiqi {
 
-bool WubiEngine::LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes) {
+bool DictionaryRuntime::LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes) {
     auto mapped = WubiMappedDict::LoadFromBinaryBuffer(std::move(qdict_bytes));
     if (!mapped) {
         return false;
@@ -22,7 +23,7 @@ bool WubiEngine::LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes
     return true;
 }
 
-bool WubiEngine::AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> mapped) {
+bool DictionaryRuntime::AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> mapped) {
     if (!mapped || !mapped->IsValid()) {
         return false;
     }
@@ -38,7 +39,7 @@ bool WubiEngine::AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> ma
     return true;
 }
 
-bool WubiEngine::LoadDictionaryFile(const std::filesystem::path& file_path) {
+bool DictionaryRuntime::LoadDictionaryFile(const std::filesystem::path& file_path) {
     auto mapped = WubiMappedDict::LoadFromTextOrCache(file_path);
     if (!mapped) {
         QIQI_LOG_WARN("Failed to load or map external dictionary file: {}",
@@ -48,15 +49,16 @@ bool WubiEngine::LoadDictionaryFile(const std::filesystem::path& file_path) {
     return AttachMappedDictionary(std::move(mapped));
 }
 
-HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
+HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
     constexpr SharedDictionaryKind kind =
         SharedDictionaryKind::SystemPrimaryDictionary;
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     primary_dict_publication_pending_ = true;
     if (!primary_dict_is_custom_ || !dictionary_state_.PrimaryDictionary()) {
-        const HRESULT cleared =
-            SaveSharedDictionarySyncDirectoryAndWait(
-                kind, {});
+        if (!primary_directory_publisher_) {
+            return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        }
+        const HRESULT cleared = primary_directory_publisher_({});
         if (SUCCEEDED(cleared)) {
             primary_dict_published_hash_ = 0;
             primary_dict_publication_pending_ = false;
@@ -79,9 +81,10 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
         if (!log::CheckHResult(
                 published, "PublishPrimaryDictionarySnapshot::bytes")) return published;
     }
-    const HRESULT announced =
-        SaveSharedDictionarySyncDirectoryAndWait(
-            kind, directory);
+    if (!primary_directory_publisher_) {
+        return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    }
+    const HRESULT announced = primary_directory_publisher_(directory);
     if (!log::CheckHResult(
             announced, "PublishPrimaryDictionarySnapshot::directory")) return announced;
     primary_dict_published_hash_ = hash;
@@ -89,7 +92,7 @@ HRESULT WubiEngine::PublishPrimaryDictionarySnapshotResult() {
     return S_OK;
 }
 
-PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
+PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
     const QiQiConfig& config,
     const std::filesystem::path& module_dir,
     bool retain_existing_on_custom_failure,
@@ -261,7 +264,7 @@ PrimaryDictLoadSummary WubiEngine::LoadConfiguredPrimaryDictionaries(
     return summary;
 }
 
-bool WubiEngine::HasModifiedMappedDictionary() const noexcept {
+bool DictionaryRuntime::HasModifiedMappedDictionary() const noexcept {
     for (const auto& dict : dictionary_state_.ActiveDictionaries()) {
         if (dict && dict->IsSourceModified()) {
             return true;

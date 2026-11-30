@@ -223,13 +223,13 @@ std::vector<std::wstring> WubiEngine::LookupExact(uint32_t packed, const FullCod
     }
 
     std::vector<std::wstring> results;
+    const auto& state = dictionary_.State();
     const auto append_exact_word = [&](std::wstring_view word) {
         if (AllowsExactCandidate(packed, word, single_character_mode_, full_codes) &&
-            !IsEntryRemoved(packed, word)) {
+            !state.IsEntryRemoved(packed, word)) {
             AppendUniqueWord(results, word);
         }
     };
-    const auto& state = dictionary_state_;
     if (const auto pin_it = state.PinnedEntries().find(packed); pin_it != state.PinnedEntries().end()) {
         for (const auto& w : pin_it->second) {
             append_exact_word(w);
@@ -241,7 +241,9 @@ std::vector<std::wstring> WubiEngine::LookupExact(uint32_t packed, const FullCod
         mapped->LookupExact(packed, results, single_character_mode_, full_codes);
     }
     if (!state.BlockedEntries().empty()) {
-        std::erase_if(results, [&](const std::wstring& w) { return IsEntryRemoved(packed, w); });
+        std::erase_if(
+            results,
+            [&](const std::wstring& w) { return state.IsEntryRemoved(packed, w); });
     }
     if (const auto it = state.UserEntries().find(packed); it != state.UserEntries().end()) {
         for (const auto& w : it->second) {
@@ -256,7 +258,7 @@ std::vector<std::wstring> WubiEngine::LookupExact(uint32_t packed, const FullCod
         }
     }
 
-    if (!single_character_mode_ && dynamic_phrase_freq_ && results.size() > pinned_count + 1) {
+    if (!single_character_mode_ && dictionary_.DynamicPhraseFreq() && results.size() > pinned_count + 1) {
         if (const auto pit = state.PromotedPhrases().find(packed); pit != state.PromotedPhrases().end()) {
             // Keep manually pinned entries at the very front and single-character entries in their fixed positions;
             // reorder only non-pinned multi-character phrase slots so promoted phrases appear first.
@@ -299,6 +301,7 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
 
     constexpr size_t kMaxCandidateResults = 50;
     std::vector<std::wstring> results;
+    const auto& state = dictionary_.State();
     if (out_display_labels) {
         out_display_labels->clear();
     }
@@ -317,13 +320,13 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
             }
             return results.size() >= kMaxCandidateResults;
         };
-        for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
+        for (const auto& mapped : dictionary_.MappedDictionaries()) {
             mapped->LookupWildcard(code, results, kMaxCandidateResults, out_display_labels, single_character_mode_);
             if (results.size() >= kMaxCandidateResults) {
                 return results;
             }
         }
-        for (const auto& [k, words] : dictionary_state_.UserEntries()) {
+        for (const auto& [k, words] : dictionary_.UserDictionaryEntries()) {
             if (MatchesWildcardPattern(k, code)) {
                 for (const auto& w : words) {
                     if (append_wildcard_word(k, w)) {
@@ -368,7 +371,7 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
         }
         return results.size() >= kMaxCandidateResults;
     };
-    for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
+    for (const auto& mapped : dictionary_.MappedDictionaries()) {
         mapped->LookupPrefix(
             exact_code, exact_code, prefix_hi, results, kMaxCandidateResults, code, out_display_labels,
             single_character_mode_);
@@ -376,12 +379,13 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
             return results;
         }
     }
-    const auto& user_entries = dictionary_state_.UserEntries();
+    const auto& user_entries = dictionary_.UserDictionaryEntries();
     for (auto it = user_entries.upper_bound(exact_code);
         it != user_entries.end() && it->first <= prefix_hi;
         ++it) {
         for (const auto& w : it->second) {
-            if (!IsEntryRemoved(it->first, w) && append_prefix_word(it->first, w)) {
+            if (!state.IsEntryRemoved(it->first, w) &&
+                append_prefix_word(it->first, w)) {
                 return results;
             }
         }
@@ -393,7 +397,7 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
         if (entry.packed_code > prefix_hi) {
             break;
         }
-        if (!IsEntryRemoved(entry.packed_code, entry.word) &&
+        if (!state.IsEntryRemoved(entry.packed_code, entry.word) &&
             append_prefix_word(entry.packed_code, entry.word)) {
             return results;
         }

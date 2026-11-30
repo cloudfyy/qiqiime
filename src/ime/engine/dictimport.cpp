@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
 #include "common/log/logger.h"
 
@@ -31,12 +31,12 @@ uint64_t ImportTime() noexcept {
 
 } // namespace
 
-HRESULT WubiEngine::ReadImportSourcesResult(dict_import::State& state) const {
+HRESULT DictionaryStore::ReadImportSourcesResult(dict_import::State& state) const {
     dict_import::WordMap entries;
     return dictdetail::ReadUserDictionaryDocumentResult(user_dict_path_, entries, state);
 }
 
-HRESULT WubiEngine::ImportUserEntriesResult(
+HRESULT DictionaryStore::ImportUserEntriesResult(
     const dict_import::WordMap& incoming, std::wstring_view file_name, dict_import::ImportSummary& summary,
     const std::filesystem::path& user_dict_path) {
     summary = {};
@@ -102,7 +102,7 @@ HRESULT WubiEngine::ImportUserEntriesResult(
     return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
 }
 
-HRESULT WubiEngine::RenameImportSourceResult(std::wstring_view id, std::wstring_view name) {
+HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wstring_view name) {
     if (!dict_import::ValidName(name)) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "RenameImportSource name");
         return E_INVALIDARG;
@@ -118,7 +118,7 @@ HRESULT WubiEngine::RenameImportSourceResult(std::wstring_view id, std::wstring_
     return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
 }
 
-HRESULT WubiEngine::ForgetImportSourceResult(std::wstring_view id) {
+HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
     const HRESULT result = MutateUserDictionaryDocument(user_dict_path_, sync::Operation::Remove, {}, true,
         [id](dict_import::WordMap&, dict_import::State& imports) -> HRESULT {
             if (std::ranges::find(imports.sources, id, &dict_import::Source::id) == imports.sources.end()) {
@@ -131,7 +131,7 @@ HRESULT WubiEngine::ForgetImportSourceResult(std::wstring_view id) {
     return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
 }
 
-HRESULT WubiEngine::RestoreUserDictionaryResult(
+HRESULT DictionaryStore::RestoreUserDictionaryResult(
     const dict_import::WordMap& incoming, const dict_import::State& incoming_imports) {
     const HRESULT valid = dict_import::ValidateDictionary(incoming, incoming_imports);
     if (FAILED(valid)) return valid;

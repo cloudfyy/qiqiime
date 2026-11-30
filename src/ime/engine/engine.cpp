@@ -40,7 +40,7 @@ HRESULT WubiEngine::ApplyConfig(const QiQiConfig& cfg) {
     show_code_hint_ = cfg.show_code_hint;
     enable_code_completion_ = cfg.enable_code_completion;
     enable_z_temp_english_ = cfg.enable_z_temp_english;
-    dynamic_phrase_freq_ = cfg.dynamic_phrase_freq;
+    dictionary_.SetDynamicPhraseFreq(cfg.dynamic_phrase_freq);
     beep_on_empty_4code_ = cfg.beep_on_empty_4code;
     beep_on_dup_4code_ = cfg.beep_on_dup_4code;
     clear_on_empty_4code_ = cfg.clear_on_empty_4code;

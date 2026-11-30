@@ -11,11 +11,12 @@
 #include <filesystem>
 #include <optional>
 #include <cstdint>
+#include <utility>
 
 #include "common/sync/changesync.h"
 #include "common/config/cfgtypes.h"
 #include "ime/engine/dict.h"
-#include "ime/engine/dictstate.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/fsm/fsm.h"
 
 namespace qiqi {
@@ -48,67 +49,73 @@ struct KeyProcessResult {
     bool trigger_key_sound = false;
 };
 
-struct PrimaryDictLoadSummary {
-    HRESULT hr = S_OK;
-    size_t loaded_count = 0;
-    bool used_fallback = false;
-    bool retained_previous = false;
-    std::shared_ptr<const WubiMappedDict> primary_dict;
-    std::shared_ptr<const WubiMappedDict> extra_dict;
-};
-
 class WubiEngine {
 public:
-    static constexpr size_t kMaxCodeLength = 4;
+    static constexpr size_t kMaxCodeLength = DictionaryRuntime::kMaxCodeLength;
     static constexpr size_t kDefaultPageSize = 5;
 
-    WubiEngine() noexcept = default;
+    WubiEngine() noexcept;
 
     // Built-in dictionary is pre-compiled into constexpr kSortedBuiltinWubi86Dict (.rdata); kept as no-op for API compatibility.
     void LoadBuiltinDictionary() noexcept {}
 
     // Load additional UTF-8 table file (format: code word1 word2 ...)
-    bool LoadDictionaryFile(const std::filesystem::path& file_path);
+    bool LoadDictionaryFile(const std::filesystem::path& file_path) {
+        return dictionary_.LoadDictionaryFile(file_path);
+    }
     // Attach an already-validated memory-mapped dictionary instance.
-    bool AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> mapped);
+    bool AttachMappedDictionary(std::shared_ptr<const WubiMappedDict> mapped) {
+        return dictionary_.AttachMappedDictionary(std::move(mapped));
+    }
     // Load configured primary (bundled or custom) and optional extra dictionaries, with safe fallback on custom load failure.
     PrimaryDictLoadSummary LoadConfiguredPrimaryDictionaries(
         const QiQiConfig& config,
         const std::filesystem::path& module_dir,
         bool retain_existing_on_custom_failure = false,
-        const std::filesystem::path& shared_primary_sync_directory = {});
+        const std::filesystem::path& shared_primary_sync_directory = {}) {
+        return dictionary_.LoadConfiguredPrimaryDictionaries(
+            config, module_dir, retain_existing_on_custom_failure, shared_primary_sync_directory);
+    }
     // Load additional dictionary from an in-memory .qdict binary buffer.
-    bool LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes);
+    bool LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes) {
+        return dictionary_.LoadDictionaryFromBinaryBuffer(std::move(qdict_bytes));
+    }
     void ClearExternalDictionaries() noexcept {
-        dictionary_state_.ClearMappedDictionaries();
+        dictionary_.ClearExternalDictionaries();
     }
 
     // Add, remove, or modify an entry in the mutable user dictionary overlay.
-    void AddEntry(std::wstring_view code, std::wstring_view word);
-    bool RemoveEntry(std::wstring_view code, std::wstring_view word);
-    bool ModifyEntry(std::wstring_view code, std::wstring_view old_word, std::wstring_view new_word);
-    void PinEntry(std::wstring_view code, std::wstring_view word);
-    bool UnpinEntry(std::wstring_view code, std::wstring_view word);
-    void BlockEntry(std::wstring_view code, std::wstring_view word);
-    bool UnblockEntry(std::wstring_view code, std::wstring_view word);
+    void AddEntry(std::wstring_view code, std::wstring_view word) { dictionary_.AddEntry(code, word); }
+    bool RemoveEntry(std::wstring_view code, std::wstring_view word) {
+        return dictionary_.RemoveEntry(code, word);
+    }
+    bool ModifyEntry(std::wstring_view code, std::wstring_view old_word, std::wstring_view new_word) {
+        return dictionary_.ModifyEntry(code, old_word, new_word);
+    }
+    void PinEntry(std::wstring_view code, std::wstring_view word) { dictionary_.PinEntry(code, word); }
+    bool UnpinEntry(std::wstring_view code, std::wstring_view word) {
+        return dictionary_.UnpinEntry(code, word);
+    }
+    void BlockEntry(std::wstring_view code, std::wstring_view word) { dictionary_.BlockEntry(code, word); }
+    bool UnblockEntry(std::wstring_view code, std::wstring_view word) {
+        return dictionary_.UnblockEntry(code, word);
+    }
 
     // Find the longest Wubi 86 code registered for a single character/word across active dictionaries.
-    std::wstring LookupCharacterCode(std::wstring_view ch) const;
+    std::wstring LookupCharacterCode(std::wstring_view ch) const {
+        return dictionary_.LookupCharacterCode(ch);
+    }
 
     // Compute the 4-letter Wubi 86 phrase code (2+2 for 2 chars, 1+1+2 for 3 chars, 1+1+1+last for >=4 chars).
-    std::wstring EncodePhraseWubi86(std::wstring_view phrase) const;
+    std::wstring EncodePhraseWubi86(std::wstring_view phrase) const {
+        return dictionary_.EncodePhraseWubi86(phrase);
+    }
 
     // Configure or query the active user dictionary path used for cross-process synchronization.
     void SetUserDictPath(std::filesystem::path path) noexcept {
-        if (user_dict_path_ != path) {
-            user_dict_path_ = std::move(path);
-            user_dict_sync_version_ = {};
-            if (user_dict_sharing_) {
-                ClearUserDictionaryEntries();
-            }
-        }
+        dictionary_.SetUserDictPath(std::move(path));
     }
-    const std::filesystem::path& UserDictPath() const noexcept { return user_dict_path_; }
+    const std::filesystem::path& UserDictPath() const noexcept { return dictionary_.UserDictPath(); }
     HRESULT InitializeUserDictionarySharing();
 
     // Controlled user dictionary mutations (publish entry-level deltas and coordinate cross-process writes).
@@ -185,12 +192,9 @@ public:
 
     // Persist and restore dynamic phrase frequency promotions (binary QPF1 or legacy UTF-8 text).
     void SetPhraseFreqPath(std::filesystem::path path) noexcept {
-        if (phrase_freq_path_ != path) {
-            phrase_freq_path_ = std::move(path);
-            phrase_freq_sync_version_ = {};
-        }
+        dictionary_.SetPhraseFreqPath(std::move(path));
     }
-    const std::filesystem::path& PhraseFreqPath() const noexcept { return phrase_freq_path_; }
+    const std::filesystem::path& PhraseFreqPath() const noexcept { return dictionary_.PhraseFreqPath(); }
     bool LoadPhraseFrequencies(const std::filesystem::path& file_path);
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
     bool PromoteUserPhraseFrequency(
@@ -210,16 +214,16 @@ public:
         const std::filesystem::path& file_path = {});
     HRESULT ClearPhraseFrequenciesResult(const std::filesystem::path& file_path = {});
     const DictionaryState::Entries& UserDictionaryEntries() const noexcept {
-        return dictionary_state_.UserEntries();
+        return dictionary_.UserDictionaryEntries();
     }
     const DictionaryState::Entries& PinnedEntries() const noexcept {
-        return dictionary_state_.PinnedEntries();
+        return dictionary_.PinnedEntries();
     }
     const DictionaryState::Entries& BlockedEntries() const noexcept {
-        return dictionary_state_.BlockedEntries();
+        return dictionary_.BlockedEntries();
     }
     const DictionaryState::Entries& PromotedPhrases() const noexcept {
-        return dictionary_state_.PromotedPhrases();
+        return dictionary_.PromotedPhrases();
     }
 
     // Synchronize cross-process dictionary and phrase-frequency changes at a safe input boundary.
@@ -239,12 +243,20 @@ public:
         return SynchronizeCrossProcessChanges(
             IsComposing() ? sync::InputBoundary::Composing : sync::InputBoundary::NewInput);
     }
-    uint64_t UserDictIncrementalSyncCount() const noexcept { return user_dict_incremental_syncs_; }
-    uint64_t UserDictSnapshotSyncCount() const noexcept { return user_dict_snapshot_syncs_; }
-    uint64_t PhraseFreqIncrementalSyncCount() const noexcept { return phrase_freq_incremental_syncs_; }
-    uint64_t PhraseFreqSnapshotSyncCount() const noexcept { return phrase_freq_snapshot_syncs_; }
-    sync::Version UserDictSyncVersion() const noexcept { return user_dict_sync_version_; }
-    sync::Version PhraseFreqSyncVersion() const noexcept { return phrase_freq_sync_version_; }
+    uint64_t UserDictIncrementalSyncCount() const noexcept {
+        return dictionary_.UserDictIncrementalSyncCount();
+    }
+    uint64_t UserDictSnapshotSyncCount() const noexcept {
+        return dictionary_.UserDictSnapshotSyncCount();
+    }
+    uint64_t PhraseFreqIncrementalSyncCount() const noexcept {
+        return dictionary_.PhraseFreqIncrementalSyncCount();
+    }
+    uint64_t PhraseFreqSnapshotSyncCount() const noexcept {
+        return dictionary_.PhraseFreqSnapshotSyncCount();
+    }
+    sync::Version UserDictSyncVersion() const noexcept { return dictionary_.UserDictSyncVersion(); }
+    sync::Version PhraseFreqSyncVersion() const noexcept { return dictionary_.PhraseFreqSyncVersion(); }
 
     // Mode & configuration management
     HRESULT ApplyConfig(const QiQiConfig& cfg);
@@ -281,8 +293,8 @@ public:
     void SetEnableZTempEnglish(bool enabled) noexcept { enable_z_temp_english_ = enabled; }
     // Applied by the text service; non-input tools do not need to load the index.
     HRESULT SetZPinyinLookup(bool enabled, const std::filesystem::path& index_path = {}) noexcept;
-    bool DynamicPhraseFreq() const noexcept { return dynamic_phrase_freq_; }
-    void SetDynamicPhraseFreq(bool enabled) noexcept { dynamic_phrase_freq_ = enabled; }
+    bool DynamicPhraseFreq() const noexcept { return dictionary_.DynamicPhraseFreq(); }
+    void SetDynamicPhraseFreq(bool enabled) noexcept { dictionary_.SetDynamicPhraseFreq(enabled); }
     bool IsTempEnglishMode() const noexcept { return state_ == EngineState::TempEnglish; }
     bool IsPinyinLookupMode() const noexcept { return state_ == EngineState::PinyinLookup; }
     bool BeepOnEmpty4Code() const noexcept { return beep_on_empty_4code_; }
@@ -343,13 +355,13 @@ public:
     std::vector<std::wstring> LookupOutputCandidates(std::wstring_view code) const;
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
     const auto& MappedDictionaries() const noexcept {
-        return dictionary_state_.ActiveDictionaries();
+        return dictionary_.MappedDictionaries();
     }
-    bool HasSharedPrimaryDictionary() const noexcept { return !primary_dict_sync_directory_.empty(); }
+    bool HasSharedPrimaryDictionary() const noexcept { return dictionary_.HasSharedPrimaryDictionary(); }
     size_t MappedDictionaryCount() const noexcept {
-        return dictionary_state_.ActiveDictionaries().size();
+        return dictionary_.MappedDictionaryCount();
     }
-    bool HasModifiedMappedDictionary() const noexcept;
+    bool HasModifiedMappedDictionary() const noexcept { return dictionary_.HasModifiedMappedDictionary(); }
 
 private:
     struct KeyInputContext {
@@ -429,45 +441,7 @@ private:
     TransitionOutcome HandleAppendPinyinLetter(const KeyInputContext& ctx);
     TransitionOutcome HandlePopPinyinLetter(const KeyInputContext& ctx);
 
-    bool IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const;
-    void ClearUserDictionaryEntries() noexcept;
-    void SwapDictionaryState(DictionaryState& other) noexcept;
-    bool CheckAndPublishExternalUserDictChanges(const std::filesystem::path& dict_path);
-    template <typename FileMutator, typename MemoryMutator>
-    HRESULT MutateUserDictionaryEntry(
-        std::wstring_view code,
-        std::wstring_view word,
-        std::wstring_view new_word,
-        sync::Operation op,
-        const std::filesystem::path& user_dict_path,
-        FileMutator mutate_file,
-        MemoryMutator mutate_memory,
-        bool reset_baseline = false,
-        bool require_original = false,
-        uint32_t replacement_code = 0);
-    HRESULT MutateUserDictionaryDocument(
-        const std::filesystem::path& path, sync::Operation operation, std::span<const uint8_t> payload,
-        bool reset_baseline,
-        const std::function<HRESULT(dict_import::WordMap&, dict_import::State&)>& mutate,
-        bool* effects_possible = nullptr);
-
-    DictionaryState dictionary_state_;
-    std::filesystem::path user_dict_path_;
-    std::filesystem::path shared_user_dict_directory_;
-    bool user_dict_sharing_ = false;
-    HRESULT shared_user_dict_status_ = S_OK;
-    std::filesystem::path phrase_freq_path_;
-    sync::Version user_dict_sync_version_{};
-    sync::Version phrase_freq_sync_version_{};
-    sync::Version primary_dict_sync_version_{};
-    uint64_t user_dict_incremental_syncs_ = 0;
-    uint64_t user_dict_snapshot_syncs_ = 0;
-    uint64_t phrase_freq_incremental_syncs_ = 0;
-    uint64_t phrase_freq_snapshot_syncs_ = 0;
-    std::filesystem::path primary_dict_sync_directory_;
-    bool primary_dict_is_custom_ = false;
-    bool primary_dict_publication_pending_ = false;
-    uint64_t primary_dict_published_hash_ = 0;
+    DictionaryRuntime dictionary_;
     std::wstring raw_code_;
     std::vector<std::wstring> all_candidates_;
     std::vector<std::wstring> all_display_candidates_;
@@ -489,7 +463,6 @@ private:
     bool enable_z_temp_english_ = true;
     bool enable_z_pinyin_lookup_ = false;
     std::shared_ptr<const PinyinIndex> pinyin_index_;
-    bool dynamic_phrase_freq_ = false;
     bool beep_on_empty_4code_ = true;
     bool beep_on_dup_4code_ = false;
     bool clear_on_empty_4code_ = false;

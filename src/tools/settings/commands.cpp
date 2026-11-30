@@ -13,7 +13,8 @@
 #include "common/ui/theme.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/dict.h"
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
+#include "ime/engine/dictpublish.h"
 #include "ime/engine/fullcode.h"
 #include "ime/engine/pinyin.h"
 
@@ -109,7 +110,8 @@ HRESULT PublishReplacementPrimaryDictionary(
     const DialogContext& context,
     const QiQiConfig& edited) {
     if (HasConfigRegistrySubKeyOverride()) return S_OK;
-    WubiEngine publisher;
+    DictionaryRuntime publisher;
+    publisher.SetPrimaryDirectoryPublisher(dictionary_publish::PrimarySyncDirectory);
     if (edited.primary_dict == PrimaryDict::Custom) {
         const auto load = publisher.LoadConfiguredPrimaryDictionaries(
             edited, GetSettingsModuleDirectory(context), false);

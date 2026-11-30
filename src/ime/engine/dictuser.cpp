@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/dictmap.h"
 #include "ime/engine/builtindict.h"
-#include "common/config/config.h"
+#include "common/platform/appcontainer.h"
+#include "common/platform/datapath.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
 
@@ -25,7 +26,7 @@ using dictdetail::ReplaceWordInCodeMap;
 using dictdetail::WriteUpdatedUserDictFiles;
 using dictdetail::UpsertUserDictionaryToken;
 
-HRESULT WubiEngine::MutateUserDictionaryDocument(
+HRESULT DictionaryStore::MutateUserDictionaryDocument(
     const std::filesystem::path& target_path, sync::Operation operation, std::span<const uint8_t> payload,
     bool reset_baseline,
     const std::function<HRESULT(dict_import::WordMap&, dict_import::State&)>& mutate,
@@ -68,7 +69,10 @@ HRESULT WubiEngine::MutateUserDictionaryDocument(
         if (hr == S_OK || (reset_baseline && hr == S_FALSE)) {
             user_dict_sync_version_ = reset_baseline ? sync::Version{} : committed;
             if (user_dict_sharing_) {
-                const HRESULT published = SaveUserDictSyncDirectory(directory);
+                if (!user_directory_publisher_) {
+                    return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+                }
+                const HRESULT published = user_directory_publisher_(directory);
                 if (FAILED(published)) return published;
             }
             return S_OK;
@@ -81,7 +85,7 @@ HRESULT WubiEngine::MutateUserDictionaryDocument(
 }
 
 template <typename FileMutator, typename MemoryMutator>
-HRESULT WubiEngine::MutateUserDictionaryEntry(
+HRESULT DictionaryStore::MutateUserDictionaryEntry(
     std::wstring_view code,
     std::wstring_view word,
     std::wstring_view new_word,
@@ -136,14 +140,14 @@ HRESULT WubiEngine::MutateUserDictionaryEntry(
     return S_OK;
 }
 
-bool WubiEngine::AddUserEntry(
+bool DictionaryStore::AddUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(AddUserEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::AddUserEntryResult(
+HRESULT DictionaryStore::AddUserEntryResult(
     std::wstring_view code, std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return MutateUserDictionaryEntry(
@@ -158,14 +162,14 @@ HRESULT WubiEngine::AddUserEntryResult(
         [this, code, word]() { AddEntry(code, word); });
 }
 
-bool WubiEngine::RemoveUserEntry(
+bool DictionaryStore::RemoveUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(RemoveUserEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::RemoveUserEntryResult(
+HRESULT DictionaryStore::RemoveUserEntryResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     return MutateUserDictionaryEntry(
         code,
@@ -180,7 +184,7 @@ HRESULT WubiEngine::RemoveUserEntryResult(
         [this, code, word]() { std::ignore = RemoveEntry(code, word); });
 }
 
-bool WubiEngine::ModifyUserEntry(
+bool DictionaryStore::ModifyUserEntry(
     std::wstring_view code,
     std::wstring_view old_word,
     std::wstring_view new_word,
@@ -199,14 +203,14 @@ bool WubiEngine::ModifyUserEntry(
         [this, code, old_word, new_word]() { std::ignore = ModifyEntry(code, old_word, new_word); }));
 }
 
-bool WubiEngine::ReplaceUserEntry(
+bool DictionaryStore::ReplaceUserEntry(
     std::wstring_view old_code, std::wstring_view old_word,
     std::wstring_view new_code, std::wstring_view new_word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(ReplaceUserEntryResult(old_code, old_word, new_code, new_word, user_dict_path));
 }
 
-HRESULT WubiEngine::ReplaceUserEntryResult(
+HRESULT DictionaryStore::ReplaceUserEntryResult(
     std::wstring_view old_code, std::wstring_view old_word,
     std::wstring_view new_code, std::wstring_view new_word,
     const std::filesystem::path& user_dict_path) {
@@ -238,14 +242,14 @@ HRESULT WubiEngine::ReplaceUserEntryResult(
         old_code != new_code, true, new_packed);
 }
 
-bool WubiEngine::PinUserEntry(
+bool DictionaryStore::PinUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(PinUserEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::PinUserEntryResult(
+HRESULT DictionaryStore::PinUserEntryResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "PinUserEntry word");
@@ -264,14 +268,14 @@ HRESULT WubiEngine::PinUserEntryResult(
         [this, code, word]() { PinEntry(code, word); });
 }
 
-bool WubiEngine::UnpinUserEntry(
+bool DictionaryStore::UnpinUserEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(UnpinUserEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::UnpinUserEntryResult(
+HRESULT DictionaryStore::UnpinUserEntryResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "UnpinUserEntry word");
@@ -293,14 +297,14 @@ HRESULT WubiEngine::UnpinUserEntryResult(
         [this, code, word]() { std::ignore = UnpinEntry(code, word); });
 }
 
-bool WubiEngine::BlockSystemEntry(
+bool DictionaryStore::BlockSystemEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(BlockSystemEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::BlockSystemEntryResult(
+HRESULT DictionaryStore::BlockSystemEntryResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "BlockSystemEntry word");
@@ -319,14 +323,14 @@ HRESULT WubiEngine::BlockSystemEntryResult(
         [this, code, word]() { BlockEntry(code, word); });
 }
 
-bool WubiEngine::UnblockSystemEntry(
+bool DictionaryStore::UnblockSystemEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
     return SUCCEEDED(UnblockSystemEntryResult(code, word, user_dict_path));
 }
 
-HRESULT WubiEngine::UnblockSystemEntryResult(
+HRESULT DictionaryStore::UnblockSystemEntryResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& user_dict_path) {
     if (word.empty()) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "UnblockSystemEntry word");
@@ -345,7 +349,7 @@ HRESULT WubiEngine::UnblockSystemEntryResult(
         [this, code, word]() { std::ignore = UnblockEntry(code, word); });
 }
 
-bool WubiEngine::DeleteOrBlockUserOrSystemEntry(
+bool DictionaryStore::DeleteOrBlockUserOrSystemEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {

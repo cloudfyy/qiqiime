@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/engine.h"
+#include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/dictmap.h"
-#include "common/config/config.h"
+#include "common/platform/appcontainer.h"
+#include "common/platform/datapath.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
@@ -24,6 +25,13 @@ using dictdetail::FilterMultiCharacterPhrasesOnly;
 using dictdetail::kMaxSyncPublishAttempts;
 using dictdetail::PromotePhraseInMap;
 using dictdetail::SplitUtf16Codepoints;
+
+void DictionaryStore::SetPhraseFreqPath(std::filesystem::path path) noexcept {
+    if (phrase_freq_path_ != path) {
+        phrase_freq_path_ = std::move(path);
+        phrase_freq_sync_version_ = {};
+    }
+}
 
 namespace {
 
@@ -46,21 +54,21 @@ HRESULT WritePhraseFreqSnapshot(const std::filesystem::path& path,
 
 } // namespace
 
-void WubiEngine::PromotePhraseForCode(std::wstring_view code, std::wstring_view word) {
+void DictionaryRuntime::PromotePhraseForCode(std::wstring_view code, std::wstring_view word) {
     if (!dynamic_phrase_freq_) {
         return;
     }
     std::ignore = PromoteUserPhraseFrequency(code, word, phrase_freq_path_);
 }
 
-bool WubiEngine::PromoteUserPhraseFrequency(
+bool DictionaryStore::PromoteUserPhraseFrequency(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& file_path) {
     return SUCCEEDED(PromoteUserPhraseFrequencyResult(code, word, file_path));
 }
 
-HRESULT WubiEngine::PromoteUserPhraseFrequencyResult(
+HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& file_path) {
@@ -139,14 +147,14 @@ HRESULT WubiEngine::PromoteUserPhraseFrequencyResult(
     return last_error;
 }
 
-bool WubiEngine::RemovePhraseFrequency(
+bool DictionaryStore::RemovePhraseFrequency(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& file_path) {
     return SUCCEEDED(RemovePhraseFrequencyResult(code, word, file_path));
 }
 
-HRESULT WubiEngine::RemovePhraseFrequencyResult(
+HRESULT DictionaryStore::RemovePhraseFrequencyResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& file_path) {
     const uint32_t packed = PackWubiCode(code);
     if (packed == 0 || word.empty()) {
@@ -213,7 +221,7 @@ HRESULT WubiEngine::RemovePhraseFrequencyResult(
     return HRESULT_FROM_WIN32(ERROR_RETRY);
 }
 
-HRESULT WubiEngine::ClearPhraseFrequenciesResult(const std::filesystem::path& file_path) {
+HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::path& file_path) {
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
     if (target_path.empty()) {
         dictionary_state_.PromotedPhrases().clear();
@@ -246,7 +254,7 @@ HRESULT WubiEngine::ClearPhraseFrequenciesResult(const std::filesystem::path& fi
     return S_OK;
 }
 
-bool WubiEngine::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
+bool DictionaryStore::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
     if (file_path.empty()) {
         return false;
     }
@@ -281,7 +289,7 @@ bool WubiEngine::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
     return true;
 }
 
-bool WubiEngine::SavePhraseFrequencies(const std::filesystem::path& file_path) const {
+bool DictionaryStore::SavePhraseFrequencies(const std::filesystem::path& file_path) const {
     if (file_path.empty() || IsProcessAppContainer()) {
         std::ignore = log::CheckHResult(file_path.empty() ? E_INVALIDARG : E_ACCESSDENIED, "SavePhraseFrequencies");
         return false;
@@ -289,11 +297,11 @@ bool WubiEngine::SavePhraseFrequencies(const std::filesystem::path& file_path) c
     return SUCCEEDED(WritePhraseFreqSnapshot(file_path, dictionary_state_.PromotedPhrases()));
 }
 
-HRESULT WubiEngine::SynchronizePhraseFrequencies(sync::InputBoundary boundary) {
+HRESULT DictionaryStore::SynchronizePhraseFrequencies(sync::InputBoundary boundary) {
     if (boundary == sync::InputBoundary::Composing) {
         return S_FALSE;
     }
-    const std::filesystem::path freq_path = !phrase_freq_path_.empty() ? phrase_freq_path_ : GetDefaultPhraseFreqPath();
+    const std::filesystem::path freq_path = phrase_freq_path_;
     if (freq_path.empty()) {
         return S_OK;
     }
