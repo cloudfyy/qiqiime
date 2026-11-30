@@ -29,6 +29,15 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag_name || github.ref }}
 
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/x64/vcpkg_installed
+            build/x86/vcpkg_installed
+            C:\Users\runneradmin\AppData\Local\vcpkg\archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+
       - name: Setup .NET & Install WiX Toolset CLI
         shell: pwsh
         run: |
