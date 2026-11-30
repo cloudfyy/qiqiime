@@ -300,6 +300,11 @@ void TestClassFactoryAndDllExports() {
     QIQI_TEST_CHECK(!log::IsEtwProviderRegistered());
     QIQI_TEST_CHECK(DllMain(hmod, DLL_PROCESS_ATTACH, nullptr) == TRUE);
     QIQI_TEST_CHECK(DllCanUnloadNow() == S_OK);
+    {
+        const ScopedComModuleCall call;
+        QIQI_TEST_CHECK(DllCanUnloadNow() == S_FALSE);
+    }
+    QIQI_TEST_CHECK(DllCanUnloadNow() == S_OK);
 
     QIQI_TEST_CHECK(DllGetClassObject(kClsidQiQiTextService, IID_IClassFactory, nullptr) == E_INVALIDARG);
     void* ppv = nullptr;

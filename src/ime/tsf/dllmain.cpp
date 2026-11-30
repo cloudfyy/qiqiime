@@ -48,7 +48,10 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
 }
 
 STDAPI DllCanUnloadNow(void) {
-    return (qiqi::g_com_object_count.load() == 0) ? S_OK : S_FALSE;
+    return (qiqi::g_com_object_count.load() == 0 &&
+            !qiqi::HasActiveComModuleCalls())
+        ? S_OK
+        : S_FALSE;
 }
 
 STDAPI DllRegisterServer(void) {

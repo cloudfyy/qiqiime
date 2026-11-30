@@ -53,6 +53,7 @@ target_link_libraries(QiQiIMEDiag PRIVATE
     ftxui::component
     ftxui::dom
     ftxui::screen
+    imm32
 )
 target_link_options(QiQiIMEDiag PRIVATE
     /SUBSYSTEM:CONSOLE

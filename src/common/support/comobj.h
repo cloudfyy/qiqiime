@@ -22,6 +22,27 @@
 
 namespace qiqi {
 
+namespace detail {
+inline std::atomic<long> active_com_module_calls{0};
+}
+
+// Keep DllCanUnloadNow false across synchronous COM initialization and broker activation.
+class ScopedComModuleCall final {
+public:
+    ScopedComModuleCall() noexcept {
+        detail::active_com_module_calls.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~ScopedComModuleCall() noexcept {
+        detail::active_com_module_calls.fetch_sub(1, std::memory_order_release);
+    }
+    ScopedComModuleCall(const ScopedComModuleCall&) = delete;
+    ScopedComModuleCall& operator=(const ScopedComModuleCall&) = delete;
+};
+
+inline bool HasActiveComModuleCalls() noexcept {
+    return detail::active_com_module_calls.load(std::memory_order_acquire) != 0;
+}
+
 inline HRESULT SystemErrorToHResult(
     const std::system_error& error) noexcept {
     const HRESULT value =

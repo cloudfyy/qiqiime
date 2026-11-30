@@ -739,6 +739,7 @@ HRESULT ExecuteSync(
     const trace::Context& trace,
     Invoke&& invoke,
     Snapshot& output) noexcept {
+    const ScopedComModuleCall module_call;
     trace::Result trace_result;
     trace::OperationSpan operation(
         "ConfigClient",
