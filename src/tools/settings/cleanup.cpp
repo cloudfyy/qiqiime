@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/settings/cleanup.h"
-#include "common/fileutil.h"
-#include "common/logger.h"
-#include "common/RAII.h"
-#include "common/dictfiles.h"
+#include "common/platform/fileutil.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
+#include "common/support/dictfiles.h"
 
 #include <shlobj.h>
 #include <gsl/gsl>

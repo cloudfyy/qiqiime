@@ -9,8 +9,8 @@
 #include <string>
 #include <utility>
 
-#include "common/RAII.h"
-#include "common/uiutil.h"
+#include "common/support/RAII.h"
+#include "common/ui/uiutil.h"
 #include "ime/ui/fltbarbtn.h"
 
 namespace qiqi {

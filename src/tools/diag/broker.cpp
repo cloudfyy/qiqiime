@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/diag/internal.h"
-#include "common/config.h"
-#include "common/brokerctrl.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
+#include "common/config/config.h"
+#include "common/platform/brokerctrl.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
 #include <gsl/gsl>
 #include <algorithm>
 #include <array>

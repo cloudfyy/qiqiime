@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include "common/guids.h"
+#include "common/support/guids.h"
 
 namespace qiqi::test {
 // Borrowed from the TSF runner; other test executables keep stderr-only diagnostics.

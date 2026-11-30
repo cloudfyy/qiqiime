@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/candsearch.h"
-#include "common/comobj.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/log/logger.h"
 #include <gsl/gsl>
 #include <algorithm>
 #include <new>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/dict/test.h"
-#include "common/sharedsnapshot.h"
+#include "common/sync/sharedsnapshot.h"
 
 namespace qiqi::test::dict_cases {
 

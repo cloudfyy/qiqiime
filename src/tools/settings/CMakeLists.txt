@@ -32,7 +32,7 @@ set(QIQI_RESOURCE_COMMENTS "奇奇五笔设置 (QiQi Settings) - https://github.
 set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-settings.ico")
 set(QIQI_SETTINGS_VERSION_RESOURCE "${QIQIIME_GENERATED_DIR}/tools/settings/version.rc")
 configure_file(
-    "${PROJECT_SOURCE_DIR}/src/common/version.rc.in"
+    "${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in"
     "${QIQI_SETTINGS_VERSION_RESOURCE}"
     @ONLY
 )

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common/fileutil.h"
+#include "common/platform/fileutil.h"
 #include <gsl/gsl>
 #include <algorithm>
 #include <cstdio>

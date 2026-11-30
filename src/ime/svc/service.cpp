@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
-#include "common/config.h"
+#include "common/config/config.h"
 #include "ime/tsf/catmgr.h"
 #include "ime/tsf/dispattr.h"
 #include "ime/comp/target.h"
 #include "ime/ui/candsearch.h"
-#include "common/fileutil.h"
-#include "common/configclient.h"
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/metric.h"
-#include "common/settings.h"
+#include "common/platform/fileutil.h"
+#include "common/config/configclient.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/log/metric.h"
+#include "common/ui/settings.h"
 #include "common/version.h"
 
 #include <oleauto.h>

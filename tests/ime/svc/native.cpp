@@ -7,7 +7,7 @@
 #include "ime/svc/service.h"
 #include "ime/svc/lifecycle.h"
 #include "ime/comp/presentation.h"
-#include "common/guids.h"
+#include "common/support/guids.h"
 #include "ime/tsf/editsession.h"
 #include <cstdint>
 #include <format>

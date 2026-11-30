@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/tsf/trace.h"
-#include "common/dictcodec.h"
+#include "common/support/dictcodec.h"
 #include "common/etw.h"
 #include "common/support.h"
 #include "common/version.h"

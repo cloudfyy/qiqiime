@@ -3,7 +3,7 @@
 
 #include "tools/diag/internal.h"
 
-#include "common/fileutil.h"
+#include "common/platform/fileutil.h"
 
 #include <shellscalingapi.h>
 #include <gsl/gsl>

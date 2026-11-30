@@ -4,7 +4,7 @@
 #include "tools/logmonitor/window.h"
 #include <windows.h>
 #include <exception>
-#include "common/i18n.h"
+#include "common/support/i18n.h"
 
 #pragma warning(suppress : 26461) // Preserve the Win32 entry point's LPWSTR signature.
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR command_line, int show) {

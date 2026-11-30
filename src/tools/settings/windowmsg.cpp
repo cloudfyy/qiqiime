@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/settings/internal.h"
-#include "common/toolbar.h"
+#include "common/ui/toolbar.h"
 #include "tools/settings/transfer.h"
-#include "common/dlgutil.h"
-#include "common/dictui.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/logger.h"
-#include "common/theme.h"
+#include "common/ui/dlgutil.h"
+#include "common/ui/dictui.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
+#include "common/ui/theme.h"
 #include "ime/engine/dict.h"
 
-#include "common/configclient.h"
+#include "common/config/configclient.h"
 
 #include <commctrl.h>
 #include <windowsx.h>

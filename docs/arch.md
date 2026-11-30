@@ -40,6 +40,16 @@ it does not imply shared mutable runtime objects.
 | `qiqi_settings_ui` | [settings](../src/tools/settings) | Standalone Settings window and its tool-only backup/selection UI |
 | Standalone tools | [tools](../src/tools) | `QiQiIMESettings`, `QiQiIMEDictManager`, `QiQiIMELogMonitor` |
 
+Within [common](../src/common), physical folders group files by responsibility
+without creating one folder per CMake target: `config/` owns configuration
+model/backends/transports, `appearance/` owns skin and contrast data, `platform/`
+owns Win32/Broker helpers, `sync/` owns change journals and snapshots,
+`storage/` owns ZIP/backup/import formats, `log/` owns diagnostics,
+`ui/` owns shared presentation helpers, and `support/` owns header-only common
+types/utilities and version templates. [CMakeLists.txt](../src/common/CMakeLists.txt)
+remains the single explicit source-of-truth for concrete target membership and
+dependency boundaries.
+
 Engine tests do not require TIP registration or a COM host. The engine still
 depends on Windows/common code and can perform dictionary/configuration I/O;
 static-library separation is not a pure-computation or nonblocking guarantee.
@@ -240,7 +250,7 @@ transactions do not form a cross-resource transaction.
 
 ### Authoritative files and synchronization
 
-The user dictionary file is authoritative. [change_sync](../src/common/changesync.h#L46)
+The user dictionary file is authoritative. [change_sync](../src/common/sync/changesync.h#L46)
 coordinates file locks, expected versions, bounded journals, baseline identities,
 and snapshot recovery. Directory notifications are wakeups, not authoritative
 state or guaranteed delivery.

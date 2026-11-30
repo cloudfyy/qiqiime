@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/core/test.h"
-#include "common/cfgjson.h"
-#include "common/configclient.h"
-#include "common/configwire.h"
-#include "common/dictcodec.h"
+#include "common/config/cfgjson.h"
+#include "common/config/configclient.h"
+#include "common/config/configwire.h"
+#include "common/support/dictcodec.h"
 
 namespace qiqi::test::common_cases {
 

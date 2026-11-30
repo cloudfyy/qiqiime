@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/core/test.h"
-#include "common/zip.h"
+#include "common/storage/zip.h"
 
 #include <miniz/miniz.h>
 #include <optional>

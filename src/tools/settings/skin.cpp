@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/settings/internal.h"
-#include "common/dlgutil.h"
-#include "common/i18n.h"
-#include "common/skinui.h"
-#include "common/uiutil.h"
-#include "common/window.h"
+#include "common/ui/dlgutil.h"
+#include "common/support/i18n.h"
+#include "common/ui/skinui.h"
+#include "common/ui/uiutil.h"
+#include "common/ui/window.h"
 #include <cwchar>
 #include <format>
 #include <memory>

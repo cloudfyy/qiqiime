@@ -4,18 +4,18 @@
 #pragma once
 
 #include "common/support.h"
-#include "common/dictcodec.h"
-#include "common/comobj.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/i18n.h"
-#include "common/logger.h"
-#include "common/etwreg.h"
-#include "common/etwwrite.h"
-#include "common/RAII.h"
-#include "common/sound.h"
+#include "common/support/dictcodec.h"
+#include "common/support/comobj.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
+#include "common/log/etwreg.h"
+#include "common/log/etwwrite.h"
+#include "common/support/RAII.h"
+#include "common/support/sound.h"
 #include "common/version.h"
-#include "common/uiutil.h"
+#include "common/ui/uiutil.h"
 
 #include <algorithm>
 #include <bit>

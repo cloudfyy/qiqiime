@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/pinyin.h"
-#include "common/dictcodec.h"
+#include "common/support/dictcodec.h"
 #include "ime/engine/engine.h"
 
 #include <new>

@@ -4,10 +4,10 @@
 #pragma once
 
 #include "test.h"
-#include "common/backup.h"
-#include "common/cfgjson.h"
+#include "common/storage/backup.h"
+#include "common/config/cfgjson.h"
 #include "common/cleanup.h"
-#include "common/zip.h"
+#include "common/storage/zip.h"
 #include "ime/engine/backup.h"
 
 #include <exception>

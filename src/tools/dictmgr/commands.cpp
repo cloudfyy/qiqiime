@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/dictmgr/internal.h"
-#include "common/dialog.h"
+#include "common/ui/dialog.h"
 #include "tools/dictmgr/sources.h"
 
 #include <gsl/gsl>

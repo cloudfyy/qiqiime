@@ -3,12 +3,12 @@
 
 #include "broker/configstore.h"
 
-#include "common/cfgreg.h"
-#include "common/cfgsync.h"
-#include "common/configwire.h"
-#include "common/comobj.h"
-#include "common/logger.h"
-#include "common/skin.h"
+#include "common/config/cfgreg.h"
+#include "common/config/cfgsync.h"
+#include "common/config/configwire.h"
+#include "common/support/comobj.h"
+#include "common/log/logger.h"
+#include "common/appearance/skin.h"
 
 #include <gsl/gsl>
 #include <new>

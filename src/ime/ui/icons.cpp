@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/statusbar.h"
-#include "common/theme.h"
+#include "common/ui/theme.h"
 
 #include <gsl/gsl>
 #include <algorithm>

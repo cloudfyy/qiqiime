@@ -3,7 +3,7 @@
 
 #include "ime/engine/fullcode.h"
 #include "ime/engine/dictdetail.h"
-#include "common/dictcodec.h"
+#include "common/support/dictcodec.h"
 
 #include <utility>
 

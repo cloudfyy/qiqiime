@@ -3,12 +3,12 @@
 
 #include "tools/logmonitor/internal.h"
 #include "tools/logmonitor/permissions.h"
-#include "common/dialog.h"
-#include "common/dlgutil.h"
-#include "common/fileutil.h"
-#include "common/theme.h"
-#include "common/window.h"
-#include "common/uiutil.h"
+#include "common/ui/dialog.h"
+#include "common/ui/dlgutil.h"
+#include "common/platform/fileutil.h"
+#include "common/ui/theme.h"
+#include "common/ui/window.h"
+#include "common/ui/uiutil.h"
 
 #include <gsl/gsl>
 #include <algorithm>

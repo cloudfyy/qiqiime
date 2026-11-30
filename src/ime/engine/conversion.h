@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/cfgtypes.h"
-#include "common/fileutil.h"
+#include "common/config/cfgtypes.h"
+#include "common/platform/fileutil.h"
 
 namespace qiqi {
 

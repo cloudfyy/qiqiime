@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/core/test.h"
-#include "common/skin.h"
-#include "common/skinui.h"
+#include "common/appearance/skin.h"
+#include "common/ui/skinui.h"
 #include <sddl.h>
 #include <cstdint>
 #include <utility>

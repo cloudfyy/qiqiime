@@ -3,10 +3,10 @@
 
 #include "tools/logmonitor/internal.h"
 #include "tools/logmonitor/permissions.h"
-#include "common/theme.h"
-#include "common/window.h"
+#include "common/ui/theme.h"
+#include "common/ui/window.h"
 #include "common/version.h"
-#include "common/uiutil.h"
+#include "common/ui/uiutil.h"
 
 #include <gsl/gsl>
 #include <algorithm>

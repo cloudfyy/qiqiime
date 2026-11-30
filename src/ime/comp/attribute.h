@@ -8,7 +8,7 @@
 #include <gsl/gsl>
 #include <utility>
 
-#include "common/logger.h"
+#include "common/log/logger.h"
 
 namespace qiqi {
 

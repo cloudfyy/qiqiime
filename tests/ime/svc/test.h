@@ -4,12 +4,12 @@
 #pragma once
 
 #include "common/support.h"
-#include "common/config.h"
+#include "common/config/config.h"
 #include "ime/tsf/mocks.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/sound.h"
-#include "common/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/support/sound.h"
+#include "common/platform/fileutil.h"
 #include "ime/tsf/dispattr.h"
 #include "ime/tsf/editsession.h"
 #include "ime/svc/lifecycle.h"

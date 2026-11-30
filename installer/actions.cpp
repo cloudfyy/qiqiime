@@ -4,7 +4,7 @@
 #include "actions.h"
 #include "cleanup.h"
 #include "wizard.h"
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 
 #include <msiquery.h>
 #include <objbase.h>

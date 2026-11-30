@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/comobj.h"
-#include "common/fileutil.h"
-#include "common/RAII.h"
+#include "common/support/comobj.h"
+#include "common/platform/fileutil.h"
+#include "common/support/RAII.h"
 #include "common/version.h"
-#include "common/window.h"
-#include "common/uiutil.h"
+#include "common/ui/window.h"
+#include "common/ui/uiutil.h"
 #include "ime/comp/policy.h"
 #include "ime/tsf/editsession.h"
 

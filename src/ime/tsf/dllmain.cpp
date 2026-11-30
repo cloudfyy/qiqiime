@@ -3,8 +3,8 @@
 
 #include <windows.h>
 #include <string_view>
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 #include "ime/tsf/classfactory.h"
 #include "ime/tsf/register.h"
 #include "ime/svc/service.h"

@@ -5,9 +5,9 @@
 
 #include "common/support.h"
 #include "common/cleanup.h"
-#include "common/fileutil.h"
-#include "common/RAII.h"
-#include "common/changesync.h"
+#include "common/platform/fileutil.h"
+#include "common/support/RAII.h"
+#include "common/sync/changesync.h"
 #include "ime/engine/engine.h"
 
 #include <sddl.h>

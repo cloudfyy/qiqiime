@@ -3,8 +3,8 @@
 
 #include "tools/diag/diag.h"
 
-#include "common/fileutil.h"
-#include "common/i18n.h"
+#include "common/platform/fileutil.h"
+#include "common/support/i18n.h"
 #include "common/version.h"
 
 #include <ftxui/component/component.hpp>

@@ -16,9 +16,9 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "common/comobj.h"
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 
 namespace qiqi::test {
 

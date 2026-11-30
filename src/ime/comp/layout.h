@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common/logger.h"
-#include "common/dpi.h"
+#include "common/log/logger.h"
+#include "common/ui/dpi.h"
 #include "ime/comp/state.h"
 #include "ime/tsf/editsession.h"
 #include <cstdint>

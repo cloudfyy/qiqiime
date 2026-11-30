@@ -11,25 +11,25 @@ set(QIQI_RESOURCE_DESCRIPTION "奇奇五笔输入法 (QiQi Wubi 86 Input Method 
 set(QIQI_RESOURCE_COMMENTS "奇奇五笔 (QiQi Wubi 86 Input Method) - https://github.com/cloudfyy/qiqiime")
 
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/version.h.in"
+    "${CMAKE_CURRENT_SOURCE_DIR}/support/version.h.in"
     "${QIQIIME_GENERATED_DIR}/common/version.h"
     @ONLY
 )
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/version.rc.in"
+    "${CMAKE_CURRENT_SOURCE_DIR}/support/version.rc.in"
     "${QIQIIME_GENERATED_DIR}/common/version.rc"
     @ONLY
 )
 
 set(QIQI_LOG_SOURCES
-    logger.cpp
-    logger.h
-    metric.cpp
-    metric.h
-    trace.cpp
-    trace.h
-    etwreg.h
-    etwwrite.h
+    log/logger.cpp
+    log/logger.h
+    log/metric.cpp
+    log/metric.h
+    log/trace.cpp
+    log/trace.h
+    log/etwreg.h
+    log/etwwrite.h
 )
 add_library(qiqi_log STATIC
     ${QIQI_LOG_SOURCES}
@@ -50,9 +50,9 @@ if(QIQI_METRICS_BENCHMARK_BASELINE)
 endif()
 
 set(QIQI_CFGMODEL_SOURCES
-    cfgmodel.cpp
-    cfgschema.h
-    cfgtypes.h
+    config/cfgmodel.cpp
+    config/cfgschema.h
+    config/cfgtypes.h
 )
 add_library(qiqi_cfgmodel STATIC
     ${QIQI_CFGMODEL_SOURCES}
@@ -70,8 +70,8 @@ qiqi_forbid_link(qiqi_cfgmodel qiqi_log)
 qiqi_forbid_link(qiqi_cfgmodel qiqi_ui)
 
 set(QIQI_CFGREG_SOURCES
-    cfgreg.cpp
-    cfgreg.h
+    config/cfgreg.cpp
+    config/cfgreg.h
 )
 add_library(qiqi_cfgreg STATIC
     ${QIQI_CFGREG_SOURCES}
@@ -94,10 +94,10 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_cfgreg qiqi_ui)
 
 set(QIQI_WIN_SOURCES
-    appcontainer.cpp
-    appcontainer.h
-    fileutil.cpp
-    fileutil.h
+    platform/appcontainer.cpp
+    platform/appcontainer.h
+    platform/fileutil.cpp
+    platform/fileutil.h
 )
 add_library(qiqi_win STATIC
     ${QIQI_WIN_SOURCES}
@@ -118,8 +118,8 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_win qiqi_ui)
 
 set(QIQI_PATHS_SOURCES
-    datapath.cpp
-    datapath.h
+    platform/datapath.cpp
+    platform/datapath.h
 )
 add_library(qiqi_paths STATIC
     ${QIQI_PATHS_SOURCES}
@@ -141,8 +141,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_BROKERCTRL_SOURCES
-    brokerctrl.cpp
-    brokerctrl.h
+    platform/brokerctrl.cpp
+    platform/brokerctrl.h
 )
 add_library(qiqi_brokerctrl STATIC
     ${QIQI_BROKERCTRL_SOURCES}
@@ -166,8 +166,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_SKINDATA_SOURCES
-    skindata.cpp
-    skindata.h
+    appearance/skindata.cpp
+    appearance/skindata.h
 )
 add_library(qiqi_skindata STATIC
     ${QIQI_SKINDATA_SOURCES}
@@ -191,8 +191,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CFGWIRE_SOURCES
-    configwire.cpp
-    configwire.h
+    config/configwire.cpp
+    config/configwire.h
 )
 add_library(qiqi_cfgwire STATIC
     ${QIQI_CFGWIRE_SOURCES}
@@ -219,8 +219,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_SKINREG_SOURCES
-    skin.cpp
-    skin.h
+    appearance/skin.cpp
+    appearance/skin.h
 )
 add_library(qiqi_skinreg STATIC
     ${QIQI_SKINREG_SOURCES}
@@ -246,9 +246,9 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CFGCLIENT_SOURCES
-    configclient.cpp
-    configclient.h
-    configrpc.h
+    config/configclient.cpp
+    config/configclient.h
+    config/configrpc.h
 )
 add_library(qiqi_cfgclient STATIC
     ${QIQI_CFGCLIENT_SOURCES}
@@ -275,8 +275,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CFGSYNC_SOURCES
-    cfgsync.cpp
-    cfgsync.h
+    config/cfgsync.cpp
+    config/cfgsync.h
 )
 add_library(qiqi_cfgsync STATIC
     ${QIQI_CFGSYNC_SOURCES}
@@ -303,8 +303,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CONFIG_SOURCES
-    config.cpp
-    config.h
+    config/config.cpp
+    config/config.h
 )
 add_library(qiqi_config STATIC
     ${QIQI_CONFIG_SOURCES}
@@ -331,8 +331,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CHANGESYNC_SOURCES
-    changesync.cpp
-    changesync.h
+    sync/changesync.cpp
+    sync/changesync.h
 )
 add_library(qiqi_changesync STATIC
     ${QIQI_CHANGESYNC_SOURCES}
@@ -359,8 +359,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_SHAREDSNAPSHOT_SOURCES
-    sharedsnapshot.cpp
-    sharedsnapshot.h
+    sync/sharedsnapshot.cpp
+    sync/sharedsnapshot.h
 )
 add_library(qiqi_sharedsnapshot STATIC
     ${QIQI_SHAREDSNAPSHOT_SOURCES}
@@ -385,8 +385,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CFGJSON_SOURCES
-    cfgjson.cpp
-    cfgjson.h
+    config/cfgjson.cpp
+    config/cfgjson.h
 )
 add_library(qiqi_cfgjson STATIC
     ${QIQI_CFGJSON_SOURCES}
@@ -416,8 +416,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_ZIP_SOURCES
-    zip.cpp
-    zip.h
+    storage/zip.cpp
+    storage/zip.h
 )
 add_library(qiqi_zip STATIC
     ${QIQI_ZIP_SOURCES}
@@ -440,8 +440,8 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_zip qiqi_ui)
 
 set(QIQI_BACKUP_SOURCES
-    backup.cpp
-    backup.h
+    storage/backup.cpp
+    storage/backup.h
 )
 add_library(qiqi_backup STATIC
     ${QIQI_BACKUP_SOURCES}
@@ -467,8 +467,8 @@ target_link_libraries(
 qiqi_forbid_link(qiqi_backup qiqi_ui)
 
 set(QIQI_DICTIMPORTS_SOURCES
-    dictimports.cpp
-    dictimports.h
+    storage/dictimports.cpp
+    storage/dictimports.h
 )
 add_library(qiqi_dictimports STATIC
     ${QIQI_DICTIMPORTS_SOURCES}
@@ -496,8 +496,8 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_CONTRAST_SOURCES
-    contrast.cpp
-    contrast.h
+    appearance/contrast.cpp
+    appearance/contrast.h
 )
 add_library(qiqi_contrast STATIC
     ${QIQI_CONTRAST_SOURCES}
@@ -513,18 +513,18 @@ qiqi_forbid_link(
     qiqi_ui)
 
 set(QIQI_SUPPORT_SOURCES
-    dictcodec.h
-    dicttypes.h
-    wubicode.h
-    dictfiles.h
-    comobj.h
-    guids.h
-    i18n.h
-    RAII.h
-    sound.h
-    threadpool.h
-    version.h.in
-    version.rc.in
+    support/dictcodec.h
+    support/dicttypes.h
+    support/wubicode.h
+    support/dictfiles.h
+    support/comobj.h
+    support/guids.h
+    support/i18n.h
+    support/RAII.h
+    support/sound.h
+    support/threadpool.h
+    support/version.h.in
+    support/version.rc.in
 )
 add_library(qiqi_support INTERFACE
 )
@@ -540,33 +540,33 @@ target_sources(
         "${QIQIIME_GENERATED_DIR}/common/version.h")
 
 set(QIQI_UI_SOURCES
-    dialog.cpp
-    dialog.h
-    backupui.cpp
-    backupui.h
-    configwnd.cpp
-    configwnd.h
-    controls.cpp
-    controltheme.cpp
-    candidate.cpp
-    button.cpp
-    toggle.cpp
-    combo.cpp
-    controls.h
-    paintutil.h
-    ctrlutil.h
-    dlgutil.h
-    dpi.h
-    dictui.h
-    settings.cpp
-    settings.h
-    skinui.cpp
-    skinui.h
-    theme.h
-    window.h
-    toolbar.cpp
-    toolbar.h
-    uiutil.h
+    ui/dialog.cpp
+    ui/dialog.h
+    ui/backupui.cpp
+    ui/backupui.h
+    ui/configwnd.cpp
+    ui/configwnd.h
+    ui/controls.cpp
+    ui/controltheme.cpp
+    ui/candidate.cpp
+    ui/button.cpp
+    ui/toggle.cpp
+    ui/combo.cpp
+    ui/controls.h
+    ui/paintutil.h
+    ui/ctrlutil.h
+    ui/dlgutil.h
+    ui/dpi.h
+    ui/dictui.h
+    ui/settings.cpp
+    ui/settings.h
+    ui/skinui.cpp
+    ui/skinui.h
+    ui/theme.h
+    ui/window.h
+    ui/toolbar.cpp
+    ui/toolbar.h
+    ui/uiutil.h
 )
 add_library(qiqi_ui STATIC
     ${QIQI_UI_SOURCES}

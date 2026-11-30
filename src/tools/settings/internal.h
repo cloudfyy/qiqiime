@@ -4,9 +4,9 @@
 #pragma once
 
 #include "tools/settings/window.h"
-#include "common/comobj.h"
-#include "common/controls.h"
-#include "common/guids.h"
+#include "common/support/comobj.h"
+#include "common/ui/controls.h"
+#include "common/support/guids.h"
 #include <msctf.h>
 #include <commdlg.h>
 #include <shellapi.h>

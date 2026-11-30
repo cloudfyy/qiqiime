@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
-#include "common/config.h"
-#include "common/configclient.h"
+#include "common/config/config.h"
+#include "common/config/configclient.h"
 #include "ime/tsf/editsession.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/sound.h"
-#include "common/uiutil.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/support/sound.h"
+#include "common/ui/uiutil.h"
 
 #include <array>
 #include <format>

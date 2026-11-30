@@ -6,12 +6,12 @@
 #include "tools/dictmgr/window.h"
 #include "tools/dictmgr/model.h"
 #include "tools/dictmgr/editor.h"
-#include "common/controls.h"
-#include "common/configwnd.h"
-#include "common/i18n.h"
-#include "common/logger.h"
-#include "common/toolbar.h"
-#include "common/window.h"
+#include "common/ui/controls.h"
+#include "common/ui/configwnd.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
+#include "common/ui/toolbar.h"
+#include "common/ui/window.h"
 
 #include <commctrl.h>
 #include <array>

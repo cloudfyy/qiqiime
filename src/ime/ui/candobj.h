@@ -19,14 +19,14 @@
 #include <utility>
 #include <vector>
 
-#include "common/comobj.h"
-#include "common/cfgtypes.h"
-#include "common/controls.h"
-#include "common/ctrlutil.h"
-#include "common/dpi.h"
-#include "common/RAII.h"
-#include "common/theme.h"
-#include "common/uiutil.h"
+#include "common/support/comobj.h"
+#include "common/config/cfgtypes.h"
+#include "common/ui/controls.h"
+#include "common/ui/ctrlutil.h"
+#include "common/ui/dpi.h"
+#include "common/support/RAII.h"
+#include "common/ui/theme.h"
+#include "common/ui/uiutil.h"
 #include "ime/ui/cadifsm.h"
 
 namespace qiqi {

@@ -7,8 +7,8 @@
 
 #include "broker/configstore.h"
 
-#include "common/brokerctrl.h"
-#include "common/trace.h"
+#include "common/platform/brokerctrl.h"
+#include "common/log/trace.h"
 
 #include <atomic>
 #include <filesystem>

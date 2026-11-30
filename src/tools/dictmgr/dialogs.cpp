@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/dictmgr/internal.h"
-#include "common/backupui.h"
-#include "common/dictui.h"
-#include "common/dlgutil.h"
+#include "common/ui/backupui.h"
+#include "common/ui/dictui.h"
+#include "common/ui/dlgutil.h"
 
 #include <gsl/gsl>
 #include <array>

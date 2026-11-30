@@ -6,7 +6,7 @@
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/fullcode.h"
-#include "common/logger.h"
+#include "common/log/logger.h"
 
 #include <windows.h>
 #include <algorithm>

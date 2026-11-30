@@ -3,9 +3,9 @@
 
 #include "tools/logmonitor/collector.h"
 #include "tools/logmonitor/permissions.h"
-#include "common/etwreg.h"
-#include "common/fileutil.h"
-#include "common/logger.h"
+#include "common/log/etwreg.h"
+#include "common/platform/fileutil.h"
+#include "common/log/logger.h"
 #include "common/version.h"
 
 #include <TraceLoggingProvider.h>

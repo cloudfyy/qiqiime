@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/brokerctrl.h"
-#include "common/RAII.h"
+#include "common/platform/brokerctrl.h"
+#include "common/support/RAII.h"
 
 #include <windows.h>
 #include <sddl.h>

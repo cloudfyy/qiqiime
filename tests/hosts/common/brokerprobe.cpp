@@ -3,8 +3,8 @@
 
 #include "brokerprobe.h"
 
-#include "common/configrpc.h"
-#include "common/guids.h"
+#include "common/config/configrpc.h"
+#include "common/support/guids.h"
 
 #include <wrl/client.h>
 

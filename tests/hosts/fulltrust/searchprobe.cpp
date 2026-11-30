@@ -3,7 +3,7 @@
 
 #include "searchprobe.h"
 
-#include "common/guids.h"
+#include "common/support/guids.h"
 
 #include <ctffunc.h>
 #include <msctf.h>

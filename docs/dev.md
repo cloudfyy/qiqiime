@@ -38,6 +38,14 @@ claim of complete C++26 support. Release binaries statically link the MSVC runti
 | [scripts](../scripts), [installer](../installer) | Build, lint, registration, and release packaging. |
 | [data](../data), [licenses](../licenses) | Bundled dictionaries/assets and third-party license texts. |
 
+`src\common` is organized by responsibility rather than by one directory per
+target. Keep configuration in `config\`, appearance and skin data in
+`appearance\`, Win32 and Broker helpers in `platform\`, journals/snapshots in
+`sync\`, backup/ZIP/import formats in `storage\`, diagnostics in `log\`, shared
+presentation code in `ui\`, and header-only utilities/version templates in
+`support\`. The root [CMakeLists.txt](../src/common/CMakeLists.txt) still owns
+all explicit source lists and target dependency rules.
+
 Each module owns its CMake source list. Keep related test suites in short,
 thematic files: common tests use `tests\common\core`, dictionary tests use
 `tests\ime\engine\dict`, and TSF service tests use [tests/ime/svc](../tests/ime/svc).
@@ -785,7 +793,7 @@ completion and actual reboot deletion still require a dedicated installation hos
 Tests must never invoke real HKLM cleanup, reboot scheduling or installed-product
 actions. The legacy Settings EXE cleanup remains the separate ZIP path.
 Both paths share the managed data/synchronization catalog in
-[dictfiles.h](../src/common/dictfiles.h), but retain their different
+[dictfiles.h](../src/common/support/dictfiles.h), but retain their different
 execution privileges and safety policies. Installer MSI records use the SDK's
 `PMSIHANDLE` RAII; the nonthrowing failure-reporting boundary uses `gsl::finally`
 because the SDK wrapper does not declare its conversions nonthrowing.

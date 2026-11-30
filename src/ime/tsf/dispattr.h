@@ -5,8 +5,8 @@
 #include <windows.h>
 #include <msctf.h>
 
-#include "common/comobj.h"
-#include "common/cfgtypes.h"
+#include "common/support/comobj.h"
+#include "common/config/cfgtypes.h"
 
 namespace qiqi {
 

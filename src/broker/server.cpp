@@ -3,10 +3,10 @@
 
 #include "broker/server.h"
 
-#include "common/comobj.h"
-#include "common/configrpc.h"
-#include "common/configwire.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/config/configrpc.h"
+#include "common/config/configwire.h"
+#include "common/log/logger.h"
 
 #include <wrl/client.h>
 #include <gsl/gsl>

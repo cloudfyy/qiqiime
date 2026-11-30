@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/RAII.h"
-#include "common/config.h"
+#include "common/support/RAII.h"
+#include "common/config/config.h"
 #include "tools/logmonitor/collector.h"
 #include <memory>
 #include <optional>

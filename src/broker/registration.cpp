@@ -3,12 +3,12 @@
 
 #include "broker/registration.h"
 
-#include "common/appcontainer.h"
-#include "common/comobj.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/RAII.h"
-#include "common/logger.h"
+#include "common/platform/appcontainer.h"
+#include "common/support/comobj.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/RAII.h"
+#include "common/log/logger.h"
 #include "common/version.h"
 
 #include <aclapi.h>

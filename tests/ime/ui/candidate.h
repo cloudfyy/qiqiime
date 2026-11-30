@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/skin.h"
-#include "common/skinui.h"
+#include "common/appearance/skin.h"
+#include "common/ui/skinui.h"
 #include <optional>
 
 namespace qiqi::test::candidate_cases {

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/candobj.h"
-#include "common/i18n.h"
-#include "common/logger.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
 #include "ime/fsm/fsm.h"
 #include <gsl/gsl>
 #include <algorithm>

@@ -12,8 +12,8 @@
 #include <span>
 #include <string_view>
 
-#include "common/comobj.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/log/logger.h"
 #include "ime/comp/state.h"
 
 namespace qiqi {

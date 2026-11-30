@@ -120,7 +120,7 @@ set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-broker.ico")
 set(QIQI_BROKER_VERSION_RESOURCE
     "${QIQIIME_GENERATED_DIR}/broker/version.rc")
 configure_file(
-    "${PROJECT_SOURCE_DIR}/src/common/version.rc.in"
+    "${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in"
     "${QIQI_BROKER_VERSION_RESOURCE}"
     @ONLY
 )

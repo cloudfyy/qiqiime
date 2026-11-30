@@ -3,7 +3,7 @@
 
 #include "scope.h"
 #include "ime/tsf/trace.h"
-#include "common/config.h"
+#include "common/config/config.h"
 
 #include <array>
 #include <format>

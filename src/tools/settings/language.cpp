@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/settings/internal.h"
-#include "common/i18n.h"
-#include "common/guids.h"
-#include "common/theme.h"
-#include "common/uiutil.h"
+#include "common/support/i18n.h"
+#include "common/support/guids.h"
+#include "common/ui/theme.h"
+#include "common/ui/uiutil.h"
 
 #include <commctrl.h>
 #include <gsl/gsl>

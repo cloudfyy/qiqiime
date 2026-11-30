@@ -4,7 +4,7 @@
 #include "ime/ui/candidate.h"
 #include "ime/tsf/trace.h"
 #include "common/support.h"
-#include "common/guids.h"
+#include "common/support/guids.h"
 
 namespace qiqi::test {
 

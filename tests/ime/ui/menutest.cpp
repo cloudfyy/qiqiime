@@ -3,13 +3,13 @@
 
 #include "ime/tsf/trace.h"
 #include "common/support.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/dpi.h"
-#include "common/skinui.h"
-#include "common/theme.h"
-#include "common/uiutil.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/ui/dpi.h"
+#include "common/ui/skinui.h"
+#include "common/ui/theme.h"
+#include "common/ui/uiutil.h"
 #include "ime/ui/fltbarbtn.h"
 
 #include <windows.h>

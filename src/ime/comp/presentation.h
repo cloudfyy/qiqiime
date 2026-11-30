@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common/logger.h"
+#include "common/log/logger.h"
 #include "ime/comp/state.h"
 #include "ime/engine/engine.h"
 #include "ime/tsf/editsession.h"

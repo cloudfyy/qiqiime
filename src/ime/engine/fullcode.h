@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/fileutil.h"
+#include "common/platform/fileutil.h"
 
 namespace qiqi {
 

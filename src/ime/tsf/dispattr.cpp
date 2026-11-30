@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/tsf/dispattr.h"
-#include "common/comobj.h"
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/RAII.h"
+#include "common/support/comobj.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
 
 #include <oleauto.h>
 #include <wrl/client.h>

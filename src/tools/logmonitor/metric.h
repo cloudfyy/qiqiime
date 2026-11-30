@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/metric.h"
+#include "common/log/metric.h"
 #include <array>
 #include <deque>
 #include <variant>

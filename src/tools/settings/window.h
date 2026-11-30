@@ -3,11 +3,11 @@
 
 #pragma once
 #include <windows.h>
-#include "common/dialog.h"
-#include "common/config.h"
-#include "common/RAII.h"
-#include "common/settings.h"
-#include "common/skin.h"
+#include "common/ui/dialog.h"
+#include "common/config/config.h"
+#include "common/support/RAII.h"
+#include "common/ui/settings.h"
+#include "common/appearance/skin.h"
 
 namespace qiqi {
 

@@ -10,8 +10,8 @@
 #include "ime/comp/target.h"
 #include "ime/comp/update.h"
 #include "ime/tsf/editsession.h"
-#include "common/logger.h"
-#include "common/dpi.h"
+#include "common/log/logger.h"
+#include "common/ui/dpi.h"
 #include <new>
 
 namespace qiqi {

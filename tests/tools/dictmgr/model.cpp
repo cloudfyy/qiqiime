@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
-#include "common/cfgjson.h"
-#include "common/backup.h"
-#include "common/zip.h"
+#include "common/config/cfgjson.h"
+#include "common/storage/backup.h"
+#include "common/storage/zip.h"
 #include "ime/engine/backup.h"
 
 namespace qiqi::dict_manager::tests {

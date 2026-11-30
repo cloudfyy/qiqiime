@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/logmonitor/permissions.h"
-#include "common/fileutil.h"
-#include "common/i18n.h"
-#include "common/RAII.h"
+#include "common/platform/fileutil.h"
+#include "common/support/i18n.h"
+#include "common/support/RAII.h"
 #include "common/version.h"
 
 #include <commctrl.h>

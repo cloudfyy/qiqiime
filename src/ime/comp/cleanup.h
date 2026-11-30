@@ -13,7 +13,7 @@
 #include <vector>
 #include <gsl/gsl>
 
-#include "common/logger.h"
+#include "common/log/logger.h"
 
 namespace qiqi {
 

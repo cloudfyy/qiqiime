@@ -3,10 +3,10 @@
 
 #include "broker/runtime.h"
 
-#include "common/comobj.h"
-#include "common/configwire.h"
-#include "common/logger.h"
-#include "common/RAII.h"
+#include "common/support/comobj.h"
+#include "common/config/configwire.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
 
 #include <sddl.h>
 #include <gsl/gsl>

@@ -168,7 +168,7 @@ tokens: a restricted `registryRead` token reads and applies the pinned entry,
 while the capability-free control keeps the bundled order. It does not grant
 capabilities to installed packages or replace the real-host acceptance gate.
 
-[change_sync](../src/common/changesync.h) separates directory wakeups from the
+[change_sync](../src/common/sync/changesync.h) separates directory wakeups from the
 persistent journal, version checks, and file-lock coordination. Notifications
 alone are not reliable state. Global TSF compartments wake subscribers to read
 once from the selected Broker/registry route; they do not carry configuration.
@@ -244,5 +244,5 @@ Review paths and exported diagnostics for personal information before sharing.
 - [AppContainer isolation](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
 - [Installation](install.md)
 - [Configuration Broker](config-broker.md)
-- [Configuration and sharing implementation](../src/common/config.cpp)
+- [Configuration and sharing implementation](../src/common/config/config.cpp)
 - [Dictionary synchronization implementation](../src/ime/engine/dictutil.cpp)

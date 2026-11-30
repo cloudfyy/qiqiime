@@ -3,8 +3,8 @@
 
 #include "common/support.h"
 #include "tools/settings/internal.h"
-#include "common/i18n.h"
-#include "common/uiutil.h"
+#include "common/support/i18n.h"
+#include "common/ui/uiutil.h"
 #include <cwchar>
 #include <oleacc.h>
 

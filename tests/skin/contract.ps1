@@ -36,7 +36,7 @@ function Read-PaletteValues {
     return @($values | ForEach-Object { Convert-Rgb24 $_.Value })
 }
 
-$skinHeaderPath = Join-Path $RepositoryRoot 'src\common\skindata.h'
+$skinHeaderPath = Join-Path $RepositoryRoot 'src\common\appearance\skindata.h'
 $skinHeaderText = [IO.File]::ReadAllText($skinHeaderPath, [Text.Encoding]::UTF8)
 $enumColorMatch = [regex]::Match(
     $skinHeaderText,
@@ -105,7 +105,7 @@ foreach ($skin in $design.Values) {
     Assert-Contract ($skin.Dark.Count -eq $roles.Count) "Design Dark variant '$($skin.Id)' does not have 13 roles."
 }
 
-$configPath = Join-Path $RepositoryRoot 'src\common\cfgtypes.h'
+$configPath = Join-Path $RepositoryRoot 'src\common\config\cfgtypes.h'
 $configText = [IO.File]::ReadAllText($configPath, [Text.Encoding]::UTF8)
 $enumMatch = [regex]::Match(
     $configText,
@@ -135,7 +135,7 @@ for ($index = 0; $index -lt $enumNames.Count; ++$index) {
     $idByEnum[$enumNames[$index]] = $skinIds[$index]
 }
 
-$sourcePath = Join-Path $RepositoryRoot 'src\common\skin.cpp'
+$sourcePath = Join-Path $RepositoryRoot 'src\common\appearance\skin.cpp'
 $sourceText = [IO.File]::ReadAllText($sourcePath, [Text.Encoding]::UTF8)
 $sourceSkins = @()
 foreach ($line in ($sourceText -split '\r?\n')) {

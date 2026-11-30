@@ -4,7 +4,7 @@
 #pragma once
 
 #include "tools/logmonitor/collector.h"
-#include "common/i18n.h"
+#include "common/support/i18n.h"
 
 #include <shellapi.h>
 

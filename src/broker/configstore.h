@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/configwire.h"
-#include "common/trace.h"
+#include "common/config/configwire.h"
+#include "common/log/trace.h"
 
 #include <filesystem>
 #include <mutex>

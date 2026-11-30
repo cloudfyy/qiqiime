@@ -4,7 +4,7 @@
 #pragma once
 
 #include <windows.h>
-#include "common/guids.h"
+#include "common/support/guids.h"
 
 namespace qiqi::broker::diag {
 

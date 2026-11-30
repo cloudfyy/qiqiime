@@ -4,7 +4,7 @@
 #pragma once
 
 #include "tools/settings/internal.h"
-#include "common/i18n.h"
+#include "common/support/i18n.h"
 
 namespace qiqi::settings_detail {
 namespace layout = settings_layout;

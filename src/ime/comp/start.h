@@ -11,7 +11,7 @@
 #include <tuple>
 #include <utility>
 
-#include "common/logger.h"
+#include "common/log/logger.h"
 #include "ime/comp/cleanup.h"
 #include "ime/comp/state.h"
 #include "ime/comp/update.h"

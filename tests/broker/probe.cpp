@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/configclient.h"
-#include "common/brokerctrl.h"
-#include "common/configrpc.h"
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/config/configclient.h"
+#include "common/platform/brokerctrl.h"
+#include "common/config/configrpc.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 #include "common/support.h"
 
 #include <wrl/client.h>

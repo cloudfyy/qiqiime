@@ -3,7 +3,7 @@
 
 #pragma once
 #include "common/support.h"
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 #include "tools/logmonitor/metric.h"
 #include <cstring>
 #include <filesystem>

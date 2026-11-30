@@ -4,14 +4,14 @@
 #pragma once
 
 #include "common/support.h"
-#include "common/dialog.h"
-#include "common/dlgutil.h"
-#include "common/i18n.h"
-#include "common/dpi.h"
-#include "common/theme.h"
-#include "common/uiutil.h"
-#include "common/window.h"
-#include "common/controls.h"
+#include "common/ui/dialog.h"
+#include "common/ui/dlgutil.h"
+#include "common/support/i18n.h"
+#include "common/ui/dpi.h"
+#include "common/ui/theme.h"
+#include "common/ui/uiutil.h"
+#include "common/ui/window.h"
+#include "common/ui/controls.h"
 
 #include <commctrl.h>
 #include <cmath>

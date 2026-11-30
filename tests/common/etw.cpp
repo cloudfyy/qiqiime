@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/metric.h"
+#include "common/log/metric.h"
 #include "etw.h"
-#include "common/logger.h"
+#include "common/log/logger.h"
 #include "common/version.h"
 
 #include <evntrace.h>

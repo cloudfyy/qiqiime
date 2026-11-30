@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/cadifsm.h"
-#include "common/logger.h"
+#include "common/log/logger.h"
 #include <gsl/gsl>
 #include <new>
 #include <tuple>

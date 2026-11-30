@@ -40,7 +40,7 @@ set(QIQI_RESOURCE_DESCRIPTION "奇奇五笔诊断工具 (QiQi IME Diag - ${QIQII
 set(QIQI_RESOURCE_COMMENTS "QiQi IME read-only command-line diagnostics")
 set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-diag.ico")
 set(QIQI_DIAG_RESOURCE "${QIQIIME_GENERATED_DIR}/tools/diag/version.rc")
-configure_file("${PROJECT_SOURCE_DIR}/src/common/version.rc.in" "${QIQI_DIAG_RESOURCE}" @ONLY)
+configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${QIQI_DIAG_RESOURCE}" @ONLY)
 set_source_files_properties("${QIQI_DIAG_RESOURCE}"
     PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 

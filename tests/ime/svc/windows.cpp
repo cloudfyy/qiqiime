@@ -3,11 +3,11 @@
 
 #include "ime/tsf/trace.h"
 #include "common/support.h"
-#include "common/config.h"
+#include "common/config/config.h"
 #include "ime/tsf/mocks.h"
 #include "ime/svc/service.h"
 #include "ime/svc/lifecycle.h"
-#include "common/guids.h"
+#include "common/support/guids.h"
 #include "ime/comp/tests.h"
 #include <array>
 #include <format>

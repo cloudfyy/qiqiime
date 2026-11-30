@@ -4,9 +4,9 @@
 #include "tools/settings/transfer.h"
 #include "tools/settings/internal.h"
 
-#include "common/dlgutil.h"
-#include "common/configclient.h"
-#include "common/i18n.h"
+#include "common/ui/dlgutil.h"
+#include "common/config/configclient.h"
+#include "common/support/i18n.h"
 #include "ime/engine/backup.h"
 
 #include <format>

@@ -7,13 +7,13 @@
 #include "tools/logmonitor/collector.h"
 #include "tools/logmonitor/aggregate.h"
 #include "tools/logmonitor/export.h"
-#include "common/dlgutil.h"
-#include "common/controls.h"
-#include "common/i18n.h"
-#include "common/configwnd.h"
-#include "common/logger.h"
-#include "common/toolbar.h"
-#include "common/window.h"
+#include "common/ui/dlgutil.h"
+#include "common/ui/controls.h"
+#include "common/support/i18n.h"
+#include "common/ui/configwnd.h"
+#include "common/log/logger.h"
+#include "common/ui/toolbar.h"
+#include "common/ui/window.h"
 
 #include <commctrl.h>
 #include <array>

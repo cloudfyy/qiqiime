@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/fltbarbtn.h"
-#include "common/config.h"
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/dpi.h"
-#include "common/theme.h"
-#include "common/skinui.h"
-#include "common/uiutil.h"
+#include "common/config/config.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/ui/dpi.h"
+#include "common/ui/theme.h"
+#include "common/ui/skinui.h"
+#include "common/ui/uiutil.h"
 #include <windowsx.h>
 
 #include <array>

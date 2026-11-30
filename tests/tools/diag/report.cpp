@@ -5,8 +5,8 @@
 
 #include "tools/diag/diag.h"
 
-#include "common/RAII.h"
-#include "common/fileutil.h"
+#include "common/support/RAII.h"
+#include "common/platform/fileutil.h"
 #include "common/support.h"
 
 #include <gsl/gsl>

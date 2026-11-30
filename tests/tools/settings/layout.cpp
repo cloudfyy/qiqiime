@@ -3,18 +3,18 @@
 
 #include "test.h"
 #include "common/support.h"
-#include "common/dictcodec.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/dpi.h"
-#include "common/theme.h"
-#include "common/uiutil.h"
+#include "common/support/dictcodec.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/ui/dpi.h"
+#include "common/ui/theme.h"
+#include "common/ui/uiutil.h"
 #include "common/version.h"
 #include "ime/engine/dict.h"
 #include "tools/settings/internal.h"
 #include "tools/settings/window.h"
-#include "common/dictui.h"
+#include "common/ui/dictui.h"
 
 #include <windows.h>
 #include <array>

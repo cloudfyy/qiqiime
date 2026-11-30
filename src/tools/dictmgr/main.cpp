@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/dictmgr/window.h"
-#include "common/i18n.h"
-#include "common/logger.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
 
 #include <windows.h>
 #include <objbase.h>

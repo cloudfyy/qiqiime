@@ -6,11 +6,11 @@
 #include "broker/runtime.h"
 #include "broker/server.h"
 
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/RAII.h"
-#include "common/comobj.h"
-#include "common/brokerctrl.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
+#include "common/support/comobj.h"
+#include "common/platform/brokerctrl.h"
 
 #include <objbase.h>
 #include <shellapi.h>

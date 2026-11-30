@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/tsf/register.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/logger.h"
-#include "common/RAII.h"
-#include "common/skin.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
+#include "common/appearance/skin.h"
 #include "common/version.h"
 #include "ime/engine/dict.h"
 

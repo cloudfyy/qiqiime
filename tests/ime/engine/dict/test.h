@@ -4,10 +4,10 @@
 #pragma once
 
 #include "common/support.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 #include "ime/engine/engine.h"
 
 #include <algorithm>

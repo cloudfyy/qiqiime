@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <functional>
 
-#include "common/comobj.h"
+#include "common/support/comobj.h"
 
 namespace qiqi {
 

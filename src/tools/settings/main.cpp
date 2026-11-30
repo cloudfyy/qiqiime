@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/comobj.h"
-#include "common/config.h"
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/config/config.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 #include "tools/settings/window.h"
 #include "tools/settings/cleanup.h"
 

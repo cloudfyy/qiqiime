@@ -3,7 +3,7 @@
 
 #include "ime/tsf/trace.h"
 #include "common/support.h"
-#include "common/dpi.h"
+#include "common/ui/dpi.h"
 #include "common/etw.h"
 #include "ime/tsf/mocks.h"
 #include "ime/svc/lifecycle.h"

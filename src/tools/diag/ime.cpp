@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/diag/internal.h"
-#include "common/cfgjson.h"
-#include "common/config.h"
-#include "common/configclient.h"
-#include "common/fileutil.h"
-#include "common/skin.h"
+#include "common/config/cfgjson.h"
+#include "common/config/config.h"
+#include "common/config/configclient.h"
+#include "common/platform/fileutil.h"
+#include "common/appearance/skin.h"
 #include <gsl/gsl>
 #include <filesystem>
 #include <format>

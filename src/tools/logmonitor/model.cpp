@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/logmonitor/model.h"
-#include "common/logger.h"
-#include "common/RAII.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
 #include "common/version.h"
 
 #include <algorithm>

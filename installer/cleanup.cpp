@@ -3,8 +3,8 @@
 
 #include "cleanup.h"
 #include "internal.h"
-#include "common/RAII.h"
-#include "common/dictfiles.h"
+#include "common/support/RAII.h"
+#include "common/support/dictfiles.h"
 
 #include <aclapi.h>
 #include <objbase.h>

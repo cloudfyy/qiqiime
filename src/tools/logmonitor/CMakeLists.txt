@@ -30,7 +30,7 @@ set(QIQI_RESOURCE_DESCRIPTION "奇奇五笔日志监视器 (QiQi Log Monitor - $
 set(QIQI_RESOURCE_COMMENTS "QiQi real-time ETW log monitor")
 set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-monitor.ico")
 set(QIQI_MONITOR_RESOURCE "${QIQIIME_GENERATED_DIR}/tools/logmonitor/version.rc")
-configure_file("${PROJECT_SOURCE_DIR}/src/common/version.rc.in" "${QIQI_MONITOR_RESOURCE}" @ONLY)
+configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${QIQI_MONITOR_RESOURCE}" @ONLY)
 set_source_files_properties("${QIQI_MONITOR_RESOURCE}"
     PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 add_executable(QiQiIMELogMonitor WIN32 main.cpp "${QIQI_MONITOR_RESOURCE}")

@@ -3,8 +3,8 @@
 
 #include "scope.h"
 #include "ime/tsf/trace.h"
-#include "common/config.h"
-#include "common/fileutil.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
 #include "ime/tsf/editsession.h"
 #include "ime/svc/service.h"
 

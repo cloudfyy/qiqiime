@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common/dictimports.h"
+#include "common/storage/dictimports.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,8 +12,8 @@
 #include <optional>
 #include <cstdint>
 
-#include "common/changesync.h"
-#include "common/cfgtypes.h"
+#include "common/sync/changesync.h"
+#include "common/config/cfgtypes.h"
 #include "ime/engine/dict.h"
 #include "ime/fsm/fsm.h"
 

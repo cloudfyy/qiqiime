@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 #include <cstdio>
 
 namespace qiqi::test {

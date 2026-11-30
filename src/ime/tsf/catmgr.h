@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include "common/guids.h"
-#include "common/logger.h"
-#include "common/RAII.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
 
 #include <msctf.h>
 #include <wrl/client.h>

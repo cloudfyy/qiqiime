@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/syncutil.h"
-#include "common/appcontainer.h"
-#include "common/config.h"
-#include "common/configclient.h"
-#include "common/skin.h"
-#include "common/sharedsnapshot.h"
+#include "common/platform/appcontainer.h"
+#include "common/config/config.h"
+#include "common/config/configclient.h"
+#include "common/appearance/skin.h"
+#include "common/sync/sharedsnapshot.h"
 
 namespace qiqi::test::changesync {
 namespace {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
-#include "common/guids.h"
+#include "common/support/guids.h"
 #include "tools/settings/internal.h"
 
 #include <objbase.h>

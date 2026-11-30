@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/logmonitor/internal.h"
-#include "common/fileutil.h"
-#include "common/uiutil.h"
+#include "common/platform/fileutil.h"
+#include "common/ui/uiutil.h"
 
 #include <algorithm>
 #include <format>

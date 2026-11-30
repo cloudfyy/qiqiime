@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/RAII.h"
-#include "common/config.h"
+#include "common/support/RAII.h"
+#include "common/config/config.h"
 #include <filesystem>
 #include <memory>
 #include <string_view>

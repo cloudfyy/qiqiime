@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
-#include "common/metric.h"
-#include "common/logger.h"
+#include "common/log/metric.h"
+#include "common/log/logger.h"
 #include "etw.h"
 
 #include <limits>

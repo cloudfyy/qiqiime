@@ -28,7 +28,7 @@
 
 - [语言栏项](../src/ime/ui/fltbarbtn.cpp)使用 `GUID_LBI_INPUTMODE`，
   最初未启用 `TF_LBI_STYLE_TEXTCOLORICON`。`GetIcon` 生成“中/英”图标，
-  [主题工具](../src/common/theme.h)按任务栏主题选择黑色或白色，高对比时使用系统颜色。
+  [主题工具](../src/common/ui/theme.h)按任务栏主题选择黑色或白色，高对比时使用系统颜色。
 - `Show` 当时不保存可见状态，`GetStatus` 返回零；`UpdateState` 通知
   `TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP`。这些是待核查点，
   不是已经证明的消失根因。

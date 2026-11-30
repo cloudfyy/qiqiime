@@ -4,7 +4,7 @@
 #pragma once
 
 #include "ime/engine/engine.h"
-#include "common/dictimports.h"
+#include "common/storage/dictimports.h"
 
 #include <cstddef>
 #include <cstdint>

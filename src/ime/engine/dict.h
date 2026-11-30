@@ -17,11 +17,11 @@
 #include <utility>
 #include <vector>
 
-#include "common/dictcodec.h"
-#include "common/dicttypes.h"
-#include "common/fileutil.h"
-#include "common/wubicode.h"
-#include "common/RAII.h"
+#include "common/support/dictcodec.h"
+#include "common/support/dicttypes.h"
+#include "common/platform/fileutil.h"
+#include "common/support/wubicode.h"
+#include "common/support/RAII.h"
 
 namespace qiqi {
 

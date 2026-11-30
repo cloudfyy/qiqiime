@@ -12,10 +12,10 @@
 #include <cstdint>
 #include <functional>
 
-#include "common/comobj.h"
-#include "common/cfgtypes.h"
-#include "common/RAII.h"
-#include "common/uiutil.h"
+#include "common/support/comobj.h"
+#include "common/config/cfgtypes.h"
+#include "common/support/RAII.h"
+#include "common/ui/uiutil.h"
 
 namespace qiqi {
 

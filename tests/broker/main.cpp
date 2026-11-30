@@ -4,12 +4,12 @@
 #include "broker/configstore.h"
 #include "broker/runtime.h"
 #include "broker/security.h"
-#include "common/appcontainer.h"
-#include "common/comobj.h"
-#include "common/config.h"
-#include "common/brokerctrl.h"
-#include "common/configclient.h"
-#include "common/RAII.h"
+#include "common/platform/appcontainer.h"
+#include "common/support/comobj.h"
+#include "common/config/config.h"
+#include "common/platform/brokerctrl.h"
+#include "common/config/configclient.h"
+#include "common/support/RAII.h"
 #include "common/support.h"
 
 #include <gsl/gsl>

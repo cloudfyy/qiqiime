@@ -23,7 +23,7 @@ set(QIQI_RESOURCE_DESCRIPTION "词典管理器 (Dictionary Manager - ${QIQIIME_A
 set(QIQI_RESOURCE_COMMENTS "QiQi dictionary and phrase frequency manager")
 set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-dict.ico")
 set(QIQI_DICT_MANAGER_RESOURCE "${QIQIIME_GENERATED_DIR}/tools/dictmgr/version.rc")
-configure_file("${PROJECT_SOURCE_DIR}/src/common/version.rc.in" "${QIQI_DICT_MANAGER_RESOURCE}" @ONLY)
+configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${QIQI_DICT_MANAGER_RESOURCE}" @ONLY)
 set_source_files_properties("${QIQI_DICT_MANAGER_RESOURCE}"
     PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 add_executable(QiQiIMEDictManager WIN32 main.cpp "${QIQI_DICT_MANAGER_RESOURCE}")

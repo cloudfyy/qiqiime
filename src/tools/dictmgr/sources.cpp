@@ -4,12 +4,12 @@
 #include "tools/dictmgr/sources.h"
 
 #include "tools/dictmgr/model.h"
-#include "common/controls.h"
-#include "common/configwnd.h"
-#include "common/dlgutil.h"
-#include "common/i18n.h"
-#include "common/logger.h"
-#include "common/window.h"
+#include "common/ui/controls.h"
+#include "common/ui/configwnd.h"
+#include "common/ui/dlgutil.h"
+#include "common/support/i18n.h"
+#include "common/log/logger.h"
+#include "common/ui/window.h"
 
 #include <gsl/gsl>
 #include <algorithm>

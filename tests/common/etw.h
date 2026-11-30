@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include "common/logger.h"
+#include "common/log/logger.h"
 
 namespace qiqi::test {
 struct LogEvent {

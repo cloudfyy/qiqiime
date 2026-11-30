@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include "common/logger.h"
-#include "common/guids.h"
+#include "common/log/logger.h"
+#include "common/support/guids.h"
 #include <windows.h>
 #include <cguid.h>
 #include <cstdint>

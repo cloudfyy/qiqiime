@@ -3,8 +3,8 @@
 
 #include "tools/diag/internal.h"
 
-#include "common/dictcodec.h"
-#include "common/fileutil.h"
+#include "common/support/dictcodec.h"
+#include "common/platform/fileutil.h"
 #include "common/version.h"
 #include <gsl/gsl>
 

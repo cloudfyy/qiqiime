@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/tsf/classfactory.h"
-#include "common/logger.h"
+#include "common/log/logger.h"
 #include "ime/svc/service.h"
 
 #include <wrl/client.h>

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/backup.h"
-#include "common/dictcodec.h"
-#include "common/fileutil.h"
+#include "common/storage/backup.h"
+#include "common/support/dictcodec.h"
+#include "common/platform/fileutil.h"
 #include "common/support.h"
-#include "common/zip.h"
+#include "common/storage/zip.h"
 #include "ime/engine/backup.h"
 #include "ime/engine/engine.h"
 #include "tools/settings/internal.h"

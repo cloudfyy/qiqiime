@@ -3,9 +3,9 @@
 
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/builtindict.h"
-#include "common/config.h"
-#include "common/guids.h"
-#include "common/logger.h"
+#include "common/config/config.h"
+#include "common/support/guids.h"
+#include "common/log/logger.h"
 
 #include <algorithm>
 #include <ranges>

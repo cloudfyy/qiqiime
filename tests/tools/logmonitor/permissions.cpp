@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/window.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/ui/window.h"
 #include "tools/logmonitor/permissions.h"
 #include "tools/logmonitor/window.h"
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
-#include "common/zip.h"
+#include "common/storage/zip.h"
 #include "tools/dictmgr/sources.h"
 
 namespace qiqi::dict_manager::tests {

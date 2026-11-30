@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 #include "ime/comp/tests.h"
 #include "ime/svc/test.h"
 #include "ime/tsf/trace.h"

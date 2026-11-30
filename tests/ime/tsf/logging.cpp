@@ -3,15 +3,15 @@
 
 #include "ime/tsf/trace.h"
 #include "common/support.h"
-#include "common/comobj.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/logger.h"
+#include "common/support/comobj.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/log/logger.h"
 #include "common/etw.h"
 #include "ime/svc/service.h"
 #include "tools/logmonitor/collector.h"
 #include "tools/logmonitor/aggregate.h"
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 #include "mocks.h"
 
 #include <evntrace.h>

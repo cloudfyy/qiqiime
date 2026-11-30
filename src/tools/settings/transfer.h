@@ -4,9 +4,9 @@
 #pragma once
 
 #include "tools/settings/window.h"
-#include "common/backupui.h"
-#include "common/dlgutil.h"
-#include "common/backup.h"
+#include "common/ui/backupui.h"
+#include "common/ui/dlgutil.h"
+#include "common/storage/backup.h"
 
 namespace qiqi::settings_detail {
 

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/engine.h"
-#include "common/config.h"
-#include "common/fileutil.h"
-#include "common/logger.h"
-#include "common/sharedsnapshot.h"
+#include "common/config/config.h"
+#include "common/platform/fileutil.h"
+#include "common/log/logger.h"
+#include "common/sync/sharedsnapshot.h"
 
 #include <algorithm>
 #include <utility>

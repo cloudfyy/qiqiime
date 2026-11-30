@@ -214,7 +214,7 @@
 “未做”表示当前引擎、配置、按键及数据中未见对应实现。本次只整理文档，
 未运行功能测试，也不代表新增真实宿主验收。
 
-核对依据：[配置类型与默认值](../src/common/cfgtypes.h)、
+核对依据：[配置类型与默认值](../src/common/config/cfgtypes.h)、
 [设置控件](../src/tools/settings/controls.cpp)、
 [引擎处理](../src/ime/engine/engine.cpp)、
 [查词与造词](../src/ime/engine/dictutil.cpp)、

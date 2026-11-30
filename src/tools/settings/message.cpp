@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/settings/window.h"
-#include "common/controls.h"
-#include "common/dlgutil.h"
-#include "common/guids.h"
-#include "common/i18n.h"
-#include "common/theme.h"
+#include "common/ui/controls.h"
+#include "common/ui/dlgutil.h"
+#include "common/support/guids.h"
+#include "common/support/i18n.h"
+#include "common/ui/theme.h"
 
 #include <algorithm>
 #include <array>

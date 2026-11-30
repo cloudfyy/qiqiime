@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/RAII.h"
+#include "common/support/RAII.h"
 
 #include <richedit.h>
 

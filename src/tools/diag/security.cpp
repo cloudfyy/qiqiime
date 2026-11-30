@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/diag/internal.h"
-#include "common/fileutil.h"
+#include "common/platform/fileutil.h"
 #include <sddl.h>
 #include <gsl/gsl>
 #include <bit>

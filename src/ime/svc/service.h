@@ -11,9 +11,9 @@
 #include <atomic>
 #include <cstdint>
 
-#include "common/comobj.h"
-#include "common/cfgtypes.h"
-#include "common/guids.h"
+#include "common/support/comobj.h"
+#include "common/config/cfgtypes.h"
+#include "common/support/guids.h"
 #include "ime/engine/engine.h"
 #include "ime/comp/policy.h"
 #include "ime/comp/cleanup.h"

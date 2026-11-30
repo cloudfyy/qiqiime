@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
-#include "common/fileutil.h"
-#include "common/RAII.h"
+#include "common/platform/fileutil.h"
+#include "common/support/RAII.h"
 #include "common/version.h"
 
 #include <winver.h>

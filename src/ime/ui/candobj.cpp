@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/candobj.h"
-#include "common/guids.h"
-#include "common/skinui.h"
+#include "common/support/guids.h"
+#include "common/ui/skinui.h"
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 

@@ -18,7 +18,7 @@ See the [logging guide](log.md#metrics-capture) for operating details.
 
 ## Protocol and instrumentation
 
-The [shared protocol](../src/common/metric.h) uses schema version 1 and the existing
+The [shared protocol](../src/common/log/metric.h) uses schema version 1 and the existing
 `QiQiIME.TraceLogging` provider:
 
 | Event or keyword | Purpose |
@@ -49,7 +49,7 @@ from statistics with separate diagnostics.
 
 ### Timing and outcomes
 
-[Scope](../src/common/metric.h) uses a monotonic clock and checked integer
+[Scope](../src/common/log/metric.h) uses a monotonic clock and checked integer
 nanosecond conversion. Callers explicitly set outcomes: destruction is not
 implicit success. Unset results become `Incomplete`; exceptional exits become
 `Exception`. Timing failure excludes the sample rather than fabricating zero.

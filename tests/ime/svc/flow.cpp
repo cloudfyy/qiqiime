@@ -4,8 +4,8 @@
 #include "ime/svc/test.h"
 #include "ime/svc/flowfixture.h"
 #include "common/clipboard.h"
-#include "common/logger.h"
-#include "common/settings.h"
+#include "common/log/logger.h"
+#include "common/ui/settings.h"
 
 namespace qiqi::test::service_cases {
 namespace {

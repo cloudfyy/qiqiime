@@ -3,12 +3,12 @@
 
 #include "ime/engine/backup.h"
 
-#include "common/config.h"
-#include "common/dictcodec.h"
-#include "common/fileutil.h"
-#include "common/logger.h"
-#include "common/wubicode.h"
-#include "common/zip.h"
+#include "common/config/config.h"
+#include "common/support/dictcodec.h"
+#include "common/platform/fileutil.h"
+#include "common/log/logger.h"
+#include "common/support/wubicode.h"
+#include "common/storage/zip.h"
 #include "ime/engine/dict.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/fullcode.h"

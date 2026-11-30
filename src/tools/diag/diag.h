@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/config.h"
+#include "common/config/config.h"
 
 #include <windows.h>
 
