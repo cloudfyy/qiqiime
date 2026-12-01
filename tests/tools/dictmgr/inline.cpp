@@ -352,7 +352,30 @@ void TestInlineEditing() {
     InvokeCommand(window, SaveWord, true);
     QIQI_TEST_CHECK(!visible(EditWordInput) && ::IsWindowEnabled(Child(window, SearchEdit)));
     QIQI_TEST_CHECK(!ControlText(Child(window, Status)).starts_with(L"* "));
-    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 0);
+    QIQI_TEST_CHECK(
+        ControlText(Child(window, SearchEdit)).empty());
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) > 0);
+    const int saved_row =
+        ListView_GetNextItem(
+            list,
+            -1,
+            LVNI_FOCUSED |
+                LVNI_SELECTED);
+    QIQI_TEST_CHECK(saved_row >= 0);
+    std::array<wchar_t, 256> saved_word{};
+    ListView_GetItemText(
+        list,
+        saved_row,
+        std::to_underlying(
+            ColumnId::Word),
+        saved_word.data(),
+        gsl::narrow_cast<int>(
+            saved_word.size()));
+    QIQI_TEST_CHECK(
+        std::wstring_view(
+            saved_word.data()) ==
+        L"行内新词");
     QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK);
     QIQI_TEST_CHECK(peer.LookupExact(L"abcd").empty() && peer.LookupExact(L"wxyz").front() == L"行内新词");
     QIQI_TEST_CHECK(peer.LookupExact(L"aaaa").front() == L"外部新增词");
