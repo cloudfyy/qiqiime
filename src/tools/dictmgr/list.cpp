@@ -6,11 +6,59 @@
 #include <gsl/gsl>
 #include <algorithm>
 #include <format>
+#include <unordered_map>
 #include <utility>
 
 namespace qiqi::dict_manager {
 using enum ControlId;
 namespace layout = dict_manager_layout;
+
+namespace {
+constexpr uint64_t kIdentityHashSeed = 14695981039346656037ull;
+constexpr uint64_t kIdentityHashPrime = 1099511628211ull;
+
+uint64_t HashIdentity(
+    DictEntrySource source,
+    uint32_t packed_code,
+    std::wstring_view word) noexcept {
+    uint64_t hash = kIdentityHashSeed;
+    const auto combine = [&hash](uint64_t value) noexcept {
+        hash ^= value;
+        hash *= kIdentityHashPrime;
+    };
+    combine(std::to_underlying(source));
+    combine(packed_code);
+    for (const wchar_t character : word) {
+        combine(gsl::narrow_cast<uint16_t>(character));
+    }
+    return hash;
+}
+
+uint64_t HashIdentity(
+    const DictRecordIdentity& identity) noexcept {
+    return HashIdentity(
+        identity.source,
+        identity.packed_code,
+        identity.word);
+}
+
+uint64_t HashIdentity(
+    const DictRecord& record) noexcept {
+    return HashIdentity(
+        record.source,
+        record.packed_code,
+        record.word);
+}
+
+bool IdentityMatches(
+    const DictRecordIdentity& expected,
+    const DictRecord* record) noexcept {
+    return record != nullptr &&
+        expected.source == record->source &&
+        expected.packed_code == record->packed_code &&
+        expected.word == record->word;
+}
+} // namespace
 
 void DictManagerWindow::Impl::Refilter() {
     const LRESULT src_sel = ::SendMessageW(Child(SourceCombo), CB_GETCURSEL, 0, 0);
@@ -20,10 +68,139 @@ void DictManagerWindow::Impl::Refilter() {
     UpdateStatus();
 }
 
+void DictManagerWindow::Impl::ScheduleRefilter() {
+    if (::SetTimer(
+            hwnd,
+            kSearchFilterTimerId,
+            kSearchFilterDelayMs,
+            nullptr) != 0) {
+        return;
+    }
+    const DWORD error = ::GetLastError();
+    QIQI_LOG_ERROR(
+        "DictManager search debounce timer failed (error={})",
+        error);
+    last_message = std::format(
+        L"{} (error={})",
+        Text(
+            L"搜索合并未能安排，将立即刷新。",
+            L"Search debounce could not be scheduled; refreshing now."),
+        error);
+    Refilter();
+    UpdateStatus();
+}
+
+DictListContext DictManagerWindow::Impl::CaptureListContext() const {
+    DictListContext context;
+    const HWND list = Child(List);
+    if (!list || !::IsWindow(list)) {
+        return context;
+    }
+    const auto identity_at = [this](int row)
+        -> std::optional<DictRecordIdentity> {
+        if (row < 0 ||
+            gsl::narrow_cast<size_t>(row) >= rows.size()) {
+            return std::nullopt;
+        }
+        const uint64_t id = gsl::at(
+            rows,
+            gsl::narrow_cast<size_t>(row));
+        if (id != 0) {
+            if (const auto* record = model.FindById(id)) {
+                return IdentityOf(*record);
+            }
+        } else if (const auto* original = editor.Original()) {
+            return IdentityOf(*original);
+        }
+        return std::nullopt;
+    };
+
+    int row = -1;
+    while ((row = ListView_GetNextItem(
+                list, row, LVNI_SELECTED)) >= 0) {
+        if (const auto identity = identity_at(row)) {
+            context.selected.push_back(*identity);
+        }
+    }
+    context.active_row = ListView_GetNextItem(
+        list,
+        -1,
+        LVNI_FOCUSED);
+    context.active = identity_at(context.active_row);
+    if (context.active_row >= 0) {
+        for (int distance = 1;
+             distance <= 2;
+             ++distance) {
+            if (const auto after = identity_at(
+                    context.active_row + distance)) {
+                context.active_neighbors.push_back(*after);
+            }
+            if (const auto before = identity_at(
+                    context.active_row - distance)) {
+                context.active_neighbors.push_back(*before);
+            }
+        }
+    }
+    context.top_row = ListView_GetTopIndex(list);
+    context.top = identity_at(context.top_row);
+    context.horizontal_scroll =
+        ::GetScrollPos(list, SB_HORZ);
+    context.list_focused = ::GetFocus() == list;
+    return context;
+}
+
 void DictManagerWindow::Impl::RebuildRows() {
+    const auto previous = CaptureListContext();
+    RebuildRows(previous);
+}
+
+void DictManagerWindow::Impl::RebuildRows(
+    const DictListContext& previous,
+    std::optional<DictRecordIdentity> preferred,
+    bool focus_list,
+    bool reveal_preferred) {
     CancelRowPress();
     updating_rows = true;
     const auto restore = gsl::finally([this]() noexcept { updating_rows = false; });
+    if (reveal_preferred && preferred) {
+        const auto* record = model.FindByIdentity(*preferred);
+        if (record && !filter.Matches(*record)) {
+            updating_filters = true;
+            const auto restore_filters =
+                gsl::finally([this]() noexcept {
+                    updating_filters = false;
+                });
+            const auto source_index =
+                gsl::narrow_cast<int>(
+                    std::to_underlying(record->source));
+            if (::SendDlgItemMessageW(
+                    hwnd,
+                    std::to_underlying(SourceCombo),
+                    CB_SETCURSEL,
+                    source_index,
+                    0) == CB_ERR) {
+                ReportCommandError(
+                    this,
+                    "CB_SETCURSEL(reveal saved record)",
+                    ERROR_NOT_FOUND);
+            }
+            if (!::SetDlgItemTextW(
+                    hwnd,
+                    std::to_underlying(SearchEdit),
+                    L"")) {
+                ReportCommandError(
+                    this,
+                    "SetDlgItemTextW(reveal saved record)",
+                    ::GetLastError());
+            }
+            filter.source = record->source;
+            filter.SetQuery({});
+            last_message += Text(
+                L" | 已调整筛选以定位已保存词条",
+                L" | Adjusted filter to locate the saved entry");
+        }
+    }
+
     std::vector<uint64_t> next;
     next.reserve(model.Records().size());
     for (const auto& rec : model.Records()) {
@@ -41,15 +218,181 @@ void DictManagerWindow::Impl::RebuildRows() {
             next.insert(next.begin() + editing_row, 0);
         }
     }
+
+    std::unordered_multimap<uint64_t, size_t> lookup;
+    lookup.reserve(next.size());
+    const auto identity_at = [this, &next](size_t row)
+        -> const DictRecord* {
+        const uint64_t id = gsl::at(next, row);
+        if (id != 0) return model.FindById(id);
+        return editor.Original();
+    };
+    for (size_t row = 0; row < next.size(); ++row) {
+        if (const auto* record = identity_at(row)) {
+            lookup.emplace(
+                HashIdentity(*record),
+                row);
+        }
+    }
+    const auto find_identity = [&](
+        const DictRecordIdentity& identity) -> std::optional<int> {
+        const auto [first, last] =
+            lookup.equal_range(HashIdentity(identity));
+        for (auto it = first; it != last; ++it) {
+            if (IdentityMatches(
+                    identity,
+                    identity_at(it->second))) {
+                return gsl::narrow_cast<int>(
+                    it->second);
+            }
+        }
+        return std::nullopt;
+    };
+
+    std::vector<int> selected_rows;
+    selected_rows.reserve(previous.selected.size());
+    for (const auto& identity : previous.selected) {
+        if (const auto row = find_identity(identity);
+            row && std::ranges::find(selected_rows, *row) ==
+                       selected_rows.end()) {
+            selected_rows.push_back(*row);
+        }
+    }
+    std::optional<int> active_row =
+        preferred
+        ? find_identity(*preferred)
+        : std::nullopt;
+    if (!active_row && previous.active) {
+        active_row = find_identity(*previous.active);
+    }
+    if (!active_row) {
+        for (const auto& identity :
+             previous.active_neighbors) {
+            active_row = find_identity(identity);
+            if (active_row) break;
+        }
+    }
+    if (!active_row &&
+        previous.active_row >= 0 &&
+        !next.empty()) {
+        active_row = std::clamp(
+            previous.active_row,
+            0,
+            gsl::narrow_cast<int>(next.size() - 1));
+    }
+    if (!active_row && !selected_rows.empty()) {
+        active_row = selected_rows.front();
+    }
+    if (editor.Active()) {
+        active_row = editing_row;
+    }
+    if (active_row) {
+        const bool already_selected =
+            std::ranges::find(
+                selected_rows,
+                *active_row) !=
+            selected_rows.end();
+        if (!already_selected &&
+            (preferred ||
+             selected_rows.empty() ||
+             editor.Active())) {
+            selected_rows.push_back(
+                *active_row);
+        }
+    }
+
+    int top_row = std::clamp(
+        previous.top_row,
+        0,
+        std::max(
+            0,
+            gsl::narrow_cast<int>(next.size()) - 1));
+    if (previous.top) {
+        top_row = find_identity(*previous.top)
+            .value_or(top_row);
+    }
+
     rows.swap(next);
     const HWND list = Child(List);
     ListView_SetItemCountEx(list, gsl::narrow_cast<int>(rows.size()), LVSICF_NOSCROLL);
     ListView_SetItemState(list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-    selected_ids.clear();
-    selected_id = 0;
+    for (const int row : selected_rows) {
+        ListView_SetItemState(
+            list,
+            row,
+            LVIS_SELECTED,
+            LVIS_SELECTED);
+    }
+    if (active_row) {
+        const UINT active_state =
+            std::ranges::find(
+                selected_rows,
+                *active_row) !=
+                    selected_rows.end()
+            ? LVIS_FOCUSED |
+                  LVIS_SELECTED
+            : LVIS_FOCUSED;
+        ListView_SetItemState(
+            list,
+            *active_row,
+            active_state,
+            LVIS_FOCUSED | LVIS_SELECTED);
+    }
+    auto selection = ReadOwnerDataListSelection(list, rows);
+    std::erase(selection.selected_ids, 0);
+    selected_ids = std::move(selection.selected_ids);
+    selected_id = selection.active_id;
     ::InvalidateRect(list, nullptr, FALSE);
-    if (editor.Active()) {
-        ListView_SetItemState(list, editing_row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    const int current_horizontal =
+        ::GetScrollPos(list, SB_HORZ);
+    ListView_Scroll(
+        list,
+        previous.horizontal_scroll - current_horizontal,
+        0);
+    if (!rows.empty()) {
+        ListView_EnsureVisible(
+            list,
+            top_row,
+            FALSE);
+    }
+    const int current_top = ListView_GetTopIndex(list);
+    if (!rows.empty() &&
+        top_row != current_top) {
+        RECT row_bounds{};
+#pragma warning(suppress : 26477)
+        const bool measured = ListView_GetItemRect(
+            list,
+            top_row,
+            &row_bounds,
+            LVIR_BOUNDS);
+        const int row_height = measured
+            ? gsl::narrow_cast<int>(
+                std::max(
+                    1L,
+                    row_bounds.bottom -
+                        row_bounds.top))
+            : 1;
+        ListView_Scroll(
+            list,
+            0,
+            (top_row - current_top) *
+                row_height);
+    }
+    if (preferred && active_row) {
+        ListView_EnsureVisible(
+            list,
+            *active_row,
+            FALSE);
+    } else if (active_row &&
+        ListView_GetCountPerPage(list) > 0) {
+        ListView_EnsureVisible(
+            list,
+            *active_row,
+            FALSE);
+    }
+    if ((focus_list || previous.list_focused) &&
+        !editor.Active()) {
+        ::SetFocus(list);
     }
     PositionEditor();
 }
@@ -209,12 +552,20 @@ void DictManagerWindow::Impl::BeginNew() {
 
 void DictManagerWindow::Impl::CancelEditing(bool focus_list) {
     if (!editor.Active()) return;
+    const auto previous = CaptureListContext();
+    std::optional<DictRecordIdentity> original;
+    if (editor.Original()) {
+        original = IdentityOf(
+            *editor.Original());
+    }
     editor.Cancel();
     editing_row = -1;
     ime_composing = false;
-    RebuildRows();
+    RebuildRows(
+        previous,
+        original,
+        focus_list);
     UpdateCommandState();
-    if (focus_list) ::SetFocus(Child(List));
     last_message = Text(L"已取消编辑，未保存更改。", L"Edit cancelled; no changes saved.");
     UpdateStatus();
     Tick();
@@ -223,8 +574,9 @@ void DictManagerWindow::Impl::CancelEditing(bool focus_list) {
 void DictManagerWindow::Impl::Tick() {
     RefreshDisplay(LoadConfig());
     if (editor.Active()) return;
+    const auto previous = CaptureListContext();
     if (model.PollExternalChanges()) {
-        RebuildRows();
+        RebuildRows(previous);
         UpdateStatus();
     }
 }

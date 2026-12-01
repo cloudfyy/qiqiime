@@ -20,7 +20,9 @@
 namespace qiqi::dict_manager {
 
 inline constexpr UINT_PTR kRefreshTimerId = 1;
+inline constexpr UINT_PTR kSearchFilterTimerId = 2;
 inline constexpr UINT kRefreshIntervalMs = 500;
+inline constexpr UINT kSearchFilterDelayMs = 150;
 
 std::wstring FormatWindowTitle(UiLanguage language);
 [[noreturn]] void ThrowUiError(const char* operation, DWORD error);
@@ -70,11 +72,26 @@ enum class DirtyDraftFocusDecision {
 
 void SetDirtyDraftFocusDecisionOverrideForTest(
     std::optional<DirtyDraftFocusDecision> decision) noexcept;
+void SetDeleteConfirmationOverrideForTest(
+    std::optional<bool> accepted) noexcept;
+std::wstring FormatDeleteConfirmationText(
+    std::span<const DictRecord> records, UiLanguage language);
 
 struct RowHit {
     int row = -1;
     RowAction action = RowAction::None;
     bool operator==(const RowHit&) const noexcept = default;
+};
+
+struct DictListContext {
+    std::vector<DictRecordIdentity> selected;
+    std::vector<DictRecordIdentity> active_neighbors;
+    std::optional<DictRecordIdentity> active;
+    std::optional<DictRecordIdentity> top;
+    int active_row = -1;
+    int top_row = 0;
+    int horizontal_scroll = 0;
+    bool list_focused = false;
 };
 
 struct DictManagerWindow::Impl {
@@ -161,6 +178,8 @@ struct DictManagerWindow::Impl {
     void UpdateDpi(UINT dpi, const RECT& proposed) noexcept;
     void RecoverDisplay() noexcept;
     void Refilter();
+    void ScheduleRefilter();
+    DictListContext CaptureListContext() const;
     void SyncSelectionFromList();
     void ToggleRowSelection(int row);
     void SelectAllRows();
@@ -169,6 +188,11 @@ struct DictManagerWindow::Impl {
     void CancelRowPress() noexcept;
     void ExecuteRowAction(RowHit hit);
     void RebuildRows();
+    void RebuildRows(
+        const DictListContext& previous,
+        std::optional<DictRecordIdentity> preferred = std::nullopt,
+        bool focus_list = false,
+        bool reveal_preferred = false);
     void Tick();
     void UpdateStatus();
     std::wstring Cell(const DictRecord& record, int column) const;
@@ -187,6 +211,7 @@ struct DictManagerWindow::Impl {
     void ExecutePinSelected();
     void ExecuteDeleteSelected();
     void ExecuteDeleteRecords(std::span<const DictRecord> records);
+    bool ConfirmDeleteRecords(std::span<const DictRecord> records);
     void ExecutePromoteSelected();
     void ExecuteClearFrequencies();
     void HandleFilterFocus(ControlId target);

@@ -7,6 +7,7 @@
 #include "ime/engine/dictruntime.h"
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,6 +32,22 @@ struct DictRecord {
     DictEntrySource source = DictEntrySource::UserDict;
     uint32_t rank_in_code = 1;
 };
+
+struct DictRecordIdentity {
+    uint32_t packed_code = 0;
+    DictEntrySource source = DictEntrySource::UserDict;
+    std::wstring word;
+
+    bool operator==(const DictRecordIdentity&) const noexcept = default;
+};
+
+inline DictRecordIdentity IdentityOf(const DictRecord& record) {
+    return {
+        .packed_code = record.packed_code,
+        .source = record.source,
+        .word = record.word,
+    };
+}
 
 struct DictFilter {
     DictEntrySource source = DictEntrySource::All;
@@ -74,6 +91,12 @@ public:
 
     const std::vector<DictRecord>& Records() const noexcept { return records_; }
     const DictRecord* FindById(uint64_t id) const noexcept;
+    const DictRecord* FindByIdentity(
+        const DictRecordIdentity& identity) const noexcept;
+    std::optional<DictRecordIdentity> FindIdentity(
+        DictEntrySource source,
+        std::wstring_view code,
+        std::wstring_view word) const;
 
     size_t UserEntryCount() const noexcept { return user_entry_count_; }
     size_t PinnedEntryCount() const noexcept { return pinned_entry_count_; }

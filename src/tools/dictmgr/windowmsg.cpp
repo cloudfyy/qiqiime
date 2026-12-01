@@ -157,7 +157,17 @@ LRESULT CALLBACK DictManagerWindow::Impl::Procedure(
             self->Layout();
             return 0;
         case WM_TIMER:
-            if (self->ready) self->Tick();
+            if (self->ready &&
+                wparam == kSearchFilterTimerId) {
+                ::KillTimer(
+                    window,
+                    kSearchFilterTimerId);
+                self->Refilter();
+                self->UpdateStatus();
+            } else if (self->ready &&
+                       wparam == kRefreshTimerId) {
+                self->Tick();
+            }
             return 0;
         case WM_COMMAND:
             if (self->ready) self->Command(LOWORD(wparam), HIWORD(wparam));
@@ -191,6 +201,9 @@ LRESULT CALLBACK DictManagerWindow::Impl::Procedure(
             return 0;
         case WM_DESTROY:
             ::KillTimer(window, kRefreshTimerId);
+            ::KillTimer(
+                window,
+                kSearchFilterTimerId);
             ::PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:

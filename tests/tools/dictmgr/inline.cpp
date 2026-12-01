@@ -19,6 +19,7 @@ void TestInlineEditing() {
     const auto cleanup = gsl::finally([&temp_dir]() noexcept {
         DrainQuitMessages();
         SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
+        SetDeleteConfirmationOverrideForTest(std::nullopt);
         std::error_code ec;
         std::filesystem::remove_all(temp_dir, ec);
     });
@@ -31,6 +32,7 @@ void TestInlineEditing() {
 
     DictManagerWindow window;
     QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr), user_dict, freq_file));
+    SetDeleteConfirmationOverrideForTest(true);
     const HWND list = Child(window, List);
     QIQI_TEST_CHECK(::SendMessageW(Child(window, SourceCombo), CB_GETCURSEL, 0, 0) == 1);
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 101);
@@ -39,6 +41,11 @@ void TestInlineEditing() {
     };
     const auto search = [&](const wchar_t* text) {
         QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), text));
+        ::SendMessageW(
+            window.Handle(),
+            WM_TIMER,
+            kSearchFilterTimerId,
+            0);
     };
     const auto marked = [&](int row = 0) {
         std::array<wchar_t, 256> source_text{};

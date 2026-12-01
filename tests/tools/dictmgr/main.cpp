@@ -29,6 +29,7 @@ int main(int argc, char** argv) try {
     if (argc == 2 && std::string_view(gsl::at(args, 1)) == "--row-actions-test") {
         TestDeleteRecordsResults();
         TestRowSelectionAndActions();
+        TestListContextPreservation();
         TestInlineEditing();
         std::cout << "[PASS] QiQi dictionary row action tests\n";
         return 0;
@@ -37,6 +38,12 @@ int main(int argc, char** argv) try {
             "--primary-dictionary-test") {
         TestDictionarySourceSelection();
         std::cout << "[PASS] QiQi primary dictionary tests\n";
+        return 0;
+    }
+    if (argc == 2 && std::string_view(gsl::at(args, 1)) ==
+            "--list-context-test") {
+        TestListContextPreservation();
+        std::cout << "[PASS] QiQi dictionary list context tests\n";
         return 0;
     }
     TestVersionResource();
@@ -52,6 +59,7 @@ int main(int argc, char** argv) try {
     QIQI_TEST_CHECK(::AreDpiAwarenessContextsEqual(::GetThreadDpiAwarenessContext(), original_dpi_context));
     TestInlineEditing();
     TestRowSelectionAndActions();
+    TestListContextPreservation();
     std::cout << "[PASS] QiQiDictManagerTest\n";
     return 0;
 } catch (const std::exception& error) {

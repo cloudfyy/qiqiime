@@ -138,8 +138,9 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
         CancelEditing();
         break;
     case Reload: {
+        const auto previous = CaptureListContext();
         const HRESULT reloaded = model.ReloadAllResult();
-        RebuildRows();
+        RebuildRows(previous);
         if (reloaded == S_OK) {
             last_message = Text(
                 L"已重新加载词库与词组排序",
@@ -182,13 +183,16 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
         ImportUserDictDialog();
         break;
     case ImportSources:
+    {
+        const auto previous = CaptureListContext();
         if (!ShowImportSourcesDialog(instance, hwnd, model, ui_language)) {
             last_message = Text(L"来源窗口未完成操作，请检查诊断后重试。",
                 L"Source window did not complete; check diagnostics before retrying.");
         }
-        RebuildRows();
+        RebuildRows(previous);
         UpdateStatus();
         break;
+    }
     case Export:
         ExportSnapshotDialog();
         break;
@@ -210,6 +214,7 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
             return;
         }
         if (!editor.Active() && !updating_filters && notification == CBN_SELCHANGE) {
+            ::KillTimer(hwnd, kSearchFilterTimerId);
             Refilter();
         }
         break;
@@ -219,7 +224,7 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
             return;
         }
         if (!editor.Active() && !updating_filters && notification == EN_CHANGE) {
-            Refilter();
+            ScheduleRefilter();
         }
         break;
     case EditWordInput:

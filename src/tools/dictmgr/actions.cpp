@@ -6,12 +6,112 @@
 
 #include <gsl/gsl>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace qiqi::dict_manager {
 using enum ControlId;
+namespace {
+std::optional<bool> delete_confirmation_override_for_test;
+
+std::optional<DictRecordIdentity> FindResultIdentity(
+    const DictManagerModel& model,
+    std::wstring_view code,
+    std::wstring_view word,
+    std::initializer_list<DictEntrySource> sources) {
+    for (const DictEntrySource source : sources) {
+        if (const auto identity =
+                model.FindIdentity(
+                    source,
+                    code,
+                    word)) {
+            return identity;
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+void SetDeleteConfirmationOverrideForTest(
+    std::optional<bool> accepted) noexcept {
+    delete_confirmation_override_for_test = accepted;
+}
+
+std::wstring FormatDeleteConfirmationText(
+    std::span<const DictRecord> records,
+    UiLanguage language) {
+    size_t remove_user = 0;
+    size_t unpin = 0;
+    size_t unblock = 0;
+    size_t reset_phrase = 0;
+    size_t block_system = 0;
+    for (const auto& record : records) {
+        switch (record.source) {
+        case DictEntrySource::UserDict:
+            ++remove_user;
+            break;
+        case DictEntrySource::Pinned:
+            ++unpin;
+            break;
+        case DictEntrySource::Blocked:
+            ++unblock;
+            break;
+        case DictEntrySource::PhraseFreq:
+            ++reset_phrase;
+            break;
+        case DictEntrySource::PrimaryDict:
+        case DictEntrySource::ExtraDict:
+            ++block_system;
+            break;
+        default:
+            break;
+        }
+    }
+    const bool english =
+        ResolveUiLanguage(language) ==
+        UiLanguage::EnUs;
+    auto text = english
+        ? std::format(
+              L"Apply the following effects to {} selected "
+              L"record(s)?\n",
+              records.size())
+        : std::format(
+              L"将对所选 {} 条记录应用以下操作：\n",
+              records.size());
+    const auto append = [&text, english](
+                            size_t count,
+                            std::wstring_view zh,
+                            std::wstring_view en) {
+        if (count == 0) return;
+        text += std::format(
+            L"• {}: {}\n",
+            english ? en : zh,
+            count);
+    };
+    append(
+        remove_user,
+        L"从用户词库永久删除",
+        L"Delete from the user dictionary");
+    append(
+        unpin,
+        L"取消固定，词条仍保留",
+        L"Unpin; keep the underlying word");
+    append(
+        unblock,
+        L"取消屏蔽，恢复系统候选",
+        L"Unblock; restore the system candidate");
+    append(
+        reset_phrase,
+        L"移除动态词组排序",
+        L"Remove dynamic phrase ordering");
+    append(
+        block_system,
+        L"屏蔽系统词（原词库文件不变）",
+        L"Block system words without changing dictionary files");
+    return text;
+}
 
 void DictManagerWindow::Impl::AutoFillCodeFromWord() {
     if (!editor.CanExecute(EditorCommand::AutoCode)) return;
@@ -25,6 +125,7 @@ void DictManagerWindow::Impl::AutoFillCodeFromWord() {
 
 void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
     if (!editor.CanExecute(EditorCommand::Save) || ime_composing) return;
+    const auto previous = CaptureListContext();
     UpdateEditorState();
     if (editor.PrepareSave(model.Records()) == EditorSaveAction::Unchanged) {
         CancelEditing();
@@ -35,7 +136,9 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
     if (editor.Code().empty() && !editor.Word().empty() && editor.WantsAutomaticCode()) {
         AutoFillCodeFromWord();
     }
-    if (model.PollExternalChanges()) RebuildRows();
+    if (model.PollExternalChanges()) {
+        RebuildRows(previous);
+    }
     const auto action = editor.PrepareSave(model.Records());
     if (action == EditorSaveAction::MissingOriginal) {
         last_message = Text(L"原词条已被其他进程修改或删除；草稿已保留，请取消后重新编辑。",
@@ -51,6 +154,13 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
         save_hr = model.AddOrUpdateUserEntryResult(editor.Code(), editor.Word());
     }
     const bool ok = log::CheckHResult(save_hr, "DictManager::SaveWord");
+    const auto saved_identity =
+        ok
+        ? model.FindIdentity(
+              DictEntrySource::UserDict,
+              editor.Code(),
+              editor.Word())
+        : std::nullopt;
     editor.CompleteSave(ok);
     if (!ok) {
         const bool permission_denied =
@@ -66,9 +176,12 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
     } else {
         editing_row = -1;
         last_message = Text(L"已保存用户词条并同步", L"Saved user entry and synchronized");
-        RebuildRows();
+        RebuildRows(
+            previous,
+            saved_identity,
+            true,
+            true);
         UpdateCommandState();
-        ::SetFocus(Child(List));
     }
     UpdateStatus();
 }
@@ -80,11 +193,31 @@ void DictManagerWindow::Impl::ExecutePinSelected() {
         UpdateStatus();
         return;
     }
+    const auto previous = CaptureListContext();
+    const auto code = record->code;
+    const auto word = record->word;
     const bool pinned = record->source == DictEntrySource::Pinned;
     if (pinned ? model.UnpinUserEntry(record->code, record->word) : model.PinUserEntry(record->code, record->word)) {
         last_message = pinned ? Text(L"已取消固定置顶并同步", L"Unpinned entry and synchronized")
             : Text(L"已固定置顶并同步", L"Pinned entry to top and synchronized");
-        RebuildRows();
+        const auto preferred =
+            pinned
+            ? FindResultIdentity(
+                  model,
+                  code,
+                  word,
+                  {
+                      DictEntrySource::UserDict,
+                      DictEntrySource::PrimaryDict,
+                      DictEntrySource::ExtraDict,
+                  })
+            : model.FindIdentity(
+                  DictEntrySource::Pinned,
+                  code,
+                  word);
+        RebuildRows(
+            previous,
+            preferred);
     } else {
         last_message = Text(L"固定置顶失败（请检查五笔编码与词条）", L"Failed to pin entry");
     }
@@ -102,8 +235,55 @@ void DictManagerWindow::Impl::ExecuteDeleteRecords(std::span<const DictRecord> r
         UpdateStatus();
         return;
     }
+    const auto message_before_prompt = last_message;
+    if (!ConfirmDeleteRecords(records)) {
+        if (last_message == message_before_prompt) {
+            last_message = Text(
+                L"已取消删除/屏蔽操作，词库未更改。",
+                L"Delete/block operation cancelled; no dictionary changes.");
+        }
+        UpdateStatus();
+        return;
+    }
+    const auto previous = CaptureListContext();
     size_t changed_count = 0;
     const HRESULT result = model.DeleteRecordsResult(records, changed_count);
+    std::optional<DictRecordIdentity> preferred;
+    if (records.size() == 1) {
+        const auto& record = records.front();
+        switch (record.source) {
+        case DictEntrySource::Pinned:
+            preferred = FindResultIdentity(
+                model,
+                record.code,
+                record.word,
+                {
+                    DictEntrySource::UserDict,
+                    DictEntrySource::PrimaryDict,
+                    DictEntrySource::ExtraDict,
+                });
+            break;
+        case DictEntrySource::Blocked:
+            preferred = FindResultIdentity(
+                model,
+                record.code,
+                record.word,
+                {
+                    DictEntrySource::PrimaryDict,
+                    DictEntrySource::ExtraDict,
+                });
+            break;
+        case DictEntrySource::PrimaryDict:
+        case DictEntrySource::ExtraDict:
+            preferred = model.FindIdentity(
+                DictEntrySource::Blocked,
+                record.code,
+                record.word);
+            break;
+        default:
+            break;
+        }
+    }
     if (SUCCEEDED(result)) {
         last_message = std::format(
             L"{}: {}",
@@ -120,8 +300,70 @@ void DictManagerWindow::Impl::ExecuteDeleteRecords(std::span<const DictRecord> r
                 Text(L"词库刷新失败", L"Dictionary refresh failed"), gsl::narrow_cast<unsigned int>(refreshed));
         }
     }
-    RebuildRows();
+    RebuildRows(previous, preferred);
     UpdateStatus();
+}
+
+bool DictManagerWindow::Impl::ConfirmDeleteRecords(
+    std::span<const DictRecord> records) {
+    if (delete_confirmation_override_for_test) {
+        return *delete_confirmation_override_for_test;
+    }
+    const auto english =
+        ResolveUiLanguage(ui_language) ==
+        UiLanguage::EnUs;
+    const auto content =
+        FormatDeleteConfirmationText(
+            records,
+            ui_language);
+    const TASKDIALOG_BUTTON apply{
+        IDYES,
+        english ? L"Apply" : L"应用",
+    };
+#pragma warning(suppress : 26476)
+    TASKDIALOGCONFIG dialog{};
+    dialog.cbSize = sizeof(dialog);
+    dialog.hwndParent = hwnd;
+    dialog.dwFlags =
+        TDF_ALLOW_DIALOG_CANCELLATION |
+        TDF_POSITION_RELATIVE_TO_WINDOW |
+        TDF_SIZE_TO_CONTENT;
+    dialog.pszWindowTitle =
+        GetUiStrings(ui_language)
+            .dict_manager_name;
+    dialog.pszMainIcon = TD_WARNING_ICON;
+    dialog.pszMainInstruction =
+        english
+        ? L"Confirm dictionary record changes"
+        : L"确认词典记录更改";
+    dialog.pszContent = content.c_str();
+    dialog.cButtons = 1;
+    dialog.pButtons = &apply;
+    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    dialog.nDefaultButton = IDCANCEL;
+    int button = IDCANCEL;
+    const HRESULT result =
+        ::TaskDialogIndirect(
+            &dialog,
+            &button,
+            nullptr,
+            nullptr);
+    if (FAILED(result)) {
+        QIQI_LOG_CAT_ERROR(
+            log::Keyword::Dictionary,
+            "DictManager delete confirmation failed "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(result));
+        last_message = std::format(
+            L"{} (HRESULT=0x{:08X})",
+            Text(
+                L"无法显示删除/屏蔽确认；操作已取消。",
+                L"Could not show the delete/block confirmation; operation cancelled."),
+            gsl::narrow_cast<unsigned int>(result));
+        UpdateStatus();
+        return false;
+    }
+    return button == IDYES;
 }
 
 void DictManagerWindow::Impl::ExecutePromoteSelected() {
@@ -131,9 +373,17 @@ void DictManagerWindow::Impl::ExecutePromoteSelected() {
         UpdateStatus();
         return;
     }
+    const auto previous = CaptureListContext();
+    const auto code = record->code;
+    const auto word = record->word;
     if (model.PromotePhraseFrequency(record->code, record->word)) {
         last_message = Text(L"已将词组置前并同步", L"Prioritized phrase and synchronized");
-        RebuildRows();
+        RebuildRows(
+            previous,
+            model.FindIdentity(
+                DictEntrySource::PhraseFreq,
+                code,
+                word));
     } else {
         last_message = Text(L"词组置前仅支持双字及以上词组", L"Prioritizing requires a multi-character phrase");
     }
@@ -141,9 +391,10 @@ void DictManagerWindow::Impl::ExecutePromoteSelected() {
 }
 
 void DictManagerWindow::Impl::ExecuteClearFrequencies() {
+    const auto previous = CaptureListContext();
     if (model.ClearAllPhraseFrequencies()) {
         last_message = Text(L"已重置全部词组排序", L"Reset all phrase ordering");
-        RebuildRows();
+        RebuildRows(previous);
     } else {
         last_message = Text(L"重置词组排序失败", L"Failed to reset phrase ordering");
     }

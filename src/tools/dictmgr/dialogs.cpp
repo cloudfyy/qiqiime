@@ -25,12 +25,13 @@ void DictManagerWindow::Impl::SelectPrimaryDictDialog() {
             hwnd, ui_language, true, validation.diagnostics)) {
         return;
     }
+    const auto previous = CaptureListContext();
     if (SUCCEEDED(model.SelectValidatedCustomPrimaryDictionary(selected, validation))) {
         last_message = std::format(
             L"{}: {}",
             Text(L"已替换系统主词库", L"Replaced system primary dictionary"),
             selected.filename().wstring());
-        RebuildRows();
+        RebuildRows(previous);
         UpdateStatus();
     } else {
         last_message = Text(
@@ -46,11 +47,12 @@ void DictManagerWindow::Impl::SelectPrimaryDictDialog() {
 }
 
 void DictManagerWindow::Impl::ExecuteRestoreDefaultPrimaryDict() {
+    const auto previous = CaptureListContext();
     if (model.RestoreDefaultPrimaryDictionary()) {
         last_message = Text(
             L"已恢复默认主词库（极点五笔 86）",
             L"Restored default primary dictionary (Jidian Wubi 86)");
-        RebuildRows();
+        RebuildRows(previous);
     } else {
         last_message = Text(
             L"恢复默认主词库失败",
@@ -66,6 +68,7 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
             Text(L"文本词库 (*.txt)\0*.txt\0所有文件\0*.*\0", L"Text Dictionary (*.txt)\0*.txt\0All files\0*.*\0"),
             path, dialog_detail::FileDialogMode::Open)) return;
     dict_import::ImportSummary summary;
+    const auto previous = CaptureListContext();
     const HRESULT imported = model.ImportUserEntriesFromFileResult(path.data(), summary);
     if (SUCCEEDED(imported)) {
         last_message = std::format(L"{}: {} | {}: {} | {}: {} | {}: {}",
@@ -74,7 +77,7 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
             Text(L"已屏蔽，跳过", L"Blocked, skipped"), summary.blocked,
             Text(L"无效行", L"Invalid lines"), summary.invalid_lines);
         if (summary.reused_source) last_message += Text(L" | 已更新现有来源", L" | Updated existing source");
-        RebuildRows();
+        RebuildRows(previous);
     } else {
         last_message = std::format(L"{} (HRESULT=0x{:08X})",
             summary.effects_possible
@@ -89,7 +92,7 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
                 last_message += std::format(L" | {} (HRESULT=0x{:08X})",
                     Text(L"刷新失败", L"Refresh failed"), gsl::narrow_cast<unsigned int>(refreshed));
             }
-            RebuildRows();
+            RebuildRows(previous);
         }
     }
     UpdateStatus();
@@ -149,10 +152,11 @@ void DictManagerWindow::Impl::RestoreBundleDialog() {
 
     const auto mode = PromptBackupRestoreConflictMode(hwnd, ui_language);
     if (!mode) return;
+    const auto previous = CaptureListContext();
     const auto result = model.RestoreBackupBundle(path.data(), *mode);
     last_message = FormatBackupRestoreMessage(result, ui_language);
     if (result.stage != BackupRestoreStage::Read && result.stage != BackupRestoreStage::Validate) {
-        RebuildRows();
+        RebuildRows(previous);
     }
     UpdateStatus();
 }

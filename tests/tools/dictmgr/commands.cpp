@@ -14,6 +14,7 @@ void TestRowSelectionAndActions() {
     const auto cleanup = gsl::finally([&]() noexcept {
         DrainQuitMessages();
         SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
+        SetDeleteConfirmationOverrideForTest(std::nullopt);
         std::error_code error;
         std::filesystem::remove_all(directory, error);
         QIQI_TEST_CHECK_CLEANUP(!error);
@@ -26,6 +27,7 @@ void TestRowSelectionAndActions() {
     QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr), user_dict, phrase_freq));
     const HWND list = Child(window, List);
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    SetDeleteConfirmationOverrideForTest(true);
     InvokeCommand(window, LanguageEn);
     QIQI_TEST_CHECK(std::filesystem::create_directory(phrase_freq));
     InvokeCommand(window, Reload);
@@ -63,9 +65,24 @@ void TestRowSelectionAndActions() {
     ::SendMessageW(list, WM_KEYDOWN, VK_SPACE, 0);
     QIQI_TEST_CHECK(checked(0) && checked(1) && checked(2));
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), L"qwey"));
-    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1 && !checked(0));
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kSearchFilterTimerId,
+        0);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 1 &&
+        checked(0));
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), L""));
-    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3 && ListView_GetSelectedCount(list) == 0);
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kSearchFilterTimerId,
+        0);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 3 &&
+        ListView_GetSelectedCount(list) == 1 &&
+        checked(2));
     {
         RECT cell{};
 #pragma warning(suppress : 26477) // ListView_GetItemRect expands to a null-pointer check.
@@ -135,6 +152,12 @@ void TestRowSelectionAndActions() {
          WS_VISIBLE) == 0);
     SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
 
+    ListView_SetItemState(
+        list,
+        -1,
+        0,
+        LVIS_SELECTED |
+            LVIS_FOCUSED);
     ClickRowCheck(window, 0);
     ClickRowCheck(window, 1);
     QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == 2 && !checked(2));
@@ -149,6 +172,12 @@ void TestRowSelectionAndActions() {
         const auto restore = gsl::finally([&]() noexcept {
             QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(user_dict.c_str(), FILE_ATTRIBUTE_NORMAL));
         });
+        ListView_SetItemState(
+            list,
+            -1,
+            0,
+            LVIS_SELECTED |
+                LVIS_FOCUSED);
         ClickRowCheck(window, 0);
         ClickRowCheck(window, 1);
         InvokeCommand(window, Delete);
@@ -157,6 +186,12 @@ void TestRowSelectionAndActions() {
         QIQI_TEST_CHECK(status.find(L"Failed: 2") != std::wstring::npos &&
             status.find(L"0x80070005") != std::wstring::npos);
     }
+    ListView_SetItemState(
+        list,
+        -1,
+        0,
+        LVIS_SELECTED |
+            LVIS_FOCUSED);
     ClickRowCheck(window, 0);
     ClickRowCheck(window, 1);
     InvokeCommand(window, Delete, true);
@@ -165,6 +200,12 @@ void TestRowSelectionAndActions() {
 }
 
 void ExerciseGuiCommands(const DictManagerWindow& window) {
+    SetDeleteConfirmationOverrideForTest(true);
+    const auto restore_confirmation =
+        gsl::finally([]() noexcept {
+            SetDeleteConfirmationOverrideForTest(
+                std::nullopt);
+        });
     // Type a phrase into EditWordInput -> verify AutoCode fills EditCodeInput with "kwwl"
     InvokeCommand(window, NewWord, true);
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditWordInput), L"中华人民共和国"));
@@ -208,6 +249,11 @@ void ExerciseGuiCommands(const DictManagerWindow& window) {
     // Exercise filters, menu/toolbar commands, keyboard shortcuts, and display changes.
     const auto search = [&](const wchar_t* query, int count) {
         QIQI_TEST_CHECK(::SetWindowTextW(Child(window, SearchEdit), query));
+        ::SendMessageW(
+            window.Handle(),
+            WM_TIMER,
+            kSearchFilterTimerId,
+            0);
         QIQI_TEST_CHECK(ListView_GetItemCount(list) == count);
         QIQI_TEST_CHECK(ControlText(Child(window, EditWordInput)) == L"中华人民共和国");
         QIQI_TEST_CHECK(ControlText(Child(window, EditCodeInput)) == L"kwwl");
@@ -301,6 +347,352 @@ void ExerciseGuiCommands(const DictManagerWindow& window) {
 
     InvokeCommand(window, Exit);
     DrainQuitMessages();
+}
+
+void TestListContextPreservation() {
+    ConfigRegistryFixture registry;
+    QIQI_TEST_CHECK(
+        SaveFixtureConfig(
+            QiQiConfig{},
+            registry.Subkey()));
+    const auto directory =
+        std::filesystem::temp_directory_path() /
+        (L"qiqi_dict_context_" +
+         std::to_wstring(
+             ::GetCurrentProcessId()));
+    QIQI_TEST_CHECK(
+        std::filesystem::create_directories(
+            directory));
+    const auto cleanup = gsl::finally([&]() noexcept {
+        DrainQuitMessages();
+        SetDeleteConfirmationOverrideForTest(
+            std::nullopt);
+        std::error_code error;
+        std::filesystem::remove_all(
+            directory,
+            error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto user = directory / L"user.txt";
+    const auto frequency =
+        directory / L"frequency.qfreq";
+    std::string source;
+    for (int index = 0; index < 80; ++index) {
+        source +=
+            "abcd 上下文词" +
+            std::format("{:03}", index) +
+            "\n";
+    }
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            user,
+            codec::AsByteSpan(source)));
+    DictManagerWindow window;
+    QIQI_TEST_CHECK(
+        window.Create(
+            ::GetModuleHandleW(nullptr),
+            user,
+            frequency));
+    const HWND list = Child(window, List);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 80);
+    const auto text_at = [list](
+                             int row,
+                             ColumnId column) {
+        std::array<wchar_t, 256> text{};
+        ListView_GetItemText(
+            list,
+            row,
+            std::to_underlying(column),
+            text.data(),
+            gsl::narrow_cast<int>(
+                text.size()));
+        return std::wstring(text.data());
+    };
+    const auto selected_text = [&]() {
+        const int row =
+            ListView_GetNextItem(
+                list,
+                -1,
+                LVNI_FOCUSED |
+                    LVNI_SELECTED);
+        QIQI_TEST_CHECK(row >= 0);
+        return text_at(row, ColumnId::Word);
+    };
+
+    ListView_EnsureVisible(
+        list,
+        60,
+        FALSE);
+    const int top_row =
+        std::max(
+            0,
+            ListView_GetTopIndex(list));
+    const int active_row =
+        std::min(
+            79,
+            top_row + 3);
+    ListView_SetItemState(
+        list,
+        active_row,
+        LVIS_SELECTED |
+            LVIS_FOCUSED,
+        LVIS_SELECTED |
+            LVIS_FOCUSED);
+    ListView_SetItemState(
+        list,
+        active_row + 1,
+        LVIS_SELECTED,
+        LVIS_SELECTED);
+    ::SetFocus(list);
+    const auto active_word =
+        text_at(active_row, ColumnId::Word);
+    const auto neighbor_word =
+        text_at(active_row + 1, ColumnId::Word);
+    const auto top_word =
+        text_at(top_row, ColumnId::Word);
+
+    InvokeCommand(window, Reload);
+    QIQI_TEST_CHECK(
+        ListView_GetSelectedCount(list) == 2);
+    QIQI_TEST_CHECK(
+        selected_text() == active_word);
+    bool neighbor_selected = false;
+    for (int row = 0;
+         row < ListView_GetItemCount(list);
+         ++row) {
+        if ((ListView_GetItemState(
+                 list,
+                 row,
+                 LVIS_SELECTED) &
+             LVIS_SELECTED) != 0 &&
+            text_at(row, ColumnId::Word) ==
+                neighbor_word) {
+            neighbor_selected = true;
+            break;
+        }
+    }
+    QIQI_TEST_CHECK(neighbor_selected);
+    QIQI_TEST_CHECK(
+        text_at(
+            ListView_GetTopIndex(list),
+            ColumnId::Word) ==
+        top_word);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list);
+
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, SearchEdit),
+            active_word.c_str()));
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 80);
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kSearchFilterTimerId,
+        0);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 1);
+    QIQI_TEST_CHECK(
+        selected_text() == active_word);
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, SearchEdit),
+            L""));
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 1);
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kSearchFilterTimerId,
+        0);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 80);
+    QIQI_TEST_CHECK(
+        selected_text() == active_word);
+
+    QIQI_TEST_CHECK(
+        ::SendMessageW(
+            Child(window, SourceCombo),
+            CB_SETCURSEL,
+            0,
+            0) == 0);
+    ::SendMessageW(
+        window.Handle(),
+        WM_COMMAND,
+        MAKEWPARAM(
+            std::to_underlying(SourceCombo),
+            CBN_SELCHANGE),
+        0);
+    const int all_source_count =
+        ListView_GetItemCount(list);
+    QIQI_TEST_CHECK(
+        all_source_count >= 80);
+    InvokeCommand(window, Pin);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) ==
+        all_source_count + 1);
+    QIQI_TEST_CHECK(
+        selected_text() == active_word);
+    const auto pinned_source =
+        text_at(
+            ListView_GetNextItem(
+                list,
+                -1,
+                LVNI_FOCUSED),
+            ColumnId::Source);
+    QIQI_TEST_CHECK(
+        pinned_source == L"手动置顶" ||
+        pinned_source == L"Pinned");
+    InvokeCommand(window, Pin);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) ==
+        all_source_count);
+    QIQI_TEST_CHECK(
+        selected_text() == active_word);
+    const auto unpinned_source =
+        text_at(
+            ListView_GetNextItem(
+                list,
+                -1,
+                LVNI_FOCUSED),
+            ColumnId::Source);
+    QIQI_TEST_CHECK(
+        unpinned_source == L"用户词库" ||
+        unpinned_source == L"User Dict");
+
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, SearchEdit),
+            active_word.c_str()));
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kSearchFilterTimerId,
+        0);
+    ::SendMessageW(
+        list,
+        WM_KEYDOWN,
+        VK_F2,
+        0);
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, EditWordInput),
+            L"已修改的上下文词"));
+    InvokeCommand(window, SaveWord, true);
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, SearchEdit))
+            .empty());
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 80);
+    QIQI_TEST_CHECK(
+        selected_text() ==
+        L"已修改的上下文词");
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list);
+
+    SetDeleteConfirmationOverrideForTest(
+        false);
+    const int before_delete =
+        ListView_GetItemCount(list);
+    InvokeCommand(window, Delete);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) ==
+        before_delete);
+    const auto cancelled =
+        ControlText(
+            Child(window, Status));
+    QIQI_TEST_CHECK(
+        cancelled.find(L"取消") !=
+            std::wstring::npos ||
+        cancelled.find(L"cancelled") !=
+            std::wstring::npos);
+    SetDeleteConfirmationOverrideForTest(
+        true);
+    InvokeCommand(window, Delete);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) ==
+        before_delete - 1);
+    QIQI_TEST_CHECK(
+        ListView_GetSelectedCount(list) ==
+        1);
+    QIQI_TEST_CHECK(
+        selected_text() !=
+        L"已修改的上下文词");
+
+    const auto selected_before_external =
+        selected_text();
+    const auto external_top =
+        text_at(
+            ListView_GetTopIndex(list),
+            ColumnId::Word);
+    WubiEngine peer;
+    peer.SetUserDictPath(user);
+    QIQI_TEST_CHECK(
+        peer.SynchronizeUserDictionary(
+            sync::InputBoundary::NewInput) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        peer.AddUserEntry(
+            L"extx",
+            L"外部新增上下文词",
+            user));
+    ::SendMessageW(
+        window.Handle(),
+        WM_TIMER,
+        kRefreshTimerId,
+        0);
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) ==
+        before_delete);
+    QIQI_TEST_CHECK(
+        selected_text() ==
+        selected_before_external);
+    QIQI_TEST_CHECK(
+        text_at(
+            ListView_GetTopIndex(list),
+            ColumnId::Word) ==
+        external_top);
+
+    std::array<DictRecord, 5> semantic_records{{
+        {.source = DictEntrySource::UserDict},
+        {.source = DictEntrySource::Pinned},
+        {.source = DictEntrySource::Blocked},
+        {.source = DictEntrySource::PhraseFreq},
+        {.source = DictEntrySource::PrimaryDict},
+    }};
+    const auto zh =
+        FormatDeleteConfirmationText(
+            semantic_records,
+            UiLanguage::ZhCn);
+    const auto en =
+        FormatDeleteConfirmationText(
+            semantic_records,
+            UiLanguage::EnUs);
+    QIQI_TEST_CHECK(
+        zh.find(L"永久删除") !=
+            std::wstring::npos &&
+        zh.find(L"取消固定") !=
+            std::wstring::npos &&
+        zh.find(L"取消屏蔽") !=
+            std::wstring::npos &&
+        zh.find(L"动态词组排序") !=
+            std::wstring::npos &&
+        zh.find(L"屏蔽系统词") !=
+            std::wstring::npos);
+    QIQI_TEST_CHECK(
+        en.find(L"user dictionary") !=
+            std::wstring::npos &&
+        en.find(L"underlying word") !=
+            std::wstring::npos &&
+        en.find(L"system candidate") !=
+            std::wstring::npos &&
+        en.find(L"phrase ordering") !=
+            std::wstring::npos &&
+        en.find(L"dictionary files") !=
+            std::wstring::npos);
 }
 
 } // namespace qiqi::dict_manager::tests

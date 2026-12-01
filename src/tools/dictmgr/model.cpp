@@ -367,6 +367,41 @@ const DictRecord* DictManagerModel::FindById(uint64_t id) const noexcept {
     return (it != records_.end() && it->id == id) ? &(*it) : nullptr;
 }
 
+const DictRecord* DictManagerModel::FindByIdentity(
+    const DictRecordIdentity& identity) const noexcept {
+    const auto found = std::ranges::find_if(
+        records_,
+        [&identity](const DictRecord& record) noexcept {
+            return record.source == identity.source &&
+                record.packed_code == identity.packed_code &&
+                record.word == identity.word;
+        });
+    return found == records_.end()
+        ? nullptr
+        : &*found;
+}
+
+std::optional<DictRecordIdentity> DictManagerModel::FindIdentity(
+    DictEntrySource source,
+    std::wstring_view code,
+    std::wstring_view word) const {
+    const auto normalized_code = NormalizeAsciiLower(code);
+    const uint32_t packed = PackWubiCode(normalized_code);
+    const auto normalized_word = TrimWhitespace(word);
+    if (packed == 0) return std::nullopt;
+    const auto found = std::ranges::find_if(
+        records_,
+        [source, packed, &normalized_word](
+            const DictRecord& record) noexcept {
+            return record.source == source &&
+                record.packed_code == packed &&
+                record.word == normalized_word;
+        });
+    return found == records_.end()
+        ? std::nullopt
+        : std::optional{IdentityOf(*found)};
+}
+
 std::wstring DictManagerModel::ComputeAutoCode(std::wstring_view word) const {
     const std::wstring trimmed = TrimWhitespace(word);
     if (trimmed.empty()) {

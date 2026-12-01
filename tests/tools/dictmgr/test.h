@@ -79,6 +79,7 @@ void TestGuiWindow();
 void TestEditorState();
 void TestInlineEditing();
 void TestRowSelectionAndActions();
+void TestListContextPreservation();
 void ExerciseGuiCommands(const DictManagerWindow& window);
 
 } // namespace qiqi::dict_manager::tests
