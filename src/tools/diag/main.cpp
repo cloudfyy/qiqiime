@@ -365,7 +365,7 @@ int Run(int argc, wchar_t** argv, qiqi::UiLanguage& language) {
 
 int wmain(int argc, wchar_t** argv) {
     ::SetLastError(ERROR_SUCCESS);
-    if (!::ImmDisableIME(static_cast<DWORD>(-1))) {
+    if (!::ImmDisableIME(gsl::narrow_cast<DWORD>(-1))) {
         const DWORD error = ::GetLastError();
         std::cerr << "QiQiIMEDiag could not disable the host IME (error=0x"
                   << std::format("{:08X}", error) << ")\n";

@@ -48,7 +48,7 @@ public:
         OutputConversion output_conversion) noexcept;
 
     const std::wstring& RawCode() const noexcept { return raw_code_; }
-    void SetRawCode(std::wstring code);
+    void SetRawCode(std::wstring code) noexcept;
     void AppendRawCode(wchar_t character) { raw_code_.push_back(character); }
     bool PopRawCode() noexcept;
 
@@ -58,7 +58,7 @@ public:
     const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
         return candidates_.display_candidates;
     }
-    void SetCandidates(CandidateSnapshot candidates);
+    void SetCandidates(CandidateSnapshot candidates) noexcept;
     CandidateSnapshot TakeCandidates() noexcept;
     void RestoreCandidates(
         CandidateSnapshot candidates,
@@ -73,7 +73,7 @@ public:
     std::vector<std::wstring> CurrentPageCandidates() const;
     std::optional<size_t> PageCandidateOffset(size_t index_in_page) const noexcept;
     const std::wstring& CandidateAt(size_t offset) const;
-    const std::wstring& OriginalCandidateAt(size_t offset) const;
+    const std::wstring& OriginalCandidateAt(size_t offset) const noexcept;
     const std::wstring* CurrentSelectedCandidate() const noexcept;
     std::wstring CurrentSelectedCandidateOrRaw() const;
     std::wstring_view SelectedPhraseCharacter(bool last) const noexcept;

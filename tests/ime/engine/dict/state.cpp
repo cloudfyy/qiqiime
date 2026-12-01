@@ -14,39 +14,10 @@
 namespace qiqi::test::dict_cases {
 namespace {
 
-class RuntimeDirectory final {
-public:
-    RuntimeDirectory()
-        : path_(std::filesystem::current_path() /
-              (L"qiqi-runtime-store-" + std::to_wstring(::GetCurrentProcessId()) + L"-" +
-               std::to_wstring(::GetTickCount64()))) {
-        QIQI_TEST_CHECK(std::filesystem::create_directory(path_));
-    }
-    ~RuntimeDirectory() noexcept {
-        std::error_code error;
-        try {
-            std::ignore = std::filesystem::remove_all(path_, error);
-        } catch (const std::bad_alloc&) {
-            std::fputs("[FAIL] Runtime store fixture cleanup allocation failed.\n", stderr);
-            std::abort();
-        }
-        QIQI_TEST_CHECK_CLEANUP(!error);
-    }
-    RuntimeDirectory(const RuntimeDirectory&) = delete;
-    RuntimeDirectory& operator=(const RuntimeDirectory&) = delete;
-    RuntimeDirectory(RuntimeDirectory&&) = delete;
-    RuntimeDirectory& operator=(RuntimeDirectory&&) = delete;
-
-    const std::filesystem::path& Path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
 const std::filesystem::path* expected_published_directory = nullptr;
 bool directory_published = false;
 
-HRESULT RecordDirectoryPublication(const std::filesystem::path& directory) {
+HRESULT RecordDirectoryPublication(const std::filesystem::path& directory) noexcept {
     directory_published =
         expected_published_directory && directory == *expected_published_directory;
     return directory_published ? S_OK : E_UNEXPECTED;
@@ -89,9 +60,22 @@ void TestDictionaryStateSwap() {
 }
 
 void TestDictionaryRuntimeStore() {
-    const RuntimeDirectory fixture;
-    const auto user_path = fixture.Path() / L"user.txt";
-    const auto phrase_path = fixture.Path() / L"phrase.qfreq";
+    const auto directory = std::filesystem::current_path() /
+        (L"qiqi-runtime-store-" + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+         std::to_wstring(::GetTickCount64()));
+    QIQI_TEST_CHECK(std::filesystem::create_directory(directory));
+    const auto cleanup = gsl::finally([&directory]() noexcept {
+        std::error_code error;
+        try {
+            std::ignore = std::filesystem::remove_all(directory, error);
+        } catch (const std::bad_alloc&) {
+            std::fputs("[FAIL] Runtime store fixture cleanup allocation failed.\n", stderr);
+            std::abort();
+        }
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto user_path = directory / L"user.txt";
+    const auto phrase_path = directory / L"phrase.qfreq";
     const auto user_channel = GetSyncChannelDirectoryForFile(user_path);
 
     DictionaryRuntime runtime;

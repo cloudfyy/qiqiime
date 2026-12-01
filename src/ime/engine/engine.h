@@ -412,7 +412,7 @@ private:
     TransitionOutcome CommitCandidateOrRaw(
         std::optional<size_t> offset, bool allow_learn, bool defer_phrase_promotion);
     void RefreshCandidates();
-    CandidateQuery MakeCandidateQuery() const;
+    CandidateQuery MakeCandidateQuery() const noexcept;
     KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
     std::wstring ConvertOutput(std::wstring_view text) const;
     std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;

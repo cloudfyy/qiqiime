@@ -13,7 +13,7 @@ HRESULT UserSyncDirectory(const std::filesystem::path& directory) {
     return SaveUserDictSyncDirectory(directory);
 }
 
-HRESULT PrimarySyncDirectory(const std::filesystem::path& directory) {
+HRESULT PrimarySyncDirectory(const std::filesystem::path& directory) noexcept {
     return SaveSharedDictionarySyncDirectoryAndWait(
         SharedDictionaryKind::SystemPrimaryDictionary,
         directory);

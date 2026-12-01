@@ -37,6 +37,8 @@ public:
     }
     ScopedComModuleCall(const ScopedComModuleCall&) = delete;
     ScopedComModuleCall& operator=(const ScopedComModuleCall&) = delete;
+    ScopedComModuleCall(ScopedComModuleCall&&) = delete;
+    ScopedComModuleCall& operator=(ScopedComModuleCall&&) = delete;
 };
 
 inline bool HasActiveComModuleCalls() noexcept {

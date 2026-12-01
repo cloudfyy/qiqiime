@@ -165,7 +165,7 @@ void WubiEngine::RefreshCandidates() {
         MakeCandidateQuery().Query(session_.RawCode(), want_display_hints));
 }
 
-CandidateQuery WubiEngine::MakeCandidateQuery() const {
+CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
     return CandidateQuery(
         dictionary_,
         {

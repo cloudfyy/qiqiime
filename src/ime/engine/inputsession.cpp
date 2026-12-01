@@ -19,7 +19,7 @@ namespace {
 
 static_assert(std::is_nothrow_move_assignable_v<CandidateSnapshot>);
 
-void ValidateCandidateSnapshot(const CandidateSnapshot& candidates) {
+void ValidateCandidateSnapshot(const CandidateSnapshot& candidates) noexcept {
     Expects(
         candidates.original_candidates.size() ==
         candidates.submitted_candidates.size());
@@ -32,7 +32,7 @@ void ValidateCandidatePosition(
     const CandidateSnapshot& candidates,
     size_t page_size,
     size_t current_page,
-    size_t selected_in_page) {
+    size_t selected_in_page) noexcept {
     const auto [start, end] = ComputePageRange(
         candidates.submitted_candidates.size(),
         page_size,
@@ -68,7 +68,7 @@ void InputSession::SetCandidateSettings(
     output_conversion_ = output_conversion;
 }
 
-void InputSession::SetRawCode(std::wstring code) {
+void InputSession::SetRawCode(std::wstring code) noexcept {
     raw_code_ = std::move(code);
 }
 
@@ -80,7 +80,7 @@ bool InputSession::PopRawCode() noexcept {
     return true;
 }
 
-void InputSession::SetCandidates(CandidateSnapshot candidates) {
+void InputSession::SetCandidates(CandidateSnapshot candidates) noexcept {
     ValidateCandidateSnapshot(candidates);
     candidates_ = std::move(candidates);
     current_page_ = 0;
@@ -142,7 +142,7 @@ const std::wstring& InputSession::CandidateAt(size_t offset) const {
     return gsl::at(candidates_.submitted_candidates, offset);
 }
 
-const std::wstring& InputSession::OriginalCandidateAt(size_t offset) const {
+const std::wstring& InputSession::OriginalCandidateAt(size_t offset) const noexcept {
     return gsl::at(
         candidates_.original_candidates.empty()
             ? candidates_.submitted_candidates

@@ -13,7 +13,7 @@ class DictionaryRuntime;
 namespace dictionary_publish {
 
 HRESULT UserSyncDirectory(const std::filesystem::path& directory);
-HRESULT PrimarySyncDirectory(const std::filesystem::path& directory);
+HRESULT PrimarySyncDirectory(const std::filesystem::path& directory) noexcept;
 void ConfigurePublishers(DictionaryRuntime& runtime) noexcept;
 HRESULT InitializeUserSharing(DictionaryRuntime& runtime);
 

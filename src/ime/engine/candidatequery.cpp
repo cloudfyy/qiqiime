@@ -319,8 +319,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
     if (!include_display_hints) {
         snapshot.display_candidates = results;
     }
-    return convert_output ? ConvertSnapshot(std::move(snapshot)) :
-        std::move(snapshot);
+    if (convert_output) {
+        return ConvertSnapshot(std::move(snapshot));
+    }
+    return snapshot;
 }
 
 CandidateSnapshot CandidateQuery::ConvertSnapshot(
