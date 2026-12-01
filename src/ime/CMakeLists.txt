@@ -4,6 +4,8 @@
 set(QIQI_ENGINE_SOURCES
     engine/backup.cpp
     engine/backup.h
+    engine/candidatequery.cpp
+    engine/candidatequery.h
     engine/conversion.cpp
     engine/conversion.h
     engine/dict.cpp

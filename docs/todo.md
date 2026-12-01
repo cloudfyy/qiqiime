@@ -114,7 +114,9 @@
   变更、journal/snapshot、导入来源和同步版本；`DictionaryRuntime` 承接查询、
   主词库加载和输入/工具共同 API，不读取全局配置。目录发布通过显式注入的
   adapter 完成，词典管理器、完整备份和 Settings 主词库发布不再构造 FSM。
-  Query 和 Session 仍待继续。
+  `CandidateQuery` 已承接精确、通配、补全、拼音和输出转换查询，返回严格
+  对齐的原始、提交及显示候选快照；分页、当前选择和 FSM 仍由 WubiEngine
+  会话侧持有。Session 拆分仍待继续。
   新文件名保持简短、无下划线；禁止 InputSession 依赖 Store/UI/config client，
   禁止 Store 访问全局配置或 UI。
   完成标准是词典管理和备份不依赖 FSM，同步不创建完整引擎，Engine、TSF、Tool、

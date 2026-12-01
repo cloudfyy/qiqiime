@@ -3,6 +3,7 @@
 
 #include "ime/engine/engine.h"
 #include "ime/engine/builtindict.h"
+#include "ime/engine/candidatequery.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/fullcode.h"
@@ -207,52 +208,35 @@ KeyProcessResult WubiEngine::ExecuteTransition(Operation operation) {
 void WubiEngine::RefreshCandidates() {
     current_page_ = 0;
     selected_in_page_ = 0;
-    all_display_candidates_.clear();
-    all_original_candidates_.clear();
 
     const bool has_wildcard = (raw_code_.find(L'z') != std::wstring::npos) ||
                               (raw_code_.find(L'Z') != std::wstring::npos);
     const bool want_display_hints = has_wildcard || (show_code_hint_ && raw_code_.size() < kMaxCodeLength);
-    all_candidates_ = LookupCandidates(raw_code_, want_display_hints ? &all_display_candidates_ : nullptr);
-    ConvertCandidates(all_candidates_, want_display_hints ? &all_display_candidates_ : nullptr,
-        &all_original_candidates_);
-    if (!want_display_hints) {
-        all_display_candidates_ = all_candidates_;
-    }
+    auto snapshot = MakeCandidateQuery().Query(raw_code_, want_display_hints);
+    all_candidates_ = std::move(snapshot.submitted_candidates);
+    all_display_candidates_ = std::move(snapshot.display_candidates);
+    all_original_candidates_ = std::move(snapshot.original_candidates);
+}
+
+CandidateQuery WubiEngine::MakeCandidateQuery() const {
+    return CandidateQuery(
+        dictionary_,
+        {
+            .single_character_mode = single_character_mode_,
+            .full_code_practice = full_code_practice_,
+            .enable_code_completion = enable_code_completion_,
+            .output_conversion = output_conversion_,
+            .full_code_index = full_code_index_.get(),
+            .conversion_index = conversion_index_.get(),
+        });
 }
 
 std::wstring WubiEngine::ConvertOutput(std::wstring_view text) const {
-    return output_conversion_ == OutputConversion::Off ? std::wstring(text)
-        : conversion_index_->Convert(text, output_conversion_);
-}
-
-void WubiEngine::ConvertCandidates(
-    std::vector<std::wstring>& candidates, std::vector<std::wstring>* labels,
-    std::vector<std::wstring>* originals) const {
-    if (output_conversion_ == OutputConversion::Off) return;
-    if (originals) originals->reserve(candidates.size());
-    size_t kept = 0;
-    for (size_t read = 0; read < candidates.size(); ++read) {
-        auto& original = gsl::at(candidates, read);
-        auto converted = ConvertOutput(original);
-        if (std::ranges::contains(std::span<const std::wstring>(candidates).first(kept), converted)) continue;
-        if (labels) {
-            auto label = std::move(gsl::at(*labels, read));
-            label.replace(0, original.size(), converted);
-            gsl::at(*labels, kept) = std::move(label);
-        }
-        if (originals) originals->push_back(std::move(original));
-        gsl::at(candidates, kept) = std::move(converted);
-        ++kept;
-    }
-    candidates.resize(kept);
-    if (labels) labels->resize(kept);
+    return MakeCandidateQuery().ConvertOutput(text);
 }
 
 std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view code) const {
-    auto candidates = LookupCandidates(code);
-    ConvertCandidates(candidates, nullptr, nullptr);
-    return candidates;
+    return MakeCandidateQuery().Query(code).submitted_candidates;
 }
 
 HRESULT WubiEngine::SetCandidateFilters(bool single_character, bool full_code_practice,

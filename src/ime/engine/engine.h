@@ -22,6 +22,7 @@
 namespace qiqi {
 
 class ConversionIndex;
+class CandidateQuery;
 class PinyinIndex;
 
 enum class KeyActionType {
@@ -404,12 +405,10 @@ private:
     TransitionOutcome CommitCandidateOrRaw(
         std::optional<size_t> offset, bool allow_learn, bool defer_phrase_promotion);
     void RefreshCandidates();
+    CandidateQuery MakeCandidateQuery() const;
     KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
     std::wstring ConvertOutput(std::wstring_view text) const;
-    void ConvertCandidates(std::vector<std::wstring>& candidates, std::vector<std::wstring>* labels,
-                           std::vector<std::wstring>* originals) const;
     std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;
-    std::vector<std::wstring> LookupExact(uint32_t packed_code, const FullCodeIndex* full_codes) const;
     KeyProcessResult MakeCurrentStateResult(KeyActionType action, std::wstring committed = L"") const;
 
     // Table-driven Command handlers corresponding 1:1 to TransitionOp

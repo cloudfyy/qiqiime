@@ -9,6 +9,7 @@ void RunEngineDictTests() {
     using namespace dict_cases;
     TestDictionaryStateSwap();
     TestDictionaryRuntimeStore();
+    TestCandidateQuerySnapshot();
     TestPhraseFrequencySaveFailures();
     TestSyncFailureAtomicity();
     TestBinaryDictBufferValidation();

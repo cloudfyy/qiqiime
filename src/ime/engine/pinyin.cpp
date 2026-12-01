@@ -3,6 +3,7 @@
 
 #include "ime/engine/pinyin.h"
 #include "common/support/dictcodec.h"
+#include "ime/engine/candidatequery.h"
 #include "ime/engine/engine.h"
 
 #include <new>
@@ -105,13 +106,11 @@ HRESULT WubiEngine::SetZPinyinLookup(bool enabled, const std::filesystem::path& 
 void WubiEngine::UpdatePinyinCandidates() {
     std::wstring_view syllable(raw_code_);
     syllable.remove_prefix(1);
-    all_candidates_ = pinyin_index_->Lookup(syllable);
-    all_display_candidates_.clear();
-    all_display_candidates_.reserve(all_candidates_.size());
-    for (const auto& candidate : all_candidates_) {
-        const auto code = LookupCharacterCode(candidate);
-        all_display_candidates_.push_back(candidate + L"(" + (code.empty() ? L"-" : code) + L")");
-    }
+    auto snapshot = MakeCandidateQuery().QueryPinyin(
+        syllable, *pinyin_index_);
+    all_candidates_ = std::move(snapshot.submitted_candidates);
+    all_display_candidates_ = std::move(snapshot.display_candidates);
+    all_original_candidates_ = std::move(snapshot.original_candidates);
     current_page_ = 0;
     selected_in_page_ = 0;
 }
