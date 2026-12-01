@@ -38,7 +38,9 @@ void CheckMessageText(HWND message, SettingsMessageKind kind, UiLanguage languag
     QIQI_TEST_CHECK(WindowText(message) == str.dlg_title);
     const auto* expected = kind == SettingsMessageKind::SaveFailure ? str.dlg_save_failed :
         (kind == SettingsMessageKind::NotificationFailure ? str.dlg_notify_failed :
-            str.dlg_dict_manager_launch_failed);
+            (kind == SettingsMessageKind::PrimaryDictionaryPublishFailure
+                ? str.dlg_primary_dict_publish_failed
+                : str.dlg_dict_manager_launch_failed));
     QIQI_TEST_CHECK(WindowText(::GetDlgItem(message, 0xFFFF)) == expected);
     QIQI_TEST_CHECK(WindowText(::GetDlgItem(message, IDOK)) == str.dlg_btn_ok);
     RECT client{}, body{};
@@ -68,8 +70,12 @@ void TestLiveThemeAndLanguage() {
     const ScopedWindow settings(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &cfg, true));
     const ScopedWindow about(CreateAboutWindow(::GetModuleHandleW(nullptr), settings.Get(), UiLanguage::ZhCn));
     QIQI_TEST_CHECK(settings && about);
-    for (const auto kind : {SettingsMessageKind::SaveFailure, SettingsMessageKind::NotificationFailure,
-                           SettingsMessageKind::DictManagerLaunchFailure}) {
+    for (const auto kind : {
+             SettingsMessageKind::SaveFailure,
+             SettingsMessageKind::NotificationFailure,
+             SettingsMessageKind::PrimaryDictionaryPublishFailure,
+             SettingsMessageKind::DictManagerLaunchFailure
+         }) {
         const ScopedWindow message(CreateSettingsMessageWindow(
             ::GetModuleHandleW(nullptr), settings.Get(), UiLanguage::ZhCn, kind));
         QIQI_TEST_CHECK(message);

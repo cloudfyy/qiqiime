@@ -13,17 +13,34 @@ void TestRowSelectionAndActions() {
     QIQI_TEST_CHECK(std::filesystem::create_directories(directory));
     const auto cleanup = gsl::finally([&]() noexcept {
         DrainQuitMessages();
+        SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
         std::error_code error;
         std::filesystem::remove_all(directory, error);
         QIQI_TEST_CHECK_CLEANUP(!error);
     });
     const auto user_dict = directory / L"user_dict.txt";
+    const auto phrase_freq = directory / L"phrase_freq.qfreq";
     QIQI_TEST_CHECK(WriteFileAtomically(
         user_dict, codec::AsByteSpan("qwer 行操作甲\nqwet 行操作乙\nqwey 保留丙\n")));
     DictManagerWindow window;
-    QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr), user_dict, directory / L"phrase_freq.qfreq"));
+    QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr), user_dict, phrase_freq));
     const HWND list = Child(window, List);
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    InvokeCommand(window, LanguageEn);
+    QIQI_TEST_CHECK(std::filesystem::create_directory(phrase_freq));
+    InvokeCommand(window, Reload);
+    QIQI_TEST_CHECK(
+        ControlText(Child(window, Status)).find(
+            L"Reload partially succeeded") != std::wstring::npos);
+    QIQI_TEST_CHECK(
+        ControlText(Child(window, Status)).find(
+            L"HRESULT=0x80004005") != std::wstring::npos);
+    QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
+    QIQI_TEST_CHECK(::RemoveDirectoryW(phrase_freq.c_str()));
+    InvokeCommand(window, Reload);
+    QIQI_TEST_CHECK(
+        ControlText(Child(window, Status)).starts_with(
+            L"Reloaded dictionaries and phrase ordering"));
     const auto checked = [&](int row) {
         LVITEMW item{};
         item.mask = LVIF_STATE;
@@ -74,6 +91,13 @@ void TestRowSelectionAndActions() {
 
     ClickRowEdit(window, 0);
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditWordInput), L"行操作改"));
+    SetDirtyDraftFocusDecisionOverrideForTest(
+        DirtyDraftFocusDecision::KeepDraft);
+    ::SetFocus(Child(window, SearchEdit));
+    QIQI_TEST_CHECK(
+        ::GetFocus() == Child(window, EditCodeInput));
+    QIQI_TEST_CHECK(
+        ControlText(Child(window, EditWordInput)) == L"行操作改");
     ClickRowDelete(window, 1);
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
     QIQI_TEST_CHECK(ControlText(Child(window, EditWordInput)) == L"行操作改");
@@ -83,10 +107,33 @@ void TestRowSelectionAndActions() {
     ::MapWindowPoints(list, nullptr, reinterpret_cast<POINT*>(&action), 2);
     QIQI_TEST_CHECK(::GetWindowRect(Child(window, InlineSave), &save));
     QIQI_TEST_CHECK(save.left >= action.left && save.right <= (action.left + action.right) / 2);
-    InvokeCommand(window, SaveWord, true);
+    SetDirtyDraftFocusDecisionOverrideForTest(
+        DirtyDraftFocusDecision::Save);
+    ::SetFocus(Child(window, SourceCombo));
+    QIQI_TEST_CHECK(
+        ::GetFocus() == Child(window, SourceCombo));
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
     std::string persisted;
     QIQI_TEST_CHECK(ReadFileToUtf8String(user_dict, persisted) && persisted.find("行操作改") != std::string::npos);
+
+    InvokeCommand(window, NewWord);
+    QIQI_TEST_CHECK(::SetWindowTextW(
+        Child(window, EditCodeInput), L"abcd"));
+    QIQI_TEST_CHECK(::SetWindowTextW(
+        Child(window, EditWordInput), L"放弃的筛选草稿"));
+    SetDirtyDraftFocusDecisionOverrideForTest(
+        DirtyDraftFocusDecision::Discard);
+    ::SetFocus(Child(window, SearchEdit));
+    QIQI_TEST_CHECK(
+        ::GetFocus() == Child(window, SearchEdit));
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) == 3);
+    QIQI_TEST_CHECK(
+        (::GetWindowLongPtrW(
+            Child(window, EditWordInput),
+            GWL_STYLE) &
+         WS_VISIBLE) == 0);
+    SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
 
     ClickRowCheck(window, 0);
     ClickRowCheck(window, 1);

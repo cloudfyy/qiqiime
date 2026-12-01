@@ -339,6 +339,10 @@ void ApplySettingsDisplayPreview(HWND hwnd, DialogContext& ctx, UiLanguage langu
                                  DisplayPreferences preferences) noexcept;
 HRESULT PopulateSettingsSkinCombo(HWND hwnd, DialogContext& ctx, UiLanguage language,
                                   ImeSkinId selected) noexcept;
+void SetSettingsSaveNotificationResultOverrideForTest(
+    std::optional<HRESULT> result) noexcept;
+void SetSettingsPrimaryDictionaryPublishResultOverrideForTest(
+    std::optional<HRESULT> result) noexcept;
 void UpdateSettingsSkinPreview(HWND hwnd, DialogContext& ctx) noexcept;
 void HandleSettingsSkinSelection(HWND hwnd, DialogContext& ctx) noexcept;
 void ReportSkinConfigurationFailure(HWND hwnd, UiLanguage language, HRESULT result) noexcept;

@@ -15,6 +15,7 @@
 
 #include <commctrl.h>
 #include <array>
+#include <optional>
 
 namespace qiqi::dict_manager {
 
@@ -61,6 +62,14 @@ inline constexpr int kEditIconStrokeWidth = 1;
 } // namespace dict_manager_layout
 
 enum class RowAction { None, Select, Edit, Delete };
+enum class DirtyDraftFocusDecision {
+    Save,
+    KeepDraft,
+    Discard
+};
+
+void SetDirtyDraftFocusDecisionOverrideForTest(
+    std::optional<DirtyDraftFocusDecision> decision) noexcept;
 
 struct RowHit {
     int row = -1;
@@ -96,6 +105,7 @@ struct DictManagerWindow::Impl {
     bool ime_composing = false;
     ToolConfigSubscription config_subscription;
     int editing_row = -1;
+    ControlId last_editor_focus = ControlId::EditWordInput;
     RowHit pressed_button;
 
     HWND Child(ControlId id) const noexcept { return GetChildControl(hwnd, id); }
@@ -179,6 +189,8 @@ struct DictManagerWindow::Impl {
     void ExecuteDeleteRecords(std::span<const DictRecord> records);
     void ExecutePromoteSelected();
     void ExecuteClearFrequencies();
+    void HandleFilterFocus(ControlId target);
+    DirtyDraftFocusDecision PromptDirtyDraftFocusDecision();
     void CopySelection();
     void ShowListContextMenu(POINT screen_pt);
     void SelectPrimaryDictDialog();

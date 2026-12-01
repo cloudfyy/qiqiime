@@ -31,6 +31,25 @@ namespace qiqi {
 
 using namespace settings_detail;
 
+namespace {
+std::optional<HRESULT> save_notification_result_override_for_test;
+std::optional<HRESULT> primary_dictionary_publish_result_override_for_test;
+} // namespace
+
+namespace settings_detail {
+
+void SetSettingsSaveNotificationResultOverrideForTest(
+    std::optional<HRESULT> result) noexcept {
+    save_notification_result_override_for_test = result;
+}
+
+void SetSettingsPrimaryDictionaryPublishResultOverrideForTest(
+    std::optional<HRESULT> result) noexcept {
+    primary_dictionary_publish_result_override_for_test = result;
+}
+
+} // namespace settings_detail
+
 DWORD settings_detail::OpenDictionaryManager(
     HWND owner, const std::filesystem::path& executable, UiLanguage language,
     gsl::not_null<decltype(&::ShellExecuteExW)> execute) {
@@ -63,14 +82,25 @@ HRESULT PersistSettingsDraft(const config::SaveRequest& request, config::Snapsho
         const uint64_t revision = QueryRegistryConfigSequence();
         if (revision == 0) return E_UNEXPECTED;
         if (revision != request.expected_revision) return kSettingsRevisionMismatch;
-        return SaveConfigResult(request.value);
+        const HRESULT saved = SaveConfigToRegistryResult(request.value);
+        if (FAILED(saved)) return saved;
+        published.value = request.value;
+        published.revision = QueryRegistryConfigSequence();
+        published.notification_result =
+            save_notification_result_override_for_test
+            ? *save_notification_result_override_for_test
+            : BroadcastStandaloneGlobalCompartmentIncrementResult(
+                kGuidCompartmentConfigVersion);
+        return S_OK;
     }
     if (request.expected_revision == 0) return kSettingsRevisionMismatch;
     return config::SaveSnapshot(request, published);
 }
 
-void ShowSettingsSaveFailure(HWND hwnd, UiLanguage ui_language) noexcept {
-    ShowSettingsMessage(hwnd, ui_language, SettingsMessageKind::SaveFailure);
+void ShowSettingsSaveFailure(
+    HWND hwnd, UiLanguage ui_language, HRESULT result) noexcept {
+    ShowSettingsMessage(
+        hwnd, ui_language, SettingsMessageKind::SaveFailure, result);
 }
 
 void RetrySettingsBeforeSave(HWND hwnd, DialogContext& ctx, UiLanguage language) {
@@ -109,6 +139,9 @@ namespace {
 HRESULT PublishReplacementPrimaryDictionary(
     const DialogContext& context,
     const QiQiConfig& edited) {
+    if (primary_dictionary_publish_result_override_for_test) {
+        return *primary_dictionary_publish_result_override_for_test;
+    }
     if (HasConfigRegistrySubKeyOverride()) return S_OK;
     DictionaryRuntime publisher;
     publisher.SetPrimaryDirectoryPublisher(dictionary_publish::PrimarySyncDirectory);
@@ -348,8 +381,6 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
             PromptSettingsBackupTransfer(hwnd, LOWORD(wparam) == kIdBtnImportConfig);
             return;
         case kIdBtnOk: {
-            bool notification_failed = false;
-            UiLanguage saved_language = UiLanguage::Auto;
             if (ctx.config) {
                 const auto* const original = &ctx;
                 config::SaveRequest request{.expected_revision = ctx.baseline_revision};
@@ -357,14 +388,26 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                 QiQiConfig baseline;
                 try {
                     edited = *ctx.config;
-                    if (!log::CheckHResult(ReadSettingsDraft(hwnd, edited), "Settings::ReadDraftForSave")) {
-                        ShowSettingsSaveFailure(hwnd, GetSelectedUiLanguageFromCombo(hwnd, ctx));
+                    const HRESULT read =
+                        ReadSettingsDraft(hwnd, edited);
+                    if (!log::CheckHResult(
+                            read,
+                            "Settings::ReadDraftForSave")) {
+                        ShowSettingsSaveFailure(
+                            hwnd,
+                            GetSelectedUiLanguageFromCombo(
+                                hwnd,
+                                ctx),
+                            read);
                         return;
                     }
                     baseline = edited;
                 } catch (const std::bad_alloc&) {
                     QIQI_LOG_ERROR("Settings save could not copy configuration");
-                    ShowSettingsSaveFailure(hwnd, GetSelectedUiLanguageFromCombo(hwnd, ctx));
+                    ShowSettingsSaveFailure(
+                        hwnd,
+                        GetSelectedUiLanguageFromCombo(hwnd, ctx),
+                        E_OUTOFMEMORY);
                     return;
                 }
                 if (!ValidateSettingsPrimaryDictionary(hwnd, ctx, edited)) {
@@ -428,34 +471,57 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                             if (reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) ==
                                     original && !ctx.done) {
                                 ShowSettingsMessage(hwnd, GetSelectedUiLanguageFromCombo(hwnd, ctx),
-                                    SettingsMessageKind::SaveConflict);
+                                    SettingsMessageKind::SaveConflict,
+                                    saved);
                             }
                         } else {
-                            ShowSettingsSaveFailure(hwnd, edited.ui_language);
+                            ShowSettingsSaveFailure(
+                                hwnd,
+                                edited.ui_language,
+                                saved);
                         }
                         return;
                     }
-                    notification_failed = FAILED(published.notification_result);
                     const HRESULT shared_primary =
                         PublishReplacementPrimaryDictionary(
                             ctx, edited);
                     if (FAILED(shared_primary)) {
-                        notification_failed = true;
                         QIQI_LOG_CAT_ERROR(
                             log::Keyword::Dictionary,
                             "Settings primary dictionary snapshot publication failed (hr=0x{:08X})",
                             gsl::narrow_cast<unsigned long>(
                                 shared_primary));
                     }
-                    saved_language = edited.ui_language;
+                    ctx.baseline_config = baseline;
+                    ctx.baseline_revision = published.revision;
+                    *ctx.config = edited;
+                    UpdateSettingsWindowTitle(hwnd, ctx);
+                    if (FAILED(published.notification_result) ||
+                        FAILED(shared_primary)) {
+                        if (FAILED(published.notification_result)) {
+                            ReportSettingsNotificationFailure(
+                                hwnd,
+                                edited.ui_language,
+                                published.notification_result);
+                        }
+                        if (FAILED(shared_primary)) {
+                            ShowSettingsMessage(
+                                hwnd,
+                                edited.ui_language,
+                                SettingsMessageKind::
+                                    PrimaryDictionaryPublishFailure,
+                                shared_primary);
+                        }
+                        return;
+                    }
+                } else {
+                    ctx.baseline_config = baseline;
+                    *ctx.config = edited;
                 }
-                ctx.baseline_config = std::move(baseline);
-                *ctx.config = std::move(edited);
             }
             ctx.accepted = true;
             ctx.done = true;
             ::PostMessageW(hwnd, WM_NULL, 0, 0);
-            if (notification_failed) ReportSettingsNotificationFailure(hwnd, saved_language);
             return;
         }
         case kIdBtnCancel:

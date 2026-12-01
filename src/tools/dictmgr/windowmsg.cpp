@@ -105,6 +105,12 @@ LRESULT CALLBACK DictManagerWindow::Impl::EditorProcedure(
     } else if (self) {
         if (message == WM_IME_STARTCOMPOSITION) self->ime_composing = true;
         if (message == WM_IME_ENDCOMPOSITION) self->ime_composing = false;
+        if (message == WM_SETFOCUS) {
+            self->last_editor_focus =
+                window == self->Child(EditCodeInput)
+                ? EditCodeInput
+                : EditWordInput;
+        }
         if (message == WM_GETDLGCODE && (wparam == VK_RETURN || wparam == VK_ESCAPE)) {
             return ::DefSubclassProc(window, message, wparam, lparam) | DLGC_WANTMESSAGE;
         }

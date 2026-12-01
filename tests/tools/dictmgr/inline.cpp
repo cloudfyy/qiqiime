@@ -18,6 +18,7 @@ void TestInlineEditing() {
     std::filesystem::create_directories(temp_dir);
     const auto cleanup = gsl::finally([&temp_dir]() noexcept {
         DrainQuitMessages();
+        SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
         std::error_code ec;
         std::filesystem::remove_all(temp_dir, ec);
     });
@@ -177,10 +178,30 @@ void TestInlineEditing() {
             QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditCodeInput), L"drop"));
             QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditWordInput), L"筛选时放弃的草稿"));
             QIQI_TEST_CHECK(marked());
+            SetDirtyDraftFocusDecisionOverrideForTest(
+                DirtyDraftFocusDecision::KeepDraft);
+            ::SetFocus(Child(window, target));
+            QIQI_TEST_CHECK(
+                ::GetFocus() == Child(window, EditWordInput));
+            QIQI_TEST_CHECK(
+                visible(EditWordInput) &&
+                visible(EditCodeInput) &&
+                visible(InlineSave));
+            QIQI_TEST_CHECK(
+                ControlText(Child(window, EditWordInput)) ==
+                L"筛选时放弃的草稿");
+            QIQI_TEST_CHECK(
+                ControlText(Child(window, Status)).starts_with(L"* "));
+            SetDirtyDraftFocusDecisionOverrideForTest(
+                DirtyDraftFocusDecision::Discard);
             ::SetFocus(Child(window, target));
             QIQI_TEST_CHECK(::GetFocus() == Child(window, target));
-            QIQI_TEST_CHECK(!visible(EditWordInput) && !visible(EditCodeInput) && !visible(InlineSave));
-            QIQI_TEST_CHECK(!ControlText(Child(window, Status)).starts_with(L"* "));
+            QIQI_TEST_CHECK(
+                !visible(EditWordInput) &&
+                !visible(EditCodeInput) &&
+                !visible(InlineSave));
+            QIQI_TEST_CHECK(
+                !ControlText(Child(window, Status)).starts_with(L"* "));
             QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1 && !marked());
             if (target == SearchEdit) {
                 search(L"zzzz");
@@ -199,6 +220,26 @@ void TestInlineEditing() {
             QIQI_TEST_CHECK(::GetFocus() == Child(window, target));
         }
     }
+    SetDirtyDraftFocusDecisionOverrideForTest(
+        DirtyDraftFocusDecision::Save);
+    search(L"abcd");
+    InvokeCommand(window, NewWord);
+    QIQI_TEST_CHECK(::SetWindowTextW(
+        Child(window, EditCodeInput), L"svxx"));
+    QIQI_TEST_CHECK(::SetWindowTextW(
+        Child(window, EditWordInput), L"筛选时保存的草稿"));
+    ::SetFocus(Child(window, SearchEdit));
+    QIQI_TEST_CHECK(::GetFocus() == Child(window, SearchEdit));
+    QIQI_TEST_CHECK(
+        !visible(EditWordInput) &&
+        !visible(EditCodeInput) &&
+        !visible(InlineSave));
+    std::string persisted;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user_dict, persisted));
+    QIQI_TEST_CHECK(
+        persisted.find("svxx 筛选时保存的草稿") !=
+        std::string::npos);
+    SetDirtyDraftFocusDecisionOverrideForTest(std::nullopt);
     search(L"abcd");
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1 && !visible(EditWordInput));
     begin(0, ColumnId::Code);

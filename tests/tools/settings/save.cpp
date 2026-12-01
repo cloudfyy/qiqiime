@@ -55,7 +55,9 @@ void TestSaveRetryAndCancel() {
             ::SendMessageW(hwnd.Get(), WM_COMMAND, MAKEWPARAM(kIdComboUiLang, CBN_SELCHANGE), 0);
             ::CheckDlgButton(hwnd.Get(), kIdChkKeySound, BST_CHECKED);
             SetConfigRegistrySubKeyOverrideForTest(L"");
-            WithDismissedMessage(GetUiStrings(language).dlg_save_failed, [&]() {
+            const std::wstring expected_failure = FormatSettingsMessageText(
+                language, SettingsMessageKind::SaveFailure, E_UNEXPECTED);
+            WithDismissedMessage(expected_failure.c_str(), [&]() {
                 ::SendMessageW(hwnd.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
             });
             QIQI_TEST_CHECK(::IsWindow(hwnd.Get()) && !GetContext(hwnd.Get()).done);
@@ -528,7 +530,11 @@ void TestRestoreDefaults() {
 
                 if (persist && accept) {
                     SetConfigRegistrySubKeyOverrideForTest(L"");
-                    WithDismissedMessage(GetUiStrings(UiLanguage::Auto).dlg_save_failed, [&] {
+                    const std::wstring expected_failure = FormatSettingsMessageText(
+                        UiLanguage::Auto,
+                        SettingsMessageKind::SaveFailure,
+                        E_UNEXPECTED);
+                    WithDismissedMessage(expected_failure.c_str(), [&] {
                         ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
                     });
                     QIQI_TEST_CHECK(!GetContext(window.Get()).done && !GetContext(window.Get()).accepted);
@@ -688,7 +694,11 @@ void TestSaveWithCacheAheadOfDraft() {
         cached.revision > baseline_revision);
     QIQI_TEST_CHECK(context.baseline_revision == baseline_revision && bound.ui_theme == UiTheme::Light);
 
-    WithDismissedMessage(GetUiStrings(UiLanguage::EnUs).dlg_save_conflict, [&]() {
+    const std::wstring expected_conflict = FormatSettingsMessageText(
+        UiLanguage::EnUs,
+        SettingsMessageKind::SaveConflict,
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    WithDismissedMessage(expected_conflict.c_str(), [&]() {
         ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
     });
     QIQI_TEST_CHECK(!context.accepted && !context.done);
@@ -707,6 +717,127 @@ void TestSaveWithCacheAheadOfDraft() {
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() > cached.revision);
 }
 
+void TestPostSaveOperationFeedback() {
+    const std::wstring subkey =
+        L"Software\\QiQiIME_SettingsPostSave_" +
+        std::to_wstring(::GetCurrentProcessId());
+    const wchar_t* previous = GetActiveConfigRegistrySubKey();
+    const bool had_override = HasConfigRegistrySubKeyOverride();
+    SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
+    const auto cleanup = gsl::finally([&]() noexcept {
+        SetSettingsSaveNotificationResultOverrideForTest(
+            std::nullopt);
+        SetSettingsPrimaryDictionaryPublishResultOverrideForTest(
+            std::nullopt);
+        SetConfigRegistrySubKeyOverrideForTest(
+            had_override ? previous : nullptr);
+        QIQI_TEST_CHECK_CLEANUP(
+            ::RegDeleteTreeW(
+                HKEY_CURRENT_USER,
+                subkey.c_str()) ==
+            ERROR_SUCCESS);
+    });
+
+    struct Case {
+        SettingsMessageKind kind;
+        HRESULT result;
+    };
+    constexpr std::array cases{
+        Case{SettingsMessageKind::NotificationFailure, E_FAIL},
+        Case{
+            SettingsMessageKind::PrimaryDictionaryPublishFailure,
+            E_ACCESSDENIED
+        }
+    };
+    for (const auto test : cases) {
+        QiQiConfig config;
+        QIQI_TEST_CHECK(
+            SaveConfigToRegistry(
+                config,
+                subkey.c_str()));
+        const uint64_t before =
+            QueryRegistryConfigSequence();
+        const ScopedWindow window(
+            CreateSettingsWindow(
+                ::GetModuleHandleW(nullptr),
+                nullptr,
+                &config,
+                true));
+        QIQI_TEST_CHECK(window);
+        QIQI_TEST_CHECK(
+            ::SendDlgItemMessageW(
+                window.Get(),
+                kIdComboPageSize,
+                CB_SETCURSEL,
+                8,
+                0) == 8);
+        SetSettingsSaveNotificationResultOverrideForTest(
+            test.kind ==
+                    SettingsMessageKind::NotificationFailure
+                ? std::optional{test.result}
+                : std::optional{S_OK});
+        SetSettingsPrimaryDictionaryPublishResultOverrideForTest(
+            test.kind ==
+                    SettingsMessageKind::
+                        PrimaryDictionaryPublishFailure
+                ? std::optional{test.result}
+                : std::optional{S_OK});
+        const std::wstring expected =
+            FormatSettingsMessageText(
+                UiLanguage::Auto,
+                test.kind,
+                test.result);
+        WithDismissedMessage(expected.c_str(), [&]() {
+            ::SendMessageW(
+                window.Get(),
+                WM_COMMAND,
+                MAKEWPARAM(IDOK, BN_CLICKED),
+                0);
+        });
+
+        const auto& context = GetContext(window.Get());
+        QIQI_TEST_CHECK(
+            !context.done &&
+            !context.accepted);
+        QIQI_TEST_CHECK(
+            config.page_size == 9);
+        QIQI_TEST_CHECK(
+            context.baseline_config.page_size == 9);
+        QIQI_TEST_CHECK(
+            context.baseline_revision ==
+            QueryRegistryConfigSequence());
+        QIQI_TEST_CHECK(
+            context.baseline_revision > before);
+        QiQiConfig retained = config;
+        ReadSettingsFromWindowControls(
+            window.Get(),
+            retained);
+        QIQI_TEST_CHECK(
+            retained.page_size == 9);
+        QiQiConfig stored;
+        QIQI_TEST_CHECK(
+            LoadConfigFromRegistry(stored));
+        QIQI_TEST_CHECK(
+            stored.page_size == 9);
+
+        SetSettingsSaveNotificationResultOverrideForTest(
+            S_OK);
+        SetSettingsPrimaryDictionaryPublishResultOverrideForTest(
+            S_OK);
+        ::SendMessageW(
+            window.Get(),
+            WM_COMMAND,
+            MAKEWPARAM(IDOK, BN_CLICKED),
+            0);
+        QIQI_TEST_CHECK(
+            context.done &&
+            context.accepted);
+        QIQI_TEST_CHECK(
+            LoadConfigFromRegistry(stored) &&
+            stored.page_size == 9);
+    }
+}
+
 } // namespace
 
 void RunSettingsSaveTests() {
@@ -717,6 +848,7 @@ void RunSettingsSaveTests() {
     TestRestoreDefaults();
     TestSettingsFieldMergeMatrix();
     TestSaveWithCacheAheadOfDraft();
+    TestPostSaveOperationFeedback();
 }
 
 } // namespace qiqi::test

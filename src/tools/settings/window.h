@@ -8,6 +8,7 @@
 #include "common/support/RAII.h"
 #include "common/ui/settings.h"
 #include "common/appearance/skin.h"
+#include <string>
 
 namespace qiqi {
 
@@ -48,11 +49,13 @@ ScopedWindow CreateSettingsWindow(
 bool ShowSettingsDialog(
     HINSTANCE instance, HWND parent, QiQiConfig& in_out_config, bool save_on_accept = false) noexcept;
 
-void ReportSettingsNotificationFailure(HWND parent, UiLanguage ui_language) noexcept;
+void ReportSettingsNotificationFailure(
+    HWND parent, UiLanguage ui_language, HRESULT result = S_OK) noexcept;
 
 enum class SettingsMessageKind {
     SaveFailure,
     NotificationFailure,
+    PrimaryDictionaryPublishFailure,
     DictManagerLaunchFailure,
     InvalidPrimaryDict,
     SaveConflict,
@@ -63,9 +66,15 @@ enum class SettingsMessageKind {
 };
 
 ScopedWindow CreateSettingsMessageWindow(
-    HINSTANCE instance, HWND parent, UiLanguage ui_language, SettingsMessageKind kind) noexcept;
+    HINSTANCE instance, HWND parent, UiLanguage ui_language, SettingsMessageKind kind,
+    HRESULT detail_result = S_OK) noexcept;
 
 // Returns a button ID, or zero on creation/modal-loop failure.
-int ShowSettingsMessage(HWND parent, UiLanguage ui_language, SettingsMessageKind kind) noexcept;
+int ShowSettingsMessage(
+    HWND parent, UiLanguage ui_language, SettingsMessageKind kind,
+    HRESULT detail_result = S_OK) noexcept;
+
+std::wstring FormatSettingsMessageText(
+    UiLanguage ui_language, SettingsMessageKind kind, HRESULT detail_result = S_OK);
 
 } // namespace qiqi

@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <cwchar>
+#include <format>
 #include <memory>
 #include <new>
+#include <string>
 
 namespace qiqi {
 namespace {
@@ -32,6 +34,7 @@ constexpr int kMessageMinimumBodyHeight = 48;
 struct MessageContext {
     UiLanguage language = UiLanguage::Auto;
     SettingsMessageKind kind = SettingsMessageKind::SaveFailure;
+    HRESULT detail_result = S_OK;
     bool done = false;
     int result = IDCANCEL;
     ScopedGdiHandle<HFONT> font;
@@ -62,6 +65,8 @@ MessageStrings GetMessageStrings(UiLanguage language, SettingsMessageKind kind) 
             return {str.dlg_title, str.dlg_conversion_unavailable};
         case SettingsMessageKind::NotificationFailure:
             return {str.dlg_title, str.dlg_notify_failed};
+        case SettingsMessageKind::PrimaryDictionaryPublishFailure:
+            return {str.dlg_title, str.dlg_primary_dict_publish_failed};
         case SettingsMessageKind::DictManagerLaunchFailure:
             return {str.dlg_title, str.dlg_dict_manager_launch_failed};
         case SettingsMessageKind::InvalidPrimaryDict:
@@ -72,11 +77,30 @@ MessageStrings GetMessageStrings(UiLanguage language, SettingsMessageKind kind) 
     }
 }
 
+std::wstring FormatMessageText(
+    UiLanguage language, SettingsMessageKind kind, HRESULT detail_result) {
+    const auto strings = GetMessageStrings(language, kind);
+    std::wstring text = strings.text ? strings.text : L"";
+    if (detail_result != S_OK) {
+        text += std::format(
+            L"\n\nHRESULT=0x{:08X}",
+            gsl::narrow_cast<unsigned int>(detail_result));
+    }
+    return text;
+}
+
 void ApplyMessageLanguage(HWND hwnd, const MessageContext& ctx) noexcept {
     const auto strings = GetMessageStrings(ctx.language, ctx.kind);
     const auto& str = GetUiStrings(ctx.language);
+    std::wstring text;
+    try {
+        text = FormatMessageText(ctx.language, ctx.kind, ctx.detail_result);
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR("Settings message text allocation failed");
+        return;
+    }
     ::SetWindowTextW(hwnd, strings.title);
-    ::SetDlgItemTextW(hwnd, kMessageTextId, strings.text);
+    ::SetDlgItemTextW(hwnd, kMessageTextId, text.c_str());
     ::SetDlgItemTextW(hwnd, IDOK, str.dlg_btn_ok);
     ::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
@@ -192,7 +216,8 @@ LRESULT CALLBACK MessageWndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM l
 } // namespace
 
 ScopedWindow CreateSettingsMessageWindow(
-    HINSTANCE instance, HWND parent, UiLanguage ui_language, SettingsMessageKind kind) noexcept {
+    HINSTANCE instance, HWND parent, UiLanguage ui_language, SettingsMessageKind kind,
+    HRESULT detail_result) noexcept {
     const auto strings = GetMessageStrings(ui_language, kind);
     if (!strings.title || !strings.text) {
         return {};
@@ -210,6 +235,7 @@ ScopedWindow CreateSettingsMessageWindow(
     }
     ctx->language = ui_language;
     ctx->kind = kind;
+    ctx->detail_result = detail_result;
     const auto monitor = QueryActiveMonitor(parent);
     const auto scale = [dpi = monitor.dpi](int px) noexcept { return ScalePxByDpi(px, dpi); };
     if (!UpdateToolWindowDisplay(nullptr, ctx->d2d, ctx->font, {}, monitor.dpi, ui_language))
@@ -221,9 +247,23 @@ ScopedWindow CreateSettingsMessageWindow(
         QIQI_LOG_ERROR("Settings message drawing resources unavailable");
         return {};
     }
+    std::array<std::wstring, 2> localized_text;
+    try {
+        localized_text = {
+            FormatMessageText(UiLanguage::ZhCn, kind, detail_result),
+            FormatMessageText(UiLanguage::EnUs, kind, detail_result)
+        };
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR("Settings message text allocation failed");
+        return {};
+    }
     const int body_height = dialog_detail::MeasureLocalizedDialogTextHeight(
         scale(kWindowWidth - 2 * kMessageBodyInset), scale(kFluentBodyFontSize), scale(kMessageMinimumBodyHeight),
-        [kind](UiLanguage language) noexcept { return GetMessageStrings(language, kind).text; });
+        [&localized_text](UiLanguage language) noexcept {
+            return ResolveUiLanguage(language) == UiLanguage::EnUs
+                ? localized_text.back().c_str()
+                : localized_text.front().c_str();
+        });
     if (body_height <= 0) return {};
     const int height = body_height + scale(kMessageExtraHeight);
     constexpr DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
@@ -241,8 +281,12 @@ ScopedWindow CreateSettingsMessageWindow(
     dialog_detail::ApplyDialogIcons(hwnd.Get(), owned->icon_small.Get(), owned->icon_big.Get());
     const HFONT font = owned->font.Get();
     const auto* theme = &owned->d2d;
+    const auto& initial_text =
+        ResolveUiLanguage(ui_language) == UiLanguage::EnUs
+        ? localized_text.back()
+        : localized_text.front();
     const auto* body = CreateFluentChildControl(hwnd.Get(), instance, font, theme,
-        L"STATIC", strings.text, SS_LEFT | SS_NOPREFIX, scale(kMessageBodyInset), scale(kMessageBodyTop),
+        L"STATIC", initial_text.c_str(), SS_LEFT | SS_NOPREFIX, scale(kMessageBodyInset), scale(kMessageBodyTop),
         scale(kWindowWidth - 2 * kMessageBodyInset), body_height, kMessageTextId);
     if (!body || !::IsWindow(hwnd.Get())) {
         QIQI_LOG_ERROR("Settings message body creation failed");
@@ -260,8 +304,11 @@ ScopedWindow CreateSettingsMessageWindow(
     return hwnd;
 }
 
-int ShowSettingsMessage(HWND parent, UiLanguage ui_language, SettingsMessageKind kind) noexcept {
-    const ScopedWindow hwnd(CreateSettingsMessageWindow(g_dll_instance, parent, ui_language, kind));
+int ShowSettingsMessage(
+    HWND parent, UiLanguage ui_language, SettingsMessageKind kind, HRESULT detail_result) noexcept {
+    const ScopedWindow hwnd(
+        CreateSettingsMessageWindow(
+            g_dll_instance, parent, ui_language, kind, detail_result));
     if (!hwnd) {
         return 0;
     }
@@ -275,6 +322,11 @@ int ShowSettingsMessage(HWND parent, UiLanguage ui_language, SettingsMessageKind
         return 0;
     }
     return ctx->result;
+}
+
+std::wstring FormatSettingsMessageText(
+    UiLanguage ui_language, SettingsMessageKind kind, HRESULT detail_result) {
+    return FormatMessageText(ui_language, kind, detail_result);
 }
 
 } // namespace qiqi

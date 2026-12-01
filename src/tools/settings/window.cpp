@@ -207,9 +207,22 @@ bool ShowSettingsDialog(
     return dialog_detail::RunModalDialogLoop(hwnd.Get(), ctx->done) && ctx->accepted;
 }
 
-void ReportSettingsNotificationFailure(HWND parent, UiLanguage ui_language) noexcept {
-    QIQI_LOG_WARN("Settings saved, but the running IME could not be notified");
-    ShowSettingsMessage(parent, ui_language, SettingsMessageKind::NotificationFailure);
+void ReportSettingsNotificationFailure(
+    HWND parent, UiLanguage ui_language, HRESULT result) noexcept {
+    if (result == S_OK) {
+        QIQI_LOG_WARN(
+            "Settings saved, but the running IME could not be notified");
+    } else {
+        QIQI_LOG_WARN(
+            "Settings saved, but the running IME could not be notified "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(result));
+    }
+    ShowSettingsMessage(
+        parent,
+        ui_language,
+        SettingsMessageKind::NotificationFailure,
+        result);
 }
 
 } // namespace qiqi
