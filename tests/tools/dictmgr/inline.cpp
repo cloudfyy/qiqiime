@@ -574,6 +574,11 @@ void TestInlineEditing() {
             ::SendMessageW(Child(unchanged, SourceCombo), CB_SETCURSEL, 1, 0);
             ::SendMessageW(unchanged.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(SourceCombo), CBN_SELCHANGE), 0);
             QIQI_TEST_CHECK(::SetWindowTextW(Child(unchanged, SearchEdit), L"test"));
+            ::SendMessageW(
+                unchanged.Handle(),
+                WM_TIMER,
+                kSearchFilterTimerId,
+                0);
             const HWND unchanged_list = Child(unchanged, List);
             ListView_SetItemState(unchanged_list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             ::SendMessageW(unchanged_list, WM_KEYDOWN, VK_F2, 0);
