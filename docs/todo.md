@@ -90,7 +90,7 @@
   Engine/CompleteBackup 的全局配置与发布时序重构继续由
   [WubiEngine 拆分](#wubi-engine-runtime-split) 管理，不算入 target 拆分门槛。
 
-- [ ] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
+- [x] <a id="wubi-engine-runtime-split"></a> **拆分 WubiEngine 的数据、同步、查询和输入会话。**
   WubiEngine 保留现有输入 API，内部逐步委托给 `DictionaryState`、
   `DictionaryStore`、`DictionaryRuntime`、`CandidateQuery` 和 `InputSession`；
   只拆职责，不先改 FSM、虚拟键或候选顺序。
@@ -115,8 +115,10 @@
   主词库加载和输入/工具共同 API，不读取全局配置。目录发布通过显式注入的
   adapter 完成，词典管理器、完整备份和 Settings 主词库发布不再构造 FSM。
   `CandidateQuery` 已承接精确、通配、补全、拼音和输出转换查询，返回严格
-  对齐的原始、提交及显示候选快照；分页、当前选择和 FSM 仍由 WubiEngine
-  会话侧持有。Session 拆分仍待继续。
+  对齐的原始、提交及显示候选快照。`InputSession` 已承接编码、FSM 状态、
+  输入模式、候选快照及
+  分页/选择，WubiEngine 只协调候选查询、只读索引、动作处理和词典操作；
+  InputSession 不依赖 Store、UI、配置客户端或文件路径。
   新文件名保持简短、无下划线；禁止 InputSession 依赖 Store/UI/config client，
   禁止 Store 访问全局配置或 UI。
   完成标准是词典管理和备份不依赖 FSM，同步不创建完整引擎，Engine、TSF、Tool、

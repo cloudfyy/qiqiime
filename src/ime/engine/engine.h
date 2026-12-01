@@ -6,7 +6,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <map>
 #include <memory>
 #include <filesystem>
 #include <optional>
@@ -17,6 +16,7 @@
 #include "common/config/cfgtypes.h"
 #include "ime/engine/dict.h"
 #include "ime/engine/dictruntime.h"
+#include "ime/engine/inputsession.h"
 #include "ime/fsm/fsm.h"
 
 namespace qiqi {
@@ -53,7 +53,7 @@ struct KeyProcessResult {
 class WubiEngine {
 public:
     static constexpr size_t kMaxCodeLength = DictionaryRuntime::kMaxCodeLength;
-    static constexpr size_t kDefaultPageSize = 5;
+    static constexpr size_t kDefaultPageSize = InputSession::kDefaultPageSize;
 
     WubiEngine() noexcept;
 
@@ -261,15 +261,17 @@ public:
 
     // Mode & configuration management
     HRESULT ApplyConfig(const QiQiConfig& cfg);
-    bool IsChineseMode() const noexcept { return state_ != EngineState::English; }
+    bool IsChineseMode() const noexcept { return session_.IsChineseMode(); }
     void SetChineseMode(bool enabled) noexcept;
     void ToggleChineseMode() noexcept;
-    bool IsFullWidthMode() const noexcept { return full_width_mode_; }
-    void SetFullWidthMode(bool enabled) noexcept { full_width_mode_ = enabled; }
-    void ToggleFullWidthMode() noexcept { full_width_mode_ = !full_width_mode_; }
-    bool IsChinesePunctuation() const noexcept { return chinese_punctuation_; }
-    void SetChinesePunctuation(bool enabled) noexcept { chinese_punctuation_ = enabled; }
-    void ToggleChinesePunctuation() noexcept { chinese_punctuation_ = !chinese_punctuation_; }
+    bool IsFullWidthMode() const noexcept { return session_.IsFullWidthMode(); }
+    void SetFullWidthMode(bool enabled) noexcept { session_.SetFullWidthMode(enabled); }
+    void ToggleFullWidthMode() noexcept { session_.ToggleFullWidthMode(); }
+    bool IsChinesePunctuation() const noexcept { return session_.IsChinesePunctuation(); }
+    void SetChinesePunctuation(bool enabled) noexcept {
+        session_.SetChinesePunctuation(enabled);
+    }
+    void ToggleChinesePunctuation() noexcept { session_.ToggleChinesePunctuation(); }
     void SetPageSize(size_t page_size) noexcept;
     bool AutoCommit4Code() const noexcept { return auto_commit_4code_; }
     void SetAutoCommit4Code(bool enabled) noexcept { auto_commit_4code_ = enabled; }
@@ -286,7 +288,8 @@ public:
     HRESULT SetCandidateFilters(bool single_character, bool full_code_practice,
                                 KeyProcessResult& update, const std::filesystem::path& index_path = {});
     KeyProcessResult SetSingleCharacterMode(bool enabled) {
-        return RefreshCandidateSettings(enabled, full_code_practice_, output_conversion_);
+        return RefreshCandidateSettings(
+            enabled, session_.FullCodePractice(), session_.OutputMode());
     }
     HRESULT SetOutputConversion(OutputConversion mode, KeyProcessResult& update,
                                 const std::filesystem::path& index_path = {});
@@ -296,8 +299,8 @@ public:
     HRESULT SetZPinyinLookup(bool enabled, const std::filesystem::path& index_path = {}) noexcept;
     bool DynamicPhraseFreq() const noexcept { return dictionary_.DynamicPhraseFreq(); }
     void SetDynamicPhraseFreq(bool enabled) noexcept { dictionary_.SetDynamicPhraseFreq(enabled); }
-    bool IsTempEnglishMode() const noexcept { return state_ == EngineState::TempEnglish; }
-    bool IsPinyinLookupMode() const noexcept { return state_ == EngineState::PinyinLookup; }
+    bool IsTempEnglishMode() const noexcept { return session_.IsTempEnglishMode(); }
+    bool IsPinyinLookupMode() const noexcept { return session_.IsPinyinLookupMode(); }
     bool BeepOnEmpty4Code() const noexcept { return beep_on_empty_4code_; }
     void SetBeepOnEmpty4Code(bool enabled) noexcept { beep_on_empty_4code_ = enabled; }
     bool BeepOnDup4Code() const noexcept { return beep_on_dup_4code_; }
@@ -311,16 +314,20 @@ public:
     void SetSpaceEnterMode(WubiSpaceEnterMode mode) noexcept { space_enter_mode_ = mode; }
 
     // State queries
-    EngineState State() const noexcept { return state_; }
-    bool IsComposing() const noexcept { return IsComposingState(state_); }
-    const std::wstring& RawCode() const noexcept { return raw_code_; }
-    const std::vector<std::wstring>& AllCandidates() const noexcept { return all_candidates_; }
-    const std::vector<std::wstring>& AllDisplayCandidates() const noexcept { return all_display_candidates_; }
+    EngineState State() const noexcept { return session_.State(); }
+    bool IsComposing() const noexcept { return session_.IsComposing(); }
+    const std::wstring& RawCode() const noexcept { return session_.RawCode(); }
+    const std::vector<std::wstring>& AllCandidates() const noexcept {
+        return session_.AllCandidates();
+    }
+    const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
+        return session_.AllDisplayCandidates();
+    }
     std::vector<std::wstring> CurrentPageCandidates() const;
-    size_t SelectedInPage() const noexcept { return selected_in_page_; }
-    size_t CurrentPage() const noexcept { return current_page_; }
+    size_t SelectedInPage() const noexcept { return session_.SelectedInPage(); }
+    size_t CurrentPage() const noexcept { return session_.CurrentPage(); }
     size_t TotalPages() const noexcept;
-    size_t PageSize() const noexcept { return page_size_; }
+    size_t PageSize() const noexcept { return session_.PageSize(); }
 
     // Reset composition state
     void Reset() noexcept;
@@ -441,23 +448,14 @@ private:
     TransitionOutcome HandlePopPinyinLetter(const KeyInputContext& ctx);
 
     DictionaryRuntime dictionary_;
-    std::wstring raw_code_;
-    std::vector<std::wstring> all_candidates_;
-    std::vector<std::wstring> all_display_candidates_;
-    std::vector<std::wstring> all_original_candidates_;
-    size_t page_size_ = kDefaultPageSize;
-    size_t current_page_ = 0;
-    size_t selected_in_page_ = 0;
+    InputSession session_;
     bool auto_commit_4code_ = true;
     bool push_commit_5th_ = true;
     bool semicolon_quote_quick_select_ = true;
     bool phrase_char_selection_ = false;
     bool show_code_hint_ = true;
     bool enable_code_completion_ = true;
-    bool single_character_mode_ = false;
-    bool full_code_practice_ = false;
     std::shared_ptr<const FullCodeIndex> full_code_index_;
-    OutputConversion output_conversion_ = OutputConversion::Off;
     std::shared_ptr<const ConversionIndex> conversion_index_;
     bool enable_z_temp_english_ = true;
     bool enable_z_pinyin_lookup_ = false;
@@ -468,11 +466,6 @@ private:
     bool enable_key_sound_ = false;
     bool up_down_page_turn_ = false;
     WubiSpaceEnterMode space_enter_mode_ = WubiSpaceEnterMode::SpaceSelectEnterCode;
-    bool full_width_mode_ = false;
-    bool chinese_punctuation_ = true;
-    bool double_quote_open_ = false;
-    bool single_quote_open_ = false;
-    EngineState state_ = EngineState::Idle;
 };
 
 } // namespace qiqi

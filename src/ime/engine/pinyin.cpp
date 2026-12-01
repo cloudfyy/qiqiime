@@ -104,37 +104,37 @@ HRESULT WubiEngine::SetZPinyinLookup(bool enabled, const std::filesystem::path& 
 }
 
 void WubiEngine::UpdatePinyinCandidates() {
-    std::wstring_view syllable(raw_code_);
+    std::wstring_view syllable(session_.RawCode());
     syllable.remove_prefix(1);
-    auto snapshot = MakeCandidateQuery().QueryPinyin(
-        syllable, *pinyin_index_);
-    all_candidates_ = std::move(snapshot.submitted_candidates);
-    all_display_candidates_ = std::move(snapshot.display_candidates);
-    all_original_candidates_ = std::move(snapshot.original_candidates);
-    current_page_ = 0;
-    selected_in_page_ = 0;
+    session_.SetCandidates(
+        MakeCandidateQuery().QueryPinyin(syllable, *pinyin_index_));
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleStartPinyinLookup(const KeyInputContext& /*ctx*/) {
-    raw_code_ = L"z";
+    session_.SetRawCode(L"z");
     UpdatePinyinCandidates();
     return {EngineState::PinyinLookup, MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleAppendPinyinLetter(const KeyInputContext& ctx) {
     // Retain one excess letter so an overlong input cannot select a truncated syllable.
-    if (raw_code_.size() < PinyinIndex::kMaxSyllableLength + 2) {
-        raw_code_.push_back(gsl::narrow_cast<wchar_t>(ctx.vk - 'A' + L'a'));
+    if (session_.RawCode().size() < PinyinIndex::kMaxSyllableLength + 2) {
+        session_.AppendRawCode(
+            gsl::narrow_cast<wchar_t>(ctx.vk - 'A' + L'a'));
         UpdatePinyinCandidates();
     }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePopPinyinLetter(const KeyInputContext& ctx) {
-    if (raw_code_.size() <= 1) return HandleCancelComposition(ctx);
-    raw_code_.pop_back();
+    if (session_.RawCode().size() <= 1) return HandleCancelComposition(ctx);
+    session_.PopRawCode();
     UpdatePinyinCandidates();
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 } // namespace qiqi

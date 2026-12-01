@@ -18,6 +18,8 @@ set(QIQI_ENGINE_SOURCES
     engine/dictstore.h
     engine/dictruntime.h
     engine/dictbridge.cpp
+    engine/inputsession.cpp
+    engine/inputsession.h
     fsm/fsm.h
     fsm/keymap.h
     fsm/pagination.h

@@ -13,6 +13,7 @@ set(QIQI_ENGINE_TEST_SOURCES
     engine/input.cpp
     engine/fsm.cpp
     engine/commit.cpp
+    engine/session.cpp
     engine/lookup.cpp
     engine/navigation.cpp
     engine/modes.cpp

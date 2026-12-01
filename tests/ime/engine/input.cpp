@@ -4,6 +4,7 @@
 namespace qiqi::test {
 
 void TestCompileTimeFsmTransitions();
+void TestInputSessionState();
 void TestResetKeyPrediction();
 void TestRuntimeFsmOutcomes();
 void TestRuntimeFsmCompletion();
@@ -21,6 +22,7 @@ void TestWildcardAndBackspaceAndCancel();
 void TestNavigationSelectionAndReturnCommit();
 
 void RunEngineInputTests() {
+    TestInputSessionState();
     TestCompileTimeFsmTransitions();
     TestResetKeyPrediction();
     TestRuntimeFsmOutcomes();

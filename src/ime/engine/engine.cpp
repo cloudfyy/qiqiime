@@ -2,15 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/engine.h"
-#include "ime/engine/builtindict.h"
 #include "ime/engine/candidatequery.h"
-#include "ime/engine/dictdetail.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/fullcode.h"
 #include "common/log/logger.h"
 
 #include <windows.h>
-#include <algorithm>
 #include <array>
 #include <span>
 #include <utility>
@@ -48,129 +45,81 @@ HRESULT WubiEngine::ApplyConfig(const QiQiConfig& cfg) {
     enable_key_sound_ = cfg.enable_key_sound;
     up_down_page_turn_ = cfg.up_down_page_turn;
     SetSpaceEnterMode(cfg.space_enter_mode);
-    full_width_mode_ = cfg.default_full_width;
-    chinese_punctuation_ = cfg.default_chinese_punct;
+    session_.SetFullWidthMode(cfg.default_full_width);
+    session_.SetChinesePunctuation(cfg.default_chinese_punct);
     SetChineseMode(cfg.default_chinese_mode);
     QIQI_LOG_DEBUG(
         "WubiEngine::ApplyConfig: page_size={}, auto4={}, push5={}, beep_empty4={}, "
         "clear_empty4={}, key_sound={}, full_width={}, cn_punct={}, cn_mode={}",
-        page_size_,
+        session_.PageSize(),
         auto_commit_4code_,
         push_commit_5th_,
         beep_on_empty_4code_,
         clear_on_empty_4code_,
         enable_key_sound_,
-        full_width_mode_,
-        chinese_punctuation_,
+        session_.IsFullWidthMode(),
+        session_.IsChinesePunctuation(),
         IsChineseMode());
     KeyProcessResult update;
     return SetCandidateFilters(cfg.single_character_mode, cfg.full_code_practice, update);
 }
 
 void WubiEngine::SetPageSize(size_t page_size) noexcept {
-    page_size_ = std::clamp<size_t>(page_size, 1, 9);
-    current_page_ = 0;
-    selected_in_page_ = 0;
+    session_.SetPageSize(page_size);
 }
 
 void WubiEngine::SetChineseMode(bool enabled) noexcept {
-    if (enabled) {
-        if (state_ == EngineState::English) {
-            state_ = EngineState::Idle;
-        }
-    } else {
-        Reset();
-        state_ = EngineState::English;
-    }
+    session_.SetChineseMode(enabled);
     QIQI_LOG_DEBUG("WubiEngine mode switched to {}", enabled ? "Chinese" : "English");
 }
 
 void WubiEngine::ToggleChineseMode() noexcept {
-    SetChineseMode(!IsChineseMode());
+    SetChineseMode(!session_.IsChineseMode());
 }
 
 void WubiEngine::Reset() noexcept {
-    ClearCompositionData();
-    state_ = StateAfterCompositionReset(state_);
+    session_.Reset();
 }
 
 void WubiEngine::ClearCompositionData() noexcept {
-    raw_code_.clear();
-    all_candidates_.clear();
-    all_display_candidates_.clear();
-    all_original_candidates_.clear();
-    current_page_ = 0;
-    selected_in_page_ = 0;
+    session_.ClearComposition();
 }
 
 size_t WubiEngine::TotalPages() const noexcept {
-    return ComputeTotalPages(all_candidates_.size(), page_size_);
+    return session_.TotalPages();
 }
 
 std::vector<std::wstring> WubiEngine::CurrentPageCandidates() const {
-    const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
-    if (start >= end) {
-        return {};
-    }
-    const std::span<const std::wstring> page_span(all_candidates_);
-    const auto sub = page_span.subspan(start, end - start);
-    return std::vector<std::wstring>(sub.begin(), sub.end());
+    return session_.CurrentPageCandidates();
 }
 
 std::optional<size_t> WubiEngine::PageCandidateOffset(size_t index_in_page) const noexcept {
-    const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
-    return index_in_page < end - start ? std::optional{start + index_in_page} : std::nullopt;
+    return session_.PageCandidateOffset(index_in_page);
 }
 
 const std::wstring& WubiEngine::OriginalCandidateAt(size_t offset) const noexcept {
-    return gsl::at(all_original_candidates_.empty() ? all_candidates_ : all_original_candidates_, offset);
+    return session_.OriginalCandidateAt(offset);
 }
 
 const std::wstring* WubiEngine::CurrentSelectedCandidate() const noexcept {
-    const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
-    if (start >= end) return nullptr;
-    return &gsl::at(all_candidates_, start + std::min(selected_in_page_, end - start - 1));
+    return session_.CurrentSelectedCandidate();
 }
 
 std::wstring WubiEngine::CurrentSelectedCandidateOrRaw() const {
-    const auto* candidate = CurrentSelectedCandidate();
-    return candidate ? *candidate : raw_code_;
+    return session_.CurrentSelectedCandidateOrRaw();
 }
 
 std::wstring_view WubiEngine::SelectedPhraseCharacter(bool last) const noexcept {
-    const auto* candidate = CurrentSelectedCandidate();
-    if (!candidate) return {};
-    std::wstring_view character(*candidate);
-    const size_t first_units = dictdetail::LeadingUtf16CodepointUnits(character);
-    if (character.size() <= first_units) return {};
-
-    if (last) {
-        const size_t end = character.size() - 1;
-        const bool pair = IS_LOW_SURROGATE(character.back()) && IS_HIGH_SURROGATE(gsl::at(character, end - 1));
-        character.remove_prefix(end - (pair ? 1u : 0u));
-    } else {
-        character.remove_suffix(character.size() - first_units);
-    }
-    return dictdetail::IsSingleUtf16Codepoint(character) ? character : std::wstring_view{};
+    return session_.SelectedPhraseCharacter(last);
 }
 
 std::wstring_view WubiEngine::ResolveChinesePunctuation(uint32_t vk, bool shift_down) noexcept {
-    if (vk == VK_OEM_7) {
-        if (shift_down) {
-            const std::wstring_view quote = double_quote_open_ ? L"”" : L"“";
-            double_quote_open_ = !double_quote_open_;
-            return quote;
-        }
-        const std::wstring_view quote = single_quote_open_ ? L"’" : L"‘";
-        single_quote_open_ = !single_quote_open_;
-        return quote;
-    }
-    return MapChinesePunctuation(vk, shift_down).value_or(L"");
+    return session_.ResolveChinesePunctuation(vk, shift_down);
 }
 
 void WubiEngine::AppendCodeAndRefresh(uint32_t vk) {
     const wchar_t ch = gsl::narrow_cast<wchar_t>(vk - 'A' + L'a');
-    raw_code_.push_back(ch);
+    session_.AppendRawCode(ch);
     RefreshCandidates();
 }
 
@@ -180,7 +129,7 @@ WubiEngine::TransitionOutcome WubiEngine::CommitAndClear(
     KeyProcessResult res = MakeCurrentStateResult(KeyActionType::Commit, std::move(committed_text));
     res.promoted_code = std::move(promoted_code);
     res.promoted_word = std::move(promoted_word);
-    return {StateAfterCompositionReset(state_), std::move(res)};
+    return {StateAfterCompositionReset(session_.State()), std::move(res)};
 }
 
 void WubiEngine::ApplyDeferredPhrasePromotion(const KeyProcessResult& result, bool allow_learn) {
@@ -200,32 +149,30 @@ KeyProcessResult WubiEngine::ExecuteTransition(Operation operation) {
         }
     });
     TransitionOutcome outcome = operation();
-    state_ = outcome.next_state;
+    session_.SetState(outcome.next_state);
     completed = true;
     return std::move(outcome.result);
 }
 
 void WubiEngine::RefreshCandidates() {
-    current_page_ = 0;
-    selected_in_page_ = 0;
-
-    const bool has_wildcard = (raw_code_.find(L'z') != std::wstring::npos) ||
-                              (raw_code_.find(L'Z') != std::wstring::npos);
-    const bool want_display_hints = has_wildcard || (show_code_hint_ && raw_code_.size() < kMaxCodeLength);
-    auto snapshot = MakeCandidateQuery().Query(raw_code_, want_display_hints);
-    all_candidates_ = std::move(snapshot.submitted_candidates);
-    all_display_candidates_ = std::move(snapshot.display_candidates);
-    all_original_candidates_ = std::move(snapshot.original_candidates);
+    const bool has_wildcard =
+        (session_.RawCode().find(L'z') != std::wstring::npos) ||
+        (session_.RawCode().find(L'Z') != std::wstring::npos);
+    const bool want_display_hints =
+        has_wildcard ||
+        (show_code_hint_ && session_.RawCode().size() < kMaxCodeLength);
+    session_.SetCandidates(
+        MakeCandidateQuery().Query(session_.RawCode(), want_display_hints));
 }
 
 CandidateQuery WubiEngine::MakeCandidateQuery() const {
     return CandidateQuery(
         dictionary_,
         {
-            .single_character_mode = single_character_mode_,
-            .full_code_practice = full_code_practice_,
+            .single_character_mode = session_.SingleCharacterMode(),
+            .full_code_practice = session_.FullCodePractice(),
             .enable_code_completion = enable_code_completion_,
-            .output_conversion = output_conversion_,
+            .output_conversion = session_.OutputMode(),
             .full_code_index = full_code_index_.get(),
             .conversion_index = conversion_index_.get(),
         });
@@ -248,7 +195,8 @@ HRESULT WubiEngine::SetCandidateFilters(bool single_character, bool full_code_pr
             if (FAILED(opened)) return opened;
             full_code_index_ = std::move(index);
         }
-        update = RefreshCandidateSettings(single_character, full_code_practice, output_conversion_);
+        update = RefreshCandidateSettings(
+            single_character, full_code_practice, session_.OutputMode());
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -265,7 +213,10 @@ HRESULT WubiEngine::SetOutputConversion(
             if (FAILED(opened)) return opened;
             conversion_index_ = std::move(index);
         }
-        update = RefreshCandidateSettings(single_character_mode_, full_code_practice_, mode);
+        update = RefreshCandidateSettings(
+            session_.SingleCharacterMode(),
+            session_.FullCodePractice(),
+            mode);
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -274,34 +225,32 @@ HRESULT WubiEngine::SetOutputConversion(
 
 KeyProcessResult WubiEngine::RefreshCandidateSettings(
     bool single_character, bool full_code_practice, OutputConversion mode) {
-    if (single_character == single_character_mode_ && full_code_practice == full_code_practice_ &&
-        mode == output_conversion_) return {};
-    if (!IsWubiComposingState(state_)) {
-        single_character_mode_ = single_character;
-        full_code_practice_ = full_code_practice;
-        output_conversion_ = mode;
+    if (single_character == session_.SingleCharacterMode() &&
+        full_code_practice == session_.FullCodePractice() &&
+        mode == session_.OutputMode()) {
+        return {};
+    }
+    if (!IsWubiComposingState(session_.State())) {
+        session_.SetCandidateSettings(
+            single_character, full_code_practice, mode);
         return {};
     }
 
-    auto old_candidates = std::move(all_candidates_);
-    auto old_display = std::move(all_display_candidates_);
-    auto old_originals = std::move(all_original_candidates_);
-    const size_t old_page = current_page_;
-    const size_t old_selection = selected_in_page_;
-    const bool old_single_character = std::exchange(single_character_mode_, single_character);
-    const bool old_full_code = std::exchange(full_code_practice_, full_code_practice);
-    const auto old_conversion = std::exchange(output_conversion_, mode);
+    const size_t old_page = session_.CurrentPage();
+    const size_t old_selection = session_.SelectedInPage();
+    auto old_candidates = session_.TakeCandidates();
+    const bool old_single_character = session_.SingleCharacterMode();
+    const bool old_full_code = session_.FullCodePractice();
+    const auto old_conversion = session_.OutputMode();
+    session_.SetCandidateSettings(
+        single_character, full_code_practice, mode);
     bool refreshed = false;
     const auto rollback = gsl::finally([&]() noexcept {
         if (refreshed) return;
-        all_candidates_ = std::move(old_candidates);
-        all_display_candidates_ = std::move(old_display);
-        all_original_candidates_ = std::move(old_originals);
-        current_page_ = old_page;
-        selected_in_page_ = old_selection;
-        single_character_mode_ = old_single_character;
-        full_code_practice_ = old_full_code;
-        output_conversion_ = old_conversion;
+        session_.RestoreCandidates(
+            std::move(old_candidates), old_page, old_selection);
+        session_.SetCandidateSettings(
+            old_single_character, old_full_code, old_conversion);
     });
     RefreshCandidates();
     auto result = MakeCurrentStateResult(KeyActionType::UpdateState);
@@ -313,13 +262,13 @@ KeyProcessResult WubiEngine::MakeCurrentStateResult(KeyActionType action, std::w
     KeyProcessResult res;
     res.action = action;
     res.committed_text = std::move(committed);
-    res.composition_text = raw_code_;
+    res.composition_text = session_.RawCode();
     res.page_candidates = CurrentPageCandidates();
-    res.all_candidates = all_candidates_;
-    res.all_display_candidates = all_display_candidates_;
-    res.page_size = page_size_;
-    res.selected_index = selected_in_page_;
-    res.current_page = current_page_;
+    res.all_candidates = session_.AllCandidates();
+    res.all_display_candidates = session_.AllDisplayCandidates();
+    res.page_size = session_.PageSize();
+    res.selected_index = session_.SelectedInPage();
+    res.current_page = session_.CurrentPage();
     res.total_pages = TotalPages();
     res.trigger_key_sound = enable_key_sound_ && (action != KeyActionType::PassThrough);
     return res;
@@ -329,8 +278,15 @@ WubiEngine::KeyDispatch WubiEngine::EvaluateKeyTransition(
     EngineState state, uint32_t vk, bool shift_down, bool ctrl_down, bool alt_down, bool caps_lock_on) const noexcept {
     const auto classify = [&](bool phrase_char_selection) noexcept {
         return ClassifyKeyEvent(vk, shift_down, ctrl_down, alt_down,
-            chinese_punctuation_, semicolon_quote_quick_select_, enable_z_temp_english_,
-            full_width_mode_, state, caps_lock_on, up_down_page_turn_, phrase_char_selection, enable_z_pinyin_lookup_);
+            session_.IsChinesePunctuation(),
+            semicolon_quote_quick_select_,
+            enable_z_temp_english_,
+            session_.IsFullWidthMode(),
+            state,
+            caps_lock_on,
+            up_down_page_turn_,
+            phrase_char_selection,
+            enable_z_pinyin_lookup_);
     };
     KeyEventKind event = classify(phrase_char_selection_);
     std::wstring_view character;
@@ -353,39 +309,47 @@ WubiEngine::KeyDispatch WubiEngine::EvaluateKeyTransition(
 
 bool WubiEngine::ShouldEatKey(
     uint32_t vk, bool shift_down, bool ctrl_down, bool alt_down, bool caps_lock_on) const noexcept {
-    return EvaluateKeyTransition(state_, vk, shift_down, ctrl_down, alt_down, caps_lock_on).rule.eat_key;
+    return EvaluateKeyTransition(
+        session_.State(), vk, shift_down, ctrl_down, alt_down, caps_lock_on).rule.eat_key;
 }
 
 bool WubiEngine::ShouldEatKeyAfterReset(
     uint32_t vk, bool shift_down, bool ctrl_down, bool alt_down, bool caps_lock_on) const noexcept {
     return EvaluateKeyTransition(
-        StateAfterCompositionReset(state_), vk, shift_down, ctrl_down, alt_down, caps_lock_on).rule.eat_key;
+        StateAfterCompositionReset(session_.State()),
+        vk, shift_down, ctrl_down, alt_down, caps_lock_on).rule.eat_key;
 }
 
 void WubiEngine::UpdateTempEnglishCandidates() {
-    const bool has_payload = raw_code_.size() > 1;
-    const std::wstring payload = has_payload ? raw_code_.substr(1) : L"z";
-    all_candidates_ = {payload};
-    all_display_candidates_ = {has_payload ? payload : L"(英文模式)"};
-    current_page_ = 0;
-    selected_in_page_ = 0;
+    const bool has_payload = session_.RawCode().size() > 1;
+    const std::wstring payload =
+        has_payload ? session_.RawCode().substr(1) : L"z";
+    CandidateSnapshot snapshot;
+    snapshot.submitted_candidates = {payload};
+    snapshot.original_candidates = snapshot.submitted_candidates;
+    snapshot.display_candidates =
+        {has_payload ? payload : L"(英文模式)"};
+    session_.SetCandidates(std::move(snapshot));
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePassThrough(const KeyInputContext& /*ctx*/) noexcept {
-    return {state_, {}};
+    return {session_.State(), {}};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleAppendCode(const KeyInputContext& ctx) {
     AppendCodeAndRefresh(ctx.vk);
-    return {WubiStateForCodeLength(raw_code_.size()), MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        WubiStateForCodeLength(session_.RawCode().size()),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleAppend4thCode(const KeyInputContext& ctx) {
     AppendCodeAndRefresh(ctx.vk);
     // Standard Wubi 86 4-code auto-commit:
     // When reaching 4 codes without wildcard 'z' and there is a unique exact match, commit immediately!
-    if (raw_code_.find(L'z') == std::wstring::npos) {
-        const auto exact = LookupInputExact(PackWubiCode(raw_code_));
+    if (session_.RawCode().find(L'z') == std::wstring::npos) {
+        const auto exact =
+            LookupInputExact(PackWubiCode(session_.RawCode()));
         if (auto_commit_4code_ && exact.size() == 1) {
             return CommitAndClear(ConvertOutput(exact.front()));
         }
@@ -396,7 +360,7 @@ WubiEngine::TransitionOutcome WubiEngine::HandleAppend4thCode(const KeyInputCont
             return {EngineState::Composing4, std::move(res)};
         }
     }
-    const bool is_empty_4code = all_candidates_.empty();
+    const bool is_empty_4code = session_.AllCandidates().empty();
     if (is_empty_4code && clear_on_empty_4code_) {
         QIQI_LOG_DEBUG("4-code lookup empty: auto-clearing composition (beep={})", beep_on_empty_4code_);
         ClearCompositionData();
@@ -416,7 +380,9 @@ WubiEngine::TransitionOutcome WubiEngine::HandleAppend4thCode(const KeyInputCont
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePushCommitAndRestart(const KeyInputContext& ctx) {
     if (!push_commit_5th_) {
-        return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+        return {
+            session_.State(),
+            MakeCurrentStateResult(KeyActionType::UpdateState)};
     }
     std::wstring auto_committed = CurrentSelectedCandidateOrRaw();
     ClearCompositionData();
@@ -425,9 +391,11 @@ WubiEngine::TransitionOutcome WubiEngine::HandlePushCommitAndRestart(const KeyIn
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePopCode(const KeyInputContext& /*ctx*/) {
-    raw_code_.pop_back();
+    session_.PopRawCode();
     RefreshCandidates();
-    return {WubiStateForCodeLength(raw_code_.size()), MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        WubiStateForCodeLength(session_.RawCode().size()),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCancelComposition(const KeyInputContext& /*ctx*/) noexcept {
@@ -438,33 +406,41 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCancelComposition(const KeyInput
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelected(const KeyInputContext& ctx) {
-    if (IsPinyinLookupMode()) return ResolveCandidateCommit(selected_in_page_, false);
-    if (clear_on_empty_4code_ && all_candidates_.empty()) {
+    if (IsPinyinLookupMode()) {
+        return ResolveCandidateCommit(session_.SelectedInPage(), false);
+    }
+    if (clear_on_empty_4code_ && session_.AllCandidates().empty()) {
         ClearCompositionData();
         return {EngineState::Idle, MakeCurrentStateResult(KeyActionType::Cancel)};
     }
-    return CommitCandidateOrRaw(PageCandidateOffset(selected_in_page_), ctx.allow_learn, ctx.defer_phrase_promotion);
+    return CommitCandidateOrRaw(
+        PageCandidateOffset(session_.SelectedInPage()),
+        ctx.allow_learn,
+        ctx.defer_phrase_promotion);
 }
 
 WubiEngine::TransitionOutcome WubiEngine::CommitCandidateOrRaw(
     std::optional<size_t> offset, bool allow_learn, bool defer_phrase_promotion) {
-    std::wstring selected = offset ? gsl::at(all_candidates_, *offset) : raw_code_;
+    std::wstring selected = offset
+        ? session_.CandidateAt(*offset)
+        : session_.RawCode();
     std::wstring promoted_code;
     std::wstring promoted_word;
-    if (allow_learn && IsWubiComposingState(state_)) {
-        const auto& original = offset ? OriginalCandidateAt(*offset) : raw_code_;
+    if (allow_learn && IsWubiComposingState(session_.State())) {
+        const auto& original =
+            offset ? OriginalCandidateAt(*offset) : session_.RawCode();
         if (defer_phrase_promotion) {
-            promoted_code = raw_code_;
+            promoted_code = session_.RawCode();
             promoted_word = original;
         } else {
-            PromotePhraseForCode(raw_code_, original);
+            PromotePhraseForCode(session_.RawCode(), original);
         }
     }
     return CommitAndClear(std::move(selected), std::move(promoted_code), std::move(promoted_word));
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitRawCode(const KeyInputContext& /*ctx*/) {
-    return CommitAndClear(raw_code_);
+    return CommitAndClear(session_.RawCode());
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitPhraseCharacter(const KeyInputContext& ctx) {
@@ -475,7 +451,9 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCommitDigitIndex(const KeyInputC
     const auto idx_opt = ResolveCandidateSelectIndex(ctx.vk, ctx.shift_down, semicolon_quote_quick_select_);
     return idx_opt.has_value()
         ? ResolveCandidateCommit(*idx_opt, ctx.allow_learn, ctx.defer_phrase_promotion)
-        : TransitionOutcome{state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+        : TransitionOutcome{
+            session_.State(),
+            MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 KeyProcessResult WubiEngine::CommitCandidate(
@@ -493,71 +471,68 @@ KeyProcessResult WubiEngine::CommitExactComposition() {
 }
 
 KeyProcessResult WubiEngine::SelectCandidate(size_t global_index) {
-    if (!IsComposing() || global_index >= all_candidates_.size() ||
-        page_size_ == 0) {
+    if (!IsComposing() ||
+        global_index >= session_.AllCandidates().size()) {
         return {};
     }
     return ExecuteTransition([this, global_index] {
-        current_page_ = global_index / page_size_;
-        selected_in_page_ = global_index % page_size_;
+        if (!session_.SelectCandidate(global_index)) {
+            return TransitionOutcome{session_.State(), {}};
+        }
         return TransitionOutcome{
-            state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+            session_.State(),
+            MakeCurrentStateResult(KeyActionType::UpdateState)};
     });
 }
 
 WubiEngine::TransitionOutcome WubiEngine::ResolveCandidateCommit(
     size_t index_in_page, bool allow_learn, bool defer_phrase_promotion) {
     if (!IsComposing()) {
-        return {state_, {}};
+        return {session_.State(), {}};
     }
     if (const auto offset = PageCandidateOffset(index_in_page)) {
         return CommitCandidateOrRaw(offset, allow_learn, defer_phrase_promotion);
     }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleSelectPrevCandidate(const KeyInputContext& /*ctx*/) {
-    if (selected_in_page_ > 0) {
-        --selected_in_page_;
-    } else if (current_page_ > 0) {
-        --current_page_;
-        const auto prev_page = CurrentPageCandidates();
-        selected_in_page_ = prev_page.empty() ? 0 : (prev_page.size() - 1);
-    }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    session_.SelectPreviousCandidate();
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleSelectNextCandidate(const KeyInputContext& /*ctx*/) {
-    const auto page = CurrentPageCandidates();
-    if (!page.empty() && selected_in_page_ + 1 < page.size()) {
-        ++selected_in_page_;
-    } else if (current_page_ + 1 < TotalPages()) {
-        ++current_page_;
-        selected_in_page_ = 0;
-    }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    session_.SelectNextCandidate();
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleTurnPagePrev(const KeyInputContext& /*ctx*/) {
-    if (current_page_ > 0) {
-        --current_page_;
-        selected_in_page_ = 0;
-    }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    session_.SelectPreviousPage();
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleTurnPageNext(const KeyInputContext& /*ctx*/) {
-    if (current_page_ + 1 < TotalPages()) {
-        ++current_page_;
-        selected_in_page_ = 0;
-    }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    session_.SelectNextPage();
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitPunctOnly(const KeyInputContext& ctx) {
-    return {state_, MakeCurrentStateResult(
-        KeyActionType::Commit,
-        std::wstring(ResolveChinesePunctuation(ctx.vk, ctx.shift_down)))};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(
+            KeyActionType::Commit,
+            std::wstring(ResolveChinesePunctuation(
+                ctx.vk, ctx.shift_down)))};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelectedAndPunct(const KeyInputContext& ctx) {
@@ -568,7 +543,7 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelectedAndPunct(const Key
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelectedAndUpper(const KeyInputContext& ctx) {
     std::wstring committed = CurrentSelectedCandidateOrRaw();
-    const wchar_t upper_ch = full_width_mode_
+    const wchar_t upper_ch = session_.IsFullWidthMode()
         ? MapFullWidthChar(ctx.vk, true).value_or(gsl::narrow_cast<wchar_t>(ctx.vk))
         : gsl::narrow_cast<wchar_t>(ctx.vk);
     committed.push_back(upper_ch);
@@ -576,32 +551,35 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelectedAndUpper(const Key
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleStartTempEnglish(const KeyInputContext& /*ctx*/) {
-    raw_code_ = L"z";
+    session_.SetRawCode(L"z");
     UpdateTempEnglishCandidates();
     return {EngineState::TempEnglish, MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleAppendTempEnglish(const KeyInputContext& ctx) {
     if (const auto ascii = MapPrintableAsciiChar(ctx.vk, ctx.shift_down, ctx.caps_lock_on); ascii.has_value()) {
-        raw_code_.push_back(gsl::narrow_cast<wchar_t>(*ascii));
+        session_.AppendRawCode(gsl::narrow_cast<wchar_t>(*ascii));
         UpdateTempEnglishCandidates();
         return {EngineState::TempEnglish, MakeCurrentStateResult(KeyActionType::UpdateState)};
     }
-    return {state_, {}};
+    return {session_.State(), {}};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePopTempEnglish(const KeyInputContext& /*ctx*/) {
-    if (raw_code_.size() <= 1) {
+    if (session_.RawCode().size() <= 1) {
         ClearCompositionData();
         return {EngineState::Idle, MakeCurrentStateResult(KeyActionType::Cancel)};
     }
-    raw_code_.pop_back();
+    session_.PopRawCode();
     UpdateTempEnglishCandidates();
     return {EngineState::TempEnglish, MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleCommitTempEnglish(const KeyInputContext& /*ctx*/) {
-    std::wstring committed = (raw_code_.size() > 1) ? raw_code_.substr(1) : L"z";
+    std::wstring committed =
+        session_.RawCode().size() > 1
+            ? session_.RawCode().substr(1)
+            : L"z";
     return CommitAndClear(std::move(committed));
 }
 
@@ -614,33 +592,49 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCommitFullWidth(const KeyInputCo
         committed.push_back(*fw);
         return CommitAndClear(std::move(committed));
     }
-    return {state_, {}};
+    return {session_.State(), {}};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandlePinDigitCandidate(const KeyInputContext& ctx) {
-    if (!ctx.allow_learn || !IsWubiComposingState(state_) || raw_code_.find(L'z') != std::wstring::npos) {
-        return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    if (!ctx.allow_learn ||
+        !IsWubiComposingState(session_.State()) ||
+        session_.RawCode().find(L'z') != std::wstring::npos) {
+        return {
+            session_.State(),
+            MakeCurrentStateResult(KeyActionType::UpdateState)};
     }
     const auto idx_opt = ResolveDigitKeyIndex(ctx.vk);
     if (const auto offset = idx_opt ? PageCandidateOffset(*idx_opt) : std::nullopt) {
-        if (PinUserEntry(raw_code_, OriginalCandidateAt(*offset))) {
+        if (PinUserEntry(
+                session_.RawCode(), OriginalCandidateAt(*offset))) {
             RefreshCandidates();
         }
     }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleDeleteOrBlockCandidate(const KeyInputContext& ctx) {
-    if (!ctx.allow_learn || !IsWubiComposingState(state_) || raw_code_.find(L'z') != std::wstring::npos) {
-        return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    if (!ctx.allow_learn ||
+        !IsWubiComposingState(session_.State()) ||
+        session_.RawCode().find(L'z') != std::wstring::npos) {
+        return {
+            session_.State(),
+            MakeCurrentStateResult(KeyActionType::UpdateState)};
     }
-    const auto target_idx = ctx.vk == VK_DELETE ? std::optional{selected_in_page_} : ResolveDigitKeyIndex(ctx.vk);
+    const auto target_idx = ctx.vk == VK_DELETE
+        ? std::optional{session_.SelectedInPage()}
+        : ResolveDigitKeyIndex(ctx.vk);
     if (const auto offset = target_idx ? PageCandidateOffset(*target_idx) : std::nullopt) {
-        if (DeleteOrBlockUserOrSystemEntry(raw_code_, OriginalCandidateAt(*offset))) {
+        if (DeleteOrBlockUserOrSystemEntry(
+                session_.RawCode(), OriginalCandidateAt(*offset))) {
             RefreshCandidates();
         }
     }
-    return {state_, MakeCurrentStateResult(KeyActionType::UpdateState)};
+    return {
+        session_.State(),
+        MakeCurrentStateResult(KeyActionType::UpdateState)};
 }
 
 template <typename Fn>
@@ -690,7 +684,7 @@ KeyProcessResult WubiEngine::ProcessKey(
     };
     static_assert(AllActionHandlersBound(std::span<const ActionHandler>(kActionHandlers)));
 
-    const EngineState state_before = state_;
+    const EngineState state_before = session_.State();
     const auto [rule, character] = EvaluateKeyTransition(state_before, vk, shift_down, ctrl_down, alt_down, caps_lock_on);
     const KeyInputContext ctx{vk, shift_down, caps_lock_on, allow_learn, defer_phrase_promotion, character};
     KeyProcessResult result = ExecuteTransition([this, &ctx, &rule] {
@@ -703,7 +697,7 @@ KeyProcessResult WubiEngine::ProcessKey(
             "FSM transition: state_before={} -> op={} state_after={}",
             std::to_underlying(state_before),
             std::to_underlying(rule.op),
-            std::to_underlying(state_));
+            std::to_underlying(session_.State()));
     }
     return result;
 }
