@@ -74,6 +74,17 @@ struct MonitorWindowTestAccess {
         ::SetWindowTextW(
             ui.Child(Search),
             L"");
+        ::SetWindowTextW(
+            ui.Child(Process),
+            L"Code.exe");
+        ::SendMessageW(
+            handle,
+            WM_COMMAND,
+            MAKEWPARAM(
+                std::to_underlying(
+                    Process),
+                CBN_EDITCHANGE),
+            0);
         ui.RebuildRows();
         const auto enqueue =
             [&ui](
@@ -96,6 +107,17 @@ struct MonitorWindowTestAccess {
             ui.rows.size() == 100 &&
             ListView_GetItemCount(list) ==
                 100);
+        QIQI_TEST_CHECK(
+            ::SendMessageW(
+                ui.Child(Pid),
+                CB_GETCOUNT,
+                0,
+                0) == 1 &&
+            !::IsWindowEnabled(
+                ui.Child(Pid)) &&
+            ReadWindowTextString(
+                ui.Child(Pid)) ==
+                L"42");
         QIQI_TEST_CHECK(
             !ui.paused &&
             ui.IsListAtLatest(list));

@@ -440,7 +440,34 @@ void TestInlineEditing() {
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditCodeInput), L"test"));
     QIQI_TEST_CHECK(::SetWindowTextW(Child(window, EditWordInput), L"中国"));
     ::SendMessageW(Child(window, EditWordInput), WM_KEYDOWN, VK_RETURN, 0);
-    QIQI_TEST_CHECK(!visible(EditWordInput) && ListView_GetItemCount(list) == 0);
+    QIQI_TEST_CHECK(
+        !visible(EditWordInput));
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, SearchEdit))
+            .empty());
+    QIQI_TEST_CHECK(
+        ListView_GetItemCount(list) > 0);
+    const int added_row =
+        ListView_GetNextItem(
+            list,
+            -1,
+            LVNI_FOCUSED |
+                LVNI_SELECTED);
+    QIQI_TEST_CHECK(added_row >= 0);
+    std::array<wchar_t, 256> added_word{};
+    ListView_GetItemText(
+        list,
+        added_row,
+        std::to_underlying(
+            ColumnId::Word),
+        added_word.data(),
+        gsl::narrow_cast<int>(
+            added_word.size()));
+    QIQI_TEST_CHECK(
+        std::wstring_view(
+            added_word.data()) ==
+        L"中国");
     QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK);
     QIQI_TEST_CHECK(peer.LookupExact(L"test").front() == L"中国");
 

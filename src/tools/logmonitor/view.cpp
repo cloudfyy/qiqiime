@@ -551,9 +551,17 @@ void MonitorWindow::Impl::Tick() {
         diagnostic_buffer_changed) {
         AppendRows(added_diagnostic_rows);
     }
+    const bool current_view_changed =
+        diagnostic_view
+        ? diagnostic_buffer_changed
+        : log_buffer_changed;
+    const bool focused_process_refresh =
+        current_view_changed &&
+        !filter.process.empty();
     if ((refresh_choices &&
          (log_buffer_changed ||
           diagnostic_buffer_changed)) ||
+        focused_process_refresh ||
         process_choices_pending) {
         RefreshProcessChoices();
     }
