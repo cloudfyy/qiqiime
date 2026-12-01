@@ -95,6 +95,25 @@ bool EventBuffer::Push(Event event) {
     return true;
 }
 
+std::vector<Event> EventBuffer::Take(
+    size_t max_events) {
+    std::vector<Event> result;
+    const size_t count =
+        std::min(max_events, events_.size());
+    result.reserve(count);
+    for (size_t index = 0;
+         index < count;
+         ++index) {
+        const size_t bytes =
+            events_.front().Bytes();
+        result.push_back(
+            std::move(events_.front()));
+        events_.pop_front();
+        bytes_ -= bytes;
+    }
+    return result;
+}
+
 void EventBuffer::Clear() noexcept {
     events_.clear();
     bytes_ = 0;
@@ -141,9 +160,23 @@ void EventQueue::Push(Event event) {
 
 std::vector<Event> EventQueue::Take() {
     const std::lock_guard lock(mutex_);
-    std::vector<Event> result(buffer_.Events().begin(), buffer_.Events().end());
-    buffer_.Clear();
-    return result;
+    return buffer_.Take(buffer_.Events().size());
+}
+
+std::vector<Event> EventQueue::Take(
+    size_t max_events) {
+    const std::lock_guard lock(mutex_);
+    return buffer_.Take(max_events);
+}
+
+size_t EventQueue::Size() const {
+    const std::lock_guard lock(mutex_);
+    return buffer_.Events().size();
+}
+
+size_t EventQueue::Bytes() const {
+    const std::lock_guard lock(mutex_);
+    return buffer_.Bytes();
 }
 
 uint64_t EventQueue::Evicted() const {

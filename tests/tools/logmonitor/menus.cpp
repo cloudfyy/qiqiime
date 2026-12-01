@@ -45,7 +45,13 @@ LRESULT CALLBACK CheckContextLabels(HWND window, UINT message, WPARAM wparam, LP
             reinterpret_cast<HMENU>(draw.hwndItem) == ::GetMenu(window))
             return ::DefSubclassProc(window, message, wparam, lparam);
         const HMENU popup = reinterpret_cast<HMENU>(draw.hwndItem);
-        constexpr std::array ids{Copy, SelectAll, FilterActivity, ClearActivity, Clear};
+        constexpr std::array ids{
+            Copy,
+            SelectAll,
+            BackToLatest,
+            FilterActivity,
+            ClearActivity,
+            Clear};
         QIQI_TEST_CHECK(::GetMenuItemCount(popup) == gsl::narrow_cast<int>(ids.size()));
         for (const auto id : ids) {
             std::array<wchar_t, 256> label{};
@@ -340,8 +346,17 @@ void TestMenusAndToolbar(const RECT& work_area) {
         QIQI_TEST_CHECK(::SendMessageW(toolbar, WM_GETFONT, 0, 0) == tool_font);
         QIQI_TEST_CHECK(::SendMessageW(Child(window, List), WM_GETFONT, 0, 0) == list_font);
     }
-    constexpr std::array commands{Start, Export, Clear, Copy, Pause, Source, MetricsView, DiagnosticsView};
-    constexpr size_t view_group_begin = 5;
+    constexpr std::array commands{
+        Start,
+        Export,
+        Clear,
+        Copy,
+        Pause,
+        BackToLatest,
+        Source,
+        MetricsView,
+        DiagnosticsView};
+    constexpr size_t view_group_begin = 6;
     for (const UINT dpi : {96u, 120u, 144u, 192u}) {
         for (const int width : {760, 920, 1160}) {
             RECT proposed{0, 0, ScalePxByDpi(width, dpi), ScalePxByDpi(780, dpi)};
@@ -495,6 +510,16 @@ void TestMenusAndToolbar(const RECT& work_area) {
     Click(window, Pause);
     QIQI_TEST_CHECK(icon(Pause) == ToolIcon::Resume);
     QIQI_TEST_CHECK(CommandName(window, Pause) == L"Resume auto-scroll");
+    QIQI_TEST_CHECK(
+        CommandName(window, BackToLatest) ==
+        L"Back to latest");
+    QIQI_TEST_CHECK(
+        (::SendMessageW(
+            toolbar,
+            TB_ISBUTTONENABLED,
+            std::to_underlying(
+                BackToLatest),
+            0)) != 0);
     QIQI_TEST_CHECK((::SendMessageW(toolbar, TB_GETSTATE, std::to_underlying(Pause), 0) & TBSTATE_CHECKED) != 0);
     Click(window, DiagnosticsView);
     QIQI_TEST_CHECK(icon(Source) == ToolIcon::Events);

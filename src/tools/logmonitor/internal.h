@@ -22,6 +22,8 @@ namespace qiqi::monitor {
 
 inline constexpr UINT_PTR kMonitorRefreshTimerId = 1;
 inline constexpr UINT kMonitorRefreshIntervalMs = 100;
+inline constexpr size_t kMonitorEventConsumeBudget = 256;
+inline constexpr size_t kMonitorDiagnosticConsumeBudget = 64;
 inline constexpr UINT kMonitorLossPollIntervalMs = 1000;
 inline constexpr unsigned int kMonitorLossPollTicks = kMonitorLossPollIntervalMs / kMonitorRefreshIntervalMs;
 inline constexpr int kMonitorDefaultDetailHeight = 130;
@@ -100,6 +102,7 @@ struct MonitorWindow::Impl {
     uint64_t selected = 0;
     unsigned int ticks = 0;
     bool paused = false;
+    uint64_t follow_watermark = 0;
     bool diagnostic_view = false;
     bool ready = false;
     bool updating_rows = false;
@@ -193,9 +196,16 @@ struct MonitorWindow::Impl {
     void RefreshProcessChoices(bool force = false);
     void SetProcessText(const wchar_t* text) noexcept;
     void Refilter();
+    void SuspendAutoFollow();
+    void FollowLatest();
+    void ObserveListScroll(HWND list);
+    size_t NewVisibleEventCount() const noexcept;
+    bool IsListAtLatest(HWND list) const noexcept;
     void SyncSelectionFromList();
     void SelectAllRows();
     void RebuildRows();
+    void ApplyRows(std::vector<uint64_t> next);
+    void AppendRows(std::span<const uint64_t> added_ids);
     void Tick();
     void UpdateStatus();
     void SetControlTextIfChanged(

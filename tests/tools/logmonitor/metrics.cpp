@@ -7,7 +7,7 @@
 #include "common/ui/theme.h"
 #include "common/ui/uiutil.h"
 #include "common/ui/window.h"
-#include "support.h"
+#include "test.h"
 #include "tools/logmonitor/internal.h"
 #include <filesystem>
 #include <format>
@@ -54,6 +54,173 @@ void SelectFilter(HWND window, ControlId id, int index) noexcept {
 }
 
 struct MonitorWindowTestAccess {
+    static void ExerciseLogFollowing(
+        const MonitorWindow& window) {
+        auto& ui = *window.impl_;
+        const HWND handle = window.Handle();
+        const HWND list = ui.Child(List);
+        SendCommand(handle, LanguageEn);
+        ui.pending.Take();
+        ui.diagnostics.queue.Take();
+        ui.events.Clear();
+        ui.filter = {};
+        ui.diagnostic_view = false;
+        ui.metrics_view = false;
+        ui.rows.clear();
+        ui.selected_ids.clear();
+        ui.selected = 0;
+        ui.paused = false;
+        ui.follow_watermark = 0;
+        ::SetWindowTextW(
+            ui.Child(Search),
+            L"");
+        ui.RebuildRows();
+        const auto enqueue =
+            [&ui](
+                size_t count,
+                std::wstring_view prefix) {
+                for (size_t index = 0;
+                     index < count;
+                     ++index) {
+                    ui.pending.Push(
+                        tests::MakeEvent(
+                            std::format(
+                                L"{}-{}",
+                                prefix,
+                                index)));
+                }
+            };
+        enqueue(100, L"follow-keep");
+        ui.Tick();
+        QIQI_TEST_CHECK(
+            ui.rows.size() == 100 &&
+            ListView_GetItemCount(list) ==
+                100);
+        QIQI_TEST_CHECK(
+            !ui.paused &&
+            ui.IsListAtLatest(list));
+
+        constexpr int selected_row = 10;
+        ListView_SetItemState(
+            list,
+            selected_row,
+            LVIS_SELECTED |
+                LVIS_FOCUSED,
+            LVIS_SELECTED |
+                LVIS_FOCUSED);
+        ui.SyncSelectionFromList();
+        QIQI_TEST_CHECK(
+            ui.paused &&
+            ui.UiCommand(
+                    BackToLatest)
+                .enabled);
+        const uint64_t selected_id =
+            ui.selected;
+        const int top_before =
+            ListView_GetTopIndex(list);
+        enqueue(5, L"follow-keep-new");
+        ui.Tick();
+        QIQI_TEST_CHECK(
+            ui.rows.size() == 105 &&
+            ui.selected == selected_id);
+        QIQI_TEST_CHECK(
+            ListView_GetTopIndex(list) ==
+            top_before);
+        QIQI_TEST_CHECK(
+            ui.NewVisibleEventCount() ==
+            5);
+        const auto paused_status =
+            ReadWindowTextString(
+                ui.Child(Status));
+        QIQI_TEST_CHECK(
+            paused_status.contains(
+                L"New events: 5") &&
+            paused_status.contains(
+                L"Back to latest"));
+
+        SendCommand(
+            handle,
+            BackToLatest);
+        QIQI_TEST_CHECK(
+            !ui.paused &&
+            ui.NewVisibleEventCount() ==
+                0 &&
+            ui.IsListAtLatest(list));
+
+        ::SendMessageW(
+            handle,
+            WM_COMMAND,
+            MAKEWPARAM(
+                std::to_underlying(
+                    Details),
+                EN_SETFOCUS),
+            reinterpret_cast<LPARAM>(
+                ui.Child(Details)));
+        QIQI_TEST_CHECK(ui.paused);
+        SendCommand(
+            handle,
+            BackToLatest);
+        ::SendMessageW(
+            list,
+            WM_VSCROLL,
+            MAKEWPARAM(
+                SB_TOP,
+                0),
+            0);
+        QIQI_TEST_CHECK(
+            ui.paused &&
+            !ui.IsListAtLatest(list));
+        SendCommand(
+            handle,
+            BackToLatest);
+
+        ::SetWindowTextW(
+            ui.Child(Search),
+            L"follow-keep");
+        ::SendMessageW(
+            handle,
+            WM_COMMAND,
+            MAKEWPARAM(
+                std::to_underlying(
+                    Search),
+                EN_CHANGE),
+            0);
+        const size_t filtered_before =
+            ui.rows.size();
+        QIQI_TEST_CHECK(
+            filtered_before == 105);
+        enqueue(8, L"follow-keep-incremental");
+        enqueue(8, L"not-visible");
+        ui.Tick();
+        QIQI_TEST_CHECK(
+            ui.rows.size() ==
+            filtered_before + 8);
+
+        ui.events.Clear();
+        ui.rows.clear();
+        ui.selected_ids.clear();
+        ui.selected = 0;
+        ui.filter.text.clear();
+        ui.RebuildRows();
+        ui.FollowLatest();
+        enqueue(
+            kMonitorEventConsumeBudget +
+                7,
+            L"budget");
+        ui.Tick();
+        QIQI_TEST_CHECK(
+            ui.rows.size() ==
+            kMonitorEventConsumeBudget);
+        QIQI_TEST_CHECK(
+            ui.pending.Size() == 7);
+        ui.Tick();
+        QIQI_TEST_CHECK(
+            ui.pending.Size() == 0 &&
+            ui.rows.size() ==
+                kMonitorEventConsumeBudget +
+                    7);
+    }
+
     static void Exercise(const MonitorWindow& window) {
         auto& ui = *window.impl_;
         const HWND handle = window.Handle();
@@ -370,5 +537,7 @@ void RunMetricsViewTests() {
         QIQI_TEST_CHECK(::MessageBoxW(window.Handle(), L"Outer automatic dismissal", L"Test", MB_OK) == IDOK);
     });
     MonitorWindowTestAccess::Exercise(window);
+    MonitorWindowTestAccess::ExerciseLogFollowing(
+        window);
 }
 } // namespace qiqi::monitor

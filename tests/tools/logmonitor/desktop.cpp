@@ -330,7 +330,15 @@ void TestDesktopIntegration() {
     SelectLanguage(window, UiLanguage::EnUs);
     ::SendMessageW(Child(window, Level), CB_SETCURSEL, 0, 0);
     ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Level), CBN_SELCHANGE), 0);
-    ::SendMessageW(window.Handle(), WM_TIMER, 1, 0);
+    for (int tick = 0;
+         tick < 10;
+         ++tick) {
+        ::SendMessageW(
+            window.Handle(),
+            WM_TIMER,
+            1,
+            0);
+    }
     ::SetWindowTextW(Child(window, Search), L"");
     QIQI_TEST_CHECK(ListView_GetItemCount(list) >= 405);
     ListView_SetItemState(list, -1, LVIS_SELECTED, LVIS_SELECTED);
@@ -409,12 +417,17 @@ void TestDesktopIntegration() {
     SelectLanguage(window, UiLanguage::EnUs);
     ::SetWindowTextW(Child(window, Search), L"initialized");
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1 && ListView_GetSelectedCount(list) == 1);
-    Click(window, Pause);
+    QIQI_TEST_CHECK(
+        CommandName(window, Pause) ==
+        L"Resume auto-scroll");
     SelectLanguage(window, UiLanguage::ZhCn);
     QIQI_TEST_CHECK(CommandName(window, Clear) == L"清空");
     QIQI_TEST_CHECK(CommandName(window, Copy) == L"复制");
     QIQI_TEST_CHECK(CommandName(window, LanguageZh) == GetUiStrings(UiLanguage::ZhCn).dlg_lang_zh);
     QIQI_TEST_CHECK(CommandName(window, Pause) == L"恢复自动滚动");
+    QIQI_TEST_CHECK(
+        CommandName(window, BackToLatest) ==
+        L"回到最新");
     QIQI_TEST_CHECK(CommandName(window, Source) == L"输入法日志");
     QIQI_TEST_CHECK(ControlText(window.Handle()).starts_with(L"奇奇五笔日志监视器 v"));
     QIQI_TEST_CHECK(ControlText(Child(window, Search)) == L"initialized");

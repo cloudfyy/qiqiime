@@ -105,6 +105,7 @@ LRESULT CALLBACK MonitorWindow::Impl::SplitterProcedure(HWND window, UINT messag
 LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
     UINT_PTR subclass, DWORD_PTR context) noexcept {
     auto* self = reinterpret_cast<Impl*>(context);
+    bool observe_scroll = false;
     if (message == WM_NCDESTROY) {
         ::RemoveWindowSubclass(window, ListProcedure, subclass);
     } else if (message == WM_KEYDOWN && self && self->ready && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
@@ -124,6 +125,24 @@ LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, W
             }
             return 0;
         }
+        if (wparam == VK_UP ||
+            wparam == VK_DOWN ||
+            wparam == VK_PRIOR ||
+            wparam == VK_NEXT ||
+            wparam == VK_HOME ||
+            wparam == VK_END) {
+            observe_scroll = true;
+        }
+    } else if (message == WM_KEYDOWN &&
+               self &&
+               self->ready &&
+               (wparam == VK_UP ||
+                wparam == VK_DOWN ||
+                wparam == VK_PRIOR ||
+                wparam == VK_NEXT ||
+                wparam == VK_HOME ||
+                wparam == VK_END)) {
+        observe_scroll = true;
     } else if (message == WM_NOTIFY && self) {
         bool header_failed = false;
         const auto drawn = TryCustomDrawDarkListViewHeader(window, lparam, self->font.Get(), self->theme, &header_failed);
@@ -131,8 +150,34 @@ LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, W
             self->diagnostics.Record(2, L"Read dark list header", ERROR_INVALID_DATA);
         }
         if (drawn) return *drawn;
+    } else if (message == WM_VSCROLL ||
+               message == WM_HSCROLL ||
+               message == WM_MOUSEWHEEL ||
+               message == WM_MOUSEHWHEEL ||
+               message == LVM_SCROLL ||
+               message == LVM_ENSUREVISIBLE) {
+        observe_scroll = true;
     }
-    return ::DefSubclassProc(window, message, wparam, lparam);
+    const LRESULT result =
+        ::DefSubclassProc(
+            window,
+            message,
+            wparam,
+            lparam);
+    if (observe_scroll &&
+        self &&
+        self->ready) {
+        try {
+            self->ObserveListScroll(
+                window);
+        } catch (const std::exception&) {
+            self->diagnostics.Record(
+                2,
+                L"Log list follow-state update failed",
+                ERROR_UNHANDLED_EXCEPTION);
+        }
+    }
+    return result;
 }
 
 void MonitorWindow::Impl::CopySelection() {
@@ -174,7 +219,9 @@ void MonitorWindow::Impl::ShowListContextMenu(POINT screen_pt) {
                      GUID_NULL);
     std::vector<ToolCommand> commands;
     for (const auto& [id, enabled] : std::array{
-             std::pair{Copy, has_sel}, std::pair{SelectAll, has_rows}, std::pair{FilterActivity, has_activity},
+             std::pair{Copy, has_sel}, std::pair{SelectAll, has_rows},
+             std::pair{BackToLatest, !metrics_view && paused},
+             std::pair{FilterActivity, has_activity},
              std::pair{ClearActivity,
                  !metrics_view &&
                      (filter.activity_id
@@ -332,8 +379,14 @@ void MonitorWindow::Impl::Command(int id, int notification) {
         if (!metrics_view) ShowMetrics(true);
         break;
     case Pause:
-        paused = !paused;
-        RefreshCommandState();
+        if (paused) {
+            FollowLatest();
+        } else {
+            SuspendAutoFollow();
+        }
+        break;
+    case BackToLatest:
+        FollowLatest();
         break;
     case Clear:
         if (metrics_view) {
@@ -420,6 +473,12 @@ void MonitorWindow::Impl::Command(int id, int notification) {
         break;
     case Search:
         if (notification == EN_CHANGE) Refilter();
+        break;
+    case Details:
+        if (notification ==
+            EN_SETFOCUS) {
+            SuspendAutoFollow();
+        }
         break;
     case Level: if (notification == CBN_SELCHANGE) Refilter(); break;
     case Category: if (notification == CBN_SELCHANGE) Refilter(); break;

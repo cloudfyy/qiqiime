@@ -167,11 +167,79 @@ void MonitorWindow::Impl::Refilter() {
     RebuildRows();
 }
 
+size_t MonitorWindow::Impl::NewVisibleEventCount() const noexcept {
+    if (!paused) return 0;
+    const auto first_new =
+        std::upper_bound(
+            rows.begin(),
+            rows.end(),
+            follow_watermark);
+    return gsl::narrow_cast<size_t>(
+        rows.end() - first_new);
+}
+
+bool MonitorWindow::Impl::IsListAtLatest(
+    HWND list) const noexcept {
+    const int count =
+        ListView_GetItemCount(list);
+    if (count <= 0) return true;
+    const int top =
+        ListView_GetTopIndex(list);
+    const int page =
+        std::max(
+            1,
+            ListView_GetCountPerPage(list));
+    return top + page >= count;
+}
+
+void MonitorWindow::Impl::SuspendAutoFollow() {
+    if (paused) return;
+    paused = true;
+    follow_watermark =
+        rows.empty()
+        ? 0
+        : rows.back();
+    RefreshCommandState();
+    UpdateStatus();
+}
+
+void MonitorWindow::Impl::FollowLatest() {
+    paused = false;
+    follow_watermark = 0;
+    if (!metrics_view && !rows.empty()) {
+        ListView_EnsureVisible(
+            Child(List),
+            gsl::narrow_cast<int>(
+                rows.size() - 1),
+            FALSE);
+        ::InvalidateRect(
+            Child(List),
+            nullptr,
+            FALSE);
+    }
+    RefreshCommandState();
+    UpdateStatus();
+}
+
+void MonitorWindow::Impl::ObserveListScroll(
+    HWND list) {
+    if (metrics_view ||
+        paused ||
+        IsListAtLatest(list)) {
+        return;
+    }
+    SuspendAutoFollow();
+}
+
 void MonitorWindow::Impl::SyncSelectionFromList() {
     const HWND list = Child(List);
     auto selection = ReadOwnerDataListSelection(list, rows);
     selected_ids = std::move(selection.selected_ids);
     selected = selection.active_id;
+    if (!selected_ids.empty() &&
+        !metrics_view) {
+        SuspendAutoFollow();
+    }
     UpdateDetails();
     RefreshCommandState();
 }
@@ -200,56 +268,294 @@ void MonitorWindow::Impl::SelectAllRows() {
 }
 
 void MonitorWindow::Impl::RebuildRows() {
-    updating_rows = true;
-    const auto restore = gsl::finally([this]() noexcept { updating_rows = false; });
     std::vector<uint64_t> next;
     next.reserve(Current().Events().size());
     for (const auto& event : Current().Events()) {
         if (filter.Matches(event)) next.push_back(event.id);
     }
-    rows.swap(next);
+    ApplyRows(std::move(next));
+    follow_watermark =
+        rows.empty()
+        ? 0
+        : rows.back();
+}
+
+void MonitorWindow::Impl::AppendRows(
+    std::span<const uint64_t> added_ids) {
+    if (!Current().Events().empty()) {
+        std::vector<uint64_t> next = rows;
+        const uint64_t oldest =
+            Current().Events().front().id;
+        const auto expired =
+            std::ranges::lower_bound(
+                next,
+                oldest);
+        next.erase(next.begin(), expired);
+        next.insert(
+            next.end(),
+            added_ids.begin(),
+            added_ids.end());
+        ApplyRows(std::move(next));
+        return;
+    }
+    ApplyRows({});
+}
+
+void MonitorWindow::Impl::ApplyRows(
+    std::vector<uint64_t> next) {
     const HWND list = Child(List);
+    const auto previous_selected =
+        selected_ids;
+    const uint64_t previous_active =
+        selected;
+    const int old_top =
+        ListView_GetTopIndex(list);
+    std::optional<uint64_t> top_id;
+    if (old_top >= 0 &&
+        gsl::narrow_cast<size_t>(old_top) <
+            rows.size()) {
+        top_id = gsl::at(
+            rows,
+            gsl::narrow_cast<size_t>(
+                old_top));
+    }
+    const int old_focus =
+        ListView_GetNextItem(
+            list,
+            -1,
+            LVNI_FOCUSED);
+    std::optional<uint64_t> focus_id;
+    if (old_focus >= 0 &&
+        gsl::narrow_cast<size_t>(old_focus) <
+            rows.size()) {
+        focus_id = gsl::at(
+            rows,
+            gsl::narrow_cast<size_t>(
+                old_focus));
+    }
+    const bool had_list_focus =
+        ::GetFocus() == list;
+
+    rows.swap(next);
+    updating_rows = true;
+    const auto restore =
+        gsl::finally([this]() noexcept {
+            updating_rows = false;
+        });
     ListView_SetItemCountEx(list, gsl::narrow_cast<int>(rows.size()), LVSICF_NOSCROLL);
     ListView_SetItemState(list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-    std::vector<uint64_t> retained;
-    retained.reserve(selected_ids.size());
-    int focus_index = -1;
-    auto selection = selected_ids.begin();
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const uint64_t id = gsl::at(rows, i);
-        while (selection != selected_ids.end() && *selection < id) ++selection;
-        if (selection != selected_ids.end() && *selection == id) {
-            retained.push_back(id);
-            ListView_SetItemState(list, gsl::narrow_cast<int>(i), LVIS_SELECTED, LVIS_SELECTED);
-            if (id == selected || focus_index < 0) focus_index = gsl::narrow_cast<int>(i);
+
+    std::vector<uint64_t> retained =
+        previous_selected;
+    std::erase_if(
+        retained,
+        [this](uint64_t id) {
+            return !std::ranges::binary_search(
+                rows,
+                id);
+        });
+    for (const uint64_t id : retained) {
+        const auto row =
+            std::ranges::lower_bound(
+                rows,
+                id);
+        if (row != rows.end() &&
+            *row == id) {
+            ListView_SetItemState(
+                list,
+                gsl::narrow_cast<int>(
+                    row - rows.begin()),
+                LVIS_SELECTED,
+                LVIS_SELECTED);
         }
     }
     selected_ids.swap(retained);
-    if (focus_index >= 0 && gsl::narrow_cast<size_t>(focus_index) < rows.size()) {
-        selected = gsl::at(rows, gsl::narrow_cast<size_t>(focus_index));
-        ListView_SetItemState(list, focus_index, LVIS_FOCUSED, LVIS_FOCUSED);
+    const auto row_for_id = [this](
+        uint64_t id)
+        -> std::optional<int> {
+        if (id == 0) {
+            return std::nullopt;
+        }
+        const auto row =
+            std::ranges::lower_bound(
+                rows,
+                id);
+        return row != rows.end() &&
+                       *row == id
+            ? std::optional{
+                  gsl::narrow_cast<int>(
+                      row - rows.begin())}
+            : std::nullopt;
+    };
+    const auto active =
+        row_for_id(previous_active);
+    const auto focus = focus_id
+        ? row_for_id(*focus_id)
+        : std::nullopt;
+    const auto selected_row =
+        active
+        ? active
+        : focus_id
+            ? focus
+            : std::nullopt;
+    if (selected_row) {
+        selected =
+            gsl::at(
+                rows,
+                gsl::narrow_cast<size_t>(
+                    *selected_row));
+        ListView_SetItemState(
+            list,
+            *selected_row,
+            LVIS_FOCUSED,
+            LVIS_FOCUSED);
+    } else if (!selected_ids.empty()) {
+        const auto row =
+            std::ranges::lower_bound(
+                rows,
+                selected_ids.front());
+        selected = selected_ids.front();
+        ListView_SetItemState(
+            list,
+            gsl::narrow_cast<int>(
+                row - rows.begin()),
+            LVIS_FOCUSED,
+            LVIS_FOCUSED);
     } else {
         selected = 0;
     }
-    UpdateDetails();
-    if (!paused && !rows.empty()) ListView_EnsureVisible(list, gsl::narrow_cast<int>(rows.size() - 1), FALSE);
+
+    if (!paused && !rows.empty()) {
+        ListView_EnsureVisible(
+            list,
+            gsl::narrow_cast<int>(
+                rows.size() - 1),
+            FALSE);
+    } else if (!rows.empty()) {
+        int restored_top =
+            std::clamp(
+                old_top,
+                0,
+                gsl::narrow_cast<int>(
+                    rows.size() - 1));
+        if (top_id) {
+            const auto row =
+                std::ranges::lower_bound(
+                    rows,
+                    *top_id);
+            if (row != rows.end() &&
+                *row == *top_id) {
+                restored_top =
+                    gsl::narrow_cast<int>(
+                        row - rows.begin());
+            }
+        }
+        ListView_EnsureVisible(
+            list,
+            restored_top,
+            FALSE);
+        const int current_top =
+            ListView_GetTopIndex(list);
+        if (current_top !=
+            restored_top) {
+            RECT bounds{};
+#pragma warning(suppress : 26477)
+            const bool measured =
+                ListView_GetItemRect(
+                    list,
+                    restored_top,
+                    &bounds,
+                    LVIR_BOUNDS);
+            const int row_height =
+                measured
+                ? gsl::narrow_cast<int>(
+                      std::max(
+                          1L,
+                          bounds.bottom -
+                              bounds.top))
+                : 1;
+            ListView_Scroll(
+                list,
+                0,
+                (restored_top -
+                    current_top) *
+                    row_height);
+        }
+    }
+    if (had_list_focus &&
+        ::IsWindow(list)) {
+        ::SetFocus(list);
+    }
+    if (previous_selected !=
+            selected_ids ||
+        previous_active != selected) {
+        UpdateDetails();
+    }
     ::InvalidateRect(list, nullptr, FALSE);
 }
 
 void MonitorWindow::Impl::Tick() {
     RefreshDisplay();
-    bool changed = false;
-    for (auto& event : pending.Take()) { events.Push(std::move(event)); changed = true; }
-    DrainMetrics(collector.metric_queue, metrics, diagnostics, ::GetTickCount64());
-    for (auto& event : diagnostics.queue.Take()) {
-        if (event.level <= 2) last_error = event.message.substr(0, 512);
-        tools.Push(std::move(event));
-        changed = true;
+    std::vector<uint64_t> added_log_rows;
+    std::vector<uint64_t> added_diagnostic_rows;
+    added_log_rows.reserve(
+        kMonitorEventConsumeBudget);
+    added_diagnostic_rows.reserve(
+        kMonitorDiagnosticConsumeBudget);
+    bool log_buffer_changed = false;
+    bool diagnostic_buffer_changed = false;
+    for (auto& event :
+         pending.Take(
+             kMonitorEventConsumeBudget)) {
+        if (!events.Push(
+                std::move(event))) {
+            continue;
+        }
+        log_buffer_changed = true;
+        const auto& stored =
+            events.Events().back();
+        if (!diagnostic_view &&
+            filter.Matches(stored)) {
+            added_log_rows.push_back(
+                stored.id);
+        }
     }
-    if (++ticks % kMonitorLossPollTicks == 0) collector.PollLoss();
-    if (changed || process_choices_pending) {
+    DrainMetrics(collector.metric_queue, metrics, diagnostics, ::GetTickCount64());
+    for (auto& event :
+         diagnostics.queue.Take(
+             kMonitorDiagnosticConsumeBudget)) {
+        if (event.level <= 2) last_error = event.message.substr(0, 512);
+        if (!tools.Push(
+                std::move(event))) {
+            continue;
+        }
+        diagnostic_buffer_changed = true;
+        const auto& stored =
+            tools.Events().back();
+        if (diagnostic_view &&
+            filter.Matches(stored)) {
+            added_diagnostic_rows.push_back(
+                stored.id);
+        }
+    }
+    ++ticks;
+    const bool refresh_choices =
+        ticks % kMonitorLossPollTicks == 0;
+    if (refresh_choices) {
+        collector.PollLoss();
+    }
+    if (!diagnostic_view &&
+        log_buffer_changed) {
+        AppendRows(added_log_rows);
+    } else if (diagnostic_view &&
+        diagnostic_buffer_changed) {
+        AppendRows(added_diagnostic_rows);
+    }
+    if ((refresh_choices &&
+         (log_buffer_changed ||
+          diagnostic_buffer_changed)) ||
+        process_choices_pending) {
         RefreshProcessChoices();
-        if (changed || !process_choices_pending) RebuildRows();
     }
     if (metrics_view && (::GetTickCount64() - metric_display_tick_ms >= kMetricDisplayRefreshIntervalMs ||
             metrics.Status().capture_generation != metric_display_generation ||
@@ -290,6 +596,37 @@ void MonitorWindow::Impl::UpdateStatus() {
         Text(L"解码失败", L"Decode"), collector.decode_errors.load(),
         Text(L"内存分配错误", L"Alloc errors"),
         collector.allocation_errors.load() + diagnostics.allocation_errors.load());
+    const size_t new_count =
+        NewVisibleEventCount();
+    if (paused) {
+        status = new_count > 0
+            ? std::format(
+                  L"{}: {} | {} | {}",
+                  Text(
+                      L"新增事件",
+                      L"New events"),
+                  new_count,
+                  Text(
+                      L"点击“回到最新”继续跟随",
+                      L"Choose Back to latest to resume"),
+                  status)
+            : std::format(
+                  L"{} | {}",
+                  Text(
+                      L"自动跟随已暂停",
+                      L"Auto-follow paused"),
+                  status);
+    }
+    if (pending.Size() != 0 ||
+        diagnostics.queue.Size() != 0) {
+        status += std::format(
+            L" | {}: {}",
+            Text(
+                L"待刷新队列",
+                L"UI queue"),
+            pending.Size() +
+                diagnostics.queue.Size());
+    }
     if (filter.activity_id.has_value()) {
         status = std::format(L"{}: {} | {}", Text(L"活动筛选", L"Activity filter"),
             FormatShortGuid(*filter.activity_id), status);

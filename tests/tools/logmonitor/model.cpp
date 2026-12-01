@@ -11,6 +11,9 @@ static_assert(kMetricQueueDefaultRecords == 2'000 && kMetricQueueDefaultBytes ==
 static_assert(kDiagnosticMaxRecords == 512 && kDiagnosticMaxBytes == 1024 * 1024);
 static_assert(kDiagnosticReportStride == 1024);
 static_assert(kMonitorRefreshTimerId == 1 && kMonitorRefreshIntervalMs == 100);
+static_assert(
+    kMonitorEventConsumeBudget == 256 &&
+    kMonitorDiagnosticConsumeBudget == 64);
 static_assert(kMonitorLossPollIntervalMs == 1000 && kMonitorLossPollTicks == 10);
 static_assert(kMonitorMinimumDetailHeight == 60 && kMonitorDetailsFooterSpace == 50);
 static_assert(kMonitorPreviewChars == 1024);
@@ -183,7 +186,18 @@ void TestBuffersAndFilters() {
     EventQueue queue(5, 4096);
     std::thread producer([&] { for (int i = 0; i < 100; ++i) queue.Push(MakeEvent()); });
     producer.join();
-    QIQI_TEST_CHECK(queue.Evicted() == 95 && queue.Take().size() == 5 && queue.Take().empty());
+    QIQI_TEST_CHECK(queue.Size() == 5);
+    QIQI_TEST_CHECK(queue.Bytes() > 0);
+    QIQI_TEST_CHECK(
+        queue.Take(2).size() == 2 &&
+        queue.Size() == 3);
+    QIQI_TEST_CHECK(
+        queue.Take(2).size() == 2 &&
+        queue.Size() == 1);
+    QIQI_TEST_CHECK(
+        queue.Evicted() == 95 &&
+        queue.Take().size() == 1 &&
+        queue.Take().empty());
 }
 
 void TestExport() {

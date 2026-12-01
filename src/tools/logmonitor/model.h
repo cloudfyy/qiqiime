@@ -62,6 +62,7 @@ public:
 #pragma warning(suppress : 26455) // Allocating bounded storage may throw; callers report startup failures.
     explicit EventBuffer(size_t max_events = kEventBufferDefaultRecords, size_t max_bytes = kEventBufferDefaultBytes);
     bool Push(Event event);
+    std::vector<Event> Take(size_t max_events);
     void Clear() noexcept;
     const Event* Find(uint64_t id) const noexcept;
     const std::deque<Event>& Events() const noexcept { return events_; }
@@ -83,6 +84,9 @@ public:
         : buffer_(max_events, max_bytes) {}
     void Push(Event event);
     std::vector<Event> Take();
+    std::vector<Event> Take(size_t max_events);
+    size_t Size() const;
+    size_t Bytes() const;
     uint64_t Evicted() const;
 private:
     mutable std::mutex mutex_;

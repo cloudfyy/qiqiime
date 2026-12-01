@@ -19,7 +19,7 @@ enum class ControlId { Start = 100, Pause, Clear, Export, Source, About, Process
                  MetricsView = 161, MetricInstanceFilter, MetricKindFilter,
                  MetricOutcomeFilter, MetricModeFilter, MetricWindowFilter, MetricList, MetricSummaryStatus,
                  MetricInstanceLabel, MetricKindLabel, MetricOutcomeLabel, MetricModeLabel, MetricWindowLabel,
-                 DiagnosticsView = 180, LanguageFollowIme };
+                 DiagnosticsView = 180, LanguageFollowIme, BackToLatest };
 
 class MonitorWindow final {
 public:

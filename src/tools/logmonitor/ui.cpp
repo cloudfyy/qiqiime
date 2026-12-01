@@ -73,6 +73,8 @@ const wchar_t* MonitorWindow::Impl::CommandText(ControlId id) const noexcept {
         return metrics_view ? Text(L"开始采集 (Logs + Metrics)", L"Start capture (Logs + Metrics)") :
             Text(L"开始采集 (Logs)", L"Start capture (Logs)");
     case Pause: return paused ? Text(L"恢复自动滚动", L"Resume auto-scroll") : Text(L"暂停自动滚动", L"Pause auto-scroll");
+    case BackToLatest:
+        return Text(L"回到最新", L"Back to latest");
     case Clear: return metrics_view ? Text(L"清空指标", L"Clear metrics") : Text(L"清空", L"Clear");
     case Copy: return Text(L"复制", L"Copy");
     case Export: return metrics_view ? Text(L"导出指标 JSON...", L"Export Metrics JSON...") : Text(L"导出...", L"Export...");
@@ -97,6 +99,7 @@ ToolCommand MonitorWindow::Impl::UiCommand(ControlId id) const noexcept {
     switch (id) {
     case Start: icon = collector.Running() ? ToolIcon::Stop : ToolIcon::Start; break;
     case Pause: icon = paused ? ToolIcon::Resume : ToolIcon::Pause; break;
+    case BackToLatest: icon = ToolIcon::Reload; break;
     case Clear: icon = ToolIcon::Delete; break;
     case Copy: icon = ToolIcon::Copy; break;
     case Export: icon = ToolIcon::Save; break;
@@ -117,6 +120,9 @@ ToolCommand MonitorWindow::Impl::UiCommand(ControlId id) const noexcept {
     bool enabled = true;
     switch (id) {
     case SelectAll: enabled = !metrics_view; break;
+    case BackToLatest:
+        enabled = !metrics_view && paused;
+        break;
     case Copy: enabled = !metrics_view || metric_selected.has_value(); break;
     case FilterActivity:
         enabled =
@@ -147,7 +153,8 @@ ToolCommand MonitorWindow::Impl::UiCommand(ControlId id) const noexcept {
 
 void MonitorWindow::Impl::UpdateCommands() {
     const ToolCommand separator{};
-    const std::array file{UiCommand(Start), UiCommand(Pause), separator, UiCommand(Export), separator, UiCommand(Exit)};
+    const std::array file{UiCommand(Start), UiCommand(Pause), UiCommand(BackToLatest),
+        separator, UiCommand(Export), separator, UiCommand(Exit)};
     const std::array edit{UiCommand(Copy), UiCommand(SelectAll), separator, UiCommand(Clear)};
     const std::array view{UiCommand(Source), UiCommand(MetricsView), UiCommand(DiagnosticsView),
         separator, UiCommand(FilterActivity), UiCommand(ClearActivity)};
@@ -162,7 +169,8 @@ void MonitorWindow::Impl::UpdateCommands() {
         ToolMenu{Text(L"帮助(&H)", L"&Help"), L'h', help}};
     command_ui.SetMenu(hwnd, menus, theme);
     const std::array buttons{UiCommand(Start), UiCommand(Export), UiCommand(Clear),
-        UiCommand(Copy), UiCommand(Pause), separator, UiCommand(Source), UiCommand(MetricsView),
+        UiCommand(Copy), UiCommand(Pause), UiCommand(BackToLatest), separator,
+        UiCommand(Source), UiCommand(MetricsView),
         UiCommand(DiagnosticsView)};
     command_ui.SetToolbar(Child(Toolbar), buttons);
     command_state.reset();
@@ -186,7 +194,9 @@ void MonitorWindow::Impl::RefreshCommandState() {
         metrics_view,
         metric_selected.has_value()};
     if (command_state == state) return;
-    for (const auto id : {Start, Pause, Source, DiagnosticsView, FilterActivity, ClearActivity, MetricsView, Export, Clear, SelectAll, Copy})
+    for (const auto id : {Start, Pause, BackToLatest, Source, DiagnosticsView,
+             FilterActivity, ClearActivity, MetricsView, Export, Clear,
+             SelectAll, Copy})
         command_ui.UpdateCommand(hwnd, UiCommand(id));
     command_state = state;
 }
