@@ -93,11 +93,26 @@ void RetrySettingsBeforeSave(HWND hwnd, DialogContext& ctx, UiLanguage language)
 
 void ResumePendingSettingsRefresh(
     HWND hwnd,
-    DialogContext& context) {
-    if (context.config_refresh_pending) {
+    DialogContext& context) noexcept {
+    if (!context.config_refresh_pending) {
+        return;
+    }
+    try {
         RequestSettingsConfigRefresh(
             hwnd,
             context);
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR(
+            "Settings pending refresh ran out of "
+            "memory");
+    } catch (const std::exception& error) {
+        QIQI_LOG_ERROR(
+            "Settings pending refresh failed: {}",
+            error.what());
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Settings pending refresh failed "
+            "unexpectedly");
     }
 }
 
@@ -320,7 +335,7 @@ SettingsSaveCompletion MakeSettingsSaveCompletion(
 }
 
 HRESULT PublishSettingsSaveCompletion(
-    const std::shared_ptr<SettingsAsyncMailbox>& mailbox,
+    SettingsAsyncMailbox& mailbox,
     SettingsSaveCompletion completion) noexcept {
     const SettingsAsyncIdentity identity =
         completion.identity;
@@ -341,7 +356,7 @@ HRESULT PublishSettingsSaveCompletion(
 }
 
 HRESULT SubmitSettingsSavePersistence(
-    DialogContext& context,
+    const DialogContext& context,
     SettingsSaveWork work) {
     const auto input =
         std::make_shared<const SettingsSavePersistenceInput>(
@@ -414,7 +429,7 @@ HRESULT SubmitSettingsSavePersistence(
                 }
                 std::ignore =
                     PublishSettingsSaveCompletion(
-                        mailbox,
+                        *mailbox,
                         std::move(completion));
             });
     }
@@ -447,7 +462,7 @@ HRESULT SubmitSettingsSavePersistence(
                 }
                 std::ignore =
                     PublishSettingsSaveCompletion(
-                        mailbox,
+                        *mailbox,
                         std::move(completion));
             } catch (const std::bad_alloc&) {
                 SettingsSaveCompletion fallback;
@@ -458,7 +473,7 @@ HRESULT SubmitSettingsSavePersistence(
                         : E_OUTOFMEMORY;
                 std::ignore =
                     PublishSettingsSaveCompletion(
-                        mailbox,
+                        *mailbox,
                         std::move(fallback));
             } catch (...) {
                 QIQI_LOG_ERROR(
@@ -475,7 +490,7 @@ HRESULT SubmitSettingsSavePersistence(
                     snapshot.revision;
                 std::ignore =
                     PublishSettingsSaveCompletion(
-                        mailbox,
+                        *mailbox,
                         std::move(fallback));
             }
         });
@@ -842,7 +857,7 @@ bool SelectCustomPrimaryDictionaryInSettings(
                     }
                     std::ignore =
                         PostSettingsAsyncCompletion(
-                            mailbox,
+                            *mailbox,
                             std::move(completion));
                 });
         if (FAILED(submitted)) {
@@ -1267,7 +1282,7 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                                 std::move(work));
                         std::ignore =
                             PostSettingsAsyncCompletion(
-                                mailbox,
+                                *mailbox,
                                 std::move(
                                     completion));
                     });

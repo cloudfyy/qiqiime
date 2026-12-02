@@ -190,7 +190,7 @@ bool FinishSettingsAsyncOperation(
     DialogContext& context,
     SettingsAsyncIdentity identity) noexcept;
 HRESULT PostSettingsAsyncCompletion(
-    const std::shared_ptr<SettingsAsyncMailbox>& mailbox,
+    SettingsAsyncMailbox& mailbox,
     SettingsAsyncCompletion completion) noexcept;
 void HandleSettingsSaveValidationCompletion(
     HWND hwnd,

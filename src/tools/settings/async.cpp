@@ -54,18 +54,15 @@ bool FinishSettingsAsyncOperation(
 }
 
 HRESULT PostSettingsAsyncCompletion(
-    const std::shared_ptr<SettingsAsyncMailbox>& mailbox,
+    SettingsAsyncMailbox& mailbox,
     SettingsAsyncCompletion completion) noexcept {
-    if (!mailbox) {
-        return E_POINTER;
-    }
     const HWND notification_window =
-        mailbox->NotificationWindow();
+        mailbox.NotificationWindow();
     if (!notification_window) {
         return E_HANDLE;
     }
     try {
-        mailbox->Push(std::move(completion));
+        mailbox.Push(std::move(completion));
     } catch (const std::bad_alloc&) {
         QIQI_LOG_ERROR("Settings async result queue allocation failed");
         return E_OUTOFMEMORY;

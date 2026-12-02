@@ -479,6 +479,13 @@ void RunSettingsSkinTests() {
     ::SendDlgItemMessageW(window.Get(), kIdComboImeSkin, CB_SETCURSEL, 5, 0);
     ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(kIdComboImeSkin, CBN_SELCHANGE), 0);
     ::SendMessageW(window.Get(), WM_COMMAND, IDOK, 0);
+    QIQI_TEST_CHECK(
+        PumpThreadMessagesUntil(
+            [context] {
+                return
+                    !context
+                        ->transfer_in_progress;
+            }));
     QIQI_TEST_CHECK(config.ime_skin_id == ImeSkinId::PeachBlossom && config.ui_theme == UiTheme::Light);
     QIQI_TEST_CHECK(config.candidate_font_family == selected_family &&
         config.candidate_font_size == 16 &&

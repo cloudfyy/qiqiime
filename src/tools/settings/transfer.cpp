@@ -297,7 +297,7 @@ HRESULT SubmitBackupTransfer(
                 }
                 std::ignore =
                     PostSettingsAsyncCompletion(
-                        mailbox,
+                        *mailbox,
                         std::move(completion));
             });
     } catch (const std::bad_alloc&) {
@@ -484,7 +484,7 @@ void PromptSettingsBackupTransfer(
     HWND hwnd,
     bool importing,
     const dialog_detail::FileDialogApi& api) {
-    auto* context = Context(hwnd);
+    const auto* context = Context(hwnd);
     if (!context || !context->config ||
         context->done ||
         context->transfer_in_progress) {

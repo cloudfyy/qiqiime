@@ -888,7 +888,7 @@ void TestAsyncSettingsOperationLifecycle() {
                 &config,
                 true));
         QIQI_TEST_CHECK(window);
-        auto& context =
+        const auto& context =
             GetContext(window.Get());
         QIQI_TEST_CHECK(
             ::SendDlgItemMessageW(
@@ -938,7 +938,7 @@ void TestAsyncSettingsOperationLifecycle() {
                 &current,
                 true));
         QIQI_TEST_CHECK(replacement);
-        auto& context =
+        const auto& context =
             GetContext(replacement.Get());
         QIQI_TEST_CHECK(
             context.window_generation !=
@@ -990,7 +990,7 @@ void TestAsyncSettingsOperationLifecycle() {
             &closing,
             true));
     QIQI_TEST_CHECK(closing_window);
-    auto& closing_context =
+    const auto& closing_context =
         GetContext(closing_window.Get());
     const auto mailbox =
         closing_context.async_mailbox;
