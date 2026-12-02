@@ -130,6 +130,13 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
     if (editor.PrepareSave(model.Records()) == EditorSaveAction::Unchanged) {
         CancelEditing();
         last_message = Text(L"内容未修改，无需保存。", L"No changes to save.");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.save",
+                .stage = "persistence"});
         UpdateStatus();
         return;
     }
@@ -141,6 +148,16 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
     }
     const auto action = editor.PrepareSave(model.Records());
     if (action == EditorSaveAction::MissingOriginal) {
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.save",
+                .stage = "validation",
+                .result = HRESULT_FROM_WIN32(
+                    ERROR_FILE_NOT_FOUND),
+                .retryable = true});
         last_message = Text(L"原词条已被其他进程修改或删除；草稿已保留，请取消后重新编辑。",
             L"The original entry changed or was removed externally; draft preserved. Cancel and edit again.");
         UpdateStatus();
@@ -173,6 +190,15 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
                 : Text(L"保存失败，草稿已保留；请检查编码、词条及外部更改。",
                        L"Save failed; draft preserved. Check code, word and external changes."),
             gsl::narrow_cast<unsigned int>(save_hr));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.save",
+                .stage = "persistence",
+                .result = save_hr,
+                .retryable = true});
     } else {
         editing_row = -1;
         last_message = Text(L"已保存用户词条并同步", L"Saved user entry and synchronized");
@@ -182,6 +208,15 @@ void DictManagerWindow::Impl::ExecuteAddOrUpdate() {
             true,
             true);
         UpdateCommandState();
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.save",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
     }
     UpdateStatus();
 }
@@ -197,7 +232,15 @@ void DictManagerWindow::Impl::ExecutePinSelected() {
     const auto code = record->code;
     const auto word = record->word;
     const bool pinned = record->source == DictEntrySource::Pinned;
-    if (pinned ? model.UnpinUserEntry(record->code, record->word) : model.PinUserEntry(record->code, record->word)) {
+    const HRESULT result =
+        pinned
+            ? model.UnpinUserEntryResult(
+                  record->code,
+                  record->word)
+            : model.PinUserEntryResult(
+                  record->code,
+                  record->word);
+    if (SUCCEEDED(result)) {
         last_message = pinned ? Text(L"已取消固定置顶并同步", L"Unpinned entry and synchronized")
             : Text(L"已固定置顶并同步", L"Pinned entry to top and synchronized");
         const auto preferred =
@@ -218,8 +261,26 @@ void DictManagerWindow::Impl::ExecutePinSelected() {
         RebuildRows(
             previous,
             preferred);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.pin",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
     } else {
         last_message = Text(L"固定置顶失败（请检查五笔编码与词条）", L"Failed to pin entry");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.pin",
+                .stage = "persistence",
+                .result = result,
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -289,6 +350,17 @@ void DictManagerWindow::Impl::ExecuteDeleteRecords(std::span<const DictRecord> r
             L"{}: {}",
             Text(L"已处理（删除/屏蔽/恢复）记录数", L"Processed (deleted/blocked/restored) records"),
             changed_count);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.delete",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded =
+                        changed_count,
+                    .failed = 0}});
     } else {
         last_message = std::format(L"{}: {}; {}: {} (HRESULT=0x{:08X})",
             Text(L"已处理", L"Processed"), changed_count,
@@ -299,6 +371,30 @@ void DictManagerWindow::Impl::ExecuteDeleteRecords(std::span<const DictRecord> r
             last_message += std::format(L" | {} (HRESULT=0x{:08X})",
                 Text(L"词库刷新失败", L"Dictionary refresh failed"), gsl::narrow_cast<unsigned int>(refreshed));
         }
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    changed_count != 0
+                        ? ToolOperationStatus::
+                              Partial
+                        : ToolOperationStatus::
+                              Failed,
+                .operation =
+                    "dictionary.delete",
+                .stage =
+                    "persistence",
+                .result = result,
+                .impact = {
+                    .succeeded =
+                        changed_count,
+                    .failed =
+                        records.size() -
+                            changed_count,
+                    .effects_possible =
+                        changed_count != 0},
+                .failed_stages =
+                    {"dictionary"},
+                .retryable = true});
     }
     RebuildRows(previous, preferred);
     UpdateStatus();
@@ -376,7 +472,11 @@ void DictManagerWindow::Impl::ExecutePromoteSelected() {
     const auto previous = CaptureListContext();
     const auto code = record->code;
     const auto word = record->word;
-    if (model.PromotePhraseFrequency(record->code, record->word)) {
+    const HRESULT result =
+        model.PromotePhraseFrequencyResult(
+            record->code,
+            record->word);
+    if (SUCCEEDED(result)) {
         last_message = Text(L"已将词组置前并同步", L"Prioritized phrase and synchronized");
         RebuildRows(
             previous,
@@ -384,19 +484,57 @@ void DictManagerWindow::Impl::ExecutePromoteSelected() {
                 DictEntrySource::PhraseFreq,
                 code,
                 word));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.promote",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
     } else {
         last_message = Text(L"词组置前仅支持双字及以上词组", L"Prioritizing requires a multi-character phrase");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.promote",
+                .stage = "validation",
+                .result = result,
+                .retryable = true});
     }
     UpdateStatus();
 }
 
 void DictManagerWindow::Impl::ExecuteClearFrequencies() {
     const auto previous = CaptureListContext();
-    if (model.ClearAllPhraseFrequencies()) {
+    const HRESULT result =
+        model.ClearAllPhraseFrequenciesResult();
+    if (SUCCEEDED(result)) {
         last_message = Text(L"已重置全部词组排序", L"Reset all phrase ordering");
         RebuildRows(previous);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.promote",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
     } else {
         last_message = Text(L"重置词组排序失败", L"Failed to reset phrase ordering");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.promote",
+                .stage = "persistence",
+                .result = result,
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -408,10 +546,30 @@ void DictManagerWindow::Impl::CopySelection() {
     const ULONG error = CopyTextToClipboard(hwnd, text);
     if (error != ERROR_SUCCESS) {
         Failure(Text(L"复制到剪贴板失败", L"Copy to clipboard failed"), error);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.copy",
+                .stage = "clipboard",
+                .result =
+                    HRESULT_FROM_WIN32(error),
+                .retryable = true});
     } else {
         last_message = std::format(L"{}: {}", Text(L"已复制词条数", L"Copied entries"), items.size());
-        UpdateStatus();
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.copy",
+                .stage = "clipboard",
+                .impact = {
+                    .succeeded =
+                        items.size()}});
     }
+    UpdateStatus();
 }
 
 void DictManagerWindow::Impl::ShowListContextMenu(POINT screen_pt) {

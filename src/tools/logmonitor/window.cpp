@@ -22,6 +22,19 @@ void MonitorWindow::Impl::Failure(std::wstring_view operation, ULONG error) {
     diagnostics.Record(2, operation, error);
     const auto message = FormatToolWindowFailureMessage(
         operation, error, ui_language);
+    operation_state.Set(
+        ToolOperationOutcome{
+            .status =
+                ToolOperationStatus::Failed,
+            .operation =
+                "monitor.operation",
+            .stage = "refresh",
+            .result =
+                ToolOperationHResult(error),
+            .retryable = true});
+    if (ready) {
+        UpdateStatus();
+    }
     ::MessageBoxW(hwnd, message.c_str(), GetUiStrings(ui_language).log_monitor_name, MB_OK | MB_ICONERROR);
 }
 
@@ -87,14 +100,44 @@ LRESULT CALLBACK MonitorWindow::Impl::Procedure(HWND window, UINT message, WPARA
         }
     } catch (const std::bad_alloc&) {
         self->diagnostics.Record(2, L"GUI allocation failed", ERROR_NOT_ENOUGH_MEMORY);
+        self->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.operation",
+                .stage = "refresh",
+                .result = E_OUTOFMEMORY,
+                .retryable = true});
         self->status_text.clear();
         ::SetWindowTextW(self->Child(Status), self->Text(L"内存不足，请查看工具诊断。", L"Out of memory; see diagnostics."));
     } catch (const std::system_error& error) {
         self->diagnostics.Record(2, L"GUI/export system error", gsl::narrow_cast<ULONG>(error.code().value()));
+        self->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.operation",
+                .stage = "refresh",
+                .result =
+                    ToolOperationHResult(
+                        gsl::narrow_cast<ULONG>(
+                            error.code().value())),
+                .retryable = true});
         self->status_text.clear();
         ::SetWindowTextW(self->Child(Status), self->Text(L"操作失败，请查看工具诊断；内存日志仍保留。", L"Operation failed; see diagnostics. Buffered records retained."));
     } catch (const std::exception&) {
         self->diagnostics.Record(2, L"GUI operation exception", ERROR_UNHANDLED_EXCEPTION);
+        self->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.operation",
+                .stage = "refresh",
+                .result = E_UNEXPECTED,
+                .retryable = true});
         self->status_text.clear();
         ::SetWindowTextW(self->Child(Status), self->Text(L"操作失败，请查看工具诊断；内存日志仍保留。", L"Operation failed; see diagnostics. Buffered records retained."));
     }

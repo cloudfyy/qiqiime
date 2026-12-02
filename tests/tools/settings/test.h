@@ -57,7 +57,8 @@ inline void WaitForSettingsAsyncOperation(HWND hwnd) {
                             hwnd,
                             GWLP_USERDATA)) !=
                         context ||
-                    !context->transfer_in_progress;
+                    !IsSettingsOperationInProgress(
+                        *context);
             }));
 }
 

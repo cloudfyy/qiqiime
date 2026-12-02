@@ -217,6 +217,15 @@ LRESULT CALLBACK DictManagerWindow::Impl::Procedure(
         }
     } catch (const std::exception&) {
         QIQI_LOG_ERROR("DictManager window operation failed with an exception");
+        self->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.ui",
+                .stage = "refresh",
+                .result = E_UNEXPECTED,
+                .retryable = true});
         ::SetWindowTextW(
             self->Child(Status),
             self->Text(L"操作发生异常，请重试。", L"Operation failed with an exception."));

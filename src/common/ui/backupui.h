@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/storage/backup.h"
+#include "common/ui/toolop.h"
 
 namespace qiqi {
 
@@ -14,5 +15,9 @@ PromptBackupRestoreConflictMode(
 std::wstring FormatBackupRestoreMessage(
     const BackupRestoreResult& result,
     UiLanguage language);
+ToolOperationOutcome
+BackupRestoreOperationOutcome(
+    std::string_view operation,
+    const BackupRestoreResult& result) noexcept;
 
 } // namespace qiqi

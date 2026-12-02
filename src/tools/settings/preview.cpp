@@ -243,7 +243,9 @@ bool ShowSettingsCandidateFontMenu(
     HWND hwnd, DialogContext& ctx, CandidateFontChooser chooser,
     gsl::not_null<decltype(&::TrackPopupMenuEx)> track_menu) noexcept {
     auto* const original = &ctx;
-    if (BoundSettingsContext(hwnd) != original || ctx.done || ctx.transfer_in_progress) {
+    if (BoundSettingsContext(hwnd) != original ||
+        ctx.done ||
+        IsSettingsOperationInProgress(ctx)) {
         QIQI_LOG_WARN("Candidate font menu requires an idle bound settings window");
         return false;
     }
@@ -278,10 +280,10 @@ bool ShowSettingsCandidateFontMenu(
     if (count > 0) ++count; // Leave a separator before the advanced chooser.
     gsl::at(commands, count++) = {.id = kMoreFonts, .text = LocalizedUiText(language, L"更多…", L"More...")};
 
-    ctx.transfer_in_progress = true;
+    ctx.modal_interaction_in_progress = true;
     const auto finish = gsl::finally([hwnd, original]() noexcept {
         if (BoundSettingsContext(hwnd) != original) return;
-        original->transfer_in_progress = false;
+        original->modal_interaction_in_progress = false;
         if (!original->done && !::PostMessageW(hwnd, kSettingsExternalConfigChangedMessage, 0, 0)) {
             QIQI_LOG_WARN("Settings post-font-menu sync failed (error={})", ::GetLastError());
         }

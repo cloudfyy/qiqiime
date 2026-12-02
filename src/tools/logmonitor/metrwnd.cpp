@@ -424,6 +424,29 @@ void MonitorWindow::Impl::UpdateMetricStatus() {
         auto footer = std::wstring(Text(L"导出保存当前指标筛选的 JSON 快照；不包含原始日志或进程身份。",
             L"Export saves a JSON snapshot of current metric filters; no raw logs or process identities."));
         if (!last_error.empty()) footer = std::wstring(Text(L"错误: ", L"ERROR: ")) + last_error;
+        const auto& operation =
+            operation_state.Outcome();
+        if (operation.status !=
+            ToolOperationStatus::Idle) {
+            const auto operation_text =
+                FormatToolOperationStatus(
+                    operation.operation ==
+                            "monitor.metrics-export"
+                        ? Text(
+                              L"导出指标",
+                              L"Export metrics")
+                        : Text(
+                              L"监控器操作",
+                              L"Monitor operation"),
+                    operation,
+                    ui_language);
+            if (!operation_text.empty()) {
+                footer =
+                    operation_text +
+                    L" | " +
+                    footer;
+            }
+        }
         SetControlTextIfChanged(
             Status, std::move(footer), status_text,
             L"Update metric footer text");
@@ -445,6 +468,18 @@ void MonitorWindow::Impl::ExportMetricsSnapshot(const dialog_detail::FileDialogA
     const ULONG snapshot_error = ExportMetrics(metrics, MetricSelectionForView(), metric_export_snapshot);
     if (snapshot_error != ERROR_SUCCESS) {
         Failure(Text(L"生成指标 JSON 快照失败；指标统计仍保留", L"Cannot create Metrics JSON snapshot; statistics retained"), snapshot_error);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.metrics-export",
+                .stage = "capture",
+                .result =
+                    HRESULT_FROM_WIN32(
+                        snapshot_error),
+                .retryable = true});
+        UpdateStatus();
         return;
     }
     std::array<wchar_t, kWin32PathBufferChars> path{};
@@ -455,17 +490,54 @@ void MonitorWindow::Impl::ExportMetricsSnapshot(const dialog_detail::FileDialogA
             L"UTF-8 Metrics JSON (*.json)\0*.json\0All files\0*.*\0"),
         path, dialog_detail::FileDialogMode::Save, L"json", api);
     if (!selection) {
-        if (selection.status == dialog_detail::FileDialogStatus::Failed)
+        if (selection.status ==
+            dialog_detail::FileDialogStatus::Failed) {
             Failure(Text(L"选择指标导出文件失败；内存快照仍保留", L"Cannot select Metrics export file; snapshot retained"), selection.error);
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::Failed,
+                    .operation =
+                        "monitor.metrics-export",
+                    .stage = "capture",
+                    .result =
+                        HRESULT_FROM_WIN32(
+                            selection.error),
+                    .retryable = true});
+            UpdateStatus();
+        }
         return;
     }
     const ULONG error = WriteExport(path.data(), metric_export_snapshot);
     if (error != ERROR_SUCCESS) {
         Failure(Text(L"指标导出失败，目标文件可能不完整；内存快照仍保留",
             L"Metrics export failed; target may be partial. Snapshot retained"), error);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.metrics-export",
+                .stage = "export",
+                .result =
+                    HRESULT_FROM_WIN32(error),
+                .impact = {
+                    .effects_possible = true},
+                .retryable = true});
+        UpdateStatus();
         return;
     }
     diagnostics.Record(4, L"Metrics JSON snapshot exported");
+    operation_state.Set(
+        ToolOperationOutcome{
+            .status =
+                ToolOperationStatus::Succeeded,
+            .operation =
+                "monitor.metrics-export",
+            .stage = "export",
+            .impact = {
+                .succeeded = 1}});
     std::string{}.swap(metric_export_snapshot);
+    UpdateStatus();
 }
 } // namespace qiqi::monitor

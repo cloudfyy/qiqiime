@@ -117,7 +117,7 @@ HRESULT RefreshSettingsAfterRestore(
 }
 
 struct BackupTransferWorkerInput {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     SettingsAsyncOperationKind kind =
         SettingsAsyncOperationKind::BackupExport;
     std::filesystem::path path;
@@ -131,7 +131,7 @@ HRESULT SubmitBackupTransfer(
     SettingsAsyncOperationKind kind,
     const std::filesystem::path& path,
     std::optional<BackupConflictMode> mode) {
-    const SettingsAsyncIdentity identity =
+    const ToolOperationIdentity identity =
         BeginSettingsAsyncOperation(
             context,
             kind);
@@ -296,8 +296,7 @@ HRESULT SubmitBackupTransfer(
                     }
                 }
                 std::ignore =
-                    PostSettingsAsyncCompletion(
-                        *mailbox,
+                    mailbox->Post(
                         std::move(completion));
             });
     } catch (const std::bad_alloc&) {
@@ -325,7 +324,15 @@ HRESULT SubmitBackupTransfer(
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "transfer",
+                    .result = submitted,
+                    .retryable = true});
     }
     return submitted;
 }
@@ -338,7 +345,7 @@ HRESULT ExportSettingsBackup(
     auto* context = Context(hwnd);
     if (!context || !context->config ||
         context->done ||
-        context->transfer_in_progress) {
+        IsSettingsOperationInProgress(*context)) {
         QIQI_LOG_WARN(
             "Settings backup export requires an "
             "idle bound settings window");
@@ -368,7 +375,7 @@ HRESULT RestoreSettingsBackup(
     auto* context = Context(hwnd);
     if (!context || !context->config ||
         context->done ||
-        context->transfer_in_progress) {
+        IsSettingsOperationInProgress(*context)) {
         QIQI_LOG_WARN(
             "Settings backup restore requires an "
             "idle bound settings window");
@@ -423,19 +430,43 @@ void HandleSettingsTransferCompletion(
             context);
     if (completion.kind ==
         SettingsAsyncOperationKind::BackupExport) {
+        const ToolOperationOutcome outcome{
+            .status =
+                SUCCEEDED(completion.result)
+                    ? ToolOperationStatus::
+                          Succeeded
+                    : ToolOperationStatus::
+                          Failed,
+            .stage = "export",
+            .result = completion.result,
+            .impact = {
+                .succeeded =
+                    SUCCEEDED(
+                        completion.result)
+                        ? size_t{1}
+                        : size_t{0},
+                .failed =
+                    FAILED(completion.result)
+                        ? size_t{1}
+                        : size_t{0}},
+            .retryable =
+                FAILED(completion.result)};
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                completion.identity);
+                completion.identity,
+                outcome);
         if (context.config_refresh_pending) {
             RequestSettingsConfigRefresh(
                 hwnd,
                 context);
         }
-        ShowBackupExportResult(
-            hwnd,
-            language,
-            completion.result);
+        if (FAILED(completion.result)) {
+            ShowBackupExportResult(
+                hwnd,
+                language,
+                completion.result);
+        }
         return;
     }
 
@@ -465,29 +496,37 @@ void HandleSettingsTransferCompletion(
                   .operations_failed;
         }
     }
+    const ToolOperationOutcome outcome =
+        BackupRestoreOperationOutcome(
+            "settings.backup-restore",
+            completion.restore);
     std::ignore =
         FinishSettingsAsyncOperation(
             context,
-            completion.identity);
+            completion.identity,
+            outcome);
     if (context.config_refresh_pending) {
         RequestSettingsConfigRefresh(
             hwnd,
             context);
     }
-    ShowBackupRestoreResult(
-        hwnd,
-        language,
-        completion.restore);
+    if (completion.restore.status !=
+        BackupRestoreStatus::Success) {
+        ShowBackupRestoreResult(
+            hwnd,
+            language,
+            completion.restore);
+    }
 }
 
 void PromptSettingsBackupTransfer(
     HWND hwnd,
     bool importing,
     const dialog_detail::FileDialogApi& api) {
-    const auto* context = Context(hwnd);
+    auto* context = Context(hwnd);
     if (!context || !context->config ||
         context->done ||
-        context->transfer_in_progress) {
+        IsSettingsOperationInProgress(*context)) {
         QIQI_LOG_WARN(
             "Backup file dialog requires an idle "
             "bound settings window");
@@ -530,6 +569,24 @@ void PromptSettingsBackupTransfer(
             api);
     if (selected.status ==
         dialog_detail::FileDialogStatus::Failed) {
+        context->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    importing
+                        ? std::string_view{
+                              "settings.backup-restore"}
+                        : std::string_view{
+                              "settings.backup-export"},
+                .stage = "capture",
+                .result =
+                    HRESULT_FROM_WIN32(
+                        selected.error),
+                .retryable = true});
+        UpdateSettingsOperationStatus(
+            hwnd,
+            *context);
         const auto message = std::format(
             L"{}\r\nCommDlgExtendedError: 0x{:08X}",
             LocalizedUiText(

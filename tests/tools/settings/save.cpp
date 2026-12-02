@@ -819,6 +819,31 @@ void TestPostSaveOperationFeedback() {
             QueryRegistryConfigSequence());
         QIQI_TEST_CHECK(
             context.baseline_revision > before);
+        QIQI_TEST_CHECK(
+            context.operation_state
+                    .Outcome()
+                    .status ==
+            ToolOperationStatus::Partial);
+        QIQI_TEST_CHECK(
+            context.operation_state
+                    .Outcome()
+                    .completed_stages[0] ==
+            "persistence");
+        QIQI_TEST_CHECK(
+            context.operation_state
+                    .Outcome()
+                    .failed_stages[0] ==
+            (test.kind ==
+                    SettingsMessageKind::
+                        NotificationFailure
+                ? "notification"
+                : "primary-publish"));
+        QIQI_TEST_CHECK(
+            !ControlText(
+                 ::GetDlgItem(
+                     window.Get(),
+                     kIdLblOperationStatus))
+                 .empty());
         QiQiConfig retained = config;
         ReadSettingsFromWindowControls(
             window.Get(),
@@ -903,19 +928,25 @@ void TestAsyncSettingsOperationLifecycle() {
             MAKEWPARAM(IDOK, BN_CLICKED),
             0);
         QIQI_TEST_CHECK(
-            context.transfer_in_progress);
+            context.operation_state
+                .Running());
         stale_generation =
             context.window_generation;
         stale_operation =
-            context.active_operation_id;
+            context.operation_state
+                .ActiveIdentity()
+                .operation_id;
         ::SendMessageW(
             window.Get(),
             WM_COMMAND,
             MAKEWPARAM(IDOK, BN_CLICKED),
             0);
         QIQI_TEST_CHECK(
-            context.transfer_in_progress &&
-            context.active_operation_id ==
+            context.operation_state
+                .Running() &&
+            context.operation_state
+                    .ActiveIdentity()
+                    .operation_id ==
                 stale_operation);
         WaitForSettingsAsyncOperation(
             window.Get());
@@ -954,17 +985,24 @@ void TestAsyncSettingsOperationLifecycle() {
         stale.published_revision =
             QueryRegistryConfigSequence() +
             UINT64_C(1);
-        context.async_mailbox->Push(
-            std::move(stale));
-        ::SendMessageW(
-            replacement.Get(),
-            kSettingsAsyncOperationMessage,
-            0,
-            0);
+        QIQI_TEST_CHECK(
+            context.async_mailbox->Post(
+                std::move(stale)) ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            PumpThreadMessagesUntil(
+                [&] {
+                    return
+                        context
+                            .async_mailbox
+                            ->PendingCount() ==
+                        0;
+                }));
         QIQI_TEST_CHECK(
             !context.accepted &&
             !context.done &&
-            !context.transfer_in_progress);
+            !context.operation_state
+                .Running());
         QIQI_TEST_CHECK(
             context.baseline_revision ==
             QueryRegistryConfigSequence());
@@ -992,8 +1030,6 @@ void TestAsyncSettingsOperationLifecycle() {
     QIQI_TEST_CHECK(closing_window);
     const auto& closing_context =
         GetContext(closing_window.Get());
-    const auto mailbox =
-        closing_context.async_mailbox;
     QIQI_TEST_CHECK(
         ::SendDlgItemMessageW(
             closing_window.Get(),
@@ -1008,18 +1044,17 @@ void TestAsyncSettingsOperationLifecycle() {
         0);
     QIQI_TEST_CHECK(
         closing_context
-            .transfer_in_progress);
-    bool validation_dispatched = false;
+            .operation_state
+            .Running());
     QIQI_TEST_CHECK(
         PumpThreadMessagesUntil(
             [&] {
-                if (mailbox->PendingCount() !=
-                    0) {
-                    validation_dispatched =
-                        true;
-                    return false;
-                }
-                return validation_dispatched;
+                return
+                    closing_context
+                            .operation_state
+                            .Outcome()
+                            .stage ==
+                    "persistence";
             }));
     QIQI_TEST_CHECK(::DestroyWindow(
         closing_window.Get()));

@@ -7,6 +7,7 @@
 #include "common/config/configclient.h"
 #include "common/storage/backup.h"
 #include "common/support/comobj.h"
+#include "common/ui/toolop.h"
 #include "common/ui/controls.h"
 #include "common/support/guids.h"
 #include "ime/engine/dict.h"
@@ -42,11 +43,6 @@ enum class SettingsAsyncOperationKind : uint8_t {
     BackupRestore,
 };
 
-struct SettingsAsyncIdentity {
-    uint64_t window_generation = 0;
-    uint64_t operation_id = 0;
-};
-
 enum class SettingsSaveValidationStage : uint8_t {
     Complete,
     PrimaryDictionary,
@@ -57,7 +53,7 @@ enum class SettingsSaveValidationStage : uint8_t {
 };
 
 struct SettingsSaveWork {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     config::SaveRequest request;
     QiQiConfig baseline;
     std::filesystem::path module_directory;
@@ -78,7 +74,7 @@ struct SettingsSaveValidationCompletion {
 };
 
 struct SettingsSaveCompletion {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     QiQiConfig edited;
     QiQiConfig baseline;
     HRESULT save_result = E_PENDING;
@@ -88,7 +84,7 @@ struct SettingsSaveCompletion {
 };
 
 struct SettingsTransferCompletion {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     SettingsAsyncOperationKind kind = SettingsAsyncOperationKind::BackupExport;
     HRESULT result = E_PENDING;
     HRESULT refresh_result = S_FALSE;
@@ -98,7 +94,7 @@ struct SettingsTransferCompletion {
 };
 
 struct SettingsPrimaryDictionarySelectionCompletion {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     std::filesystem::path selected_path;
     UiLanguage language = UiLanguage::Auto;
     PrimaryDict previous_primary = PrimaryDict::Jidian;
@@ -112,42 +108,8 @@ using SettingsAsyncCompletion = std::variant<
     SettingsTransferCompletion,
     SettingsPrimaryDictionarySelectionCompletion>;
 
-class SettingsAsyncMailbox final {
-public:
-    void BindNotificationWindow(HWND hwnd) noexcept {
-        notification_window_.store(
-            hwnd,
-            std::memory_order_release);
-    }
-
-    void Push(SettingsAsyncCompletion completion) {
-        const std::scoped_lock lock(mutex_);
-        pending_.push_back(std::move(completion));
-    }
-
-    std::vector<SettingsAsyncCompletion> Take() {
-        const std::scoped_lock lock(mutex_);
-        std::vector<SettingsAsyncCompletion> ready;
-        ready.swap(pending_);
-        return ready;
-    }
-
-    size_t PendingCount() const {
-        const std::scoped_lock lock(mutex_);
-        return pending_.size();
-    }
-
-    HWND NotificationWindow() const noexcept {
-        return notification_window_.load(
-            std::memory_order_acquire);
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::atomic<HWND> notification_window_{
-        nullptr};
-    std::vector<SettingsAsyncCompletion> pending_;
-};
+using SettingsAsyncMailbox =
+    ToolAsyncMailbox<SettingsAsyncCompletion>;
 
 class SettingsWorkerCom final {
 public:
@@ -180,18 +142,21 @@ private:
 };
 
 uint64_t AllocateSettingsWindowGeneration() noexcept;
-SettingsAsyncIdentity BeginSettingsAsyncOperation(
+ToolOperationIdentity BeginSettingsAsyncOperation(
     DialogContext& context,
     SettingsAsyncOperationKind kind) noexcept;
 bool IsCurrentSettingsAsyncOperation(
     const DialogContext& context,
-    SettingsAsyncIdentity identity) noexcept;
+    ToolOperationIdentity identity) noexcept;
 bool FinishSettingsAsyncOperation(
     DialogContext& context,
-    SettingsAsyncIdentity identity) noexcept;
-HRESULT PostSettingsAsyncCompletion(
-    SettingsAsyncMailbox& mailbox,
-    SettingsAsyncCompletion completion) noexcept;
+    ToolOperationIdentity identity,
+    ToolOperationOutcome outcome) noexcept;
+bool IsSettingsOperationInProgress(
+    const DialogContext& context) noexcept;
+void UpdateSettingsOperationStatus(
+    HWND hwnd,
+    const DialogContext& context) noexcept;
 void HandleSettingsSaveValidationCompletion(
     HWND hwnd,
     DialogContext& context,
@@ -264,6 +229,7 @@ constexpr int kIdBtnOpenGitHub = 157;
 constexpr int kIdLblShortcutsTitle = 158;
 constexpr int kIdLblShortcutsSubtitle = 159;
 constexpr int kIdLblShortcutsBody = 160;
+constexpr int kIdLblOperationStatus = 170;
 constexpr int kIdLblSpaceEnter = 161;
 constexpr int kIdComboSpaceEnter = 162;
 constexpr int kIdChkSingleCharacter = 163;
@@ -304,6 +270,7 @@ inline constexpr std::array kSettingsFooterControls{
     kIdBtnRestoreDefaults, IDOK, IDCANCEL};
 
 constexpr bool IsSettingsFooterControl(int id) noexcept {
+    if (id == kIdLblOperationStatus) return true;
     for (const int footer_id : kSettingsFooterControls) {
         if (footer_id == id) return true;
     }
@@ -456,10 +423,10 @@ struct DialogContext {
     QiQiConfig baseline_config{};
     std::optional<QiQiConfig> draft_to_recover; // Last intact draft when the controls could not be restored.
     bool applying_draft = false;
-    bool transfer_in_progress = false;
+    bool modal_interaction_in_progress = false;
     std::shared_ptr<SettingsAsyncMailbox> async_mailbox;
+    ToolOperationState operation_state;
     uint64_t window_generation = 0;
-    uint64_t active_operation_id = 0;
     SettingsAsyncOperationKind active_operation_kind = SettingsAsyncOperationKind::Save;
     ToolCommandUi* active_font_menu = nullptr;
     std::wstring custom_primary_dict_path;

@@ -119,7 +119,13 @@ public:
         std::wstring_view new_code, std::wstring_view new_word);
     bool RemoveUserEntry(std::wstring_view code, std::wstring_view word);
     bool PinUserEntry(std::wstring_view code, std::wstring_view word);
+    HRESULT PinUserEntryResult(
+        std::wstring_view code,
+        std::wstring_view word);
     bool UnpinUserEntry(std::wstring_view code, std::wstring_view word);
+    HRESULT UnpinUserEntryResult(
+        std::wstring_view code,
+        std::wstring_view word);
     bool BlockSystemEntry(std::wstring_view code, std::wstring_view word);
     bool UnblockSystemEntry(std::wstring_view code, std::wstring_view word);
     bool DeleteOrBlockEntry(std::wstring_view code, std::wstring_view word);
@@ -130,6 +136,7 @@ public:
     HRESULT PromotePhraseFrequencyResult(std::wstring_view code, std::wstring_view word);
     bool RemovePhraseFrequency(std::wstring_view code, std::wstring_view word);
     bool ClearAllPhraseFrequencies();
+    HRESULT ClearAllPhraseFrequenciesResult();
 
     // Batch import/export UTF-8 text dictionary (`code word1 word2 ...`)
     bool ImportUserEntriesFromFile(const std::filesystem::path& import_path, size_t& out_imported_count);
@@ -139,6 +146,9 @@ public:
     HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
     HRESULT ForgetImportSourceResult(std::wstring_view id);
     bool ExportRecordsToFile(
+        const std::filesystem::path& export_path,
+        std::span<const DictRecord> records) const;
+    HRESULT ExportRecordsToFileResult(
         const std::filesystem::path& export_path,
         std::span<const DictRecord> records) const;
 

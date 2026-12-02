@@ -187,7 +187,32 @@ void MonitorWindow::Impl::CopySelection() {
             return;
         }
         const ULONG error = CopyTextToClipboard(hwnd, MetricDetails());
-        if (error != ERROR_SUCCESS) Failure(Text(L"复制指标失败", L"Copy metrics failed"), error);
+        if (error != ERROR_SUCCESS) {
+            Failure(Text(L"复制指标失败", L"Copy metrics failed"), error);
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::Failed,
+                    .operation =
+                        "monitor.copy",
+                    .stage = "clipboard",
+                    .result =
+                        HRESULT_FROM_WIN32(
+                            error),
+                    .retryable = true});
+            UpdateStatus();
+            return;
+        }
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "monitor.copy",
+                .stage = "clipboard",
+                .impact = {
+                    .succeeded = 1}});
+        UpdateStatus();
         return;
     }
     const auto items = CollectSelectedEvents();
@@ -196,8 +221,31 @@ void MonitorWindow::Impl::CopySelection() {
     const ULONG error = CopyTextToClipboard(hwnd, text);
     if (error != ERROR_SUCCESS) {
         Failure(Text(L"复制到剪贴板失败", L"Copy to clipboard failed"), error);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.copy",
+                .stage = "clipboard",
+                .result =
+                    HRESULT_FROM_WIN32(
+                        error),
+                .retryable = true});
+        UpdateStatus();
     } else {
         diagnostics.Record(4, std::format(L"Copied {} log record(s) to clipboard", items.size()));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "monitor.copy",
+                .stage = "clipboard",
+                .impact = {
+                    .succeeded =
+                        items.size()}});
+        UpdateStatus();
     }
 }
 
@@ -254,16 +302,58 @@ void MonitorWindow::Impl::ExportSnapshot() {
         Text(L"UTF-8 日志 (*.log)\0*.log\0所有文件\0*.*\0", L"UTF-8 log (*.log)\0*.log\0All files\0*.*\0"),
         path, dialog_detail::FileDialogMode::Save, L"log");
     if (!selection) {
-        if (selection.status == dialog_detail::FileDialogStatus::Failed) Failure(L"GetSaveFileName", selection.error);
+        if (selection.status ==
+            dialog_detail::FileDialogStatus::
+                Failed) {
+            Failure(
+                L"GetSaveFileName",
+                selection.error);
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .operation =
+                        "monitor.export",
+                    .stage = "export",
+                    .result =
+                        HRESULT_FROM_WIN32(
+                            selection.error),
+                    .retryable = true});
+            UpdateStatus();
+        }
         return;
     }
     const auto bytes = ExportEvents(snapshot, diagnostic_view ? L"QiQiIME.LogMonitor" : L"QiQiIME.TraceLogging");
     const ULONG error = WriteExport(path.data(), bytes);
     if (error) {
         Failure(Text(L"导出失败，目标文件可能不完整；内存日志仍保留", L"Export failed; target may be partial. Buffered events retained"), error);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "monitor.export",
+                .stage = "export",
+                .result =
+                    HRESULT_FROM_WIN32(error),
+                .impact = {
+                    .effects_possible = true},
+                .retryable = true});
     } else {
         diagnostics.Record(4, std::format(L"Export completed: {} records", snapshot.size()));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "monitor.export",
+                .stage = "export",
+                .impact = {
+                    .succeeded =
+                        snapshot.size()}});
     }
+    UpdateStatus();
 }
 
 bool MonitorWindow::Impl::RecoverCapturePermission(const CaptureStartFailure& failure) {
@@ -366,12 +456,96 @@ void MonitorWindow::Impl::Command(int id, int notification) {
         break;
     case Start:
         if (collector.Running()) {
-            collector.Stop();
+            if (collector.Stop()) {
+                const ULONG stop_error =
+                    collector
+                        .LastStopError();
+                operation_state.Set(
+                    ToolOperationOutcome{
+                        .status =
+                            stop_error ==
+                                    ERROR_SUCCESS
+                                ? ToolOperationStatus::
+                                      Succeeded
+                                : ToolOperationStatus::
+                                      Partial,
+                        .operation =
+                            "monitor.capture",
+                        .stage =
+                            "capture-stop",
+                        .result =
+                            HRESULT_FROM_WIN32(
+                                stop_error),
+                        .impact = {
+                            .succeeded = 1,
+                            .failed =
+                                stop_error ==
+                                        ERROR_SUCCESS
+                                    ? size_t{0}
+                                    : size_t{1},
+                            .effects_possible =
+                                stop_error !=
+                                ERROR_SUCCESS},
+                        .failed_stages =
+                            {stop_error ==
+                                        ERROR_SUCCESS
+                                    ? std::string_view{}
+                                    : std::string_view{
+                                          "capture-stop"}},
+                        .retryable =
+                            stop_error !=
+                            ERROR_SUCCESS});
+            } else {
+                operation_state.Set(
+                    ToolOperationOutcome{
+                        .status =
+                            ToolOperationStatus::
+                                Failed,
+                        .operation =
+                            "monitor.capture",
+                        .stage =
+                            "capture-stop",
+                        .result =
+                            HRESULT_FROM_WIN32(
+                                collector
+                                    .LastStopError()),
+                        .retryable = true});
+            }
         } else if (collector.Start(metrics_view)) {
             last_error.clear();
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Succeeded,
+                    .operation =
+                        "monitor.capture",
+                    .stage =
+                        "capture-start",
+                    .impact = {
+                        .succeeded = 1}});
         } else if (const auto& failure = collector.LastStartFailure();
                    failure && RecoverCapturePermission(*failure)) {
             return;
+        } else {
+            const auto& start_failure =
+                collector.LastStartFailure();
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .operation =
+                        "monitor.capture",
+                    .stage =
+                        "capture-start",
+                    .result =
+                        start_failure
+                            ? HRESULT_FROM_WIN32(
+                                  start_failure
+                                      ->error)
+                            : E_UNEXPECTED,
+                    .retryable = true});
         }
         Tick();
         break;
@@ -402,6 +576,13 @@ void MonitorWindow::Impl::Command(int id, int notification) {
         selected_ids.clear();
         RefreshProcessChoices();
         RebuildRows();
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "monitor.clear",
+                .stage = "refresh"});
         UpdateStatus();
         break;
     case Copy: CopySelection(); break;

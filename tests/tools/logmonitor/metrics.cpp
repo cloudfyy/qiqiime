@@ -497,12 +497,23 @@ struct MonitorWindowTestAccess {
             ui.metric_kind_filter = original_kind;
             QIQI_TEST_CHECK(export_save_calls == save_calls && ui.metric_export_snapshot == expected_snapshot);
             QIQI_TEST_CHECK(ui.metrics.Status().dimensions != 0);
+            QIQI_TEST_CHECK(
+                ui.operation_state
+                        .Outcome()
+                        .status ==
+                ToolOperationStatus::Failed);
             export_dialog_error = CDERR_DIALOGFAILURE;
             test::WithDismissedNativeMessage(
                 L"Cannot select Metrics export file; snapshot retained\r\nError=65535 (0x0000FFFF)",
                 [&] { ui.ExportMetricsSnapshot(file_api); });
             export_dialog_error = ERROR_SUCCESS;
             QIQI_TEST_CHECK(ui.metric_export_snapshot == expected_snapshot && !std::filesystem::exists(export_file));
+            QIQI_TEST_CHECK(
+                ui.operation_state
+                        .Outcome()
+                        .result ==
+                HRESULT_FROM_WIN32(
+                    CDERR_DIALOGFAILURE));
             cancel_export = false;
             QIQI_TEST_CHECK(WriteExport(export_file.c_str(), "original") == ERROR_SUCCESS);
             const ScopedFileHandle lock(::CreateFileW(export_file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -520,6 +531,16 @@ struct MonitorWindowTestAccess {
         clear_on_save = nullptr;
         QIQI_TEST_CHECK(ReadFileToUtf8String(export_file, saved_json) && saved_json == expected_snapshot);
         QIQI_TEST_CHECK(ui.metric_export_snapshot.empty());
+        QIQI_TEST_CHECK(
+            ui.operation_state
+                    .Outcome()
+                    .status ==
+            ToolOperationStatus::Succeeded);
+        QIQI_TEST_CHECK(
+            ui.operation_state
+                    .Outcome()
+                    .operation ==
+            "monitor.metrics-export");
         QIQI_TEST_CHECK(!saved_json.contains("ordinary log") && !saved_json.contains("\"pid\"") && !saved_json.contains("\"activity_id\""));
         QIQI_TEST_CHECK(std::filesystem::remove(export_file));
         export_path.clear();

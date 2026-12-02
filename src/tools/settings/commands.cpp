@@ -316,7 +316,7 @@ SettingsSaveValidationCompletion ValidateSettingsSaveWork(
 }
 
 struct SettingsSavePersistenceInput {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     QiQiConfig edited;
     QiQiConfig baseline;
     std::filesystem::path module_directory;
@@ -327,7 +327,7 @@ struct SettingsSavePersistenceInput {
 };
 
 struct SettingsPrimarySelectionInput {
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     std::filesystem::path selected_path;
     std::filesystem::path module_directory;
     UiLanguage language = UiLanguage::Auto;
@@ -346,12 +346,10 @@ SettingsSaveCompletion MakeSettingsSaveCompletion(
 HRESULT PublishSettingsSaveCompletion(
     SettingsAsyncMailbox& mailbox,
     SettingsSaveCompletion completion) noexcept {
-    const SettingsAsyncIdentity identity =
+    const ToolOperationIdentity identity =
         completion.identity;
     const HRESULT posted =
-        PostSettingsAsyncCompletion(
-            mailbox,
-            std::move(completion));
+        mailbox.Post(std::move(completion));
     if (FAILED(posted)) {
         QIQI_LOG_ERROR(
             "Settings save result could not be delivered "
@@ -511,7 +509,7 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
     HWND hwnd,
     DialogContext& context,
     SettingsSaveValidationCompletion completion) {
-    const SettingsAsyncIdentity identity =
+    const ToolOperationIdentity identity =
         completion.work.identity;
     if (!IsCurrentSettingsAsyncOperation(
             context, identity) ||
@@ -522,11 +520,21 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
     const auto* const original = &context;
     const UiLanguage language =
         completion.work.request.value.ui_language;
-    const auto fail = [&](SettingsMessageKind kind) {
+    const auto fail =
+        [&](SettingsMessageKind kind,
+            std::string_view stage,
+            HRESULT result) {
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage = stage,
+                    .result = result,
+                    .retryable = true});
         ResumePendingSettingsRefresh(
             hwnd,
             context);
@@ -539,7 +547,9 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
     if (completion.stage ==
         SettingsSaveValidationStage::PrimaryDictionary) {
         fail(
-            SettingsMessageKind::InvalidPrimaryDict);
+            SettingsMessageKind::InvalidPrimaryDict,
+            "validation",
+            completion.result);
         return;
     }
     if (FAILED(completion.result)) {
@@ -548,25 +558,41 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
                 FullCodeIndex:
                 fail(
                     SettingsMessageKind::
-                        FullCodeUnavailable);
+                        FullCodeUnavailable,
+                    "validation",
+                    completion.result);
                 return;
             case SettingsSaveValidationStage::
                 PinyinIndex:
                 fail(
                     SettingsMessageKind::
-                        PinyinUnavailable);
+                        PinyinUnavailable,
+                    "validation",
+                    completion.result);
                 return;
             case SettingsSaveValidationStage::
                 ConversionIndex:
                 fail(
                     SettingsMessageKind::
-                        ConversionUnavailable);
+                        ConversionUnavailable,
+                    "validation",
+                    completion.result);
                 return;
             case SettingsSaveValidationStage::Skin:
                 std::ignore =
                     FinishSettingsAsyncOperation(
                         context,
-                        identity);
+                        identity,
+                        ToolOperationOutcome{
+                            .status =
+                                ToolOperationStatus::
+                                    Failed,
+                            .stage =
+                                "validation",
+                            .result =
+                                completion
+                                    .result,
+                            .retryable = true});
                 ResumePendingSettingsRefresh(
                     hwnd,
                     context);
@@ -582,7 +608,17 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
                 std::ignore =
                     FinishSettingsAsyncOperation(
                         context,
-                        identity);
+                        identity,
+                        ToolOperationOutcome{
+                            .status =
+                                ToolOperationStatus::
+                                    Failed,
+                            .stage =
+                                "validation",
+                            .result =
+                                completion
+                                    .result,
+                            .retryable = true});
                 ResumePendingSettingsRefresh(
                     hwnd,
                     context);
@@ -614,7 +650,11 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Idle});
         ResumePendingSettingsRefresh(
             hwnd,
             context);
@@ -639,7 +679,13 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Succeeded,
+                    .impact = {
+                        .succeeded = 1}});
         ResumePendingSettingsRefresh(
             hwnd,
             context);
@@ -651,6 +697,11 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
 
     HRESULT submitted = E_UNEXPECTED;
     try {
+        std::ignore =
+            context.operation_state
+                .UpdateRunning(
+                    identity,
+                    "persistence");
         submitted =
             SubmitSettingsSavePersistence(
                 context,
@@ -672,7 +723,15 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "persistence",
+                    .result = submitted,
+                    .retryable = true});
         ResumePendingSettingsRefresh(
             hwnd,
             context);
@@ -707,7 +766,15 @@ void settings_detail::HandleSettingsSaveCompletion(
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                completion.identity);
+                completion.identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "persistence",
+                    .result = result,
+                    .retryable = true});
         if (result != kSettingsRevisionMismatch) {
             ResumePendingSettingsRefresh(
                 hwnd,
@@ -750,23 +817,86 @@ void settings_detail::HandleSettingsSaveCompletion(
             std::move(completion.edited);
     }
     UpdateSettingsWindowTitle(hwnd, context);
+    const bool notification_failed =
+        FAILED(
+            completion
+                .notification_result);
+    const bool primary_publish_failed =
+        FAILED(
+            completion
+                .primary_publish_result);
+    ToolOperationOutcome outcome{
+        .status =
+            notification_failed ||
+                    primary_publish_failed
+                ? ToolOperationStatus::Partial
+                : ToolOperationStatus::
+                      Succeeded,
+        .result =
+            notification_failed
+                ? completion
+                      .notification_result
+                : completion
+                      .primary_publish_result,
+        .impact = {
+            .succeeded = 1,
+            .failed =
+                static_cast<size_t>(
+                    notification_failed) +
+                static_cast<size_t>(
+                    primary_publish_failed),
+            .effects_possible =
+                notification_failed ||
+                primary_publish_failed},
+        .completed_stages =
+            {"persistence"},
+        .retryable =
+            notification_failed ||
+            primary_publish_failed};
+    size_t completed_index = 1;
+    size_t failed_index = 0;
+    if (!notification_failed) {
+        gsl::at(
+            outcome.completed_stages,
+            completed_index++) =
+            "notification";
+    }
+    if (!primary_publish_failed) {
+        gsl::at(
+            outcome.completed_stages,
+            completed_index) =
+            "primary-publish";
+    }
+    if (notification_failed) {
+        gsl::at(
+            outcome.failed_stages,
+            failed_index++) =
+            "notification";
+    }
+    if (primary_publish_failed) {
+        gsl::at(
+            outcome.failed_stages,
+            failed_index) =
+            "primary-publish";
+    }
     std::ignore =
         FinishSettingsAsyncOperation(
             context,
-            completion.identity);
+            completion.identity,
+            outcome);
     ResumePendingSettingsRefresh(
         hwnd,
         context);
 
-    if (FAILED(completion.notification_result) ||
-        FAILED(completion.primary_publish_result)) {
-        if (FAILED(completion.notification_result)) {
+    if (notification_failed ||
+        primary_publish_failed) {
+        if (notification_failed) {
             ReportSettingsNotificationFailure(
                 hwnd,
                 language,
                 completion.notification_result);
         }
-        if (FAILED(completion.primary_publish_result) &&
+        if (primary_publish_failed &&
             reinterpret_cast<const DialogContext*>(
                 ::GetWindowLongPtrW(
                     hwnd,
@@ -796,12 +926,12 @@ bool SelectCustomPrimaryDictionaryInSettings(
         return false;
     }
     if (ctx->done ||
-        ctx->transfer_in_progress ||
+        IsSettingsOperationInProgress(*ctx) ||
         ctx->applying_draft) {
         return false;
     }
     const UiLanguage lang = GetSelectedUiLanguageFromCombo(hwnd, *ctx);
-    SettingsAsyncIdentity identity;
+    ToolOperationIdentity identity;
     try {
         identity =
             BeginSettingsAsyncOperation(
@@ -865,15 +995,22 @@ bool SelectCustomPrimaryDictionaryInSettings(
                             E_UNEXPECTED;
                     }
                     std::ignore =
-                        PostSettingsAsyncCompletion(
-                            *mailbox,
+                        mailbox->Post(
                             std::move(completion));
                 });
         if (FAILED(submitted)) {
             std::ignore =
                 FinishSettingsAsyncOperation(
                     *ctx,
-                    identity);
+                    identity,
+                    ToolOperationOutcome{
+                        .status =
+                            ToolOperationStatus::
+                                Failed,
+                        .stage =
+                            "capture",
+                        .result = submitted,
+                        .retryable = true});
             ResumePendingSettingsRefresh(
                 hwnd,
                 *ctx);
@@ -888,7 +1025,15 @@ bool SelectCustomPrimaryDictionaryInSettings(
         std::ignore =
             FinishSettingsAsyncOperation(
                 *ctx,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "validation",
+                    .result = E_OUTOFMEMORY,
+                    .retryable = true});
         ResumePendingSettingsRefresh(
             hwnd,
             *ctx);
@@ -905,7 +1050,15 @@ bool SelectCustomPrimaryDictionaryInSettings(
         std::ignore =
             FinishSettingsAsyncOperation(
                 *ctx,
-                identity);
+                identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "validation",
+                    .result = E_UNEXPECTED,
+                    .retryable = true});
         ResumePendingSettingsRefresh(
             hwnd,
             *ctx);
@@ -953,7 +1106,20 @@ void settings_detail::
         std::ignore =
             FinishSettingsAsyncOperation(
                 context,
-                completion.identity);
+                completion.identity,
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .stage =
+                        "validation",
+                    .result =
+                        completion.result,
+                    .retryable =
+                        completion.result ==
+                            E_OUTOFMEMORY ||
+                        completion.result ==
+                            E_UNEXPECTED});
         restore_selection();
         if (completion.validation.status !=
             PrimaryDictValidationStatus::EmptyPath) {
@@ -1004,7 +1170,19 @@ void settings_detail::
     std::ignore =
         FinishSettingsAsyncOperation(
             context,
-            completion.identity);
+            completion.identity,
+            ToolOperationOutcome{
+                .status =
+                    accepted
+                        ? ToolOperationStatus::
+                              Succeeded
+                        : ToolOperationStatus::
+                              Idle,
+                .impact = {
+                    .succeeded =
+                        accepted
+                            ? size_t{1}
+                            : size_t{0}}});
     if (!accepted) {
         restore_selection();
         ResumePendingSettingsRefresh(
@@ -1060,7 +1238,9 @@ bool BrowseCustomPrimaryDictionary(HWND hwnd, const DialogContext& ctx) noexcept
 } // namespace
 
 void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
-    if (ctx.done || ctx.transfer_in_progress || ctx.applying_draft) return;
+    if (ctx.done ||
+        IsSettingsOperationInProgress(ctx) ||
+        ctx.applying_draft) return;
     const UINT id = LOWORD(wparam);
     if (ctx.draft_to_recover && id != kIdBtnCancel && id != kIdBtnDictManager &&
         id != kIdBtnExportConfig && id != kIdBtnOpenGitHub) {
@@ -1205,6 +1385,17 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                 if (!log::CheckHResult(
                         read,
                         "Settings::ReadDraftForSave")) {
+                    ctx.operation_state.Set(
+                        ToolOperationOutcome{
+                            .status =
+                                ToolOperationStatus::
+                                    Failed,
+                            .operation =
+                                "settings.save",
+                            .stage =
+                                "capture",
+                            .result = read,
+                            .retryable = true});
                     ShowSettingsSaveFailure(
                         hwnd,
                         GetSelectedUiLanguageFromCombo(
@@ -1234,6 +1425,18 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                 work.primary_publish_override =
                     primary_dictionary_publish_result_override_for_test;
             } catch (const std::bad_alloc&) {
+                ctx.operation_state.Set(
+                    ToolOperationOutcome{
+                        .status =
+                            ToolOperationStatus::
+                                Failed,
+                        .operation =
+                            "settings.save",
+                        .stage =
+                            "capture",
+                        .result =
+                            E_OUTOFMEMORY,
+                        .retryable = true});
                 QIQI_LOG_ERROR(
                     "Settings save could not copy configuration");
                 ShowSettingsSaveFailure(
@@ -1246,6 +1449,18 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
             } catch (
                 const std::filesystem::
                     filesystem_error& error) {
+                ctx.operation_state.Set(
+                    ToolOperationOutcome{
+                        .status =
+                            ToolOperationStatus::
+                                Failed,
+                        .operation =
+                            "settings.save",
+                        .stage =
+                            "capture",
+                        .result =
+                            E_UNEXPECTED,
+                        .retryable = true});
                 QIQI_LOG_ERROR(
                     "Settings save setup failed "
                     "(error={})",
@@ -1274,7 +1489,7 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
             if (work.identity.operation_id == 0) {
                 return;
             }
-            const SettingsAsyncIdentity identity =
+            const ToolOperationIdentity identity =
                 work.identity;
             const UiLanguage language =
                 work.request.value.ui_language;
@@ -1290,8 +1505,7 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                             ValidateSettingsSaveWork(
                                 std::move(work));
                         std::ignore =
-                            PostSettingsAsyncCompletion(
-                                *mailbox,
+                            mailbox->Post(
                                 std::move(
                                     completion));
                     });
@@ -1299,7 +1513,16 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                 std::ignore =
                     FinishSettingsAsyncOperation(
                         ctx,
-                        identity);
+                        identity,
+                        ToolOperationOutcome{
+                            .status =
+                                ToolOperationStatus::
+                                    Failed,
+                            .stage =
+                                "capture",
+                            .result =
+                                submitted,
+                            .retryable = true});
                 ShowSettingsSaveFailure(
                     hwnd,
                     language,

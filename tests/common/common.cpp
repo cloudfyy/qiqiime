@@ -21,6 +21,7 @@ void RunCommonTests() {
     TestScopedHandleTemplate();
     TestStaticSoundWavs();
     TestI18nLocalization();
+    TestToolOperationState();
 }
 
 } // namespace qiqi::test

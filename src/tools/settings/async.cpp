@@ -3,87 +3,150 @@
 
 #include "tools/settings/internal.h"
 
-#include <atomic>
-#include <system_error>
+#include <string_view>
 
 namespace qiqi::settings_detail {
 namespace {
 
-std::atomic<uint64_t> next_window_generation{1};
-std::atomic<uint64_t> next_operation_id{1};
+constexpr std::string_view OperationToken(
+    SettingsAsyncOperationKind kind) noexcept {
+    switch (kind) {
+    case SettingsAsyncOperationKind::Save:
+        return "settings.save";
+    case SettingsAsyncOperationKind::
+        PrimaryDictionarySelection:
+        return "settings.primary-validation";
+    case SettingsAsyncOperationKind::BackupExport:
+        return "settings.backup-export";
+    case SettingsAsyncOperationKind::BackupRestore:
+        return "settings.backup-restore";
+    }
+    return "settings.operation";
+}
+
+constexpr std::string_view InitialStage(
+    SettingsAsyncOperationKind kind) noexcept {
+    return kind ==
+                SettingsAsyncOperationKind::
+                    BackupExport ||
+            kind ==
+                SettingsAsyncOperationKind::
+                    BackupRestore
+        ? std::string_view{"transfer"}
+        : std::string_view{"validation"};
+}
+
+std::wstring_view OperationText(
+    std::string_view operation,
+    UiLanguage language) noexcept {
+    const bool english =
+        ResolveUiLanguage(language) ==
+        UiLanguage::EnUs;
+    if (operation == "settings.save") {
+        return english ? L"Save settings" : L"保存设置";
+    }
+    if (operation ==
+        "settings.primary-validation") {
+        return english
+            ? L"Primary dictionary validation"
+            : L"主词库校验";
+    }
+    if (operation ==
+        "settings.backup-export") {
+        return english ? L"Backup export" : L"备份导出";
+    }
+    if (operation ==
+        "settings.backup-restore") {
+        return english
+            ? L"Backup restore"
+            : L"备份恢复";
+    }
+    return english ? L"Settings operation" : L"设置操作";
+}
 
 } // namespace
 
 uint64_t AllocateSettingsWindowGeneration() noexcept {
-    return next_window_generation.fetch_add(1, std::memory_order_relaxed);
+    return AllocateToolWindowGeneration();
 }
 
-SettingsAsyncIdentity BeginSettingsAsyncOperation(
+ToolOperationIdentity BeginSettingsAsyncOperation(
     DialogContext& context,
     SettingsAsyncOperationKind kind) noexcept {
-    if (context.transfer_in_progress || !context.async_mailbox) {
+    if (IsSettingsOperationInProgress(context) ||
+        !context.async_mailbox) {
         return {};
     }
-    context.transfer_in_progress = true;
-    context.active_operation_kind = kind;
-    context.active_operation_id =
-        next_operation_id.fetch_add(1, std::memory_order_relaxed);
-    return {
-        context.window_generation,
-        context.active_operation_id};
+    const auto identity =
+        context.operation_state.Begin(
+            context.window_generation,
+            OperationToken(kind),
+            InitialStage(kind));
+    if (identity.operation_id != 0) {
+        context.active_operation_kind = kind;
+    }
+    return identity;
 }
 
 bool IsCurrentSettingsAsyncOperation(
     const DialogContext& context,
-    SettingsAsyncIdentity identity) noexcept {
-    return context.transfer_in_progress &&
-        identity.window_generation == context.window_generation &&
-        identity.operation_id != 0 &&
-        identity.operation_id == context.active_operation_id;
+    ToolOperationIdentity identity) noexcept {
+    return context.operation_state.IsCurrent(
+        identity);
 }
 
 bool FinishSettingsAsyncOperation(
     DialogContext& context,
-    SettingsAsyncIdentity identity) noexcept {
-    if (!IsCurrentSettingsAsyncOperation(context, identity)) {
-        return false;
-    }
-    context.transfer_in_progress = false;
-    context.active_operation_id = 0;
-    return true;
+    ToolOperationIdentity identity,
+    ToolOperationOutcome outcome) noexcept {
+    return context.operation_state.Finish(
+        identity,
+        outcome);
 }
 
-HRESULT PostSettingsAsyncCompletion(
-    SettingsAsyncMailbox& mailbox,
-    SettingsAsyncCompletion completion) noexcept {
-    const HWND notification_window =
-        mailbox.NotificationWindow();
-    if (!notification_window) {
-        return E_HANDLE;
-    }
+bool IsSettingsOperationInProgress(
+    const DialogContext& context) noexcept {
+    return context.modal_interaction_in_progress ||
+        context.operation_state.Running();
+}
+
+void UpdateSettingsOperationStatus(
+    HWND hwnd,
+    const DialogContext& context) noexcept {
+    std::wstring text;
     try {
-        mailbox.Push(std::move(completion));
+        const auto& outcome =
+            context.operation_state.Outcome();
+        text = FormatToolOperationStatus(
+            OperationText(
+                outcome.operation,
+                GetSelectedUiLanguageFromCombo(
+                    hwnd,
+                    context)),
+            outcome,
+            GetSelectedUiLanguageFromCombo(
+                hwnd,
+                context));
     } catch (const std::bad_alloc&) {
-        QIQI_LOG_ERROR("Settings async result queue allocation failed");
-        return E_OUTOFMEMORY;
-    } catch (const std::system_error& error) {
         QIQI_LOG_ERROR(
-            "Settings async result queue synchronization failed (error={})",
-            error.code().value());
-        return E_UNEXPECTED;
+            "Settings operation status "
+            "formatting ran out of memory");
+        return;
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Settings operation status "
+            "formatting failed unexpectedly");
+        return;
     }
-    if (!::PostMessageW(
-            notification_window,
-            kSettingsAsyncOperationMessage,
-            0,
-            0)) {
-        const DWORD error = ::GetLastError();
+    if (!::SetDlgItemTextW(
+            hwnd,
+            kIdLblOperationStatus,
+            text.c_str())) {
         QIQI_LOG_WARN(
-            "Settings async result wakeup failed (error={})",
-            error);
-        return HRESULT_FROM_WIN32(error);
+            "Settings operation status update "
+            "failed (error={})",
+            ::GetLastError());
     }
-    return S_OK;
 }
 
 } // namespace qiqi::settings_detail

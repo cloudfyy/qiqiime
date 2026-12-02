@@ -74,6 +74,9 @@ public:
     bool CollectingMetrics() const noexcept { return Running() && collect_metrics_; }
     std::wstring_view SessionName() const noexcept { return name_; }
     const std::optional<CaptureStartFailure>& LastStartFailure() const noexcept { return start_failure_; }
+    ULONG LastStopError() const noexcept {
+        return stop_error_;
+    }
     std::atomic<uint64_t> decode_errors{0};
     std::atomic<uint64_t> events_lost{0};
     std::atomic<uint64_t> buffers_lost{0};
@@ -87,6 +90,7 @@ private:
     Diagnostics& diagnostics_;
     CaptureStartApi api_;
     std::optional<CaptureStartFailure> start_failure_;
+    ULONG stop_error_ = ERROR_SUCCESS;
     TRACEHANDLE session_ = 0;
     TRACEHANDLE reader_ = INVALID_PROCESSTRACE_HANDLE;
     std::wstring name_;

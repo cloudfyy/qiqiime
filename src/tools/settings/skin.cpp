@@ -444,10 +444,10 @@ void HandleSettingsSkinSelection(HWND hwnd, DialogContext& context) noexcept {
     QiQiConfig draft;
     ReadSettingsFromWindowControls(hwnd, draft);
     const auto original = &context;
-    context.transfer_in_progress = true;
+    context.modal_interaction_in_progress = true;
     const auto restore = gsl::finally([hwnd, original]() noexcept {
         if (::IsWindow(hwnd) && reinterpret_cast<DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) == original) {
-            original->transfer_in_progress = false;
+            original->modal_interaction_in_progress = false;
             ::PostMessageW(hwnd, kSettingsExternalConfigChangedMessage, 0, 0);
         }
     });

@@ -200,10 +200,23 @@ void TestSettingsZipBackupFlow() {
         ::GetDlgItem(window.Get(), kIdBtnExportConfig)) ==
         GetUiStrings(current.ui_language).dlg_btn_create_backup);
 
-    const auto export_message = WithBackupMessage([&] {
-        QIQI_TEST_CHECK(ExportSettingsBackup(window.Get(), exported) == S_OK);
-    });
-    QIQI_TEST_CHECK(export_message.contains(L"ZIP"));
+    QIQI_TEST_CHECK(
+        ExportSettingsBackup(
+            window.Get(),
+            exported) == S_OK);
+    WaitForSettingsAsyncOperation(
+        window.Get());
+    QIQI_TEST_CHECK(
+        ControlText(
+            ::GetDlgItem(
+                window.Get(),
+                kIdLblOperationStatus))
+            .contains(
+                ResolveUiLanguage(
+                    current.ui_language) ==
+                        UiLanguage::ZhCn
+                    ? L"成功"
+                    : L"succeeded"));
     std::vector<ZipArchiveEntry> exported_entries;
     QIQI_TEST_CHECK(SUCCEEDED(
         ReadZipArchiveFileResult(exported, exported_entries)));
@@ -220,11 +233,13 @@ void TestSettingsZipBackupFlow() {
     QIQI_TEST_CHECK(::SendDlgItemMessageW(
         window.Get(), kIdComboPageSize, CB_SETCURSEL, 8, 0) == 8);
     const auto unchanged_sequence = QueryRegistryConfigSequence();
-    const auto unchanged_message = WithBackupMessage([&] {
-        QIQI_TEST_CHECK(RestoreSettingsBackup(
-            window.Get(), exported, ChooseMerge) == S_OK);
-    });
-    QIQI_TEST_CHECK(!unchanged_message.empty());
+    QIQI_TEST_CHECK(
+        RestoreSettingsBackup(
+            window.Get(),
+            exported,
+            ChooseMerge) == S_OK);
+    WaitForSettingsAsyncOperation(
+        window.Get());
     QiQiConfig unchanged_visible;
     ReadSettingsFromWindowControls(window.Get(), unchanged_visible);
     QIQI_TEST_CHECK(unchanged_visible.page_size == current.page_size);
@@ -232,14 +247,24 @@ void TestSettingsZipBackupFlow() {
         QueryRegistryConfigSequence() == unchanged_sequence);
 
     const uint64_t before_restore = QueryRegistryConfigSequence();
-    const auto restore_message = WithBackupMessage([&] {
-        QIQI_TEST_CHECK(RestoreSettingsBackup(
-            window.Get(), backup, ChooseMerge) == S_OK);
-    });
-    QIQI_TEST_CHECK(restore_message.contains(
-        ResolveUiLanguage(current.ui_language) == UiLanguage::ZhCn
-            ? L"已恢复备份"
-            : L"Backup restored"));
+    QIQI_TEST_CHECK(
+        RestoreSettingsBackup(
+            window.Get(),
+            backup,
+            ChooseMerge) == S_OK);
+    WaitForSettingsAsyncOperation(
+        window.Get());
+    QIQI_TEST_CHECK(
+        ControlText(
+            ::GetDlgItem(
+                window.Get(),
+                kIdLblOperationStatus))
+            .contains(
+                ResolveUiLanguage(
+                    current.ui_language) ==
+                        UiLanguage::ZhCn
+                    ? L"成功"
+                    : L"succeeded"));
     QiQiConfig restored;
     QIQI_TEST_CHECK(LoadConfigFromRegistry(restored));
     QIQI_TEST_CHECK(restored.primary_dict == PrimaryDict::Custom &&
@@ -288,18 +313,14 @@ void TestSettingsZipBackupFlow() {
     QIQI_TEST_CHECK(source.AddUserEntryResult(
         L"qrst", L"覆盖时删除词", user) == S_OK);
     HRESULT replace_result = E_UNEXPECTED;
-    const auto replace_message = WithBackupMessage([&] {
-        replace_result =
-            RestoreSettingsBackup(window.Get(), backup, ChooseReplace);
-    });
-    if (FAILED(replace_result)) {
-        std::cerr << std::format(
-            "[SETTINGS-RESTORE-FAIL] replace_hr=0x{:08X}, message={}\n",
-            gsl::narrow_cast<uint32_t>(replace_result),
-            WideToUtf8(replace_message));
-    }
+    replace_result =
+        RestoreSettingsBackup(
+            window.Get(),
+            backup,
+            ChooseReplace);
+    WaitForSettingsAsyncOperation(
+        window.Get());
     QIQI_TEST_CHECK(SUCCEEDED(replace_result));
-    QIQI_TEST_CHECK(!replace_message.empty());
     QIQI_TEST_CHECK(SUCCEEDED(loaded.SynchronizeUserDictionary()));
     QIQI_TEST_CHECK(!std::ranges::any_of(
         loaded.UserDictionaryEntries(), [](const auto& item) {

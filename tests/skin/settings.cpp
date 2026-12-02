@@ -484,7 +484,8 @@ void RunSettingsSkinTests() {
             [context] {
                 return
                     !context
-                        ->transfer_in_progress;
+                        ->operation_state
+                        .Running();
             }));
     QIQI_TEST_CHECK(config.ime_skin_id == ImeSkinId::PeachBlossom && config.ui_theme == UiTheme::Light);
     QIQI_TEST_CHECK(config.candidate_font_family == selected_family &&

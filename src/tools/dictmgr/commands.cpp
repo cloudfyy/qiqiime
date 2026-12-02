@@ -145,6 +145,19 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
             last_message = Text(
                 L"已重新加载词库与词组排序",
                 L"Reloaded dictionaries and phrase ordering");
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Succeeded,
+                    .operation =
+                        "dictionary.reload",
+                    .stage =
+                        "refresh",
+                    .impact = {
+                        .succeeded =
+                            model.Records()
+                                .size()}});
         } else {
             std::ignore = log::CheckHResult(
                 reloaded,
@@ -160,6 +173,27 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
                         L"Reload partially succeeded; available records are shown. "
                         L"Check the failed source."),
                 gsl::narrow_cast<unsigned int>(reloaded));
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        model.Records().empty()
+                            ? ToolOperationStatus::
+                                  Failed
+                            : ToolOperationStatus::
+                                  Partial,
+                    .operation =
+                        "dictionary.reload",
+                    .stage =
+                        "refresh",
+                    .result = reloaded,
+                    .impact = {
+                        .succeeded =
+                            model.Records()
+                                .size(),
+                        .failed = 1},
+                    .failed_stages =
+                        {"refresh"},
+                    .retryable = true});
         }
         UpdateStatus();
         break;
@@ -188,6 +222,17 @@ void DictManagerWindow::Impl::Command(int id, int notification) {
         if (!ShowImportSourcesDialog(instance, hwnd, model, ui_language)) {
             last_message = Text(L"来源窗口未完成操作，请检查诊断后重试。",
                 L"Source window did not complete; check diagnostics before retrying.");
+            operation_state.Set(
+                ToolOperationOutcome{
+                    .status =
+                        ToolOperationStatus::
+                            Failed,
+                    .operation =
+                        "dictionary.import",
+                    .stage =
+                        "dictionary",
+                    .result = E_UNEXPECTED,
+                    .retryable = true});
         }
         RebuildRows(previous);
         UpdateStatus();

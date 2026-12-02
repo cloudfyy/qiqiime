@@ -37,12 +37,32 @@ void TestRowSelectionAndActions() {
     QIQI_TEST_CHECK(
         ControlText(Child(window, Status)).find(
             L"HRESULT=0x80004005") != std::wstring::npos);
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, Status))
+            .contains(
+                L"Reload dictionaries - partial"));
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, Status))
+            .contains(
+                L"Succeeded operations: 3"));
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, Status))
+            .contains(
+                L"Failed operations: 1"));
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 3);
     QIQI_TEST_CHECK(::RemoveDirectoryW(phrase_freq.c_str()));
     InvokeCommand(window, Reload);
     QIQI_TEST_CHECK(
-        ControlText(Child(window, Status)).starts_with(
+        ControlText(Child(window, Status)).contains(
             L"Reloaded dictionaries and phrase ordering"));
+    QIQI_TEST_CHECK(
+        ControlText(
+            Child(window, Status))
+            .contains(
+                L"Reload dictionaries - succeeded"));
     const auto checked = [&](int row) {
         LVITEMW item{};
         item.mask = LVIF_STATE;

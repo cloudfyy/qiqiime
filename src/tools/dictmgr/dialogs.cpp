@@ -26,17 +26,39 @@ void DictManagerWindow::Impl::SelectPrimaryDictDialog() {
         return;
     }
     const auto previous = CaptureListContext();
-    if (SUCCEEDED(model.SelectValidatedCustomPrimaryDictionary(selected, validation))) {
+    const HRESULT selected_result =
+        model.SelectValidatedCustomPrimaryDictionary(
+            selected,
+            validation);
+    if (SUCCEEDED(selected_result)) {
         last_message = std::format(
             L"{}: {}",
             Text(L"已替换系统主词库", L"Replaced system primary dictionary"),
             selected.filename().wstring());
         RebuildRows(previous);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.primary",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
         UpdateStatus();
     } else {
         last_message = Text(
             L"所选主词库无效或无法读取，已保留当前词库",
             L"Selected primary dictionary is invalid or unreadable; kept current dictionary");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.primary",
+                .stage = "validation",
+                .result = selected_result,
+                .retryable = true});
         UpdateStatus();
         ::MessageBoxW(
             hwnd,
@@ -48,15 +70,35 @@ void DictManagerWindow::Impl::SelectPrimaryDictDialog() {
 
 void DictManagerWindow::Impl::ExecuteRestoreDefaultPrimaryDict() {
     const auto previous = CaptureListContext();
-    if (model.RestoreDefaultPrimaryDictionary()) {
+    const HRESULT result =
+        model.RestoreDefaultPrimaryDictionaryResult();
+    if (SUCCEEDED(result)) {
         last_message = Text(
             L"已恢复默认主词库（极点五笔 86）",
             L"Restored default primary dictionary (Jidian Wubi 86)");
         RebuildRows(previous);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.primary",
+                .stage = "persistence",
+                .impact = {
+                    .succeeded = 1}});
     } else {
         last_message = Text(
             L"恢复默认主词库失败",
             L"Failed to restore default primary dictionary");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.primary",
+                .stage = "persistence",
+                .result = result,
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -78,6 +120,17 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
             Text(L"无效行", L"Invalid lines"), summary.invalid_lines);
         if (summary.reused_source) last_message += Text(L" | 已更新现有来源", L" | Updated existing source");
         RebuildRows(previous);
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.import",
+                .stage = "dictionary",
+                .impact = {
+                    .succeeded =
+                        summary.added +
+                            summary.associated}});
     } else {
         last_message = std::format(L"{} (HRESULT=0x{:08X})",
             summary.effects_possible
@@ -94,6 +147,30 @@ void DictManagerWindow::Impl::ImportUserDictDialog() {
             }
             RebuildRows(previous);
         }
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    summary.effects_possible
+                        ? ToolOperationStatus::
+                              Partial
+                        : ToolOperationStatus::
+                              Failed,
+                .operation =
+                    "dictionary.import",
+                .stage =
+                    "dictionary",
+                .result = imported,
+                .impact = {
+                    .succeeded =
+                        summary.added +
+                            summary.associated,
+                    .failed = 1,
+                    .effects_possible =
+                        summary
+                            .effects_possible},
+                .failed_stages =
+                    {"dictionary"},
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -112,10 +189,41 @@ void DictManagerWindow::Impl::ExportSnapshotDialog() {
             snapshot.push_back(*rec);
         }
     }
-    if (model.ExportRecordsToFile(path.data(), snapshot)) {
+    const HRESULT exported =
+        model.ExportRecordsToFileResult(
+            path.data(),
+            snapshot);
+    if (SUCCEEDED(exported)) {
         last_message = std::format(L"{}: {}", Text(L"已导出词条数", L"Exported entries"), snapshot.size());
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.export",
+                .stage = "export",
+                .impact = {
+                    .succeeded =
+                        snapshot.size()}});
     } else {
-        last_message = Text(L"导出文件失败", L"Failed to export file");
+        last_message = std::format(
+            L"{} (HRESULT=0x{:08X})",
+            Text(
+                L"导出文件失败",
+                L"Failed to export file"),
+            gsl::narrow_cast<unsigned int>(
+                exported));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.export",
+                .stage = "export",
+                .result = exported,
+                .impact = {
+                    .effects_possible = true},
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -133,10 +241,30 @@ void DictManagerWindow::Impl::BackupBundleDialog() {
     if (SUCCEEDED(result)) {
         last_message = Text(
             L"已导出完整 ZIP 备份", L"Exported complete ZIP backup");
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Succeeded,
+                .operation =
+                    "dictionary.backup",
+                .stage = "export",
+                .impact = {
+                    .succeeded = 1}});
     } else {
         last_message = std::format(L"{} (0x{:08X})",
             Text(L"创建 ZIP 备份失败", L"Failed to create ZIP backup"),
             gsl::narrow_cast<uint32_t>(result));
+        operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.backup",
+                .stage = "export",
+                .result = result,
+                .impact = {
+                    .effects_possible = true},
+                .retryable = true});
     }
     UpdateStatus();
 }
@@ -155,6 +283,10 @@ void DictManagerWindow::Impl::RestoreBundleDialog() {
     const auto previous = CaptureListContext();
     const auto result = model.RestoreBackupBundle(path.data(), *mode);
     last_message = FormatBackupRestoreMessage(result, ui_language);
+    operation_state.Set(
+        BackupRestoreOperationOutcome(
+            "dictionary.restore",
+            result));
     if (result.stage != BackupRestoreStage::Read && result.stage != BackupRestoreStage::Validate) {
         RebuildRows(previous);
     }

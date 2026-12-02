@@ -478,23 +478,43 @@ HRESULT DictManagerModel::ReplaceUserEntryResult(
 }
 
 bool DictManagerModel::PinUserEntry(std::wstring_view code, std::wstring_view word) {
+    return SUCCEEDED(
+        PinUserEntryResult(code, word));
+}
+
+HRESULT DictManagerModel::PinUserEntryResult(
+    std::wstring_view code,
+    std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!runtime_.PinUserEntry(norm_code, norm_word, user_dict_path_)) {
-        return false;
-    }
+    const HRESULT result =
+        runtime_.PinUserEntryResult(
+            norm_code,
+            norm_word,
+            user_dict_path_);
+    if (FAILED(result)) return result;
     RebuildRecords();
-    return true;
+    return result;
 }
 
 bool DictManagerModel::UnpinUserEntry(std::wstring_view code, std::wstring_view word) {
+    return SUCCEEDED(
+        UnpinUserEntryResult(code, word));
+}
+
+HRESULT DictManagerModel::UnpinUserEntryResult(
+    std::wstring_view code,
+    std::wstring_view word) {
     const std::wstring norm_code = NormalizeAsciiLower(code);
     const std::wstring norm_word = TrimWhitespace(word);
-    if (!runtime_.UnpinUserEntry(norm_code, norm_word, user_dict_path_)) {
-        return false;
-    }
+    const HRESULT result =
+        runtime_.UnpinUserEntryResult(
+            norm_code,
+            norm_word,
+            user_dict_path_);
+    if (FAILED(result)) return result;
     RebuildRecords();
-    return true;
+    return result;
 }
 
 bool DictManagerModel::BlockSystemEntry(std::wstring_view code, std::wstring_view word) {
@@ -586,11 +606,17 @@ bool DictManagerModel::RemovePhraseFrequency(std::wstring_view code, std::wstrin
 }
 
 bool DictManagerModel::ClearAllPhraseFrequencies() {
-    if (FAILED(runtime_.ClearPhraseFrequenciesResult(phrase_freq_path_))) {
-        return false;
-    }
+    return SUCCEEDED(
+        ClearAllPhraseFrequenciesResult());
+}
+
+HRESULT DictManagerModel::ClearAllPhraseFrequenciesResult() {
+    const HRESULT result =
+        runtime_.ClearPhraseFrequenciesResult(
+            phrase_freq_path_);
+    if (FAILED(result)) return result;
     RebuildRecords();
-    return true;
+    return result;
 }
 
 bool DictManagerModel::ImportUserEntriesFromFile(
@@ -646,9 +672,16 @@ HRESULT DictManagerModel::ForgetImportSourceResult(std::wstring_view id) {
 bool DictManagerModel::ExportRecordsToFile(
     const std::filesystem::path& export_path,
     std::span<const DictRecord> records) const {
-    if (export_path.empty()) {
-        return false;
-    }
+    return SUCCEEDED(
+        ExportRecordsToFileResult(
+            export_path,
+            records));
+}
+
+HRESULT DictManagerModel::ExportRecordsToFileResult(
+    const std::filesystem::path& export_path,
+    std::span<const DictRecord> records) const {
+    if (export_path.empty()) return E_INVALIDARG;
     std::map<uint32_t, std::vector<std::wstring>> grouped;
     for (const auto& rec : records) {
         if (rec.packed_code != 0 && !rec.word.empty()) {
@@ -665,7 +698,9 @@ bool DictManagerModel::ExportRecordsToFile(
             out.push_back('\n');
         }
     }
-    return WriteFileAtomically(export_path, codec::AsByteSpan(out));
+    return WriteFileAtomicallyResult(
+        export_path,
+        codec::AsByteSpan(out));
 }
 
 HRESULT DictManagerModel::CreateBackupBundleResult(

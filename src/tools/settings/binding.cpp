@@ -105,7 +105,10 @@ void NormalizeSettingsBaseline(QiQiConfig& config) noexcept {
 }
 
 void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx) {
-    if (ctx.done || ctx.transfer_in_progress || ctx.applying_draft || !ctx.controls_initialized) return;
+    if (ctx.done ||
+        IsSettingsOperationInProgress(ctx) ||
+        ctx.applying_draft ||
+        !ctx.controls_initialized) return;
     config::Snapshot external;
     HRESULT catalog_result = S_OK;
     const bool registry_override = HasConfigRegistrySubKeyOverride();
@@ -184,7 +187,7 @@ void RequestSettingsConfigRefresh(
             ctx);
         return;
     }
-    if (ctx.transfer_in_progress) {
+    if (IsSettingsOperationInProgress(ctx)) {
         ctx.config_refresh_pending = true;
         return;
     }

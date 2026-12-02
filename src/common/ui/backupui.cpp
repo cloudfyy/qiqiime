@@ -5,10 +5,39 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 
+#include <gsl/gsl>
 #include <format>
 #include <optional>
 
 namespace qiqi {
+namespace {
+
+constexpr std::string_view BackupStageToken(
+    BackupRestoreStage stage) noexcept {
+    switch (stage) {
+    case BackupRestoreStage::Read:
+        return "read";
+    case BackupRestoreStage::Validate:
+        return "validation";
+    case BackupRestoreStage::Prepare:
+        return "prepare";
+    case BackupRestoreStage::UserDictionary:
+        return "dictionary";
+    case BackupRestoreStage::PhraseFrequency:
+        return "phrases";
+    case BackupRestoreStage::CustomDictionary:
+        return "primary-publish";
+    case BackupRestoreStage::Config:
+        return "configuration";
+    case BackupRestoreStage::Refresh:
+        return "refresh";
+    case BackupRestoreStage::Complete:
+        return "refresh";
+    }
+    return "transfer";
+}
+
+} // namespace
 
 std::optional<BackupConflictMode>
 PromptBackupRestoreConflictMode(
@@ -156,6 +185,57 @@ std::wstring FormatBackupRestoreMessage(
                 result.refresh_error));
     }
     return message;
+}
+
+ToolOperationOutcome
+BackupRestoreOperationOutcome(
+    std::string_view operation,
+    const BackupRestoreResult& result) noexcept {
+    ToolOperationOutcome outcome{
+        .status =
+            result.status ==
+                    BackupRestoreStatus::Success
+                ? ToolOperationStatus::Succeeded
+                : result.status ==
+                        BackupRestoreStatus::Partial
+                    ? ToolOperationStatus::Partial
+                    : ToolOperationStatus::Failed,
+        .operation = operation,
+        .stage =
+            BackupStageToken(
+                result.stage),
+        .result = result.error,
+        .impact = {
+            .succeeded =
+                result.operations_succeeded,
+            .failed =
+                result.operations_failed,
+            .effects_possible =
+                result.effects_possible},
+        .retryable =
+            result.status !=
+            BackupRestoreStatus::Success};
+    if (result.summary.config_restored) {
+        gsl::at(
+            outcome.completed_stages,
+            0) =
+            "configuration";
+    }
+    if (result.summary
+            .custom_primary_dict_restored) {
+        gsl::at(
+            outcome.completed_stages,
+            1) =
+            "primary-publish";
+    }
+    if (outcome.status !=
+        ToolOperationStatus::Succeeded) {
+        gsl::at(
+            outcome.failed_stages,
+            0) =
+            BackupStageToken(result.stage);
+    }
+    return outcome;
 }
 
 } // namespace qiqi

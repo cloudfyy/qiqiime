@@ -590,6 +590,57 @@ void DictManagerWindow::Impl::Tick() {
     }
 }
 
+namespace {
+
+std::wstring_view OperationText(
+    std::string_view operation,
+    UiLanguage language) noexcept {
+    const bool english =
+        ResolveUiLanguage(language) ==
+        UiLanguage::EnUs;
+    if (operation == "dictionary.save") {
+        return english ? L"Save entry" : L"保存词条";
+    }
+    if (operation == "dictionary.reload") {
+        return english ? L"Reload dictionaries" : L"重载词库";
+    }
+    if (operation == "dictionary.delete") {
+        return english ? L"Change records" : L"更改记录";
+    }
+    if (operation == "dictionary.import") {
+        return english ? L"Import entries" : L"导入词条";
+    }
+    if (operation == "dictionary.export") {
+        return english ? L"Export entries" : L"导出词条";
+    }
+    if (operation == "dictionary.backup") {
+        return english ? L"Create backup" : L"创建备份";
+    }
+    if (operation == "dictionary.restore") {
+        return english ? L"Restore backup" : L"恢复备份";
+    }
+    if (operation == "dictionary.pin") {
+        return english ? L"Pinning" : L"置顶操作";
+    }
+    if (operation == "dictionary.promote") {
+        return english ? L"Phrase ordering" : L"词组排序";
+    }
+    if (operation == "dictionary.copy") {
+        return english ? L"Copy entries" : L"复制词条";
+    }
+    if (operation ==
+        "dictionary.primary") {
+        return english
+            ? L"Primary dictionary"
+            : L"主词库操作";
+    }
+    return english
+        ? L"Dictionary operation"
+        : L"词库操作";
+}
+
+} // namespace
+
 void DictManagerWindow::Impl::UpdateStatus() {
     auto status = std::format(
         L"{}: {} / {} | {}: {} | {}: {} | {}: {} | {}: {} | {}: {}",
@@ -614,6 +665,24 @@ void DictManagerWindow::Impl::UpdateStatus() {
     }
     if (!last_message.empty()) {
         status = last_message + L" | " + status;
+    }
+    const auto& operation =
+        operation_state.Outcome();
+    if (operation.status !=
+        ToolOperationStatus::Idle) {
+        const auto operation_text =
+            FormatToolOperationStatus(
+                OperationText(
+                    operation.operation,
+                    ui_language),
+                operation,
+                ui_language);
+        if (!operation_text.empty()) {
+            status =
+                operation_text +
+                L" | " +
+                status;
+        }
     }
     if (editor.Dirty()) {
         status = std::wstring(Text(L"* 未保存的更改", L"* Unsaved changes")) + L" | " + status;

@@ -19,6 +19,7 @@ set(QIQI_COMMON_TEST_SOURCES
     combolist.cpp
     filepick.cpp
     infodlg.cpp
+    toolop.cpp
 )
 add_executable(qiqi_common_test ${QIQI_COMMON_TEST_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_TEST_SOURCES})

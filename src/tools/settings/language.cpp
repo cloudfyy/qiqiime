@@ -214,6 +214,16 @@ void RenderSettingsLanguageLabels(HWND hwnd, UiLanguage lang) noexcept {
     ::SetDlgItemTextW(hwnd, kIdBtnExportConfig, str.dlg_btn_create_backup);
     ::SetDlgItemTextW(hwnd, kIdBtnOk, str.dlg_btn_ok);
     ::SetDlgItemTextW(hwnd, kIdBtnCancel, str.dlg_btn_cancel);
+    auto* context =
+        reinterpret_cast<DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA));
+    if (context) {
+        UpdateSettingsOperationStatus(
+            hwnd,
+            *context);
+    }
 
     struct LanguageUpdate {
         HWND owner;

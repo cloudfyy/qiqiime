@@ -546,10 +546,12 @@ void Collector::PollLoss() noexcept {
 }
 
 bool Collector::Stop() noexcept {
+    stop_error_ = ERROR_SUCCESS;
     if (session_) {
         TraceProperties properties;
         const ULONG error = ::ControlTraceW(session_, name_.c_str(), &properties.properties, EVENT_TRACE_CONTROL_STOP);
         if (error != ERROR_SUCCESS && error != ERROR_WMI_INSTANCE_NOT_FOUND) {
+            stop_error_ = error;
             diagnostics_.Record(2, L"ControlTrace(STOP own session); retry Stop before restarting", error);
             if (collect_metrics_) metric_queue.RecordCaptureError();
         } else {
@@ -565,6 +567,7 @@ bool Collector::Stop() noexcept {
     if (reader_ != INVALID_PROCESSTRACE_HANDLE) {
         const ULONG error = ::CloseTrace(reader_);
         if (error != ERROR_SUCCESS && error != ERROR_CTX_CLOSE_PENDING) {
+            stop_error_ = error;
             diagnostics_.Record(2, L"CloseTrace", error);
             if (collect_metrics_) metric_queue.RecordCaptureError();
         }

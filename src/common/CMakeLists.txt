@@ -567,6 +567,8 @@ set(QIQI_UI_SOURCES
     ui/toolbar.cpp
     ui/toolbar.h
     ui/uiutil.h
+    ui/toolop.cpp
+    ui/toolop.h
 )
 add_library(qiqi_ui STATIC
     ${QIQI_UI_SOURCES}

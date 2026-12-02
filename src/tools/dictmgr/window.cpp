@@ -25,8 +25,24 @@ std::wstring FormatWindowTitle(UiLanguage language) {
     throw std::system_error(error, std::system_category(), operation);
 }
 
-void DictManagerWindow::Impl::ReportCommandError(void*, const char* operation, ULONG error) noexcept {
+void DictManagerWindow::Impl::ReportCommandError(
+    void* context,
+    const char* operation,
+    ULONG error) noexcept {
     QIQI_LOG_ERROR("DictManager UI operation '{}' failed (error=0x{:08X})", operation, error);
+    if (auto* self =
+            static_cast<Impl*>(context)) {
+        self->operation_state.Set(
+            ToolOperationOutcome{
+                .status =
+                    ToolOperationStatus::Failed,
+                .operation =
+                    "dictionary.ui",
+                .stage = "refresh",
+                .result =
+                    ToolOperationHResult(error),
+                .retryable = true});
+    }
 }
 
 void DictManagerWindow::Impl::Failure(std::wstring_view operation, ULONG error) {
@@ -37,6 +53,19 @@ void DictManagerWindow::Impl::Failure(std::wstring_view operation, ULONG error) 
         error);
     const auto message = FormatToolWindowFailureMessage(
         operation, error, ui_language);
+    operation_state.Set(
+        ToolOperationOutcome{
+            .status =
+                ToolOperationStatus::Failed,
+            .operation =
+                "dictionary.ui",
+            .stage = "refresh",
+            .result =
+                ToolOperationHResult(error),
+            .retryable = true});
+    if (ready) {
+        UpdateStatus();
+    }
     ::MessageBoxW(hwnd, message.c_str(), GetUiStrings(ui_language).dict_manager_name, MB_OK | MB_ICONERROR);
 }
 

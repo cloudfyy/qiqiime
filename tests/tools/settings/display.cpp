@@ -47,7 +47,10 @@ BOOL WINAPI TrackCandidateFontMenuForTest(
     QIQI_TEST_CHECK(font_menu_probe);
     ++font_menu_probe->opens;
     auto* context = reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    QIQI_TEST_CHECK(context && context->active_font_menu && context->transfer_in_progress);
+    QIQI_TEST_CHECK(
+        context &&
+        context->active_font_menu &&
+        context->modal_interaction_in_progress);
     RECT button{};
     QIQI_TEST_CHECK(::GetWindowRect(::GetDlgItem(hwnd, kIdBtnCandidateFont), &button));
     QIQI_TEST_CHECK(placement && ::EqualRect(&placement->rcExclude, &button) &&
@@ -183,7 +186,10 @@ void TestSettingsCandidateFontMenu() {
             probe.choice = choice;
             const bool applied = ShowSettingsCandidateFontMenu(
                 dialog.Get(), *context, ChooseAdvancedFontForTest, TrackCandidateFontMenuForTest);
-            QIQI_TEST_CHECK(!context->active_font_menu && !context->transfer_in_progress);
+            QIQI_TEST_CHECK(
+                !context->active_font_menu &&
+                !context
+                    ->modal_interaction_in_progress);
             return applied;
         };
         QIQI_TEST_CHECK(!open(FontMenuChoice::Cancel) && probe.opens == 1 &&

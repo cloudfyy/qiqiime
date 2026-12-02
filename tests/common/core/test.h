@@ -47,5 +47,6 @@ void TestScopedHandleTemplate();
 void TestStaticSoundWavs();
 void TestModuleCallbackLifetime();
 void TestI18nLocalization();
+void TestToolOperationState();
 
 } // namespace qiqi::test::common_cases

@@ -7,6 +7,7 @@
 #include "tools/dictmgr/model.h"
 #include "tools/dictmgr/editor.h"
 #include "common/ui/controls.h"
+#include "common/ui/toolop.h"
 #include "common/ui/configwnd.h"
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
@@ -114,6 +115,7 @@ struct DictManagerWindow::Impl {
     uint64_t selected_id = 0;
     DictFilter filter{};
     std::wstring last_message;
+    ToolOperationState operation_state;
     bool ready = false;
     bool updating_layout = false;
     bool updating_rows = false;

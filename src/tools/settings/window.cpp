@@ -103,7 +103,8 @@ ScopedWindow CreateSettingsWindow(
     std::unique_ptr<DialogContext> ctx;
     try {
         ctx = std::make_unique<DialogContext>();
-        ctx->async_mailbox = std::make_shared<SettingsAsyncMailbox>();
+        ctx->async_mailbox =
+            std::make_shared<SettingsAsyncMailbox>();
         ctx->window_generation = AllocateSettingsWindowGeneration();
         ctx->instance = instance;
         ctx->config = bound_config;
@@ -170,7 +171,9 @@ ScopedWindow CreateSettingsWindow(
                    bounds.left, bounds.top, dlg_w, dlg_h, mon.dpi);
     const gsl::not_null<DialogContext*> owned_ctx(ctx.release());
     owned_ctx->async_mailbox
-        ->BindNotificationWindow(hwnd.Get());
+        ->BindNotificationWindow(
+            hwnd.Get(),
+            kToolAsyncOperationMessage);
     dialog_detail::ApplyDialogIcons(hwnd.Get(), owned_ctx->icon_small.Get(), owned_ctx->icon_big.Get());
 
     CreateSettingsControls(hwnd.Get(), instance, *owned_ctx);

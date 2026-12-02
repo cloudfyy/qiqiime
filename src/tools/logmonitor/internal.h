@@ -9,6 +9,7 @@
 #include "tools/logmonitor/export.h"
 #include "common/ui/dlgutil.h"
 #include "common/ui/controls.h"
+#include "common/ui/toolop.h"
 #include "common/support/i18n.h"
 #include "common/ui/configwnd.h"
 #include "common/log/logger.h"
@@ -98,6 +99,7 @@ struct MonitorWindow::Impl {
     bool updating_metric_rows = false;
     bool metric_display_active = false;
     std::wstring last_error;
+    ToolOperationState operation_state;
     std::string metric_export_snapshot;
     uint64_t selected = 0;
     unsigned int ticks = 0;

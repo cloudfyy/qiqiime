@@ -103,9 +103,25 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         if (index < utility_count) utility_height = std::max(utility_height, height);
         else accept_height = std::max(accept_height, height);
     }
-    const int footer_height = footer_wraps ? utility_height + gap + accept_height :
+    const int action_footer_height = footer_wraps ? utility_height + gap + accept_height :
         std::max(utility_height, accept_height);
-    const int footer_top = std::max(inset, gsl::narrow_cast<int>(client.bottom) - footer_height - inset);
+    const int operation_status_height =
+        font_height + S(6);
+    const int footer_height =
+        operation_status_height +
+        gap +
+        action_footer_height;
+    const int footer_top =
+        std::max(
+            inset,
+            gsl::narrow_cast<int>(
+                client.bottom) -
+                footer_height -
+                inset);
+    const int action_footer_top =
+        footer_top +
+        operation_status_height +
+        gap;
     int footer_x = inset;
     for (size_t index = 0; index < footer_widths.size(); ++index) {
         const int id = gsl::at(kSettingsFooterControls, index);
@@ -114,14 +130,44 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
             footer_x = client.right - inset - gsl::at(footer_widths, utility_count) - gap -
                 gsl::at(footer_widths, utility_count + 1);
         }
-        const int top = footer_wraps && index >= utility_count ? footer_top + utility_height + gap : footer_top;
-        const int height = footer_wraps ? (index < utility_count ? utility_height : accept_height) : footer_height;
+        const int top =
+            footer_wraps &&
+                    index >= utility_count
+                ? action_footer_top +
+                      utility_height +
+                      gap
+                : action_footer_top;
+        const int height =
+            footer_wraps
+                ? (index < utility_count
+                       ? utility_height
+                       : accept_height)
+                : action_footer_height;
         const HWND child = ::GetDlgItem(hwnd, id);
         move(child, footer_x, top, button, height);
         ::SetWindowRgn(child, nullptr, FALSE);
         ::ShowWindow(child, SW_SHOWNA);
         footer_x += button + gap;
     }
+    move(
+        ::GetDlgItem(
+            hwnd,
+            kIdLblOperationStatus),
+        inset,
+        footer_top,
+        width,
+        operation_status_height);
+    ::SetWindowRgn(
+        ::GetDlgItem(
+            hwnd,
+            kIdLblOperationStatus),
+        nullptr,
+        FALSE);
+    ::ShowWindow(
+        ::GetDlgItem(
+            hwnd,
+            kIdLblOperationStatus),
+        SW_SHOWNA);
 
     const HWND tabs = ::GetDlgItem(hwnd, kIdSettingsTabs);
     int tab_width = S(80);

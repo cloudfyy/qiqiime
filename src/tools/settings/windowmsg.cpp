@@ -301,7 +301,9 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                         dis->CtlID == kIdLblShortcutsSubtitle;
                     const bool secondary =
                         dis->CtlID == kIdLblAboutVersion ||
-                        dis->CtlID == kIdLblShortcutsSubtitle;
+                        dis->CtlID == kIdLblShortcutsSubtitle ||
+                        dis->CtlID ==
+                            kIdLblOperationStatus;
                     std::array<wchar_t, 4096> text{};
                     const int length = ::GetWindowTextW(
                         dis->hwndItem, text.data(), gsl::narrow_cast<int>(text.size()));
@@ -413,7 +415,7 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             }
             return 0;
         }
-        case kSettingsAsyncOperationMessage:
+        case kToolAsyncOperationMessage:
             try {
                 auto completions =
                     ctx->async_mailbox->Take();
@@ -464,6 +466,9 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                         return 0;
                     }
                 }
+                UpdateSettingsOperationStatus(
+                    hwnd,
+                    *ctx);
             } catch (const std::bad_alloc&) {
                 QIQI_LOG_ERROR(
                     "Settings async result application "
@@ -487,6 +492,9 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             return 0;
         case WM_COMMAND: {
             HandleSettingsCommand(hwnd, wparam, *ctx);
+            UpdateSettingsOperationStatus(
+                hwnd,
+                *ctx);
             const auto* current = reinterpret_cast<const DialogContext*>(
                 ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
             if (current && current == ctx) {
@@ -501,6 +509,8 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             return 0;
         case WM_NCDESTROY:
             ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            ctx->async_mailbox
+                ->UnbindNotificationWindow(hwnd);
             {
                 const std::unique_ptr<DialogContext> owned_ctx(ctx);
             }

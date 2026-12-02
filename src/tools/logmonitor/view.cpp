@@ -598,6 +598,41 @@ void MonitorWindow::Impl::SetControlTextIfChanged(
     displayed_text = std::move(text);
 }
 
+namespace {
+
+std::wstring_view OperationText(
+    std::string_view operation,
+    UiLanguage language) noexcept {
+    const bool english =
+        ResolveUiLanguage(language) ==
+        UiLanguage::EnUs;
+    if (operation == "monitor.capture") {
+        return english ? L"Capture" : L"采集";
+    }
+    if (operation == "monitor.export") {
+        return english
+            ? L"Export snapshot"
+            : L"导出快照";
+    }
+    if (operation ==
+        "monitor.metrics-export") {
+        return english
+            ? L"Export metrics"
+            : L"导出指标";
+    }
+    if (operation == "monitor.copy") {
+        return english ? L"Copy events" : L"复制事件";
+    }
+    if (operation == "monitor.clear") {
+        return english ? L"Clear view" : L"清空视图";
+    }
+    return english
+        ? L"Monitor operation"
+        : L"监控器操作";
+}
+
+} // namespace
+
 void MonitorWindow::Impl::UpdateStatus() {
     RefreshCommandState();
     if (metrics_view) { UpdateMetricStatus(); return; }
@@ -659,6 +694,24 @@ void MonitorWindow::Impl::UpdateStatus() {
                 status);
     }
     if (!last_error.empty()) status = std::wstring(Text(L"错误: ", L"ERROR: ")) + last_error + L" | " + status;
+    const auto& operation =
+        operation_state.Outcome();
+    if (operation.status !=
+        ToolOperationStatus::Idle) {
+        const auto operation_text =
+            FormatToolOperationStatus(
+                OperationText(
+                    operation.operation,
+                    ui_language),
+                operation,
+                ui_language);
+        if (!operation_text.empty()) {
+            status =
+                operation_text +
+                L" | " +
+                status;
+        }
+    }
     SetControlTextIfChanged(
         Status, std::move(status), status_text,
         L"Update monitor status text");

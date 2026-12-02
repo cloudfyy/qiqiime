@@ -255,6 +255,12 @@ void CreateSettingsControls(HWND hwnd, HINSTANCE instance, const DialogContext& 
                    layout::kRestoreDefaultsButton, kIdBtnRestoreDefaults);
     create_control(L"BUTTON", str.dlg_btn_ok, button_style, layout::kOkButton, kIdBtnOk);
     create_control(L"BUTTON", str.dlg_btn_cancel, button_style, layout::kCancelButton, kIdBtnCancel);
+    create_control(
+        L"STATIC",
+        L"",
+        SS_LEFT,
+        RECT{0, 0, 100, 20},
+        kIdLblOperationStatus);
     const RECT initial{0, 0, 100, 40};
     create_control(L"STATIC", str.dlg_lbl_space_enter, 0, initial, kIdLblSpaceEnter);
     create_control(L"COMBOBOX", L"", combo_style, initial, kIdComboSpaceEnter);
