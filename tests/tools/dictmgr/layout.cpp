@@ -240,7 +240,11 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
         WM_NOTIFY,
         std::to_underlying(List),
         reinterpret_cast<LPARAM>(&row_draw)) ==
-            CDRF_NOTIFYPOSTPAINT);
+            (CDRF_NOTIFYPOSTPAINT |
+             CDRF_NEWFONT));
+    QIQI_TEST_CHECK(
+        row_draw.clrText ==
+        row_draw.clrTextBk);
     row_draw.nmcd.dwDrawStage =
         CDDS_ITEMPOSTPAINT | CDDS_SUBITEM;
     QIQI_TEST_CHECK(::SendMessageW(
