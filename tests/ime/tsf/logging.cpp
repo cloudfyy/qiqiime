@@ -418,21 +418,35 @@ void LogEtwHostStage(
 }
 
 void ReadHostDiagnostics(
-    const HostProcess& host) {
-    ::FlushFileBuffers(host.output.Get());
+    HostProcess& host) {
+    if (host.output) {
+        ::FlushFileBuffers(
+            host.output.Get());
+        host.output.Reset();
+    }
     std::string diagnostics;
-    const bool read =
-        ReadFileToUtf8String(
+    const HRESULT read_result =
+        ReadFileToUtf8StringResult(
             host.output_path,
             diagnostics);
     std::cerr
         << "[ETW-HOST-DIAGNOSTICS] pid="
         << host.pid
-        << "; "
-        << (read
-                ? diagnostics
-                : "<unavailable>")
-        << '\n';
+        << "; ";
+    if (SUCCEEDED(
+            read_result)) {
+        std::cerr
+            << diagnostics;
+    } else {
+        std::cerr
+            << "<unavailable hr=0x"
+            << std::hex
+            << static_cast<uint32_t>(
+                   read_result)
+            << std::dec
+            << '>';
+    }
+    std::cerr << '\n';
 }
 
 void FinishHost(
@@ -455,7 +469,6 @@ void FinishHost(
             &exit_code));
     if (exit_code != 0) {
         ReadHostDiagnostics(host);
-        host.output.Reset();
         std::cerr
             << "[FAIL] ETW child pid="
             << host.pid
@@ -817,7 +830,9 @@ void RunTsfEtwHostScenario(const wchar_t* event_base, const wchar_t* parent_dire
         QIQI_TEST_CHECK(factory->CreateInstance(nullptr, IID_PPV_ARGS(&instance)) == S_OK);
         QIQI_TEST_CHECK(::SetEvent(ready.Get()));
         LogEtwHostStage("ready");
-        QIQI_TEST_CHECK(::WaitForSingleObject(proceed.Get(), 30'000) == WAIT_OBJECT_0);
+        // Leave room for the parent's trace startup on loaded runners while
+        // retaining a child-local bound below CTest's 120-second test timeout.
+        QIQI_TEST_CHECK(::WaitForSingleObject(proceed.Get(), 90'000) == WAIT_OBJECT_0);
         LogEtwHostStage("exercise-before-initial");
         ExerciseLoadedIme(
             config,
