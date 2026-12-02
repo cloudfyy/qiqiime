@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 26
+  productGUID: 3c0d8a4b3c5347b1b3ad6f1ef9e3f9c0
+  AndroidProfiler: 0
+  companyName: QiQiIME
+  productName: QiQi Unity UILess Host
+  defaultScreenWidth: 1280
+  defaultScreenHeight: 720
+  defaultScreenWidthWeb: 960
+  defaultScreenHeightWeb: 600
+  m_ActiveColorSpace: 0
+  m_MTRendering: 1
+  m_StereoRenderingPath: 0
+  useOnDemandResources: 0
+  gpuSkinning: 0
+  graphicsJobs: 0
+  apiCompatibilityLevel: 6
+  applicationIdentifier:
+    Standalone: org.qiqiime.unityuilesshost
+  buildNumber: {}
+  stripEngineCode: 1
+  scriptingBackend:
+    Standalone: 1
+  il2cppCompilerConfiguration:
+    Standalone: 2
+  activeInputHandler: 0

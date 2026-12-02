@@ -97,6 +97,34 @@ tests\hosts\mingw\Build.ps1
 多行换行和清空；不显示或聚焦窗口，也不激活或切换输入法。该结果不代替真实
 输入法组合、候选窗口及本页 H01–H10 的人工验收。
 
+### Unity / Unreal UILess 游戏宿主
+
+[共享 UILess bridge](../tests/hosts/uiless/README.md) 用已安装的 x64 QiQiIME
+创建私有 TSF 文档，以 `TF_TMAE_UIELEMENTENABLEDONLY` 激活，并实现
+`ITfUIElementSink`。`BeginUIElement` 返回 `FALSE`，候选列表由
+[Unity 宿主](../tests/hosts/unity/README.md)或
+[Unreal 宿主](../tests/hosts/unreal/README.md)自行绘制。桥接层不读取输入内容到
+日志，仅向当前引擎进程公开候选、页码、选择、组合文本和 HRESULT。
+
+从仓库根目录构建桥接层并部署到两个宿主：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\hosts\uiless\Build.ps1
+```
+
+随后按各自 README 打开 Unity 场景或 Unreal 项目。统一检查 `wqiy`、`bbbb`、
+翻页、空格/回车/数字选词、Escape、焦点切换与退出。通过标准是：
+
+- 引擎绘制的候选与候选选择更新正常；
+- QiQiIME 原生候选 popup 未出现；
+- 组合结束后候选 UI 结束且没有残留；
+- 状态中的 HRESULT、Begin/Update/End 计数没有失败或异常泄漏。
+
+该宿主为可复现的引擎级 UILess 验证，但通过 Windows 当前输入配置文件接收按键，
+不等于任意 Unity Input System 输入框或 Unreal `SEditableText` 自动提供原生 TSF
+键盘路由；两类结果要分别记录。也不以该自动化桥接替代窗口化、无边框全屏、
+独占全屏、DPI 和多屏的人工观察。
+
 ### 本地浏览器页面
 
 将以下内容另存为 UTF-8 的 `qiqi-tsf-test.html`，由浏览器打开。页面不联网、不上传输入内容。测试记录中说明使用的页面版本；不需要将临时页面提交到仓库。

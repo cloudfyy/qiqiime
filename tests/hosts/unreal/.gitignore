@@ -1,0 +1,9 @@
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+ThirdParty/QiQiUiless/Win64/QiQiUilessBridge.dll
+ThirdParty/QiQiUiless/Win64/QiQiUilessBridge.lib
+*.sln
+.vs/

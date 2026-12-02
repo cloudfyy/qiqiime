@@ -1,0 +1,13 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+*.csproj
+*.sln
+.vs/
+Assets/Plugins/Windows/x86_64/QiQiUilessBridge.dll
+Assets/Plugins/Windows/x86_64/QiQiUilessBridge.dll.meta
+Assets/Plugins/Windows/x86_64/*.pdb
