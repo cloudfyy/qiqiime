@@ -105,10 +105,19 @@ void ResumePendingSettingsRefresh(
         QIQI_LOG_ERROR(
             "Settings pending refresh ran out of "
             "memory");
-    } catch (const std::exception& error) {
+    } catch (
+        const std::filesystem::
+            filesystem_error& error) {
         QIQI_LOG_ERROR(
-            "Settings pending refresh failed: {}",
-            error.what());
+            "Settings pending refresh failed "
+            "(error={})",
+            error.code().value());
+    } catch (const std::exception&) {
+        QIQI_LOG_ERROR(
+            "Settings pending refresh failed "
+            "unexpectedly (hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(
+                E_UNEXPECTED));
     } catch (...) {
         QIQI_LOG_ERROR(
             "Settings pending refresh failed "
