@@ -16,7 +16,7 @@ add_executable(qiqi_log_monitor_test
     "${CMAKE_BINARY_DIR}/generated/tools/logmonitor/version.rc"
 )
 target_include_directories(qiqi_log_monitor_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-target_link_libraries(qiqi_log_monitor_test PRIVATE qiqi_log_monitor version)
+target_link_libraries(qiqi_log_monitor_test PRIVATE qiqi_log_monitor version uiautomationcore)
 add_dependencies(qiqi_log_monitor_test QiQiIMELogMonitor)
 add_test(NAME QiQiLogMonitorTest COMMAND qiqi_log_monitor_test)
 add_test(NAME QiQiLogMonitorStartupTest COMMAND qiqi_log_monitor_test --startup)

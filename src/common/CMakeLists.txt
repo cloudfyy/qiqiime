@@ -540,6 +540,8 @@ target_sources(
         "${QIQIIME_GENERATED_DIR}/common/version.h")
 
 set(QIQI_UI_SOURCES
+    ui/a11y.cpp
+    ui/a11y.h
     ui/dialog.cpp
     ui/dialog.h
     ui/backupui.cpp
@@ -598,4 +600,5 @@ target_link_libraries(qiqi_ui PUBLIC
     dwmapi
     shell32
     ole32
+    oleacc
 )

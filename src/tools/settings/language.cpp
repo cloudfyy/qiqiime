@@ -4,6 +4,7 @@
 #include "tools/settings/internal.h"
 #include "common/support/i18n.h"
 #include "common/support/guids.h"
+#include "common/ui/a11y.h"
 #include "common/ui/theme.h"
 #include "common/ui/uiutil.h"
 
@@ -82,13 +83,55 @@ const wchar_t* SettingsConfigFieldLabel(std::string_view key, UiLanguage languag
 
 void UpdateSettingsPageLabels(HWND hwnd, const DialogContext& ctx) noexcept {
     const auto& text = DisplayText(hwnd, ctx);
+    const auto language = GetSelectedUiLanguageFromCombo(hwnd, ctx);
+    const auto* full_code_explanation = LocalizedUiText(
+        language,
+        L"全码练习仅匹配完整五笔编码。开启时，简码、编码补全和 z 拼音反查暂不参与候选查询；这些设置会保留，关闭全码练习后恢复原行为。",
+        L"Full-code practice matches complete Wubi codes only. While enabled, abbreviated codes, code completion, and z pinyin lookup are inactive; their saved settings are retained and resume when full-code practice is turned off.");
     ::SetDlgItemTextW(hwnd, kIdLblUiTheme, text.theme);
     ::SetDlgItemTextW(hwnd, kIdLblUiTextScale, text.scale);
     ::SetDlgItemTextW(hwnd, kIdChkEasyReading, text.easy);
     ::SetDlgItemTextW(hwnd, kIdDisplayExplanation, text.explanation);
     ::SetDlgItemTextW(hwnd, kIdCandidatePreview, text.preview);
-    const UiLanguage language =
-        GetSelectedUiLanguageFromCombo(hwnd, ctx);
+    ::SetDlgItemTextW(
+        hwnd,
+        kIdLblFullCodePracticeExplanation,
+        full_code_explanation);
+    const auto apply_accessibility = [hwnd](
+        int id,
+        WindowAccessibilityProperties properties) noexcept {
+        const HRESULT result = SetWindowAccessibilityProperties(
+            ::GetDlgItem(hwnd, id),
+            properties);
+        if (FAILED(result)) {
+            QIQI_LOG_WARN(
+                "Settings accessibility property update failed "
+                "(control={}, hr=0x{:08X})",
+                id,
+                gsl::narrow_cast<unsigned long>(
+                    result));
+        }
+    };
+    apply_accessibility(
+        kIdLblFullCodePracticeExplanation,
+        {.name = full_code_explanation});
+    apply_accessibility(
+        kIdChkFullCodePractice,
+        {
+            .name = GetUiStrings(language)
+                .dlg_chk_full_code_practice,
+            .help = full_code_explanation
+        });
+    apply_accessibility(
+        kIdChkCodeCompletion,
+        {
+            .name = GetUiStrings(language)
+                .dlg_chk_code_completion,
+            .help = LocalizedUiText(
+                language,
+                L"保存的编码补全选项不变；全码练习开启时暂不使用。",
+                L"The saved code-completion option is retained but remains inactive while full-code practice is enabled.")
+        });
     const auto& str = GetUiStrings(language);
     const auto about = GetAboutContent(str);
     ::SetDlgItemTextW(hwnd, kIdLblAboutTitle, about.app_name);

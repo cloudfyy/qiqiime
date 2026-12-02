@@ -66,6 +66,8 @@ Tab 栏的背景、文字、选中态、焦点及横向翻页箭头使用所选�
 词典管理器、Log Monitor 默认跟随已保存的输入法界面语言，也可在各自的“语言”菜单中临时覆盖。
 输入习惯页的“未完成输入”和“空格/回车”标签与开关文字左对齐；空间足够时，下拉框与标签同排。
 候选窗口页的“皮肤”“编码下划线样式”标签和候选预览的左边框也与开关文字左对齐。
+候选窗口页会说明“全码练习”只匹配完整五笔编码；开启时简码、编码补全和
+`z` 拼音反查暂不参与查询，但已保存的选项保持不变，关闭全码练习后立即恢复。
 显示页的“文字大小”和“界面语言”标签也与开关文字左对齐。
 快捷键页复用现有操作指南；关于页在左侧显示应用图标，右侧上下排列名称和版本，
 开源许可和 GitHub 链接位于下方。设置页与独立关于窗口共用内容和绘制逻辑，
@@ -182,6 +184,26 @@ ZIP 只保存模式，不保存随程序分发的繁简转换索引；保存或�
 关怀模式下工具栏显示操作文字，列表行、下拉选项及主要操作区至少高 44 DIP。
 空间不足时筛选项换行，窗口提供纵向滚动与焦点自动显露，
 不通过缩小字号适配小工作区。
+
+### 工具键盘与无障碍名称
+
+词典管理器使用 `空格` 切换当前行选中，`F2` 或 `Enter` 编辑当前行，
+`Delete` 执行删除、屏蔽或恢复，`Esc` 取消草稿；行内编辑中按 `Enter` 保存。
+`Tab` / `Shift+Tab` 在编码、词条、保存按钮和列表之间维持可预测顺序。
+动作单元保留“编辑”“保存”“取消”“删除 / 屏蔽 / 恢复”的文字和快捷键语义，
+使 UIA 读取的名称与自绘图标含义一致。
+
+Log Monitor 列表可用 `Enter` 或 `F6` 进入详情，详情中按 `Esc` 或 `F6` 返回列表。
+`Ctrl+End` 等价于“回到最新”，且只恢复自动跟随，不重新启动已停止的采集。
+详情分隔条支持上/下调整高度、`Home` / `End` 定位最小/最大高度。
+列表、详情、分隔条及工具栏具有不同的中英文 UIA 名称和帮助文本；
+进入详情仍暂停跟随，采集继续。
+
+上述窗口继续使用原生 ListView、Edit、Toolbar 等 UIA 提供者；
+仅通过 Windows Accessible Property Services 补齐缺少的名称、帮助和快捷键。
+自动回归读取真实 UIA 属性，并在 96/144/192 DPI、200% 文字、关怀模式、
+高对比度以及跨页面/列表焦点切换下执行。自动化验证不等同于所有宿主、
+语音和真实讲述人场景的人工认证。
 
 ### 候选皮肤
 
@@ -372,6 +394,32 @@ recreating business controls, preserving drafts, filters, selection, and custom
 column-width proportions. Comfort mode adds toolbar labels and a minimum 44 DIP
 height for rows, combo items, and primary targets. Filters wrap and short windows
 scroll vertically, revealing focused controls without reducing text size.
+
+The Candidates page explains the Full-code practice dependency: it matches
+complete Wubi codes only. While active, abbreviated codes, code completion,
+and `z` pinyin lookup do not participate in candidate queries, but their
+saved options are retained and resume when Full-code practice is turned off.
+
+Dictionary Manager supports Space to toggle row selection, F2 or Enter to edit,
+Delete to delete/block/restore, Enter to save, and Escape to cancel.
+Tab/Shift+Tab follow a predictable path through the code field, entry field,
+Save control, and list. The action cell exposes Edit/Save/Cancel and
+Delete/Block/Restore text with keyboard semantics to UI Automation even though
+the visible controls are owner-drawn icons.
+
+In Log Monitor, Enter or F6 moves from the list to Details; Escape or F6
+returns to the list. Ctrl+End is equivalent to **Back to latest** and resumes
+following without restarting stopped capture. The details splitter supports
+Up/Down resizing plus Home/End limits. Lists, Details, splitter, and toolbar
+have distinct localized UIA names and help text. Focusing Details still pauses
+following while capture continues.
+
+These windows retain their native ListView, Edit, Toolbar, and other UIA
+providers. Windows Accessible Property Services supplies only missing names,
+help, and keyboard-shortcut metadata. Automated tests read real UIA properties
+across 96/144/192 DPI, 200% text, Comfort mode, high contrast, and page/list
+focus transitions. This is not a claim of full Narrator, voice, or host
+certification.
 
 App-owned desktop UI, including the IME quick menu, floating status bar, tooltips,
 and Help/About, prefers Microsoft YaHei UI when displaying Simplified Chinese

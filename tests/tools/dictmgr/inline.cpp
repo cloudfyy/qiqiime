@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/uia.h"
 
 namespace qiqi::dict_manager::tests {
 
@@ -107,6 +108,173 @@ void TestInlineEditing() {
     ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(SourceCombo), CBN_SELCHANGE), 0);
     search(L"");
     ::ShowWindow(window.Handle(), SW_SHOWNOACTIVATE);
+    std::array<BYTE, 256> keys{};
+    QIQI_TEST_CHECK(::GetKeyboardState(keys.data()));
+    auto clean_keys = keys;
+    gsl::at(clean_keys, VK_CONTROL) = 0;
+    gsl::at(clean_keys, VK_SHIFT) = 0;
+    QIQI_TEST_CHECK(::SetKeyboardState(clean_keys.data()));
+    const auto restore_keys = gsl::finally(
+        [&keys]() noexcept {
+            ::SetKeyboardState(keys.data());
+        });
+    ListView_SetItemState(
+        list,
+        0,
+        LVIS_SELECTED | LVIS_FOCUSED,
+        LVIS_SELECTED | LVIS_FOCUSED);
+    ::SetFocus(list);
+    ::SendMessageW(
+        list,
+        WM_KEYDOWN,
+        VK_RETURN,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() ==
+        Child(window, EditWordInput));
+    QIQI_TEST_CHECK(
+        (::SendMessageW(
+             list,
+             WM_GETDLGCODE,
+             VK_TAB,
+             0) &
+         DLGC_WANTTAB) != 0);
+    QIQI_TEST_CHECK(
+        (::SendMessageW(
+             Child(window, EditWordInput),
+             WM_GETDLGCODE,
+             VK_RETURN,
+             0) &
+         DLGC_WANTMESSAGE) != 0);
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            list,
+            UIA_NamePropertyId) ==
+        LocalizedUiText(
+            ResolveUiLanguage(
+                LoadConfig().ui_language),
+            L"词库词条列表",
+            L"Dictionary entries"));
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            Child(window, EditCodeInput),
+            UIA_NamePropertyId)
+            .contains(
+                LocalizedUiText(
+                    ResolveUiLanguage(
+                        LoadConfig().ui_language),
+                    L"五笔编码",
+                    L"Wubi code")));
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            Child(window, EditWordInput),
+            UIA_HelpTextPropertyId)
+            .contains(
+                L"Escape") ||
+        qiqi::test::UiaStringProperty(
+            Child(window, EditWordInput),
+            UIA_HelpTextPropertyId)
+            .contains(
+                L"Esc"));
+    std::array<wchar_t, 256> action_text{};
+    ListView_GetItemText(
+        list,
+        0,
+        std::to_underlying(
+            ColumnId::Action),
+        action_text.data(),
+        gsl::narrow_cast<int>(
+            action_text.size()));
+    QIQI_TEST_CHECK(
+        std::wstring_view(
+            action_text.data())
+            .contains(
+                LocalizedUiText(
+                    ResolveUiLanguage(
+                        LoadConfig().ui_language),
+                    L"保存",
+                    L"Save")));
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaSubtreeHasName(
+            list,
+            action_text.data()));
+    ::SendMessageW(
+        Child(window, EditWordInput),
+        WM_KEYDOWN,
+        VK_TAB,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() ==
+        Child(window, InlineSave));
+    ::SendMessageW(
+        Child(window, InlineSave),
+        WM_KEYDOWN,
+        VK_TAB,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list);
+    gsl::at(clean_keys, VK_SHIFT) = 0x80;
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            clean_keys.data()));
+    ::SendMessageW(
+        list,
+        WM_KEYDOWN,
+        VK_TAB,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() ==
+        Child(window, InlineSave));
+    gsl::at(clean_keys, VK_SHIFT) = 0;
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            clean_keys.data()));
+    ::SetFocus(
+        Child(window, EditWordInput));
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, EditWordInput),
+            L"键盘保存词"));
+    ::SendMessageW(
+        Child(window, EditWordInput),
+        WM_KEYDOWN,
+        VK_RETURN,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list);
+    ListView_GetItemText(
+        list,
+        0,
+        std::to_underlying(
+            ColumnId::Word),
+        action_text.data(),
+        gsl::narrow_cast<int>(
+            action_text.size()));
+    QIQI_TEST_CHECK(
+        std::wstring_view(
+            action_text.data()) ==
+        L"键盘保存词");
+    ListView_SetItemState(
+        list,
+        0,
+        LVIS_SELECTED | LVIS_FOCUSED,
+        LVIS_SELECTED | LVIS_FOCUSED);
+    ::SendMessageW(
+        list,
+        WM_KEYDOWN,
+        VK_RETURN,
+        0);
+    QIQI_TEST_CHECK(
+        ::SetWindowTextW(
+            Child(window, EditWordInput),
+            L"原始词"));
+    ::SendMessageW(
+        Child(window, EditWordInput),
+        WM_KEYDOWN,
+        VK_RETURN,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list);
     {
         RECT row{};
 #pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.

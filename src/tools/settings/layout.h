@@ -389,6 +389,7 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         const bool preview = id == kIdCandidatePreview;
         const bool static_text =
             id == kIdLblCustomPrimaryPath ||
+            id == kIdLblFullCodePracticeExplanation ||
             id == kIdDisplayExplanation ||
             id == kIdLblAboutLicense ||
             id == kIdLblShortcutsTitle ||

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/uia.h"
 
 namespace qiqi::dict_manager::tests {
 
@@ -163,6 +164,11 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
     const ScopedMemoryDC dc(::CreateCompatibleDC(window_dc.Get()));
     QIQI_TEST_CHECK(dc);
     const HWND list = Child(window, List);
+    const auto list_name =
+        qiqi::test::UiaStringProperty(
+            list,
+            UIA_NamePropertyId);
+    QIQI_TEST_CHECK(!list_name.empty());
     RECT client{};
     QIQI_TEST_CHECK(::GetClientRect(list, &client));
     QIQI_TEST_CHECK(ListView_EnsureVisible(list, 0, FALSE));
@@ -174,6 +180,20 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
         std::to_underlying(ColumnId::Action),
         LVIR_BOUNDS,
         &action_cell));
+    std::array<wchar_t, 256> action_text{};
+    ListView_GetItemText(
+        list,
+        0,
+        std::to_underlying(
+            ColumnId::Action),
+        action_text.data(),
+        gsl::narrow_cast<int>(
+            action_text.size()));
+    QIQI_TEST_CHECK(
+        action_text.front() != L'\0' &&
+        qiqi::test::UiaSubtreeHasName(
+            list,
+            action_text.data()));
     const LONG bitmap_width =
         std::max<LONG>({
             512L,

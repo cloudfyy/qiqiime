@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/dictmgr/internal.h"
+#include "common/ui/a11y.h"
 #include "common/ui/uiutil.h"
 
 #include <gsl/gsl>
@@ -267,10 +268,73 @@ void DictManagerWindow::Impl::ApplyLanguage() {
         column.pszText = text.data();
         ListView_SetColumn(Child(List), gsl::narrow_cast<int>(i), &column);
     }
+    UpdateAccessibility();
     UpdateStatus();
     Layout();
     UpdateTheme();
     ::InvalidateRect(Child(List), nullptr, FALSE);
+}
+
+void DictManagerWindow::Impl::UpdateAccessibility() noexcept {
+    const auto apply = [this](
+        ControlId id,
+        WindowAccessibilityProperties properties) noexcept {
+        const HRESULT result = SetWindowAccessibilityProperties(
+            Child(id),
+            properties);
+        if (FAILED(result)) {
+            QIQI_LOG_WARN(
+                "Dictionary Manager accessibility property update failed "
+                "(control={}, hr=0x{:08X})",
+                std::to_underlying(id),
+                gsl::narrow_cast<unsigned long>(
+                    result));
+        }
+    };
+    apply(
+        SearchEdit,
+        {
+            .name = Text(L"搜索词条", L"Search dictionary entries"),
+            .help = Text(
+                L"按五笔编码或词条内容筛选。",
+                L"Filter by Wubi code or entry text.")
+        });
+    apply(
+        List,
+        {
+            .name = Text(L"词库词条列表", L"Dictionary entries"),
+            .help = Text(
+                L"空格切换选择；F2 或 Enter 编辑；Delete 删除、屏蔽或恢复。",
+                L"Space toggles selection; F2 or Enter edits; Delete deletes, blocks, or restores."),
+            .keyboard_shortcut = L"Space; F2; Enter; Delete"
+        });
+    apply(
+        EditCodeInput,
+        {
+            .name = Text(L"五笔编码编辑器", L"Wubi code editor"),
+            .help = Text(
+                L"Tab 移到词条，Enter 保存，Esc 取消。",
+                L"Tab moves to the word, Enter saves, and Escape cancels."),
+            .keyboard_shortcut = L"Tab; Enter; Escape"
+        });
+    apply(
+        EditWordInput,
+        {
+            .name = Text(L"词条内容编辑器", L"Entry text editor"),
+            .help = Text(
+                L"Tab 移到保存按钮，Enter 保存，Esc 取消。",
+                L"Tab moves to Save, Enter saves, and Escape cancels."),
+            .keyboard_shortcut = L"Tab; Enter; Escape"
+        });
+    apply(
+        InlineSave,
+        {
+            .name = Text(L"保存当前词条", L"Save current entry"),
+            .help = Text(
+                L"保存当前行内编辑并返回词条列表。",
+                L"Save the inline edit and return to the entry list."),
+            .keyboard_shortcut = L"Enter"
+        });
 }
 
 void DictManagerWindow::Impl::UpdateDpi(UINT dpi, const RECT& proposed) noexcept {

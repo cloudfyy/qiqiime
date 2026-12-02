@@ -16,6 +16,18 @@ LRESULT CALLBACK DictManagerWindow::Impl::ListProcedure(
     auto* self = reinterpret_cast<Impl*>(context);
     if (message == WM_NCDESTROY) {
         ::RemoveWindowSubclass(window, ListProcedure, subclass);
+    } else if (
+        message == WM_GETDLGCODE &&
+        self &&
+        self->ready &&
+        self->editor.Active() &&
+        wparam == VK_TAB) {
+        return ::DefSubclassProc(
+                   window,
+                   message,
+                   wparam,
+                   lparam) |
+            DLGC_WANTTAB;
     } else if (message == WM_KEYDOWN && self && self->ready) {
         try {
             if ((::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
@@ -35,6 +47,23 @@ LRESULT CALLBACK DictManagerWindow::Impl::ListProcedure(
                 return 0;
             } else if (wparam == VK_F2) {
                 self->BeginEdit(ListView_GetNextItem(window, -1, LVNI_FOCUSED), std::to_underlying(ColumnId::Word));
+                return 0;
+            } else if (wparam == VK_RETURN) {
+                self->BeginEdit(
+                    ListView_GetNextItem(
+                        window,
+                        -1,
+                        LVNI_FOCUSED),
+                    std::to_underlying(
+                        ColumnId::Word));
+                return 0;
+            } else if (wparam == VK_TAB && self->editor.Active()) {
+                ::SetFocus(
+                    self->Child(
+                        (::GetKeyState(VK_SHIFT) &
+                            0x8000) != 0
+                        ? InlineSave
+                        : EditCodeInput));
                 return 0;
             } else if (wparam == VK_ESCAPE && self->editor.Active()) {
                 self->CancelEditing();
@@ -111,10 +140,40 @@ LRESULT CALLBACK DictManagerWindow::Impl::EditorProcedure(
                 ? EditCodeInput
                 : EditWordInput;
         }
-        if (message == WM_GETDLGCODE && (wparam == VK_RETURN || wparam == VK_ESCAPE)) {
+        if (message == WM_GETDLGCODE &&
+            (wparam == VK_RETURN ||
+             wparam == VK_ESCAPE ||
+             wparam == VK_TAB)) {
             return ::DefSubclassProc(window, message, wparam, lparam) | DLGC_WANTMESSAGE;
         }
         if (message == WM_CHAR && !self->ime_composing && (wparam == VK_RETURN || wparam == VK_ESCAPE)) return 0;
+        if (message == WM_KEYDOWN &&
+            !self->ime_composing &&
+            wparam == VK_TAB) {
+            const bool previous =
+                (::GetKeyState(VK_SHIFT) &
+                 0x8000) != 0;
+            ControlId target = EditWordInput;
+            if (window == self->Child(EditCodeInput)) {
+                target = previous
+                    ? List
+                    : EditWordInput;
+            } else if (
+                window ==
+                self->Child(EditWordInput)) {
+                target = previous
+                    ? EditCodeInput
+                    : InlineSave;
+            } else if (
+                window ==
+                self->Child(InlineSave)) {
+                target = previous
+                    ? EditWordInput
+                    : List;
+            }
+            ::SetFocus(self->Child(target));
+            return 0;
+        }
         if (message == WM_KEYDOWN && !self->ime_composing && (wparam == VK_RETURN || wparam == VK_ESCAPE)) {
             try {
                 if (wparam == VK_RETURN) self->ExecuteAddOrUpdate();

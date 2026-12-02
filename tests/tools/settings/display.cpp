@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/uia.h"
 #include "common/support.h"
 #include "common/support/dictcodec.h"
 #include "common/ui/dlgutil.h"
@@ -569,6 +570,12 @@ namespace {
 
 void TestSettingsAccessibleLayout() {
     using namespace settings_detail;
+    const auto restore_contrast = gsl::finally(
+        []() noexcept {
+            SetHighContrastOverrideForTest(
+                std::nullopt);
+        });
+    SetHighContrastOverrideForTest(false);
     auto original_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(), std::nullopt);
     const auto restore_monitor = gsl::finally([&original_monitor]() noexcept {
         SetMonitorMetricsOverrideForTest(std::move(original_monitor));
@@ -728,6 +735,101 @@ void TestSettingsAccessibleLayout() {
                 GWL_STYLE) & WS_VISIBLE) != 0);
             QIQI_TEST_CHECK((::GetWindowLongPtrW(::GetDlgItem(dialog.Get(), kIdCandidatePreview),
                 GWL_STYLE) & WS_VISIBLE) != 0);
+            const HWND explanation = ::GetDlgItem(
+                dialog.Get(),
+                kIdLblFullCodePracticeExplanation);
+            const HWND full_code = ::GetDlgItem(
+                dialog.Get(),
+                kIdChkFullCodePractice);
+            const HWND completion = ::GetDlgItem(
+                dialog.Get(),
+                kIdChkCodeCompletion);
+            const auto explanation_text =
+                ControlText(explanation);
+            QIQI_TEST_CHECK(
+                explanation_text.contains(
+                    LocalizedUiText(
+                        language,
+                        L"完整五笔编码",
+                        L"complete Wubi codes")));
+            for (const bool high_contrast :
+                 {false, true}) {
+                SetHighContrastOverrideForTest(
+                    high_contrast);
+                ::SendMessageW(
+                    dialog.Get(),
+                    WM_SYSCOLORCHANGE,
+                    0,
+                    0);
+                QIQI_TEST_CHECK(
+                    UiaStringProperty(
+                        explanation,
+                        UIA_NamePropertyId) ==
+                    explanation_text);
+                QIQI_TEST_CHECK(
+                    UiaStringProperty(
+                        full_code,
+                        UIA_NamePropertyId) ==
+                    GetUiStrings(language)
+                        .dlg_chk_full_code_practice);
+                const auto full_code_help =
+                    UiaStringProperty(
+                        full_code,
+                        UIA_HelpTextPropertyId);
+                QIQI_TEST_CHECK(
+                    full_code_help.contains(
+                        LocalizedUiText(
+                            language,
+                            L"编码补全",
+                            L"code completion")));
+                const auto completion_help =
+                    UiaStringProperty(
+                        completion,
+                        UIA_HelpTextPropertyId);
+                QIQI_TEST_CHECK(
+                    completion_help.contains(
+                        LocalizedUiText(
+                            language,
+                            L"保存的",
+                            L"saved")));
+            }
+            SetHighContrastOverrideForTest(false);
+            ::SendMessageW(
+                dialog.Get(),
+                WM_SYSCOLORCHANGE,
+                0,
+                0);
+            ::SetFocus(full_code);
+            ::SendMessageW(
+                dialog.Get(),
+                kSettingsEnsureFocusVisible,
+                reinterpret_cast<WPARAM>(
+                    full_code),
+                0);
+            QIQI_TEST_CHECK(
+                ::GetFocus() == full_code);
+            const RECT full_code_bounds =
+                bounds(
+                    kIdChkFullCodePractice);
+            const bool full_code_fits =
+                full_code_bounds.bottom -
+                    full_code_bounds.top <=
+                context->viewport_height -
+                    ScalePxByDpi(
+                        8,
+                        dpi);
+            QIQI_TEST_CHECK(
+                full_code_bounds.top <
+                    context->page_bounds.bottom &&
+                full_code_bounds.bottom >
+                    context->page_bounds.top);
+            if (full_code_fits) {
+                QIQI_TEST_CHECK(
+                    full_code_bounds.top >=
+                        context->page_bounds.top &&
+                    full_code_bounds.bottom <=
+                        context->page_bounds.bottom);
+            }
             ::SendDlgItemMessageW(dialog.Get(), kIdSettingsTabs, TCM_SETCURSEL,
                                  static_cast<WPARAM>(SettingsPage::Input), 0);
             QIQI_TEST_CHECK(context->scroll_offset == input_scroll);

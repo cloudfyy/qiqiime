@@ -25,6 +25,6 @@ add_executable(qiqi_dict_manager_test
 )
 target_include_directories(qiqi_dict_manager_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_dict_manager_test PRIVATE
-    qiqi_dict_manager miniz::miniz version tdh imm32)
+    qiqi_dict_manager miniz::miniz version tdh imm32 uiautomationcore)
 add_dependencies(qiqi_dict_manager_test QiQiIMEDictManager)
 add_test(NAME QiQiDictManagerTest COMMAND qiqi_dict_manager_test)

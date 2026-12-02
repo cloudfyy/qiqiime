@@ -277,6 +277,7 @@ void CreateSettingsControls(HWND hwnd, HINSTANCE instance, const DialogContext& 
     create_control(L"STATIC", L"", 0, initial, kIdLblImeSkin);
     create_control(L"COMBOBOX", L"", combo_style | WS_VSCROLL, initial, kIdComboImeSkin);
     create_control(L"BUTTON", L"", button_style, initial, kIdBtnCandidateFont);
+    create_control(L"STATIC", L"", 0, initial, kIdLblFullCodePracticeExplanation);
     create_control(L"STATIC", L"", 0, initial, kIdDisplayExplanation);
     create_control(L"STATIC", L"", SS_OWNERDRAW, initial, kIdAboutIcon);
     create_control(L"STATIC", L"", SS_OWNERDRAW, initial, kIdLblAboutTitle);

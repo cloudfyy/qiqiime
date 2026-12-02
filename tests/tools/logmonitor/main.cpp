@@ -6,6 +6,14 @@
 using namespace qiqi::monitor::tests;
 
 int wmain(int argc, wchar_t* argv[]) {
+    const HRESULT co_result = ::CoInitializeEx(
+        nullptr,
+        COINIT_APARTMENTTHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(co_result));
+    const auto uninitialize = gsl::finally(
+        []() noexcept {
+            ::CoUninitialize();
+        });
     QIQI_TEST_CHECK(argv != nullptr);
     const std::span<wchar_t*> args(argv, gsl::narrow_cast<size_t>(argc));
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--menu-layout") {

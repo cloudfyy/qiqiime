@@ -26,6 +26,7 @@ target_link_libraries(qiqi_settings_test PRIVATE
     qiqi_settings_ui
     ole32
     oleaut32
+    uiautomationcore
     uuid
     version
 )

@@ -701,14 +701,44 @@ std::wstring DictManagerWindow::Impl::Cell(const DictRecord& record, int column)
     }
 }
 
+const wchar_t* DictManagerWindow::Impl::RowActionText(int row) const noexcept {
+    if (editor.Active() && row == editing_row) {
+        return Text(
+            L"保存（Enter）；取消编辑（Esc）",
+            L"Save (Enter); Cancel edit (Escape)");
+    }
+    return Text(
+        L"编辑（F2 或 Enter）；删除 / 屏蔽 / 恢复（Delete）",
+        L"Edit (F2 or Enter); Delete / Block / Restore (Delete)");
+}
+
 LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
     if (header.idFrom != gsl::narrow_cast<UINT_PTR>(std::to_underlying(List))) return 0;
     if (header.code == NM_CUSTOMDRAW) {
-        const auto& draw = *reinterpret_cast<const NMLVCUSTOMDRAW*>(&header);
+        auto& draw = *reinterpret_cast<NMLVCUSTOMDRAW*>(&header);
         if (draw.nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT) return CDRF_NOTIFYSUBITEMDRAW;
         if (draw.iSubItem == std::to_underlying(ColumnId::Action)) {
-            if (draw.nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) return CDRF_NOTIFYPOSTPAINT;
+            if (draw.nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
+                const bool selected =
+                    (draw.nmcd.uItemState &
+                     CDIS_SELECTED) != 0;
+                const COLORREF background =
+                    IsHighContrastEnabled()
+                    ? ::GetSysColor(
+                        selected
+                        ? COLOR_HIGHLIGHT
+                        : COLOR_WINDOW)
+                    : selected
+                    ? theme.appearance.palette
+                        .selection_bg
+                    : theme.appearance.palette
+                        .input_bg;
+                draw.clrText = background;
+                draw.clrTextBk = background;
+                return CDRF_NOTIFYPOSTPAINT |
+                    CDRF_NEWFONT;
+            }
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
                 RECT cell{};
                 const HWND list = Child(List);
@@ -739,13 +769,27 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
                     gsl::narrow_cast<int>(buttons.front().right - buttons.front().left),
                     gsl::narrow_cast<int>(buttons.front().bottom - buttons.front().top)}));
                 const int stroke = std::max(1, theme.ScalePx(layout::kEditIconStrokeWidth));
+                const bool selected =
+                    (draw.nmcd.uItemState &
+                     CDIS_SELECTED) != 0;
+                const COLORREF foreground =
+                    IsHighContrastEnabled()
+                    ? ::GetSysColor(
+                        selected
+                        ? COLOR_HIGHLIGHTTEXT
+                        : COLOR_WINDOWTEXT)
+                    : selected
+                    ? theme.appearance.palette
+                        .selection_text
+                    : theme.appearance.palette
+                        .text_primary;
                 if (!(editor.Active() && row == editing_row)) {
                     command_ui.DrawIcon(
-                        draw.nmcd.hdc, buttons.front(), ToolIcon::Edit, size, stroke, ::GetTextColor(draw.nmcd.hdc));
+                        draw.nmcd.hdc, buttons.front(), ToolIcon::Edit, size, stroke, foreground);
                 }
                 if (row >= 0 && gsl::narrow_cast<size_t>(row) < rows.size() && gsl::at(rows, row) != 0) {
                     command_ui.DrawIcon(draw.nmcd.hdc, buttons.back(), ToolIcon::Delete, size, stroke,
-                        editor.Active() ? DisabledControlText(theme) : ::GetTextColor(draw.nmcd.hdc));
+                        editor.Active() ? DisabledControlText(theme) : foreground);
                 }
             }
         }
@@ -754,8 +798,7 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
         auto& info = *reinterpret_cast<NMLVGETINFOTIPW*>(&header);
         if (info.iSubItem == std::to_underlying(ColumnId::Action) && info.pszText && info.cchTextMax > 0) {
             wcsncpy_s(info.pszText, gsl::narrow_cast<size_t>(info.cchTextMax),
-                Text(L"编辑 / 保存；删除 / 屏蔽 / 恢复",
-                    L"Edit / Save; Delete / Block / Restore"), _TRUNCATE);
+                RowActionText(info.iItem), _TRUNCATE);
         }
     } else if (header.code == LVN_GETDISPINFOW) {
         auto& info = *reinterpret_cast<NMLVDISPINFOW*>(&header);
@@ -773,7 +816,13 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
             const auto id = gsl::at(rows, gsl::narrow_cast<size_t>(info.item.iItem));
             const auto* rec = id == 0 && editor.Original() ? editor.Original() : model.FindById(id);
             {
-                auto text = rec ? Cell(*rec, info.item.iSubItem)
+                auto text = info.item.iSubItem ==
+                        std::to_underlying(
+                            ColumnId::Action)
+                    ? std::wstring(
+                        RowActionText(
+                            info.item.iItem))
+                    : rec ? Cell(*rec, info.item.iSubItem)
                     : (info.item.iSubItem == std::to_underlying(ColumnId::Source)
                         ? Text(L"新增用户词", L"New User Word") : L"");
                 if (editor.Dirty() && info.item.iItem == editing_row &&

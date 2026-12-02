@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/uia.h"
 
 namespace qiqi::monitor::tests {
 
@@ -428,6 +429,119 @@ void TestDesktopIntegration() {
     QIQI_TEST_CHECK(
         CommandName(window, BackToLatest) ==
         L"回到最新");
+    const HWND toolbar =
+        Child(window, Toolbar);
+    const HWND list_events =
+        Child(window, List);
+    const HWND details =
+        Child(window, Details);
+    const HWND splitter =
+        Child(window, DetailsSplitter);
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaSubtreeHasName(
+            toolbar,
+            L"回到最新"));
+    const auto event_list_name =
+        qiqi::test::UiaStringProperty(
+            list_events,
+            UIA_NamePropertyId);
+    const auto details_name =
+        qiqi::test::UiaStringProperty(
+            details,
+            UIA_NamePropertyId);
+    const auto splitter_name =
+        qiqi::test::UiaStringProperty(
+            splitter,
+            UIA_NamePropertyId);
+    QIQI_TEST_CHECK(
+        event_list_name != details_name &&
+        details_name != splitter_name &&
+        event_list_name != splitter_name);
+    QIQI_TEST_CHECK(
+        event_list_name == L"日志事件列表");
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            list_events,
+            UIA_HelpTextPropertyId)
+            .contains(
+                L"Ctrl+End"));
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            splitter,
+            UIA_HelpTextPropertyId)
+            .contains(
+                L"上/下"));
+    std::array<BYTE, 256> keys{};
+    QIQI_TEST_CHECK(::GetKeyboardState(
+        keys.data()));
+    const auto restore_keys = gsl::finally(
+        [&keys]() noexcept {
+            ::SetKeyboardState(
+                keys.data());
+        });
+    auto shortcut_keys = keys;
+    gsl::at(
+        shortcut_keys,
+        VK_CONTROL) = 0x80;
+    gsl::at(
+        shortcut_keys,
+        VK_SHIFT) = 0;
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            shortcut_keys.data()));
+    ::SetFocus(list_events);
+    ::SendMessageW(
+        list_events,
+        WM_KEYDOWN,
+        VK_END,
+        0);
+    QIQI_TEST_CHECK(
+        CommandName(window, Pause) ==
+        L"暂停自动滚动");
+    gsl::at(
+        shortcut_keys,
+        VK_CONTROL) = 0;
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            shortcut_keys.data()));
+    ::SendMessageW(
+        list_events,
+        WM_KEYDOWN,
+        VK_RETURN,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == details);
+    QIQI_TEST_CHECK(
+        CommandName(window, Pause) ==
+        L"恢复自动滚动");
+    QIQI_TEST_CHECK(
+        (::SendMessageW(
+             details,
+             WM_GETDLGCODE,
+             VK_ESCAPE,
+             0) &
+         DLGC_WANTMESSAGE) != 0);
+    ::SendMessageW(
+        details,
+        WM_KEYDOWN,
+        VK_ESCAPE,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list_events);
+    ::SendMessageW(
+        list_events,
+        WM_KEYDOWN,
+        VK_F6,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == details);
+    ::SendMessageW(
+        details,
+        WM_KEYDOWN,
+        VK_F6,
+        0);
+    QIQI_TEST_CHECK(
+        ::GetFocus() == list_events);
     QIQI_TEST_CHECK(CommandName(window, Source) == L"输入法日志");
     QIQI_TEST_CHECK(ControlText(window.Handle()).starts_with(L"奇奇五笔日志监视器 v"));
     QIQI_TEST_CHECK(ControlText(Child(window, Search)) == L"initialized");
@@ -452,6 +566,11 @@ void TestDesktopIntegration() {
     ::SendMessageW(window.Handle(), WM_SYSCOLORCHANGE, 0, 0);
     QIQI_TEST_CHECK(ListView_GetBkColor(list) == ::GetSysColor(COLOR_WINDOW));
     QIQI_TEST_CHECK(ListView_GetTextColor(list) == ::GetSysColor(COLOR_WINDOWTEXT));
+    QIQI_TEST_CHECK(
+        qiqi::test::UiaStringProperty(
+            Child(window, Details),
+            UIA_NamePropertyId) ==
+        L"所选条目详情");
     SetHighContrastOverrideForTest(false);
     SetThemeDarkOverrideForTest(false);
     ::SendMessageW(window.Handle(), WM_THEMECHANGED, 0, 0);

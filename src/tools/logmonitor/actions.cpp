@@ -108,7 +108,19 @@ LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, W
     bool observe_scroll = false;
     if (message == WM_NCDESTROY) {
         ::RemoveWindowSubclass(window, ListProcedure, subclass);
-    } else if (message == WM_KEYDOWN && self && self->ready && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+    } else if (message == WM_KEYDOWN && self && self->ready &&
+        (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        if (wparam == VK_END && !self->metrics_view) {
+            try {
+                self->FollowLatest();
+            } catch (const std::exception&) {
+                self->diagnostics.Record(
+                    2,
+                    L"Back-to-latest keyboard shortcut failed",
+                    ERROR_UNHANDLED_EXCEPTION);
+            }
+            return 0;
+        }
         if (wparam == 'C' || wparam == VK_INSERT) {
             try {
                 self->CopySelection();
@@ -133,6 +145,13 @@ LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, W
             wparam == VK_END) {
             observe_scroll = true;
         }
+    } else if (message == WM_KEYDOWN &&
+               self &&
+               self->ready &&
+               (wparam == VK_RETURN ||
+                wparam == VK_F6)) {
+        ::SetFocus(self->Child(Details));
+        return 0;
     } else if (message == WM_KEYDOWN &&
                self &&
                self->ready &&
@@ -178,6 +197,62 @@ LRESULT CALLBACK MonitorWindow::Impl::ListProcedure(HWND window, UINT message, W
         }
     }
     return result;
+}
+
+LRESULT CALLBACK MonitorWindow::Impl::DetailsProcedure(
+    HWND window,
+    UINT message,
+    WPARAM wparam,
+    LPARAM lparam,
+    UINT_PTR subclass,
+    DWORD_PTR context) noexcept {
+    auto* self = reinterpret_cast<Impl*>(context);
+    if (message == WM_NCDESTROY) {
+        ::RemoveWindowSubclass(
+            window,
+            DetailsProcedure,
+            subclass);
+    } else if (
+        self &&
+        message == WM_GETDLGCODE &&
+        (wparam == VK_ESCAPE ||
+         wparam == VK_F6)) {
+        return ::DefSubclassProc(
+                   window,
+                   message,
+                   wparam,
+                   lparam) |
+            DLGC_WANTMESSAGE;
+    } else if (
+        self &&
+        message == WM_SETFOCUS &&
+        self->ready) {
+        try {
+                   self->SuspendAutoFollow();
+        } catch (const std::exception&) {
+                   self->diagnostics.Record(
+                       2,
+                       L"Details focus follow-state update failed",
+                       ERROR_UNHANDLED_EXCEPTION);
+        }
+    } else if (
+        self &&
+        message == WM_KEYDOWN &&
+        self->ready &&
+        (wparam == VK_ESCAPE ||
+         wparam == VK_F6)) {
+        ::SetFocus(
+            self->Child(
+                self->metrics_view
+                ? MetricList
+                : List));
+        return 0;
+    }
+    return ::DefSubclassProc(
+        window,
+        message,
+        wparam,
+        lparam);
 }
 
 void MonitorWindow::Impl::CopySelection() {

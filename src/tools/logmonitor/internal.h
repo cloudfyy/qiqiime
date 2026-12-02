@@ -181,6 +181,8 @@ struct MonitorWindow::Impl {
         UINT_PTR subclass, DWORD_PTR context) noexcept;
     static LRESULT CALLBACK ListProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
         UINT_PTR subclass, DWORD_PTR context) noexcept;
+    static LRESULT CALLBACK DetailsProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
+        UINT_PTR subclass, DWORD_PTR context) noexcept;
     bool CreateControls(DisplayPreferences preferences);
     static void ReportCommandError(void* context, const char* operation, ULONG error) noexcept;
     const wchar_t* CommandText(ControlId id) const noexcept;
@@ -193,6 +195,7 @@ struct MonitorWindow::Impl {
     void RefreshDisplay(bool update_language_menu = false);
     bool UpdateDisplayTargets() noexcept;
     void ApplyLanguage();
+    void UpdateAccessibility() noexcept;
     void UpdateDpi(UINT dpi, const RECT& proposed) noexcept;
     void RecoverDisplay() noexcept;
     void RefreshProcessChoices(bool force = false);

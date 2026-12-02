@@ -6,11 +6,13 @@
 #include "common/ui/theme.h"
 #include "common/ui/window.h"
 #include "common/version.h"
+#include "common/ui/a11y.h"
 #include "common/ui/uiutil.h"
 
 #include <gsl/gsl>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <format>
 #include <system_error>
 #include <uxtheme.h>
@@ -247,6 +249,10 @@ bool MonitorWindow::Impl::CreateControls(DisplayPreferences preferences) {
         Failure(L"SetWindowSubclass(details splitter)", ERROR_NOT_ENOUGH_MEMORY);
         return false;
     }
+    if (!::SetWindowSubclass(Child(Details), DetailsProcedure, 2, reinterpret_cast<DWORD_PTR>(this))) {
+        Failure(L"SetWindowSubclass(details)", ERROR_NOT_ENOUGH_MEMORY);
+        return false;
+    }
     ListView_SetExtendedListViewStyle(Child(List), LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     if (!::SetWindowSubclass(Child(List), ListProcedure, 1, reinterpret_cast<DWORD_PTR>(this))) {
         Failure(L"SetWindowSubclass(list header)", ERROR_NOT_ENOUGH_MEMORY);
@@ -457,12 +463,75 @@ void MonitorWindow::Impl::ApplyLanguage() {
     }
     ApplyMetricLanguage();
     if (metrics_view) RebuildMetricRows();
+    UpdateAccessibility();
     UpdateCommands();
     Layout();
     UpdateTheme();
     UpdateStatus();
     UpdateDetails();
     ::InvalidateRect(Child(List), nullptr, FALSE);
+}
+
+void MonitorWindow::Impl::UpdateAccessibility() noexcept {
+    const auto apply = [this](
+        ControlId id,
+        WindowAccessibilityProperties properties) noexcept {
+        const HRESULT result = SetWindowAccessibilityProperties(
+            Child(id),
+            properties);
+        if (FAILED(result)) {
+            diagnostics.Record(
+                3,
+                L"Update control accessibility",
+                std::bit_cast<ULONG>(result));
+        }
+    };
+    apply(
+        Toolbar,
+        {
+            .name = Text(
+                L"日志监视器操作",
+                L"Log monitor actions"),
+            .help = Text(
+                L"包含开始或停止采集、复制、清空、导出和回到最新。",
+                L"Start or stop capture, copy, clear, export, and return to latest.")
+        });
+    apply(
+        List,
+        {
+            .name = Text(L"日志事件列表", L"Log events"),
+            .help = Text(
+                L"Enter 或 F6 移到详情；Ctrl+End 回到最新；Ctrl+A 全选；Ctrl+C 复制。",
+                L"Enter or F6 moves to Details; Ctrl+End returns to latest; Ctrl+A selects all; Ctrl+C copies."),
+            .keyboard_shortcut = L"Enter; F6; Ctrl+End; Ctrl+A; Ctrl+C"
+        });
+    apply(
+        MetricList,
+        {
+            .name = Text(L"性能指标列表", L"Performance metrics"),
+            .help = Text(
+                L"使用方向键选择指标；Enter 或 F6 移到详情；Ctrl+C 复制。",
+                L"Use arrow keys to select a metric; Enter or F6 moves to Details; Ctrl+C copies."),
+            .keyboard_shortcut = L"Enter; F6; Ctrl+C"
+        });
+    apply(
+        Details,
+        {
+            .name = Text(L"所选条目详情", L"Selected entry details"),
+            .help = Text(
+                L"只读详情。Esc 或 F6 返回列表；Ctrl+C 复制选中详情。",
+                L"Read-only details. Escape or F6 returns to the list; Ctrl+C copies selected text."),
+            .keyboard_shortcut = L"Escape; F6; Ctrl+C"
+        });
+    apply(
+        DetailsSplitter,
+        {
+            .name = Text(L"详情区高度", L"Details pane height"),
+            .help = Text(
+                L"上/下调整高度，Home 最小化，End 最大化。",
+                L"Up and Down resize; Home minimizes; End maximizes."),
+            .keyboard_shortcut = L"Up; Down; Home; End"
+        });
 }
 
 void MonitorWindow::Impl::UpdateDpi(UINT dpi, const RECT& proposed) noexcept {

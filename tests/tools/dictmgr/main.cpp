@@ -13,6 +13,14 @@ std::atomic<long> g_com_object_count{0};
 using namespace qiqi::dict_manager::tests;
 
 int main(int argc, char** argv) try {
+    const HRESULT co_result = ::CoInitializeEx(
+        nullptr,
+        COINIT_APARTMENTTHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(co_result));
+    const auto uninitialize = gsl::finally(
+        []() noexcept {
+            ::CoUninitialize();
+        });
     QIQI_TEST_CHECK(::ImmDisableIME(static_cast<DWORD>(-1)));
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const std::span args(argv, gsl::narrow_cast<size_t>(argc));

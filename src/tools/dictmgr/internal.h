@@ -177,6 +177,7 @@ struct DictManagerWindow::Impl {
     void RefreshDisplay(const QiQiConfig& config, bool update_language_menu = false);
     void UpdateDisplayTargets() noexcept;
     void ApplyLanguage();
+    void UpdateAccessibility() noexcept;
     void UpdateDpi(UINT dpi, const RECT& proposed) noexcept;
     void RecoverDisplay() noexcept;
     void Refilter();
@@ -198,6 +199,7 @@ struct DictManagerWindow::Impl {
     void Tick();
     void UpdateStatus();
     std::wstring Cell(const DictRecord& record, int column) const;
+    const wchar_t* RowActionText(int row) const noexcept;
     LRESULT Notify(NMHDR& header);
     std::vector<DictRecord> CollectSelectedRecords() const;
     void BeginEdit(int row, int column);
