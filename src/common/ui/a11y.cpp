@@ -6,6 +6,7 @@
 #include <initguid.h>
 #include <oleacc.h>
 #include <wrl/client.h>
+#include <bit>
 
 namespace qiqi {
 
@@ -34,8 +35,10 @@ HRESULT SetWindowAccessibilityProperties(
         const HRESULT applied =
             services->SetHwndPropStr(
                 window,
-                static_cast<DWORD>(OBJID_CLIENT),
-                static_cast<DWORD>(CHILDID_SELF),
+                std::bit_cast<DWORD>(
+                    OBJID_CLIENT),
+                std::bit_cast<DWORD>(
+                    CHILDID_SELF),
                 property,
                 text);
         if (SUCCEEDED(result)) result = applied;

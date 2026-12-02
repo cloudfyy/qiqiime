@@ -5,18 +5,42 @@
 
 using namespace qiqi::monitor::tests;
 
-int wmain(int argc, wchar_t* argv[]) {
-    const HRESULT co_result = ::CoInitializeEx(
-        nullptr,
-        COINIT_APARTMENTTHREADED);
-    QIQI_TEST_CHECK(SUCCEEDED(co_result));
-    const auto uninitialize = gsl::finally(
-        []() noexcept {
+namespace {
+
+class ScopedStaCom final {
+public:
+    ScopedStaCom() noexcept
+        : result_(::CoInitializeEx(
+              nullptr,
+              COINIT_APARTMENTTHREADED)) {
+    }
+    ~ScopedStaCom() noexcept {
+        if (SUCCEEDED(result_)) {
             ::CoUninitialize();
-        });
+        }
+    }
+    ScopedStaCom(const ScopedStaCom&) = delete;
+    ScopedStaCom& operator=(const ScopedStaCom&) = delete;
+    ScopedStaCom(ScopedStaCom&&) = delete;
+    ScopedStaCom& operator=(ScopedStaCom&&) = delete;
+
+    HRESULT Result() const noexcept {
+        return result_;
+    }
+
+private:
+    HRESULT result_;
+};
+
+} // namespace
+
+int wmain(int argc, wchar_t* argv[]) {
     QIQI_TEST_CHECK(argv != nullptr);
     const std::span<wchar_t*> args(argv, gsl::narrow_cast<size_t>(argc));
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--menu-layout") {
+        const ScopedStaCom com;
+        QIQI_TEST_CHECK(
+            SUCCEEDED(com.Result()));
         TestPopupMenuLayout();
         return 0;
     }
@@ -52,12 +76,18 @@ int wmain(int argc, wchar_t* argv[]) {
     });
     CheckSaveConfig(QiQiConfig{});
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--desktop") {
+        const ScopedStaCom com;
+        QIQI_TEST_CHECK(
+            SUCCEEDED(com.Result()));
         TestDesktopIntegration();
         return 0;
     }
     TestBuffersAndFilters();
     qiqi::monitor::permission_tests::RunMonitorStartupTests();
     qiqi::monitor::permission_tests::RunPermissionRecoveryTests();
+    const ScopedStaCom com;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(com.Result()));
     TestExport();
     TestScrollIcons();
     TestAboutDialogs();

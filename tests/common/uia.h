@@ -11,6 +11,7 @@
 #include <gsl/gsl>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace qiqi::test {
 
@@ -35,10 +36,12 @@ inline std::wstring UiaStringProperty(
             element.GetAddressOf()) ==
             S_OK &&
         element);
-    VARIANT value{};
+    VARIANT value;
+    ::VariantInit(&value);
     const auto clear = gsl::finally(
         [&value]() noexcept {
-            (void)::VariantClear(&value);
+            std::ignore =
+                ::VariantClear(&value);
         });
     QIQI_TEST_CHECK(
         element->GetCurrentPropertyValue(
@@ -79,7 +82,8 @@ inline bool UiaSubtreeHasName(
             gsl::narrow_cast<UINT>(
                 name.size())));
     QIQI_TEST_CHECK(expected);
-    VARIANT expected_value{};
+    VARIANT expected_value;
+    ::VariantInit(&expected_value);
     expected_value.vt = VT_BSTR;
     expected_value.bstrVal =
         expected.Get();

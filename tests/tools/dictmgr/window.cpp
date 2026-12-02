@@ -447,7 +447,9 @@ void TestGuiWindow() {
                 tip.cchTextMax = gsl::narrow_cast<int>(edit_tip.size());
                 ::SendMessageW(window.Handle(), WM_NOTIFY, std::to_underlying(List), reinterpret_cast<LPARAM>(&tip));
                 QIQI_TEST_CHECK(std::wstring_view(edit_tip.data()) ==
-                    (english ? L"Edit / Save; Delete / Block / Restore" : L"编辑 / 保存；删除 / 屏蔽 / 恢复"));
+                    (english
+                    ? L"Edit (F2 or Enter); Delete / Block / Restore (Delete)"
+                    : L"编辑（F2 或 Enter）；删除 / 屏蔽 / 恢复（Delete）"));
                 for (const auto id : {LanguageAuto, LanguageZh, LanguageEn}) {
                     QIQI_TEST_CHECK((::GetMenuState(menu, std::to_underlying(id), MF_BYCOMMAND) & MF_CHECKED) ==
                         (id == language ? UINT{MF_CHECKED} : 0u));
