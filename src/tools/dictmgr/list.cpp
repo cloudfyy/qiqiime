@@ -17,7 +17,7 @@ namespace {
 constexpr uint64_t kIdentityHashSeed = 14695981039346656037ull;
 constexpr uint64_t kIdentityHashPrime = 1099511628211ull;
 
-uint64_t HashIdentity(
+constexpr uint64_t HashIdentity(
     DictEntrySource source,
     uint32_t packed_code,
     std::wstring_view word) noexcept {
@@ -34,7 +34,7 @@ uint64_t HashIdentity(
     return hash;
 }
 
-uint64_t HashIdentity(
+constexpr uint64_t HashIdentity(
     const DictRecordIdentity& identity) noexcept {
     return HashIdentity(
         identity.source,
@@ -42,7 +42,7 @@ uint64_t HashIdentity(
         identity.word);
 }
 
-uint64_t HashIdentity(
+constexpr uint64_t HashIdentity(
     const DictRecord& record) noexcept {
     return HashIdentity(
         record.source,
@@ -372,11 +372,20 @@ void DictManagerWindow::Impl::RebuildRows(
                     row_bounds.bottom -
                         row_bounds.top))
             : 1;
+        const int64_t row_delta =
+            gsl::narrow_cast<int64_t>(
+                top_row) -
+            gsl::narrow_cast<int64_t>(
+                current_top);
+        const int64_t vertical_offset =
+            row_delta *
+            gsl::narrow_cast<int64_t>(
+                row_height);
         ListView_Scroll(
             list,
             0,
-            (top_row - current_top) *
-                row_height);
+            gsl::narrow<int>(
+                vertical_offset));
     }
     if (preferred && active_row) {
         ListView_EnsureVisible(

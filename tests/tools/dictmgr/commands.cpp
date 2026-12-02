@@ -431,7 +431,15 @@ void TestListContextPreservation() {
     const int active_row =
         std::min(
             79,
-            top_row + 3);
+            gsl::narrow_cast<int>(
+                gsl::narrow_cast<int64_t>(
+                    top_row) +
+                int64_t{3}));
+    const int neighbor_row =
+        gsl::narrow_cast<int>(
+            gsl::narrow_cast<int64_t>(
+                active_row) +
+            int64_t{1});
     ListView_SetItemState(
         list,
         active_row,
@@ -441,14 +449,14 @@ void TestListContextPreservation() {
             LVIS_FOCUSED);
     ListView_SetItemState(
         list,
-        active_row + 1,
+        neighbor_row,
         LVIS_SELECTED,
         LVIS_SELECTED);
     ::SetFocus(list);
     const auto active_word =
         text_at(active_row, ColumnId::Word);
     const auto neighbor_word =
-        text_at(active_row + 1, ColumnId::Word);
+        text_at(neighbor_row, ColumnId::Word);
     const auto top_word =
         text_at(top_row, ColumnId::Word);
 

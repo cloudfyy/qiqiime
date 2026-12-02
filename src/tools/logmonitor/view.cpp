@@ -474,12 +474,20 @@ void MonitorWindow::Impl::ApplyRows(
                           bounds.bottom -
                               bounds.top))
                 : 1;
+            const int64_t row_delta =
+                gsl::narrow_cast<int64_t>(
+                    restored_top) -
+                gsl::narrow_cast<int64_t>(
+                    current_top);
+            const int64_t vertical_offset =
+                row_delta *
+                gsl::narrow_cast<int64_t>(
+                    row_height);
             ListView_Scroll(
                 list,
                 0,
-                (restored_top -
-                    current_top) *
-                    row_height);
+                gsl::narrow<int>(
+                    vertical_offset));
         }
     }
     if (had_list_focus &&
