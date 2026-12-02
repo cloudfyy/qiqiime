@@ -454,6 +454,7 @@ void TestSettingsDisplayPreview() {
     ::CheckDlgButton(accepted.Get(), kIdChkEasyReading, BST_CHECKED);
     QIQI_TEST_CHECK(GetDisplayPreferences(config) == DisplayPreferences{});
     ::SendMessageW(accepted.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+    WaitForSettingsAsyncOperation(accepted.Get());
     QIQI_TEST_CHECK(config.ui_theme == UiTheme::Dark &&
                     config.ui_text_scale == UiTextScale::Percent150 && config.easy_reading);
 }

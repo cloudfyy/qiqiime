@@ -4,17 +4,28 @@
 #pragma once
 
 #include "tools/settings/window.h"
+#include "common/config/configclient.h"
+#include "common/storage/backup.h"
 #include "common/support/comobj.h"
 #include "common/ui/controls.h"
 #include "common/support/guids.h"
+#include "ime/engine/dict.h"
 #include <msctf.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <filesystem>
 #include <wrl/client.h>
 #include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 #include <span>
 #include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace qiqi {
 class ToolCommandUi;
@@ -23,6 +34,180 @@ class ToolCommandUi;
 namespace qiqi::settings_detail {
 
 struct DialogContext;
+
+enum class SettingsAsyncOperationKind : uint8_t {
+    Save,
+    PrimaryDictionarySelection,
+    BackupExport,
+    BackupRestore,
+};
+
+struct SettingsAsyncIdentity {
+    uint64_t window_generation = 0;
+    uint64_t operation_id = 0;
+};
+
+enum class SettingsSaveValidationStage : uint8_t {
+    Complete,
+    PrimaryDictionary,
+    FullCodeIndex,
+    PinyinIndex,
+    ConversionIndex,
+    Skin,
+};
+
+struct SettingsSaveWork {
+    SettingsAsyncIdentity identity;
+    config::SaveRequest request;
+    QiQiConfig baseline;
+    std::filesystem::path module_directory;
+    std::optional<std::wstring> registry_subkey;
+    std::optional<HRESULT> notification_override;
+    std::optional<HRESULT> primary_publish_override;
+    bool save_on_accept = false;
+    OutputConversion baseline_output_conversion = OutputConversion::Off;
+    ImeSkinCatalog skin_catalog;
+    HRESULT skin_catalog_result = S_OK;
+};
+
+struct SettingsSaveValidationCompletion {
+    SettingsSaveWork work;
+    SettingsSaveValidationStage stage = SettingsSaveValidationStage::Complete;
+    HRESULT result = S_OK;
+    PrimaryDictValidationResult primary_validation;
+};
+
+struct SettingsSaveCompletion {
+    SettingsAsyncIdentity identity;
+    QiQiConfig edited;
+    QiQiConfig baseline;
+    HRESULT save_result = E_PENDING;
+    HRESULT notification_result = S_OK;
+    HRESULT primary_publish_result = S_OK;
+    uint64_t published_revision = 0;
+};
+
+struct SettingsTransferCompletion {
+    SettingsAsyncIdentity identity;
+    SettingsAsyncOperationKind kind = SettingsAsyncOperationKind::BackupExport;
+    HRESULT result = E_PENDING;
+    HRESULT refresh_result = S_FALSE;
+    config::Snapshot restored_snapshot;
+    BackupRestoreResult restore;
+    bool restore_refresh_requested = false;
+};
+
+struct SettingsPrimaryDictionarySelectionCompletion {
+    SettingsAsyncIdentity identity;
+    std::filesystem::path selected_path;
+    UiLanguage language = UiLanguage::Auto;
+    PrimaryDict previous_primary = PrimaryDict::Jidian;
+    HRESULT result = E_PENDING;
+    PrimaryDictValidationResult validation;
+};
+
+using SettingsAsyncCompletion = std::variant<
+    SettingsSaveValidationCompletion,
+    SettingsSaveCompletion,
+    SettingsTransferCompletion,
+    SettingsPrimaryDictionarySelectionCompletion>;
+
+class SettingsAsyncMailbox final {
+public:
+    void BindNotificationWindow(HWND hwnd) noexcept {
+        notification_window_.store(
+            hwnd,
+            std::memory_order_release);
+    }
+
+    void Push(SettingsAsyncCompletion completion) {
+        const std::scoped_lock lock(mutex_);
+        pending_.push_back(std::move(completion));
+    }
+
+    std::vector<SettingsAsyncCompletion> Take() {
+        const std::scoped_lock lock(mutex_);
+        std::vector<SettingsAsyncCompletion> ready;
+        ready.swap(pending_);
+        return ready;
+    }
+
+    size_t PendingCount() const {
+        const std::scoped_lock lock(mutex_);
+        return pending_.size();
+    }
+
+    HWND NotificationWindow() const noexcept {
+        return notification_window_.load(
+            std::memory_order_acquire);
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::atomic<HWND> notification_window_{
+        nullptr};
+    std::vector<SettingsAsyncCompletion> pending_;
+};
+
+class SettingsWorkerCom final {
+public:
+    SettingsWorkerCom() noexcept
+        : result_(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)),
+          owns_initialization_(SUCCEEDED(result_)) {
+        if (result_ == RPC_E_CHANGED_MODE) {
+            result_ = S_OK;
+        }
+    }
+
+    ~SettingsWorkerCom() noexcept {
+        if (owns_initialization_) {
+            ::CoUninitialize();
+        }
+    }
+
+    SettingsWorkerCom(const SettingsWorkerCom&) = delete;
+    SettingsWorkerCom& operator=(const SettingsWorkerCom&) = delete;
+    SettingsWorkerCom(SettingsWorkerCom&&) = delete;
+    SettingsWorkerCom& operator=(SettingsWorkerCom&&) = delete;
+
+    HRESULT Result() const noexcept {
+        return result_;
+    }
+
+private:
+    HRESULT result_ = S_OK;
+    bool owns_initialization_ = false;
+};
+
+uint64_t AllocateSettingsWindowGeneration() noexcept;
+SettingsAsyncIdentity BeginSettingsAsyncOperation(
+    DialogContext& context,
+    SettingsAsyncOperationKind kind) noexcept;
+bool IsCurrentSettingsAsyncOperation(
+    const DialogContext& context,
+    SettingsAsyncIdentity identity) noexcept;
+bool FinishSettingsAsyncOperation(
+    DialogContext& context,
+    SettingsAsyncIdentity identity) noexcept;
+HRESULT PostSettingsAsyncCompletion(
+    const std::shared_ptr<SettingsAsyncMailbox>& mailbox,
+    SettingsAsyncCompletion completion) noexcept;
+void HandleSettingsSaveValidationCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsSaveValidationCompletion completion);
+void HandleSettingsSaveCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsSaveCompletion completion);
+void HandleSettingsTransferCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsTransferCompletion completion);
+void HandleSettingsPrimaryDictionarySelectionCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsPrimaryDictionarySelectionCompletion completion);
 
 constexpr int kIdRadioJidian = 101;
 constexpr int kIdRadioHaifeng = 102;
@@ -272,6 +457,10 @@ struct DialogContext {
     std::optional<QiQiConfig> draft_to_recover; // Last intact draft when the controls could not be restored.
     bool applying_draft = false;
     bool transfer_in_progress = false;
+    std::shared_ptr<SettingsAsyncMailbox> async_mailbox;
+    uint64_t window_generation = 0;
+    uint64_t active_operation_id = 0;
+    SettingsAsyncOperationKind active_operation_kind = SettingsAsyncOperationKind::Save;
     ToolCommandUi* active_font_menu = nullptr;
     std::wstring custom_primary_dict_path;
     PrimaryDict last_valid_primary_dict = PrimaryDict::Jidian;

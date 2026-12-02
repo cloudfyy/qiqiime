@@ -22,6 +22,7 @@
 #include <gsl/gsl>
 #include <memory>
 #include <new>
+#include <system_error>
 #include <utility>
 
 namespace qiqi::settings_detail {
@@ -412,6 +413,78 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             }
             return 0;
         }
+        case kSettingsAsyncOperationMessage:
+            try {
+                auto completions =
+                    ctx->async_mailbox->Take();
+                for (auto& completion :
+                     completions) {
+                    if (auto* validated =
+                            std::get_if<
+                                SettingsSaveValidationCompletion>(
+                                &completion)) {
+                        HandleSettingsSaveValidationCompletion(
+                            hwnd,
+                            *ctx,
+                            std::move(*validated));
+                    } else if (
+                        auto* saved =
+                            std::get_if<
+                                SettingsSaveCompletion>(
+                                &completion)) {
+                        HandleSettingsSaveCompletion(
+                            hwnd,
+                            *ctx,
+                            std::move(*saved));
+                    } else if (
+                        auto* transferred =
+                            std::get_if<
+                                SettingsTransferCompletion>(
+                                &completion)) {
+                        HandleSettingsTransferCompletion(
+                            hwnd,
+                            *ctx,
+                            std::move(*transferred));
+                    } else if (
+                        auto* selected =
+                            std::get_if<
+                                SettingsPrimaryDictionarySelectionCompletion>(
+                                &completion)) {
+                        HandleSettingsPrimaryDictionarySelectionCompletion(
+                            hwnd,
+                            *ctx,
+                            std::move(*selected));
+                    }
+                    if (reinterpret_cast<
+                            const DialogContext*>(
+                            ::GetWindowLongPtrW(
+                                hwnd,
+                                GWLP_USERDATA)) !=
+                        ctx) {
+                        return 0;
+                    }
+                }
+            } catch (const std::bad_alloc&) {
+                QIQI_LOG_ERROR(
+                    "Settings async result application "
+                    "ran out of memory");
+            } catch (
+                const std::system_error& error) {
+                QIQI_LOG_ERROR(
+                    "Settings async result queue failed "
+                    "(error={})",
+                    error.code().value());
+            } catch (const std::exception& error) {
+                QIQI_LOG_ERROR(
+                    "Settings async result application "
+                    "failed: {}",
+                    error.what());
+            } catch (...) {
+                QIQI_LOG_ERROR(
+                    "Settings async result application "
+                    "failed unexpectedly");
+            }
+            return 0;
         case WM_COMMAND: {
             HandleSettingsCommand(hwnd, wparam, *ctx);
             const auto* current = reinterpret_cast<const DialogContext*>(

@@ -6,6 +6,7 @@
 #include "common/support/i18n.h"
 #include "common/ui/uiutil.h"
 #include "tools/settings/internal.h"
+#include "test.h"
 
 #include <array>
 #include <format>
@@ -80,6 +81,9 @@ void TestSaveRetryAndCancel() {
             QIQI_TEST_CHECK(QueryRegistryConfigSequence() == before);
 
             ::SendMessageW(hwnd.Get(), WM_COMMAND, MAKEWPARAM(cancel ? IDCANCEL : IDOK, BN_CLICKED), 0);
+            if (!cancel) {
+                WaitForSettingsAsyncOperation(hwnd.Get());
+            }
             QIQI_TEST_CHECK(GetContext(hwnd.Get()).done);
             QIQI_TEST_CHECK(GetContext(hwnd.Get()).accepted == !cancel);
             ::GetWindowTextW(hwnd.Get(), title.data(), gsl::narrow_cast<int>(title.size()));
@@ -140,6 +144,7 @@ void TestSaveRetryAndCancel() {
     QIQI_TEST_CHECK(edit_only);
     ::SendDlgItemMessageW(edit_only.Get(), kIdComboPageSize, CB_SETCURSEL, 6, 0);
     ::SendMessageW(edit_only.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+    WaitForSettingsAsyncOperation(edit_only.Get());
     QIQI_TEST_CHECK(GetContext(edit_only.Get()).accepted && cfg.page_size == 7);
     QIQI_TEST_CHECK(!CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, nullptr, true));
 }
@@ -443,6 +448,7 @@ void TestPartialExternalRefreshBlocksSaving() {
         QIQI_TEST_CHECK(draft.ui_language == UiLanguage::ZhCn && draft.ui_theme == UiTheme::Dark &&
                         draft.enable_key_sound);
         ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+        WaitForSettingsAsyncOperation(window.Get());
         QiQiConfig stored;
         QIQI_TEST_CHECK(ctx.accepted && ctx.done && QueryRegistryConfigSequence() > revision);
         QIQI_TEST_CHECK(LoadConfigFromRegistry(stored) && stored.page_size == 8 &&
@@ -544,6 +550,9 @@ void TestRestoreDefaults() {
                     QIQI_TEST_CHECK(QueryRegistryConfigSequence() == before);
                 }
                 ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(accept ? IDOK : IDCANCEL, BN_CLICKED), 0);
+                if (accept) {
+                    WaitForSettingsAsyncOperation(window.Get());
+                }
                 QIQI_TEST_CHECK(GetContext(window.Get()).done && GetContext(window.Get()).accepted == accept);
                 QiQiConfig stored;
                 QIQI_TEST_CHECK(LoadConfigFromRegistry(stored));
@@ -581,6 +590,7 @@ void TestRestoreDefaults() {
     QIQI_TEST_CHECK(edited.user_dict_path == external.user_dict_path);
     ::SendDlgItemMessageW(window.Get(), kIdComboPageSize, CB_SETCURSEL, 6, 0);
     ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+    WaitForSettingsAsyncOperation(window.Get());
     QIQI_TEST_CHECK(cfg.page_size == 7 && cfg.primary_dict == defaults.primary_dict);
     QiQiConfig stored;
     QIQI_TEST_CHECK(LoadConfigFromRegistry(stored) && stored.page_size == 7);
@@ -712,6 +722,7 @@ void TestSaveWithCacheAheadOfDraft() {
     QIQI_TEST_CHECK(draft.page_size == 8 && draft.ui_theme == UiTheme::Dark);
 
     ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+    WaitForSettingsAsyncOperation(window.Get());
     QIQI_TEST_CHECK(context.accepted && context.done && bound.page_size == 8 && bound.ui_theme == UiTheme::Dark);
     QIQI_TEST_CHECK(LoadConfigFromRegistry(stored) && stored.page_size == 8 && stored.ui_theme == UiTheme::Dark);
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() > cached.revision);
@@ -829,6 +840,7 @@ void TestPostSaveOperationFeedback() {
             WM_COMMAND,
             MAKEWPARAM(IDOK, BN_CLICKED),
             0);
+        WaitForSettingsAsyncOperation(window.Get());
         QIQI_TEST_CHECK(
             context.done &&
             context.accepted);
@@ -836,6 +848,195 @@ void TestPostSaveOperationFeedback() {
             LoadConfigFromRegistry(stored) &&
             stored.page_size == 9);
     }
+}
+
+void TestAsyncSettingsOperationLifecycle() {
+    const std::wstring subkey =
+        L"Software\\QiQiIME_SettingsAsyncLifecycle_" +
+        std::to_wstring(::GetCurrentProcessId());
+    const bool had_override =
+        HasConfigRegistrySubKeyOverride();
+    const wchar_t* previous =
+        had_override
+            ? GetActiveConfigRegistrySubKey()
+            : nullptr;
+    SetConfigRegistrySubKeyOverrideForTest(
+        subkey.c_str());
+    const auto cleanup = gsl::finally([&]() noexcept {
+        SetConfigRegistrySubKeyOverrideForTest(
+            had_override ? previous : nullptr);
+        const LSTATUS removed =
+            ::RegDeleteTreeW(
+                HKEY_CURRENT_USER,
+                subkey.c_str());
+        QIQI_TEST_CHECK_CLEANUP(
+            removed == ERROR_SUCCESS ||
+            removed == ERROR_FILE_NOT_FOUND);
+    });
+
+    uint64_t stale_generation = 0;
+    uint64_t stale_operation = 0;
+    {
+        QiQiConfig config;
+        QIQI_TEST_CHECK(SaveConfig(config));
+        const uint64_t before =
+            QueryRegistryConfigSequence();
+        const ScopedWindow window(
+            CreateSettingsWindow(
+                ::GetModuleHandleW(nullptr),
+                nullptr,
+                &config,
+                true));
+        QIQI_TEST_CHECK(window);
+        auto& context =
+            GetContext(window.Get());
+        QIQI_TEST_CHECK(
+            ::SendDlgItemMessageW(
+                window.Get(),
+                kIdComboPageSize,
+                CB_SETCURSEL,
+                8,
+                0) == 8);
+        ::SendMessageW(
+            window.Get(),
+            WM_COMMAND,
+            MAKEWPARAM(IDOK, BN_CLICKED),
+            0);
+        QIQI_TEST_CHECK(
+            context.transfer_in_progress);
+        stale_generation =
+            context.window_generation;
+        stale_operation =
+            context.active_operation_id;
+        ::SendMessageW(
+            window.Get(),
+            WM_COMMAND,
+            MAKEWPARAM(IDOK, BN_CLICKED),
+            0);
+        QIQI_TEST_CHECK(
+            context.transfer_in_progress &&
+            context.active_operation_id ==
+                stale_operation);
+        WaitForSettingsAsyncOperation(
+            window.Get());
+        QIQI_TEST_CHECK(
+            context.accepted &&
+            context.done);
+        QIQI_TEST_CHECK(
+            QueryRegistryConfigSequence() ==
+            before + UINT64_C(1));
+    }
+
+    QiQiConfig current;
+    current.page_size = 6;
+    QIQI_TEST_CHECK(SaveConfig(current));
+    {
+        const ScopedWindow replacement(
+            CreateSettingsWindow(
+                ::GetModuleHandleW(nullptr),
+                nullptr,
+                &current,
+                true));
+        QIQI_TEST_CHECK(replacement);
+        auto& context =
+            GetContext(replacement.Get());
+        QIQI_TEST_CHECK(
+            context.window_generation !=
+            stale_generation);
+        SettingsSaveCompletion stale;
+        stale.identity = {
+            stale_generation,
+            stale_operation};
+        stale.edited = current;
+        stale.edited.page_size = 9;
+        stale.baseline = stale.edited;
+        stale.save_result = S_OK;
+        stale.published_revision =
+            QueryRegistryConfigSequence() +
+            UINT64_C(1);
+        context.async_mailbox->Push(
+            std::move(stale));
+        ::SendMessageW(
+            replacement.Get(),
+            kSettingsAsyncOperationMessage,
+            0,
+            0);
+        QIQI_TEST_CHECK(
+            !context.accepted &&
+            !context.done &&
+            !context.transfer_in_progress);
+        QIQI_TEST_CHECK(
+            context.baseline_revision ==
+            QueryRegistryConfigSequence());
+        QIQI_TEST_CHECK(
+            current.page_size == 6);
+        QiQiConfig visible;
+        ReadSettingsFromWindowControls(
+            replacement.Get(),
+            visible);
+        QIQI_TEST_CHECK(
+            visible.page_size == 6);
+    }
+
+    QiQiConfig closing;
+    closing.page_size = 5;
+    QIQI_TEST_CHECK(SaveConfig(closing));
+    const uint64_t before_close =
+        QueryRegistryConfigSequence();
+    const ScopedWindow closing_window(
+        CreateSettingsWindow(
+            ::GetModuleHandleW(nullptr),
+            nullptr,
+            &closing,
+            true));
+    QIQI_TEST_CHECK(closing_window);
+    auto& closing_context =
+        GetContext(closing_window.Get());
+    const auto mailbox =
+        closing_context.async_mailbox;
+    QIQI_TEST_CHECK(
+        ::SendDlgItemMessageW(
+            closing_window.Get(),
+            kIdComboPageSize,
+            CB_SETCURSEL,
+            7,
+            0) == 7);
+    ::SendMessageW(
+        closing_window.Get(),
+        WM_COMMAND,
+        MAKEWPARAM(IDOK, BN_CLICKED),
+        0);
+    QIQI_TEST_CHECK(
+        closing_context
+            .transfer_in_progress);
+    bool validation_dispatched = false;
+    QIQI_TEST_CHECK(
+        PumpThreadMessagesUntil(
+            [&] {
+                if (mailbox->PendingCount() !=
+                    0) {
+                    validation_dispatched =
+                        true;
+                    return false;
+                }
+                return validation_dispatched;
+            }));
+    QIQI_TEST_CHECK(::DestroyWindow(
+        closing_window.Get()));
+    QIQI_TEST_CHECK(
+        PumpThreadMessagesUntil(
+            [&] {
+                return QueryRegistryConfigSequence() >
+                    before_close;
+            }));
+    QiQiConfig persisted;
+    QIQI_TEST_CHECK(
+        LoadConfigFromRegistry(
+            persisted));
+    QIQI_TEST_CHECK(
+        persisted.page_size == 8);
+    QIQI_TEST_CHECK(
+        closing.page_size == 5);
 }
 
 } // namespace
@@ -849,6 +1050,7 @@ void RunSettingsSaveTests() {
     TestSettingsFieldMergeMatrix();
     TestSaveWithCacheAheadOfDraft();
     TestPostSaveOperationFeedback();
+    TestAsyncSettingsOperationLifecycle();
 }
 
 } // namespace qiqi::test

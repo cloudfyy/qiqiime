@@ -125,7 +125,7 @@ void TestSettingsDialogControls() {
 
         // Selecting an invalid file shows InvalidPrimaryDict message and retains Haifeng
         WithDismissedMessage(GetUiStrings(UiLanguage::ZhCn).dlg_invalid_primary_dict, [&]() {
-            QIQI_TEST_CHECK(!SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), invalid_dict));
+            QIQI_TEST_CHECK(SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), invalid_dict));
         });
         ReadSettingsFromWindowControls(hwnd.Get(), read_back);
         QIQI_TEST_CHECK(read_back.primary_dict == PrimaryDict::Haifeng);
@@ -133,6 +133,7 @@ void TestSettingsDialogControls() {
 
         // Selecting a valid file switches to PrimaryDict::Custom, updates path, and disables ExtraDict checkbox
         QIQI_TEST_CHECK(SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), valid_dict));
+        WaitForSettingsAsyncOperation(hwnd.Get());
         QIQI_TEST_CHECK(::IsWindowEnabled(::GetDlgItem(hwnd.Get(), settings_detail::kIdBtnBrowsePrimaryDict)));
         std::array<wchar_t, 256> custom_title{};
         ::GetWindowTextW(hwnd.Get(), custom_title.data(), gsl::narrow_cast<int>(custom_title.size()));
@@ -146,13 +147,15 @@ void TestSettingsDialogControls() {
         QIQI_TEST_CHECK(WriteFileAtomically(partial_dict,
             codec::AsByteSpan(std::string_view("bbbb 有效部分\n12345 67890\n"))));
         WithDictionaryConfirmation(IDCANCEL, [&] {
-            QIQI_TEST_CHECK(!SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), partial_dict));
+            QIQI_TEST_CHECK(SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), partial_dict));
         });
+        WaitForSettingsAsyncOperation(hwnd.Get());
         ReadSettingsFromWindowControls(hwnd.Get(), read_back);
         QIQI_TEST_CHECK(read_back.primary_dict_path == valid_dict.wstring());
         WithDictionaryConfirmation(IDOK, [&] {
             QIQI_TEST_CHECK(SelectCustomPrimaryDictionaryInSettings(hwnd.Get(), partial_dict));
         });
+        WaitForSettingsAsyncOperation(hwnd.Get());
         ReadSettingsFromWindowControls(hwnd.Get(), read_back);
         QIQI_TEST_CHECK(read_back.primary_dict_path == partial_dict.wstring());
         WithDictionaryConfirmation(IDCANCEL, [&] {
@@ -189,6 +192,7 @@ void TestSettingsDialogControls() {
             WithDictionaryConfirmation(IDOK, [&] {
                 ::SendMessageW(save_window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
             });
+            WaitForSettingsAsyncOperation(save_window.Get());
             QIQI_TEST_CHECK(stored.primary_dict == PrimaryDict::Custom &&
                 stored.primary_dict_path == partial_dict.wstring());
             QIQI_TEST_CHECK(LoadConfig().primary_dict_path == partial_dict.wstring());

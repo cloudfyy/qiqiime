@@ -9,6 +9,7 @@
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
+#include "common/support/threadpool.h"
 #include "common/log/logger.h"
 #include "common/ui/theme.h"
 #include "ime/engine/conversion.h"
@@ -76,27 +77,6 @@ namespace {
 
 constexpr HRESULT kSettingsRevisionMismatch = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
 
-HRESULT PersistSettingsDraft(const config::SaveRequest& request, config::Snapshot& published) noexcept {
-    if (HasConfigRegistrySubKeyOverride()) {
-        // The isolated registry fixture runs without Broker, but follows the same revision check.
-        const uint64_t revision = QueryRegistryConfigSequence();
-        if (revision == 0) return E_UNEXPECTED;
-        if (revision != request.expected_revision) return kSettingsRevisionMismatch;
-        const HRESULT saved = SaveConfigToRegistryResult(request.value);
-        if (FAILED(saved)) return saved;
-        published.value = request.value;
-        published.revision = QueryRegistryConfigSequence();
-        published.notification_result =
-            save_notification_result_override_for_test
-            ? *save_notification_result_override_for_test
-            : BroadcastStandaloneGlobalCompartmentIncrementResult(
-                kGuidCompartmentConfigVersion);
-        return S_OK;
-    }
-    if (request.expected_revision == 0) return kSettingsRevisionMismatch;
-    return config::SaveSnapshot(request, published);
-}
-
 void ShowSettingsSaveFailure(
     HWND hwnd, UiLanguage ui_language, HRESULT result) noexcept {
     ShowSettingsMessage(
@@ -108,6 +88,16 @@ void RetrySettingsBeforeSave(HWND hwnd, DialogContext& ctx, UiLanguage language)
     RequestSettingsConfigRefresh(hwnd, ctx);
     if (reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) == original && !ctx.done) {
         ShowSettingsMessage(hwnd, language, SettingsMessageKind::DraftUnavailable);
+    }
+}
+
+void ResumePendingSettingsRefresh(
+    HWND hwnd,
+    DialogContext& context) {
+    if (context.config_refresh_pending) {
+        RequestSettingsConfigRefresh(
+            hwnd,
+            context);
     }
 }
 
@@ -137,17 +127,19 @@ std::filesystem::path settings_detail::GetSettingsModuleDirectory(
 namespace {
 
 HRESULT PublishReplacementPrimaryDictionary(
-    const DialogContext& context,
-    const QiQiConfig& edited) {
-    if (primary_dictionary_publish_result_override_for_test) {
-        return *primary_dictionary_publish_result_override_for_test;
+    const std::filesystem::path& module_directory,
+    const QiQiConfig& edited,
+    bool registry_route,
+    std::optional<HRESULT> result_override) {
+    if (result_override) {
+        return *result_override;
     }
-    if (HasConfigRegistrySubKeyOverride()) return S_OK;
+    if (registry_route) return S_OK;
     DictionaryRuntime publisher;
     publisher.SetPrimaryDirectoryPublisher(dictionary_publish::PrimarySyncDirectory);
     if (edited.primary_dict == PrimaryDict::Custom) {
         const auto load = publisher.LoadConfiguredPrimaryDictionaries(
-            edited, GetSettingsModuleDirectory(context), false);
+            edited, module_directory, false);
         if (FAILED(load.hr) || load.used_fallback) {
             return FAILED(load.hr)
                 ? load.hr
@@ -157,23 +149,618 @@ HRESULT PublishReplacementPrimaryDictionary(
     return publisher.PublishPrimaryDictionarySnapshotResult();
 }
 
-bool ValidateSettingsPrimaryDictionary(HWND hwnd, const DialogContext& ctx, const QiQiConfig& edited) {
-    if (edited.primary_dict != PrimaryDict::Custom) {
-        return true;
+HRESULT PublishReplacementPrimaryDictionaryNoThrow(
+    const std::filesystem::path& module_directory,
+    const QiQiConfig& edited,
+    bool registry_route,
+    std::optional<HRESULT> result_override) noexcept {
+    try {
+        return PublishReplacementPrimaryDictionary(
+            module_directory,
+            edited,
+            registry_route,
+            result_override);
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR(
+            "Settings primary dictionary publication "
+            "ran out of memory");
+        return E_OUTOFMEMORY;
+    } catch (const std::filesystem::filesystem_error& error) {
+        QIQI_LOG_ERROR(
+            "Settings primary dictionary publication "
+            "failed (error={})",
+            error.code().value());
+        return E_UNEXPECTED;
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Settings primary dictionary publication "
+            "failed unexpectedly");
+        return E_UNEXPECTED;
     }
-    const auto resolved = ResolveConfiguredDictionaryPath(
-        GetSettingsModuleDirectory(ctx), edited.primary_dict_path);
-    const auto validation = WubiMappedDict::ValidateAndLoadPrimaryDictionary(resolved);
-    const UiLanguage language = GetSelectedUiLanguageFromCombo(hwnd, ctx);
-    if (!validation) {
-        ShowSettingsMessage(hwnd, language, SettingsMessageKind::InvalidPrimaryDict);
-        return false;
+}
+
+SettingsSaveValidationCompletion ValidateSettingsSaveWork(
+    SettingsSaveWork work) noexcept {
+    SettingsSaveValidationCompletion completion{
+        .work = std::move(work)};
+    try {
+        const auto& edited = completion.work.request.value;
+        if (edited.primary_dict == PrimaryDict::Custom) {
+            const auto resolved = ResolveConfiguredDictionaryPath(
+                completion.work.module_directory,
+                edited.primary_dict_path);
+            completion.primary_validation =
+                WubiMappedDict::ValidateAndLoadPrimaryDictionary(
+                    resolved);
+            if (!completion.primary_validation) {
+                completion.stage =
+                    SettingsSaveValidationStage::PrimaryDictionary;
+                completion.result =
+                    HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+                return completion;
+            }
+        }
+        if (edited.full_code_practice) {
+            FullCodeIndex index;
+            completion.result = index.OpenBundled();
+            if (FAILED(completion.result)) {
+                std::ignore =
+                    log::CheckHResult(
+                        completion.result,
+                        "Settings::FullCodeIndex");
+                completion.stage =
+                    SettingsSaveValidationStage::FullCodeIndex;
+                return completion;
+            }
+        }
+        if (edited.enable_z_pinyin_lookup) {
+            PinyinIndex index;
+            completion.result = index.OpenBundled();
+            if (FAILED(completion.result)) {
+                std::ignore =
+                    log::CheckHResult(
+                        completion.result,
+                        "Settings::PinyinIndex");
+                completion.stage =
+                    SettingsSaveValidationStage::PinyinIndex;
+                return completion;
+            }
+        }
+        if (edited.output_conversion !=
+            completion.work.baseline_output_conversion) {
+            ConversionIndex index;
+            completion.result = index.OpenBundled();
+            if (FAILED(completion.result)) {
+                std::ignore =
+                    log::CheckHResult(
+                        completion.result,
+                        "Settings::ConversionIndex");
+                completion.stage =
+                    SettingsSaveValidationStage::ConversionIndex;
+                return completion;
+            }
+        }
+        if (edited.ime_skin_id != ImeSkinId::Default) {
+            if (FAILED(completion.work.skin_catalog_result)) {
+                completion.stage =
+                    SettingsSaveValidationStage::Skin;
+                completion.result =
+                    completion.work.skin_catalog_result;
+                return completion;
+            }
+            const HRESULT valid =
+                ValidateImeSkinCatalog(
+                    completion.work.skin_catalog);
+            if (FAILED(valid) ||
+                !FindImeSkin(
+                    completion.work.skin_catalog,
+                    edited.ime_skin_id)) {
+                completion.stage =
+                    SettingsSaveValidationStage::Skin;
+                completion.result =
+                    FAILED(valid)
+                        ? valid
+                        : HRESULT_FROM_WIN32(
+                              ERROR_INVALID_DATA);
+                return completion;
+            }
+        }
+        return completion;
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR(
+            "Settings background validation ran out of memory");
+        completion.result = E_OUTOFMEMORY;
+        completion.stage =
+            SettingsSaveValidationStage::Complete;
+        return completion;
+    } catch (const std::filesystem::filesystem_error& error) {
+        QIQI_LOG_ERROR(
+            "Settings background validation failed (error={})",
+            error.code().value());
+        completion.result = E_UNEXPECTED;
+        completion.stage =
+            SettingsSaveValidationStage::Complete;
+        return completion;
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Settings background validation failed unexpectedly");
+        completion.result = E_UNEXPECTED;
+        completion.stage =
+            SettingsSaveValidationStage::Complete;
+        return completion;
     }
-    return dictionary_ui::ConfirmPartialDictionary(
-        hwnd, language, static_cast<bool>(validation), validation.diagnostics);
+}
+
+struct SettingsSavePersistenceInput {
+    SettingsAsyncIdentity identity;
+    QiQiConfig edited;
+    QiQiConfig baseline;
+    std::filesystem::path module_directory;
+    std::optional<std::wstring> registry_subkey;
+    std::optional<HRESULT> notification_override;
+    std::optional<HRESULT> primary_publish_override;
+    uint64_t expected_revision = 0;
+};
+
+struct SettingsPrimarySelectionInput {
+    SettingsAsyncIdentity identity;
+    std::filesystem::path selected_path;
+    std::filesystem::path module_directory;
+    UiLanguage language = UiLanguage::Auto;
+    PrimaryDict previous_primary =
+        PrimaryDict::Jidian;
+};
+
+SettingsSaveCompletion MakeSettingsSaveCompletion(
+    const SettingsSavePersistenceInput& input) {
+    return {
+        .identity = input.identity,
+        .edited = input.edited,
+        .baseline = input.baseline};
+}
+
+HRESULT PublishSettingsSaveCompletion(
+    const std::shared_ptr<SettingsAsyncMailbox>& mailbox,
+    SettingsSaveCompletion completion) noexcept {
+    const SettingsAsyncIdentity identity =
+        completion.identity;
+    const HRESULT posted =
+        PostSettingsAsyncCompletion(
+            mailbox,
+            std::move(completion));
+    if (FAILED(posted)) {
+        QIQI_LOG_ERROR(
+            "Settings save result could not be delivered "
+            "(operation={}, generation={}, hr=0x{:08X})",
+            identity.operation_id,
+            identity.window_generation,
+            gsl::narrow_cast<unsigned long>(
+                posted));
+    }
+    return posted;
+}
+
+HRESULT SubmitSettingsSavePersistence(
+    DialogContext& context,
+    SettingsSaveWork work) {
+    const auto input =
+        std::make_shared<const SettingsSavePersistenceInput>(
+            SettingsSavePersistenceInput{
+                .identity = work.identity,
+                .edited = work.request.value,
+                .baseline = std::move(work.baseline),
+                .module_directory =
+                    std::move(work.module_directory),
+                .registry_subkey =
+                    std::move(work.registry_subkey),
+                .notification_override =
+                    work.notification_override,
+                .primary_publish_override =
+                    work.primary_publish_override,
+                .expected_revision =
+                    work.request.expected_revision});
+    const auto mailbox = context.async_mailbox;
+    if (input->registry_subkey) {
+        return SubmitModuleCallback(
+            [mailbox,
+             input]() noexcept {
+                const SettingsWorkerCom com;
+                SettingsSaveCompletion completion{
+                    .identity = input->identity};
+                try {
+                    completion.edited = input->edited;
+                    completion.baseline =
+                        input->baseline;
+                    const uint64_t current_revision =
+                        QueryRegistryConfigSequence(
+                            input->registry_subkey->c_str());
+                    if (current_revision == 0) {
+                        completion.save_result = E_UNEXPECTED;
+                    } else if (
+                        current_revision !=
+                        input->expected_revision) {
+                        completion.save_result =
+                            kSettingsRevisionMismatch;
+                    } else {
+                        completion.save_result =
+                            SaveConfigToRegistryResult(
+                                input->edited,
+                                input->registry_subkey
+                                    ->c_str());
+                    }
+                    if (SUCCEEDED(
+                            completion.save_result)) {
+                        completion.published_revision =
+                            QueryRegistryConfigSequence(
+                                input->registry_subkey
+                                    ->c_str());
+                        completion.notification_result =
+                            input->notification_override
+                                ? *input
+                                      ->notification_override
+                                : (SUCCEEDED(com.Result())
+                                       ? BroadcastStandaloneGlobalCompartmentIncrementResult(
+                                             kGuidCompartmentConfigVersion)
+                                       : com.Result());
+                        completion.primary_publish_result =
+                            PublishReplacementPrimaryDictionaryNoThrow(
+                                input->module_directory,
+                                input->edited,
+                                true,
+                                input->primary_publish_override);
+                    }
+                } catch (const std::bad_alloc&) {
+                    completion.save_result = E_OUTOFMEMORY;
+                }
+                std::ignore =
+                    PublishSettingsSaveCompletion(
+                        mailbox,
+                        std::move(completion));
+            });
+    }
+
+    return config::SaveSnapshotAsync(
+        {
+            .expected_revision =
+                input->expected_revision,
+            .value = input->edited,
+        },
+        [mailbox, input](
+            HRESULT result,
+            const config::Snapshot& snapshot)
+            noexcept {
+            try {
+                SettingsSaveCompletion completion =
+                    MakeSettingsSaveCompletion(*input);
+                completion.save_result = result;
+                completion.published_revision =
+                    snapshot.revision;
+                completion.notification_result =
+                    snapshot.notification_result;
+                if (SUCCEEDED(result)) {
+                    completion.primary_publish_result =
+                        PublishReplacementPrimaryDictionaryNoThrow(
+                            input->module_directory,
+                            input->edited,
+                            false,
+                            input->primary_publish_override);
+                }
+                std::ignore =
+                    PublishSettingsSaveCompletion(
+                        mailbox,
+                        std::move(completion));
+            } catch (const std::bad_alloc&) {
+                SettingsSaveCompletion fallback;
+                fallback.identity = input->identity;
+                fallback.save_result =
+                    result != S_OK
+                        ? result
+                        : E_OUTOFMEMORY;
+                std::ignore =
+                    PublishSettingsSaveCompletion(
+                        mailbox,
+                        std::move(fallback));
+            } catch (...) {
+                QIQI_LOG_ERROR(
+                    "Settings save completion failed "
+                    "unexpectedly");
+                SettingsSaveCompletion fallback;
+                fallback.identity = input->identity;
+                fallback.save_result = result;
+                fallback.notification_result =
+                    snapshot.notification_result;
+                fallback.primary_publish_result =
+                    E_UNEXPECTED;
+                fallback.published_revision =
+                    snapshot.revision;
+                std::ignore =
+                    PublishSettingsSaveCompletion(
+                        mailbox,
+                        std::move(fallback));
+            }
+        });
 }
 
 } // namespace
+
+void settings_detail::HandleSettingsSaveValidationCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsSaveValidationCompletion completion) {
+    const SettingsAsyncIdentity identity =
+        completion.work.identity;
+    if (!IsCurrentSettingsAsyncOperation(
+            context, identity) ||
+        context.active_operation_kind !=
+            SettingsAsyncOperationKind::Save) {
+        return;
+    }
+    const auto* const original = &context;
+    const UiLanguage language =
+        completion.work.request.value.ui_language;
+    const auto fail = [&](SettingsMessageKind kind) {
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        ShowSettingsMessage(
+            hwnd,
+            language,
+            kind);
+    };
+
+    if (completion.stage ==
+        SettingsSaveValidationStage::PrimaryDictionary) {
+        fail(
+            SettingsMessageKind::InvalidPrimaryDict);
+        return;
+    }
+    if (FAILED(completion.result)) {
+        switch (completion.stage) {
+            case SettingsSaveValidationStage::
+                FullCodeIndex:
+                fail(
+                    SettingsMessageKind::
+                        FullCodeUnavailable);
+                return;
+            case SettingsSaveValidationStage::
+                PinyinIndex:
+                fail(
+                    SettingsMessageKind::
+                        PinyinUnavailable);
+                return;
+            case SettingsSaveValidationStage::
+                ConversionIndex:
+                fail(
+                    SettingsMessageKind::
+                        ConversionUnavailable);
+                return;
+            case SettingsSaveValidationStage::Skin:
+                std::ignore =
+                    FinishSettingsAsyncOperation(
+                        context,
+                        identity);
+                ResumePendingSettingsRefresh(
+                    hwnd,
+                    context);
+                ReportSkinConfigurationFailure(
+                    hwnd,
+                    language,
+                    completion.result);
+                return;
+            case SettingsSaveValidationStage::
+                PrimaryDictionary:
+                break;
+            case SettingsSaveValidationStage::Complete:
+                std::ignore =
+                    FinishSettingsAsyncOperation(
+                        context,
+                        identity);
+                ResumePendingSettingsRefresh(
+                    hwnd,
+                    context);
+                ShowSettingsSaveFailure(
+                    hwnd,
+                    language,
+                    completion.result);
+                return;
+        }
+    }
+    bool confirm_primary = true;
+    if (completion.primary_validation &&
+        completion.primary_validation.diagnostics
+                .invalid_lines != 0) {
+        confirm_primary =
+            dictionary_ui::ConfirmPartialDictionary(
+            hwnd,
+            language,
+            true,
+            completion.primary_validation.diagnostics);
+    }
+    if (reinterpret_cast<const DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA)) != original) {
+        return;
+    }
+    if (!confirm_primary) {
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        return;
+    }
+    if (reinterpret_cast<const DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA)) != original ||
+        context.done) {
+        return;
+    }
+
+    if (!completion.work.save_on_accept) {
+        context.baseline_config =
+            std::move(completion.work.baseline);
+        if (context.config) {
+            *context.config =
+                std::move(
+                    completion.work.request.value);
+        }
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        context.accepted = true;
+        context.done = true;
+        ::PostMessageW(hwnd, WM_NULL, 0, 0);
+        return;
+    }
+
+    HRESULT submitted = E_UNEXPECTED;
+    try {
+        submitted =
+            SubmitSettingsSavePersistence(
+                context,
+                std::move(completion.work));
+    } catch (const std::bad_alloc&) {
+        submitted = E_OUTOFMEMORY;
+    } catch (const std::exception& error) {
+        QIQI_LOG_ERROR(
+            "Settings persistence setup failed: {}",
+            error.what());
+        submitted = E_UNEXPECTED;
+    }
+    if (FAILED(submitted)) {
+        QIQI_LOG_ERROR(
+            "Settings save could not be queued "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(
+                submitted));
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        ShowSettingsSaveFailure(
+            hwnd,
+            language,
+            submitted);
+    }
+}
+
+void settings_detail::HandleSettingsSaveCompletion(
+    HWND hwnd,
+    DialogContext& context,
+    SettingsSaveCompletion completion) {
+    if (!IsCurrentSettingsAsyncOperation(
+            context,
+            completion.identity) ||
+        context.active_operation_kind !=
+            SettingsAsyncOperationKind::Save) {
+        return;
+    }
+    const auto language =
+        completion.edited.ui_language;
+    const auto* const original = &context;
+    if (SUCCEEDED(completion.save_result) &&
+        completion.published_revision == 0) {
+        completion.save_result = E_UNEXPECTED;
+    }
+    if (FAILED(completion.save_result)) {
+        const HRESULT result =
+            completion.save_result;
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                completion.identity);
+        if (result != kSettingsRevisionMismatch) {
+            ResumePendingSettingsRefresh(
+                hwnd,
+                context);
+        }
+        QIQI_LOG_ERROR(
+            "Settings save failed; retaining edits "
+            "for retry (hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(result));
+        if (result == kSettingsRevisionMismatch) {
+            RequestSettingsConfigRefresh(
+                hwnd,
+                context);
+            if (reinterpret_cast<const DialogContext*>(
+                    ::GetWindowLongPtrW(
+                        hwnd,
+                        GWLP_USERDATA)) == original &&
+                !context.done) {
+                ShowSettingsMessage(
+                    hwnd,
+                    language,
+                    SettingsMessageKind::SaveConflict,
+                    result);
+            }
+        } else {
+            ShowSettingsSaveFailure(
+                hwnd,
+                language,
+                result);
+        }
+        return;
+    }
+
+    context.baseline_config =
+        std::move(completion.baseline);
+    context.baseline_revision =
+        completion.published_revision;
+    if (context.config) {
+        *context.config =
+            std::move(completion.edited);
+    }
+    UpdateSettingsWindowTitle(hwnd, context);
+    std::ignore =
+        FinishSettingsAsyncOperation(
+            context,
+            completion.identity);
+    ResumePendingSettingsRefresh(
+        hwnd,
+        context);
+
+    if (FAILED(completion.notification_result) ||
+        FAILED(completion.primary_publish_result)) {
+        if (FAILED(completion.notification_result)) {
+            ReportSettingsNotificationFailure(
+                hwnd,
+                language,
+                completion.notification_result);
+        }
+        if (FAILED(completion.primary_publish_result) &&
+            reinterpret_cast<const DialogContext*>(
+                ::GetWindowLongPtrW(
+                    hwnd,
+                    GWLP_USERDATA)) == original &&
+            !context.done) {
+            ShowSettingsMessage(
+                hwnd,
+                language,
+                SettingsMessageKind::
+                    PrimaryDictionaryPublishFailure,
+                completion.primary_publish_result);
+        }
+        return;
+    }
+    context.accepted = true;
+    context.done = true;
+    ::PostMessageW(hwnd, WM_NULL, 0, 0);
+}
 
 bool SelectCustomPrimaryDictionaryInSettings(
     HWND hwnd, const std::filesystem::path& file_path) noexcept {
@@ -184,55 +771,250 @@ bool SelectCustomPrimaryDictionaryInSettings(
     if (!ctx) {
         return false;
     }
-    const UiLanguage lang = GetSelectedUiLanguageFromCombo(hwnd, *ctx);
-    try {
-        const std::filesystem::path resolved =
-            ResolveConfiguredDictionaryPath(GetSettingsModuleDirectory(*ctx), file_path.wstring());
-        const PrimaryDictValidationResult validation =
-            WubiMappedDict::ValidateAndLoadPrimaryDictionary(resolved);
-        if (!validation) {
-            QIQI_LOG_CAT_WARN(
-                log::Keyword::Dictionary,
-                "Settings rejected invalid custom primary dictionary '{}' (status={}, error={})",
-                WideToUtf8(file_path.wstring()),
-                static_cast<unsigned int>(validation.status),
-                validation.win32_error);
-            CheckPrimaryDictRadio(hwnd, ctx->last_valid_primary_dict);
-            UpdateExtraDictCheckboxState(hwnd);
-            ::InvalidateRect(hwnd, nullptr, FALSE);
-            ShowSettingsMessage(hwnd, lang, SettingsMessageKind::InvalidPrimaryDict);
-            return false;
-        }
-        if (!dictionary_ui::ConfirmPartialDictionary(
-                hwnd, lang, static_cast<bool>(validation),
-                validation.diagnostics)) {
-            CheckPrimaryDictRadio(hwnd, ctx->last_valid_primary_dict);
-            UpdateExtraDictCheckboxState(hwnd);
-            ::InvalidateRect(hwnd, nullptr, FALSE);
-            return false;
-        }
-        ctx->custom_primary_dict_path = file_path.wstring();
-        ctx->last_valid_primary_dict = PrimaryDict::Custom;
-        CheckPrimaryDictRadio(hwnd, PrimaryDict::Custom);
-        const auto& str = GetUiStrings(lang);
-        ::SetDlgItemTextW(
-            hwnd,
-            kIdLblCustomPrimaryPath,
-            ResolveDictionaryPathDisplayText(ctx->custom_primary_dict_path, str.dlg_lbl_custom_dict_none));
-        UpdateExtraDictCheckboxState(hwnd);
-        UpdateSettingsWindowTitle(hwnd, *ctx);
-        ::InvalidateRect(hwnd, nullptr, FALSE);
-        return true;
-    } catch (...) {
-        QIQI_LOG_CAT_ERROR(
-            log::Keyword::Dictionary,
-            "SelectCustomPrimaryDictionaryInSettings failed with an exception");
-        CheckPrimaryDictRadio(hwnd, ctx->last_valid_primary_dict);
-        UpdateExtraDictCheckboxState(hwnd);
-        ::InvalidateRect(hwnd, nullptr, FALSE);
-        ShowSettingsMessage(hwnd, lang, SettingsMessageKind::InvalidPrimaryDict);
+    if (ctx->done ||
+        ctx->transfer_in_progress ||
+        ctx->applying_draft) {
         return false;
     }
+    const UiLanguage lang = GetSelectedUiLanguageFromCombo(hwnd, *ctx);
+    SettingsAsyncIdentity identity;
+    try {
+        identity =
+            BeginSettingsAsyncOperation(
+                *ctx,
+                SettingsAsyncOperationKind::
+                    PrimaryDictionarySelection);
+        if (identity.operation_id == 0) {
+            return false;
+        }
+        const auto mailbox = ctx->async_mailbox;
+        const auto input =
+            std::make_shared<
+                const SettingsPrimarySelectionInput>(
+                SettingsPrimarySelectionInput{
+                    .identity = identity,
+                    .selected_path = file_path,
+                    .module_directory =
+                        GetSettingsModuleDirectory(
+                            *ctx),
+                    .language = lang,
+                    .previous_primary =
+                        ctx->last_valid_primary_dict});
+        const HRESULT submitted =
+            SubmitModuleCallback(
+                [mailbox,
+                 input]()
+                    noexcept {
+                    SettingsPrimaryDictionarySelectionCompletion
+                        completion{
+                            .identity =
+                                input->identity,
+                            .language =
+                                input->language,
+                            .previous_primary =
+                                input->previous_primary};
+                    try {
+                        completion.selected_path =
+                            input->selected_path;
+                        const auto resolved =
+                            ResolveConfiguredDictionaryPath(
+                                input->module_directory,
+                                input->selected_path
+                                    .wstring());
+                        completion.validation =
+                            WubiMappedDict::
+                                ValidateAndLoadPrimaryDictionary(
+                                    resolved);
+                        completion.result =
+                            completion.validation
+                                ? S_OK
+                                : HRESULT_FROM_WIN32(
+                                      ERROR_INVALID_DATA);
+                    } catch (const std::bad_alloc&) {
+                        completion.result =
+                            E_OUTOFMEMORY;
+                    } catch (...) {
+                        QIQI_LOG_ERROR(
+                            "Settings custom dictionary "
+                            "validation failed unexpectedly");
+                        completion.result =
+                            E_UNEXPECTED;
+                    }
+                    std::ignore =
+                        PostSettingsAsyncCompletion(
+                            mailbox,
+                            std::move(completion));
+                });
+        if (FAILED(submitted)) {
+            std::ignore =
+                FinishSettingsAsyncOperation(
+                    *ctx,
+                    identity);
+            ResumePendingSettingsRefresh(
+                hwnd,
+                *ctx);
+            ShowSettingsSaveFailure(
+                hwnd,
+                lang,
+                submitted);
+            return false;
+        }
+        return true;
+    } catch (const std::bad_alloc&) {
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                *ctx,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            *ctx);
+        QIQI_LOG_CAT_ERROR(
+            log::Keyword::Dictionary,
+            "Settings custom dictionary validation "
+            "allocation failed");
+        ShowSettingsSaveFailure(
+            hwnd,
+            lang,
+            E_OUTOFMEMORY);
+        return false;
+    } catch (const std::filesystem::filesystem_error& error) {
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                *ctx,
+                identity);
+        ResumePendingSettingsRefresh(
+            hwnd,
+            *ctx);
+        QIQI_LOG_CAT_ERROR(
+            log::Keyword::Dictionary,
+            "Settings custom dictionary validation "
+            "failed (error={})",
+            error.code().value());
+        ShowSettingsSaveFailure(
+            hwnd,
+            lang,
+            E_UNEXPECTED);
+        return false;
+    }
+}
+
+void settings_detail::
+    HandleSettingsPrimaryDictionarySelectionCompletion(
+        HWND hwnd,
+        DialogContext& context,
+        SettingsPrimaryDictionarySelectionCompletion
+            completion) {
+    if (!IsCurrentSettingsAsyncOperation(
+            context,
+            completion.identity) ||
+        context.active_operation_kind !=
+            SettingsAsyncOperationKind::
+                PrimaryDictionarySelection) {
+        return;
+    }
+    const auto* const original = &context;
+    const auto restore_selection =
+        [&]() noexcept {
+            CheckPrimaryDictRadio(
+                hwnd,
+                completion.previous_primary);
+            UpdateExtraDictCheckboxState(hwnd);
+            ::InvalidateRect(
+                hwnd,
+                nullptr,
+                FALSE);
+        };
+    if (FAILED(completion.result) ||
+        !completion.validation) {
+        std::ignore =
+            FinishSettingsAsyncOperation(
+                context,
+                completion.identity);
+        restore_selection();
+        if (completion.validation.status !=
+            PrimaryDictValidationStatus::EmptyPath) {
+            QIQI_LOG_CAT_WARN(
+                log::Keyword::Dictionary,
+                "Settings rejected invalid custom "
+                "primary dictionary '{}' (status={}, "
+                "error={})",
+                WideToUtf8(
+                    completion.selected_path
+                        .wstring()),
+                static_cast<unsigned int>(
+                    completion.validation.status),
+                completion.validation.win32_error);
+        }
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        if (completion.result == E_OUTOFMEMORY ||
+            completion.result == E_UNEXPECTED) {
+            ShowSettingsSaveFailure(
+                hwnd,
+                completion.language,
+                completion.result);
+        } else {
+            ShowSettingsMessage(
+                hwnd,
+                completion.language,
+                SettingsMessageKind::
+                    InvalidPrimaryDict);
+        }
+        return;
+    }
+
+    const bool accepted =
+        dictionary_ui::ConfirmPartialDictionary(
+            hwnd,
+            completion.language,
+            true,
+            completion.validation.diagnostics);
+    if (reinterpret_cast<const DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA)) != original ||
+        context.done) {
+        return;
+    }
+    std::ignore =
+        FinishSettingsAsyncOperation(
+            context,
+            completion.identity);
+    if (!accepted) {
+        restore_selection();
+        ResumePendingSettingsRefresh(
+            hwnd,
+            context);
+        return;
+    }
+
+    context.custom_primary_dict_path =
+        completion.selected_path.wstring();
+    context.last_valid_primary_dict =
+        PrimaryDict::Custom;
+    CheckPrimaryDictRadio(
+        hwnd,
+        PrimaryDict::Custom);
+    const auto& str =
+        GetUiStrings(completion.language);
+    ::SetDlgItemTextW(
+        hwnd,
+        kIdLblCustomPrimaryPath,
+        ResolveDictionaryPathDisplayText(
+            context.custom_primary_dict_path,
+            str.dlg_lbl_custom_dict_none));
+    UpdateExtraDictCheckboxState(hwnd);
+    UpdateSettingsWindowTitle(
+        hwnd,
+        context);
+    ::InvalidateRect(
+        hwnd,
+        nullptr,
+        FALSE);
+    ResumePendingSettingsRefresh(
+        hwnd,
+        context);
 }
 namespace {
 
@@ -381,147 +1163,124 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
             PromptSettingsBackupTransfer(hwnd, LOWORD(wparam) == kIdBtnImportConfig);
             return;
         case kIdBtnOk: {
-            if (ctx.config) {
-                const auto* const original = &ctx;
-                config::SaveRequest request{.expected_revision = ctx.baseline_revision};
-                auto& edited = request.value;
-                QiQiConfig baseline;
-                try {
-                    edited = *ctx.config;
-                    const HRESULT read =
-                        ReadSettingsDraft(hwnd, edited);
-                    if (!log::CheckHResult(
-                            read,
-                            "Settings::ReadDraftForSave")) {
-                        ShowSettingsSaveFailure(
-                            hwnd,
-                            GetSelectedUiLanguageFromCombo(
-                                hwnd,
-                                ctx),
-                            read);
-                        return;
-                    }
-                    baseline = edited;
-                } catch (const std::bad_alloc&) {
-                    QIQI_LOG_ERROR("Settings save could not copy configuration");
+            if (!ctx.config) {
+                ctx.accepted = true;
+                ctx.done = true;
+                ::PostMessageW(hwnd, WM_NULL, 0, 0);
+                return;
+            }
+            SettingsSaveWork work;
+            try {
+                work.request.expected_revision =
+                    ctx.baseline_revision;
+                work.request.value = *ctx.config;
+                const HRESULT read =
+                    ReadSettingsDraft(
+                        hwnd,
+                        work.request.value);
+                if (!log::CheckHResult(
+                        read,
+                        "Settings::ReadDraftForSave")) {
                     ShowSettingsSaveFailure(
                         hwnd,
-                        GetSelectedUiLanguageFromCombo(hwnd, ctx),
-                        E_OUTOFMEMORY);
-                    return;
-                }
-                if (!ValidateSettingsPrimaryDictionary(hwnd, ctx, edited)) {
-                    return;
-                }
-                if (reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) != original ||
-                    ctx.done) return;
-                if (ctx.draft_to_recover) {
-                    RetrySettingsBeforeSave(hwnd, ctx, ctx.draft_to_recover->ui_language);
-                    return;
-                }
-                if (edited.full_code_practice) {
-                    FullCodeIndex index;
-                    if (!log::CheckHResult(index.OpenBundled(), "Settings::FullCodeIndex")) {
-                        ShowSettingsMessage(hwnd, edited.ui_language, SettingsMessageKind::FullCodeUnavailable);
-                        return;
-                    }
-                }
-                if (edited.enable_z_pinyin_lookup) {
-                    PinyinIndex index;
-                    if (!log::CheckHResult(index.OpenBundled(), "Settings::PinyinIndex")) {
-                        ShowSettingsMessage(hwnd, edited.ui_language, SettingsMessageKind::PinyinUnavailable);
-                        return;
-                    }
-                }
-                if (edited.output_conversion != ctx.baseline_config.output_conversion) {
-                    ConversionIndex index;
-                    if (!log::CheckHResult(index.OpenBundled(), "Settings::ConversionIndex")) {
-                        ShowSettingsMessage(hwnd, edited.ui_language, SettingsMessageKind::ConversionUnavailable);
-                        return;
-                    }
-                }
-                if (edited.ime_skin_id != ImeSkinId::Default) {
-                    if (FAILED(
-                            ctx.skin_catalog_result)) {
-                        ReportSkinConfigurationFailure(
+                        GetSelectedUiLanguageFromCombo(
                             hwnd,
-                            edited.ui_language,
-                            ctx.skin_catalog_result);
-                        return;
-                    }
-                    const HRESULT result =
-                        ValidateImeSkinCatalog(
-                            ctx.skin_catalog);
-                    if (FAILED(result) || !FindImeSkin(
-                            ctx.skin_catalog,
-                            edited.ime_skin_id)) {
-                        ReportSkinConfigurationFailure(hwnd, edited.ui_language,
-                            FAILED(result) ? result : HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
-                        return;
-                    }
+                            ctx),
+                        read);
+                    return;
                 }
-                if (ctx.save_on_accept) {
-                    config::Snapshot published;
-                    const HRESULT saved = PersistSettingsDraft(request, published);
-                    if (FAILED(saved)) {
-                        QIQI_LOG_ERROR("Settings save failed; retaining edits for retry (hr=0x{:08X})",
-                            gsl::narrow_cast<unsigned long>(saved));
-                        if (saved == kSettingsRevisionMismatch) {
-                            RequestSettingsConfigRefresh(hwnd, ctx);
-                            if (reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) ==
-                                    original && !ctx.done) {
-                                ShowSettingsMessage(hwnd, GetSelectedUiLanguageFromCombo(hwnd, ctx),
-                                    SettingsMessageKind::SaveConflict,
-                                    saved);
-                            }
-                        } else {
-                            ShowSettingsSaveFailure(
-                                hwnd,
-                                edited.ui_language,
-                                saved);
-                        }
-                        return;
-                    }
-                    const HRESULT shared_primary =
-                        PublishReplacementPrimaryDictionary(
-                            ctx, edited);
-                    if (FAILED(shared_primary)) {
-                        QIQI_LOG_CAT_ERROR(
-                            log::Keyword::Dictionary,
-                            "Settings primary dictionary snapshot publication failed (hr=0x{:08X})",
-                            gsl::narrow_cast<unsigned long>(
-                                shared_primary));
-                    }
-                    ctx.baseline_config = baseline;
-                    ctx.baseline_revision = published.revision;
-                    *ctx.config = edited;
-                    UpdateSettingsWindowTitle(hwnd, ctx);
-                    if (FAILED(published.notification_result) ||
-                        FAILED(shared_primary)) {
-                        if (FAILED(published.notification_result)) {
-                            ReportSettingsNotificationFailure(
-                                hwnd,
-                                edited.ui_language,
-                                published.notification_result);
-                        }
-                        if (FAILED(shared_primary)) {
-                            ShowSettingsMessage(
-                                hwnd,
-                                edited.ui_language,
-                                SettingsMessageKind::
-                                    PrimaryDictionaryPublishFailure,
-                                shared_primary);
-                        }
-                        return;
-                    }
-                } else {
-                    ctx.baseline_config = baseline;
-                    *ctx.config = edited;
+                work.baseline =
+                    work.request.value;
+                work.module_directory =
+                    GetSettingsModuleDirectory(ctx);
+                work.baseline_output_conversion =
+                    ctx.baseline_config.output_conversion;
+                work.skin_catalog =
+                    ctx.skin_catalog;
+                work.skin_catalog_result =
+                    ctx.skin_catalog_result;
+                work.save_on_accept =
+                    ctx.save_on_accept;
+                if (HasConfigRegistrySubKeyOverride()) {
+                    work.registry_subkey =
+                        GetActiveConfigRegistrySubKey();
                 }
+                work.notification_override =
+                    save_notification_result_override_for_test;
+                work.primary_publish_override =
+                    primary_dictionary_publish_result_override_for_test;
+            } catch (const std::bad_alloc&) {
+                QIQI_LOG_ERROR(
+                    "Settings save could not copy configuration");
+                ShowSettingsSaveFailure(
+                    hwnd,
+                    GetSelectedUiLanguageFromCombo(
+                        hwnd,
+                        ctx),
+                    E_OUTOFMEMORY);
+                return;
+            } catch (
+                const std::filesystem::
+                    filesystem_error& error) {
+                QIQI_LOG_ERROR(
+                    "Settings save setup failed "
+                    "(error={})",
+                    error.code().value());
+                ShowSettingsSaveFailure(
+                    hwnd,
+                    GetSelectedUiLanguageFromCombo(
+                        hwnd,
+                        ctx),
+                    E_UNEXPECTED);
+                return;
             }
-            ctx.accepted = true;
-            ctx.done = true;
-            ::PostMessageW(hwnd, WM_NULL, 0, 0);
+            if (ctx.draft_to_recover) {
+                RetrySettingsBeforeSave(
+                    hwnd,
+                    ctx,
+                    ctx.draft_to_recover
+                        ->ui_language);
+                return;
+            }
+
+            work.identity =
+                BeginSettingsAsyncOperation(
+                    ctx,
+                    SettingsAsyncOperationKind::Save);
+            if (work.identity.operation_id == 0) {
+                return;
+            }
+            const SettingsAsyncIdentity identity =
+                work.identity;
+            const UiLanguage language =
+                work.request.value.ui_language;
+            const auto mailbox =
+                ctx.async_mailbox;
+            const HRESULT submitted =
+                SubmitModuleCallback(
+                    [mailbox,
+                     work =
+                         std::move(work)]()
+                        mutable noexcept {
+                        auto completion =
+                            ValidateSettingsSaveWork(
+                                std::move(work));
+                        std::ignore =
+                            PostSettingsAsyncCompletion(
+                                mailbox,
+                                std::move(
+                                    completion));
+                    });
+            if (FAILED(submitted)) {
+                std::ignore =
+                    FinishSettingsAsyncOperation(
+                        ctx,
+                        identity);
+                ShowSettingsSaveFailure(
+                    hwnd,
+                    language,
+                    submitted);
+            }
             return;
         }
         case kIdBtnCancel:

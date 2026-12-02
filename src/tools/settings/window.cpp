@@ -103,6 +103,8 @@ ScopedWindow CreateSettingsWindow(
     std::unique_ptr<DialogContext> ctx;
     try {
         ctx = std::make_unique<DialogContext>();
+        ctx->async_mailbox = std::make_shared<SettingsAsyncMailbox>();
+        ctx->window_generation = AllocateSettingsWindowGeneration();
         ctx->instance = instance;
         ctx->config = bound_config;
         ctx->baseline_config = initial;
@@ -167,6 +169,8 @@ ScopedWindow CreateSettingsWindow(
     QIQI_LOG_DEBUG("SettingsWindow created (pos=({}, {}), size={}x{}, dpi={})",
                    bounds.left, bounds.top, dlg_w, dlg_h, mon.dpi);
     const gsl::not_null<DialogContext*> owned_ctx(ctx.release());
+    owned_ctx->async_mailbox
+        ->BindNotificationWindow(hwnd.Get());
     dialog_detail::ApplyDialogIcons(hwnd.Get(), owned_ctx->icon_small.Get(), owned_ctx->icon_big.Get());
 
     CreateSettingsControls(hwnd.Get(), instance, *owned_ctx);

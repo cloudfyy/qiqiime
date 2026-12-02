@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support.h"
+#include "tools/settings/internal.h"
 
 namespace qiqi::test {
 
@@ -28,7 +29,47 @@ void WithDictionaryConfirmation(int button, Action action) {
     QIQI_TEST_CHECK(timer != 0);
     const auto cleanup = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
     action();
+    if (!dictionary_confirmation_seen) {
+        QIQI_TEST_CHECK(
+            PumpThreadMessagesUntil(
+                [] {
+                    return dictionary_confirmation_seen;
+                }));
+    }
     QIQI_TEST_CHECK(dictionary_confirmation_seen);
+}
+
+inline void WaitForSettingsAsyncOperation(HWND hwnd) {
+    auto* context =
+        reinterpret_cast<settings_detail::DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA));
+    QIQI_TEST_CHECK(context != nullptr);
+    QIQI_TEST_CHECK(
+        PumpThreadMessagesUntil(
+            [hwnd, context] {
+                return
+                    !::IsWindow(hwnd) ||
+                    reinterpret_cast<
+                        settings_detail::DialogContext*>(
+                        ::GetWindowLongPtrW(
+                            hwnd,
+                            GWLP_USERDATA)) !=
+                        context ||
+                    !context->transfer_in_progress;
+            }));
+}
+
+inline settings_detail::DialogContext&
+GetSettingsDialogContext(HWND hwnd) {
+    auto* context =
+        reinterpret_cast<settings_detail::DialogContext*>(
+            ::GetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA));
+    QIQI_TEST_CHECK(context != nullptr);
+    return *context;
 }
 
 void RunSettingsDictionaryTests();

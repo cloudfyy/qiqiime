@@ -13,7 +13,8 @@ namespace qiqi::settings_detail {
 using BackupRestoreModeChooser =
     std::optional<BackupConflictMode>(*)(HWND, UiLanguage) noexcept;
 
-// Complete ZIP backup/restore follows Dictionary Manager semantics and applies immediately.
+// Queue complete ZIP backup/restore work and apply UI results after worker completion.
+// S_OK reports successful queueing; the final HRESULT is shown on completion.
 HRESULT RestoreSettingsBackup(
     HWND hwnd,
     const std::filesystem::path& path,

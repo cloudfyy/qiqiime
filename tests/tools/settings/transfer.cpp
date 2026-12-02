@@ -10,6 +10,7 @@
 #include "ime/engine/engine.h"
 #include "tools/settings/internal.h"
 #include "tools/settings/transfer.h"
+#include "test.h"
 
 #include <filesystem>
 #include <memory>
@@ -50,6 +51,13 @@ std::wstring WithBackupMessage(Action action) {
         QIQI_TEST_CHECK(::UnhookWindowsHookEx(hook));
     });
     action();
+    if (!backup_message_seen) {
+        QIQI_TEST_CHECK(
+            PumpThreadMessagesUntil(
+                [] {
+                    return backup_message_seen;
+                }));
+    }
     QIQI_TEST_CHECK(backup_message_seen);
     return backup_message;
 }
@@ -246,6 +254,10 @@ void TestSettingsZipBackupFlow() {
         visible.phrase_char_selection && visible.enable_z_pinyin_lookup && visible.caps_lock_toggle_mode &&
         visible.output_conversion == restored.output_conversion);
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() > before_restore);
+    QIQI_TEST_CHECK(
+        GetSettingsDialogContext(window.Get())
+            .baseline_revision ==
+        QueryRegistryConfigSequence());
 
     WubiEngine loaded;
     loaded.SetUserDictPath(user);
@@ -299,12 +311,26 @@ void TestSettingsZipBackupFlow() {
         codec::AsByteSpan(std::string_view(
             R"({"format":"qiqiime-config","version":1,"settings":{}})"))));
     const auto invalid_sequence = QueryRegistryConfigSequence();
+    QIQI_TEST_CHECK(
+        ::SendDlgItemMessageW(
+            window.Get(),
+            kIdComboPageSize,
+            CB_SETCURSEL,
+            7,
+            0) == 7);
     const auto invalid_message = WithBackupMessage([&] {
-        QIQI_TEST_CHECK(FAILED(RestoreSettingsBackup(
-            window.Get(), invalid, ChooseMerge)));
+        QIQI_TEST_CHECK(RestoreSettingsBackup(
+            window.Get(), invalid, ChooseMerge) ==
+            S_OK);
     });
     QIQI_TEST_CHECK(invalid_message.contains(L"0x"));
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() == invalid_sequence);
+    QiQiConfig retained_draft;
+    ReadSettingsFromWindowControls(
+        window.Get(),
+        retained_draft);
+    QIQI_TEST_CHECK(
+        retained_draft.page_size == 8);
 
     entries.push_back({"unexpected.bin", std::vector<uint8_t>{0x01}});
     QIQI_TEST_CHECK(SUCCEEDED(
@@ -312,7 +338,7 @@ void TestSettingsZipBackupFlow() {
     const auto extra_message = WithBackupMessage([&] {
         QIQI_TEST_CHECK(RestoreSettingsBackup(
             window.Get(), extra, ChooseMerge) ==
-            HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+            S_OK);
     });
     QIQI_TEST_CHECK(extra_message.contains(L"0x"));
 
@@ -327,7 +353,7 @@ void TestSettingsZipBackupFlow() {
         const auto write_message = WithBackupMessage([&] {
             QIQI_TEST_CHECK(ExportSettingsBackup(
                 window.Get(), locked_output) ==
-                HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+                S_OK);
         });
         QIQI_TEST_CHECK(write_message.contains(L"0x"));
     }

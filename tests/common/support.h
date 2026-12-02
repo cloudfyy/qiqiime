@@ -105,6 +105,40 @@ inline void ReportTestCleanupFailure(const char* file, int line, const char* exp
 
 namespace qiqi::test {
 
+template <typename Predicate>
+bool PumpThreadMessagesUntil(
+    Predicate predicate,
+    DWORD timeout_ms = 10000) {
+    const ULONGLONG deadline =
+        ::GetTickCount64() +
+        static_cast<ULONGLONG>(timeout_ms);
+    for (;;) {
+        MSG message{};
+        while (::PeekMessageW(
+                   &message,
+                   nullptr,
+                   0,
+                   0,
+                   PM_REMOVE)) {
+            if (message.message == WM_QUIT) {
+                return false;
+            }
+            ::TranslateMessage(&message);
+            ::DispatchMessageW(&message);
+            if (predicate()) {
+                return true;
+            }
+        }
+        if (predicate()) {
+            return true;
+        }
+        if (::GetTickCount64() >= deadline) {
+            return false;
+        }
+        ::Sleep(1);
+    }
+}
+
 inline void CheckQuitMessage(WPARAM exit_code) {
     MSG message{};
     // WM_QUIT is synthesized only after higher-priority queued messages are removed.
@@ -190,6 +224,13 @@ void WithDismissedMessage(const wchar_t* expected, Action action) {
     QIQI_TEST_CHECK(timer != 0);
     const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
     action();
+    if (!message.seen) {
+        QIQI_TEST_CHECK(
+            PumpThreadMessagesUntil(
+                [&message] {
+                    return message.seen;
+                }));
+    }
     QIQI_TEST_CHECK(message.seen);
 }
 
@@ -217,6 +258,13 @@ void WithDismissedNativeMessage(const wchar_t* expected, Action action) {
     QIQI_TEST_CHECK(hook != nullptr);
     const auto unhook = gsl::finally([hook]() noexcept { QIQI_TEST_CHECK(::UnhookWindowsHookEx(hook)); });
     action();
+    if (!message.seen) {
+        QIQI_TEST_CHECK(
+            PumpThreadMessagesUntil(
+                [&message] {
+                    return message.seen;
+                }));
+    }
     QIQI_TEST_CHECK(message.seen);
 }
 

@@ -34,8 +34,8 @@ void ReadSettingsFromWindowControls(HWND hwnd, QiQiConfig& config) noexcept;
 void WriteSettingsToWindowControls(HWND hwnd, const QiQiConfig& config) noexcept;
 HRESULT WriteSettingsToWindowControlsResult(HWND hwnd, const QiQiConfig& config) noexcept;
 
-// Validate and apply a custom primary dictionary file path to an open settings window.
-// If invalid, displays SettingsMessageKind::InvalidPrimaryDict and preserves existing selection.
+// Queue background validation of a custom primary dictionary file path.
+// Completion applies the path on the UI thread or preserves the existing selection.
 bool SelectCustomPrimaryDictionaryInSettings(
     HWND hwnd, const std::filesystem::path& file_path) noexcept;
 

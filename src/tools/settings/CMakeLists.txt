@@ -9,6 +9,7 @@ set(QIQI_SETTINGS_UI_SOURCES
     window.cpp
     windowmsg.cpp
     commands.cpp
+    async.cpp
     binding.h
     binding.cpp
     language.cpp
