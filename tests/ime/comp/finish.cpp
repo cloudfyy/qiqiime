@@ -84,6 +84,7 @@ void TestCompositionFinishing() {
         Case{.null_clone = true, .events = TracePrefix(kCommitTrace, 11, false, true)},
         Case{.collapse_hr = E_ACCESSDENIED},
         Case{.selection_hr = E_ACCESSDENIED},
+        Case{.text_hr = S_FALSE},
         Case{.end_hr = E_ACCESSDENIED},
         Case{.invalidation = Event::Property, .property_hr = E_ACCESSDENIED,
              .events = TracePrefix(kPropertyFailureTrace, 5)},
@@ -179,17 +180,41 @@ void TestCompositionFinishing() {
                 current_composition = replacement;
                 has_caret = true;
             };
-            FinishCompositionInSession(
-                163, context.Get(), captured_composition.Get(), test.kind, text,
-                [&] {
-                    observe(Event::Check);
-                    return current && current_composition.Get() == captured_composition.Get();
-                },
-                [&] {
-                    observe(Event::Detach);
-                    current_composition.Reset();
-                    has_caret = false;
-                });
+            const HRESULT finish_result =
+                FinishCompositionInSession(
+                    163,
+                    context.Get(),
+                    captured_composition.Get(),
+                    test.kind,
+                    text,
+                    [&] {
+                        observe(Event::Check);
+                        return current &&
+                            current_composition.Get() ==
+                                captured_composition.Get();
+                    },
+                    [&] {
+                        observe(Event::Detach);
+                        current_composition.Reset();
+                        has_caret = false;
+                    });
+            const bool text_attempted =
+                count(Event::Text) != 0;
+            const HRESULT expected_result =
+                test.kind == Kind::Cancel
+                    ? (text_attempted
+                           ? test.text_hr
+                           : S_OK)
+                    : text_attempted
+                        ? test.text_hr
+                        : test.fail_range
+                            ? E_FAIL
+                            : test.null_range
+                                ? E_UNEXPECTED
+                                : E_ABORT;
+            QIQI_TEST_CHECK(
+                finish_result ==
+                expected_result);
             QIQI_TEST_CHECK(events == test.events && composition->get_range_calls_ == 1);
             QIQI_TEST_CHECK(context->get_property_calls_ == count(Event::Property) &&
                             context->prop_->clear_calls_ == count(Event::Clear) &&
@@ -273,11 +298,17 @@ void TestDirectCompositionCommit() {
                 QIQI_TEST_CHECK(context->AddRef() == 3 && context->Release() == 2);
                 if (test.invalidation == Boundary::Insert) current = false;
             };
-            InsertCommittedTextInSession(167, context.Get(), text, [&] {
-                ++checks;
-                events.push_back(Step::Check);
-                return current;
-            });
+            const HRESULT insert_result =
+                InsertCommittedTextInSession(
+                    167,
+                    context.Get(),
+                    text,
+                    [&] {
+                        ++checks;
+                        events.push_back(
+                            Step::Check);
+                        return current;
+                    });
             const bool nonempty = !text.empty();
             const auto inserts = nonempty ? test.inserts : 0u;
             std::vector<Step> expected;
@@ -290,6 +321,23 @@ void TestDirectCompositionCommit() {
             QIQI_TEST_CHECK(context->range_->text_ == (inserts && !test.fail_insert ? text : L"before"));
             QIQI_TEST_CHECK(context->AddRef() == 2 && context->Release() == 1);
             QIQI_TEST_CHECK(context->range_->AddRef() == 2 && context->range_->Release() == 1);
+            const HRESULT expected_result =
+                !nonempty
+                    ? S_FALSE
+                    : test.fail_query
+                        ? E_NOINTERFACE
+                        : test.null_interface
+                            ? E_UNEXPECTED
+                            : !test.initially_current ||
+                                      (test.invalidation ==
+                                       Boundary::Interface)
+                                ? E_ABORT
+                                : test.fail_insert
+                                    ? E_FAIL
+                                    : S_OK;
+            QIQI_TEST_CHECK(
+                insert_result ==
+                expected_result);
             QIQI_TEST_CHECK(context->get_property_calls_ == 0 && context->set_selection_calls_ == 0 &&
                             context->start_composition_calls_ == 0 && context->range_->clone_calls_ == 0 &&
                             context->range_->set_text_calls_ == 0 && context->request_edit_session_calls_ == 0);

@@ -82,10 +82,10 @@ inline void RequestCompositionEditSession(
     }
 }
 
-template <typename IsCurrent, typename Cancel, typename Commit, typename Sync, typename EndUI>
+template <typename IsCurrent, typename Cancel, typename Commit, typename Committed, typename Sync, typename EndUI>
 HRESULT ApplyCompositionEditActionInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, const KeyProcessResult& result,
-    IsCurrent is_current, Cancel cancel, Commit commit, Sync sync, EndUI end_ui) {
+    IsCurrent is_current, Cancel cancel, Commit commit, Committed committed, Sync sync, EndUI end_ui) {
     if (result.action == KeyActionType::Cancel) {
         cancel(ec, context);
         if (is_current()) end_ui();
@@ -93,14 +93,21 @@ HRESULT ApplyCompositionEditActionInSession(
     }
 
     if (result.action == KeyActionType::Commit) {
-        commit(ec, context, result.committed_text);
-        if (!is_current()) return S_OK;
+        const HRESULT commit_result =
+            commit(
+                ec,
+                context,
+                result.committed_text);
+        if (commit_result == S_OK) {
+            committed();
+        }
+        if (!is_current()) return commit_result;
         if (!result.composition_text.empty()) {
             sync(ec, context, result);
         } else {
             end_ui();
         }
-        return S_OK;
+        return commit_result;
     }
 
     if (result.action == KeyActionType::UpdateState) {

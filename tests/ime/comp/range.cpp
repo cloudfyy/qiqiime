@@ -40,6 +40,7 @@ void RunTsfCompositionRangeTests() {
         Case{.clone_hr = E_ACCESSDENIED, .collapses = 0, .selections = 0, .checks = 1},
         Case{.collapse_hr = E_ACCESSDENIED},
         Case{.selection_hr = E_ACCESSDENIED},
+        Case{.text_hr = S_FALSE},
         Case{.null_clone = true, .collapses = 0, .selections = 0, .checks = 1},
         Case{.invalidation = Boundary::Text, .text_hr = E_ACCESSDENIED,
              .clones = 0, .collapses = 0, .selections = 0, .checks = 1},
@@ -89,11 +90,21 @@ void RunTsfCompositionRangeTests() {
                 selected_range = selection->range;
                 if (test.invalidation == Boundary::Selection) current = false;
             };
-            WriteCompositionTextAndCaret(127, context.Get(), range.Get(), text, [&] {
-                events.push_back(Event::Check);
-                ++checks;
-                return current;
-            });
+            const HRESULT write_result =
+                WriteCompositionTextAndCaret(
+                    127,
+                    context.Get(),
+                    range.Get(),
+                    text,
+                    [&] {
+                        events.push_back(
+                            Event::Check);
+                        ++checks;
+                        return current;
+                    });
+            QIQI_TEST_CHECK(
+                write_result ==
+                test.text_hr);
             QIQI_TEST_CHECK(range->set_text_calls_ == 1 && range->last_set_text_cookie_ == 127 &&
                             range->last_set_text_flags_ == 0 &&
                             range->last_set_text_length_ == gsl::narrow_cast<LONG>(text.size()));

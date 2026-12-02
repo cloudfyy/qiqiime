@@ -121,7 +121,7 @@ HRESULT HandleCompositionTermination(
 
 // The caller retains the context/composition and detaches current state in before_end.
 template <typename IsCurrent, typename BeforeEnd>
-void FinishCompositionInSession(
+HRESULT FinishCompositionInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, gsl::not_null<ITfComposition*> composition,
     CompositionFinishKind kind, std::wstring_view text, IsCurrent is_current, BeforeEnd before_end) {
     const bool commit = kind == CompositionFinishKind::Commit;
@@ -129,58 +129,76 @@ void FinishCompositionInSession(
     Microsoft::WRL::ComPtr<ITfRange> range;
     const HRESULT range_hr = composition->GetRange(&range);
     const bool got_range = log::CheckHResult(range_hr, range_operation);
+    HRESULT text_result =
+        commit ? range_hr : S_OK;
     if (got_range && !range) {
         QIQI_LOG_WARN("{} returned no range (hr=0x{:08x})", range_operation,
                       gsl::narrow_cast<unsigned int>(range_hr));
+        if (commit) text_result = E_UNEXPECTED;
     }
     if (got_range && range) {
-        if (!is_current()) return;
+        if (!is_current()) return commit ? E_ABORT : S_OK;
         if (commit) {
             std::ignore = ClearCompositionDisplayAttribute(ec, context, range.Get(), is_current);
-            if (!is_current()) return;
-            WriteCompositionTextAndCaret(ec, context, range.Get(), text, is_current);
+            if (!is_current()) return E_ABORT;
+            text_result = WriteCompositionTextAndCaret(
+                ec, context, range.Get(), text, is_current);
         } else {
-            std::ignore = log::CheckHResult(range->SetText(ec, 0, L"", 0), "CancelComposition::SetText");
+            const HRESULT clear_result =
+                range->SetText(ec, 0, L"", 0);
+            std::ignore = log::CheckHResult(
+                clear_result,
+                "CancelComposition::SetText");
+            text_result = clear_result;
         }
     }
-    if (!is_current()) return;
+    if (!is_current()) return text_result;
     before_end();
     std::ignore = log::CheckHResult(
         composition->EndComposition(ec), commit ? "CommitComposition::EndComposition" : "CancelComposition::EndComposition");
+    return text_result;
 }
 
 template <typename IsCurrent>
-void InsertCommittedTextInSession(
+HRESULT InsertCommittedTextInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, std::wstring_view text, IsCurrent is_current) {
-    if (text.empty()) return;
+    if (text.empty()) return S_FALSE;
     Microsoft::WRL::ComPtr<ITfInsertAtSelection> insertion;
     const HRESULT insertion_hr = context->QueryInterface(IID_PPV_ARGS(&insertion));
-    if (!log::CheckHResult(insertion_hr, "DirectCommit::QueryInterface(ITfInsertAtSelection)")) return;
+    if (!log::CheckHResult(insertion_hr, "DirectCommit::QueryInterface(ITfInsertAtSelection)")) return insertion_hr;
     if (!insertion) {
         QIQI_LOG_WARN("DirectCommit::QueryInterface(ITfInsertAtSelection) returned no interface (hr=0x{:08x})",
                       gsl::narrow_cast<unsigned int>(insertion_hr));
-        return;
+        return E_UNEXPECTED;
     }
-    if (!is_current()) return;
+    if (!is_current()) return E_ABORT;
     Microsoft::WRL::ComPtr<ITfRange> inserted_range;
-    std::ignore = log::CheckHResult(insertion->InsertTextAtSelection(
-        ec, 0, text.data(), gsl::narrow_cast<LONG>(text.size()), &inserted_range), "DirectCommit::InsertTextAtSelection");
+    const HRESULT result =
+        insertion->InsertTextAtSelection(
+            ec, 0, text.data(),
+            gsl::narrow_cast<LONG>(
+                text.size()),
+            &inserted_range);
+    std::ignore = log::CheckHResult(
+        result,
+        "DirectCommit::InsertTextAtSelection");
+    return result;
 }
 
 template <typename IsCurrent>
-void FinishOrInsertCompositionInSession(
+HRESULT FinishOrInsertCompositionInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, CompositionLifecycleState& state,
     bool& has_valid_caret_pos, CompositionFinishKind kind, std::wstring_view text, IsCurrent is_current) {
     const CompositionEditGuard guard(state.Composition(), std::ref(is_current));
     if (!guard.Composition()) {
         if (kind == CompositionFinishKind::Cancel) {
             has_valid_caret_pos = false;
-            return;
+            return S_OK;
         }
-        InsertCommittedTextInSession(ec, context, text, std::ref(guard));
-        return;
+        return InsertCommittedTextInSession(
+            ec, context, text, std::ref(guard));
     }
-    FinishCompositionInSession(
+    return FinishCompositionInSession(
         ec, context, guard.Composition().Get(), kind, text, std::ref(guard),
         [&state, &has_valid_caret_pos]() noexcept {
             state.ClearComposition();

@@ -339,18 +339,23 @@ HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
     if (!policy.can_input || !guard.Current()) {
         return S_OK;
     }
-    engine_.ApplyDeferredPhrasePromotion(result, policy.can_learn);
-    if (!guard.Current()) {
-        return S_OK;
-    }
     return ApplyCompositionEditActionInSession(
         ec, context, result,
         [&guard]() noexcept { return guard.CurrentComposition(nullptr); },
         [this](TfEditCookie cancel_cookie, gsl::not_null<ITfContext*> target) {
             CancelCompositionInSession(cancel_cookie, target);
         },
-        [this](TfEditCookie commit_cookie, gsl::not_null<ITfContext*> target, const std::wstring& text) {
-            CommitAndEndCompositionInSession(commit_cookie, target, text);
+        [this](TfEditCookie commit_cookie, gsl::not_null<ITfContext*> target,
+               const std::wstring& text) -> HRESULT {
+            return CommitAndEndCompositionInSession(
+                commit_cookie,
+                target,
+                text);
+        },
+        [this, &result, can_learn = policy.can_learn] {
+            engine_.ApplyDeferredPhrasePromotion(
+                result,
+                can_learn);
         },
         [this](TfEditCookie sync_cookie, gsl::not_null<ITfContext*> target, const KeyProcessResult& snapshot) {
             SyncCompositionUIInSession(sync_cookie, target, snapshot);
@@ -415,11 +420,11 @@ ComPtr<ITfComposition> QiQiTextService::StartOrUpdateCompositionInSession(
         [this] { ResetCompositionAndUI(); });
 }
 
-void QiQiTextService::CommitAndEndCompositionInSession(
+HRESULT QiQiTextService::CommitAndEndCompositionInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, const std::wstring& committed_text) {
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context.get()};
     const ContextEditGuard guard(composition_lifecycle_, ticket, service_log_id_, current_lifecycle_activity_);
-    FinishOrInsertCompositionInSession(
+    return FinishOrInsertCompositionInSession(
         ec, context, composition_lifecycle_, has_valid_caret_pos_, CompositionFinishKind::Commit, committed_text,
         [&guard](const ITfComposition* composition) noexcept {
             return guard.CurrentComposition(composition);

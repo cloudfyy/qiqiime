@@ -17,7 +17,7 @@ namespace {
 
 void TestActionBranches() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
-    enum class Step { Cancel, Commit, Check, Sync, End };
+    enum class Step { Cancel, Commit, Learn, Check, Sync, End };
     const auto objects_before = g_com_object_count.load();
     size_t cases = 0;
     for (const auto action : {
@@ -53,10 +53,16 @@ void TestActionBranches() {
                             trace.push_back(Step::Cancel);
                         },
                         [&, calls = std::make_unique<unsigned int>(0)](
-                            TfEditCookie ec, gsl::not_null<ITfContext*> target, const std::wstring& text) {
+                            TfEditCookie ec, gsl::not_null<ITfContext*> target,
+                            const std::wstring& text) -> HRESULT {
                             QIQI_TEST_CHECK(++*calls == 1 && &text == &result.committed_text);
                             check_args(ec, target);
                             trace.push_back(Step::Commit);
+                            return S_OK;
+                        },
+                        [&, calls = std::make_unique<unsigned int>(0)] {
+                            QIQI_TEST_CHECK(++*calls == 1);
+                            trace.push_back(Step::Learn);
                         },
                         [&, calls = std::make_unique<unsigned int>(0)](
                             TfEditCookie ec, gsl::not_null<ITfContext*> target, const KeyProcessResult& snapshot) {
@@ -75,7 +81,7 @@ void TestActionBranches() {
                         expected = {Step::Cancel, Step::Check};
                         if (current) expected.push_back(Step::End);
                     } else if (action == KeyActionType::Commit) {
-                        expected = {Step::Commit, Step::Check};
+                        expected = {Step::Commit, Step::Learn, Step::Check};
                         if (current) expected.push_back(has_preedit ? Step::Sync : Step::End);
                     } else if (action == KeyActionType::UpdateState) {
                         expected = {Step::Sync};
@@ -94,9 +100,9 @@ void TestActionBranches() {
 
 void TestActionCallbackBoundaries() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
-    enum class Stage { Cancel, Commit, CancelCheck, CommitCheck, CommitSync, UpdateSync, CancelEnd, CommitEnd, NestedSync };
+    enum class Stage { Cancel, Commit, Learn, CancelCheck, CommitCheck, CommitSync, UpdateSync, CancelEnd, CommitEnd, NestedSync };
     constexpr std::array boundaries{
-        Stage::Cancel, Stage::Commit, Stage::CancelCheck, Stage::CommitCheck,
+        Stage::Cancel, Stage::Commit, Stage::Learn, Stage::CancelCheck, Stage::CommitCheck,
         Stage::CommitSync, Stage::UpdateSync, Stage::CancelEnd, Stage::CommitEnd,
     };
     const auto objects_before = g_com_object_count.load();
@@ -132,7 +138,9 @@ void TestActionCallbackBoundaries() {
                         347, gsl::not_null<ITfContext*>(context.Get()), nested.Snapshot(),
                         [] { QIQI_TEST_CHECK(false); return false; },
                         [](TfEditCookie, gsl::not_null<ITfContext*>) { QIQI_TEST_CHECK(false); },
-                        [](TfEditCookie, gsl::not_null<ITfContext*>, const std::wstring&) { QIQI_TEST_CHECK(false); },
+                        [](TfEditCookie, gsl::not_null<ITfContext*>,
+                           const std::wstring&) -> HRESULT { QIQI_TEST_CHECK(false); return E_UNEXPECTED; },
+                        [] { QIQI_TEST_CHECK(false); },
                         [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const KeyProcessResult& inner) {
                             QIQI_TEST_CHECK(ec == 347 && target.get() == context.Get() && &inner == &nested.Snapshot() &&
                                             ::IsEqualGUID(activity, inner_activity));
@@ -151,9 +159,14 @@ void TestActionCallbackBoundaries() {
                         QIQI_TEST_CHECK(ec == 349 && target.get() == context.Get());
                         visit(Stage::Cancel);
                     },
-                    [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const std::wstring& text) {
+                    [&](TfEditCookie ec, gsl::not_null<ITfContext*> target,
+                        const std::wstring& text) -> HRESULT {
                         QIQI_TEST_CHECK(ec == 349 && target.get() == context.Get() && &text == &snapshot.committed_text);
                         visit(Stage::Commit);
+                        return S_OK;
+                    },
+                    [&] {
+                        visit(Stage::Learn);
                     },
                     [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const KeyProcessResult& supplied) {
                         QIQI_TEST_CHECK(ec == 349 && target.get() == context.Get() && &supplied == &snapshot);
@@ -166,8 +179,8 @@ void TestActionCallbackBoundaries() {
             }
             const std::vector<Stage> flow = cancel ? std::vector{Stage::Cancel, Stage::CancelCheck, Stage::CancelEnd} :
                 boundary == Stage::UpdateSync ? std::vector{Stage::UpdateSync} :
-                boundary == Stage::CommitSync ? std::vector{Stage::Commit, Stage::CommitCheck, Stage::CommitSync} :
-                    std::vector{Stage::Commit, Stage::CommitCheck, Stage::CommitEnd};
+                boundary == Stage::CommitSync ? std::vector{Stage::Commit, Stage::Learn, Stage::CommitCheck, Stage::CommitSync} :
+                    std::vector{Stage::Commit, Stage::Learn, Stage::CommitCheck, Stage::CommitEnd};
             std::vector<Stage> expected;
             for (const auto stage : flow) {
                 expected.push_back(stage);
@@ -180,7 +193,7 @@ void TestActionCallbackBoundaries() {
             ++cases;
         }
     }
-    QIQI_TEST_CHECK(cases == 16 && g_com_object_count.load() == objects_before);
+    QIQI_TEST_CHECK(cases == 18 && g_com_object_count.load() == objects_before);
 }
 
 void TestCommitPreeditReadTiming() {
@@ -198,10 +211,13 @@ void TestCommitPreeditReadTiming() {
             QIQI_TEST_CHECK(ApplyCompositionEditActionInSession(
                 353, gsl::not_null<ITfContext*>(context.Get()), result, [] { return true; },
                 [](TfEditCookie, gsl::not_null<ITfContext*>) { QIQI_TEST_CHECK(false); },
-                [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const std::wstring& text) {
+                [&](TfEditCookie ec, gsl::not_null<ITfContext*> target,
+                    const std::wstring& text) -> HRESULT {
                     QIQI_TEST_CHECK(ec == 353 && target.get() == context.Get() && text == L"commit");
                     result.composition_text = after ? L"after" : L"";
+                    return S_OK;
                 },
+                [] {},
                 [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const KeyProcessResult& snapshot) {
                     QIQI_TEST_CHECK(ec == 353 && target.get() == context.Get() &&
                                     &snapshot == &result && snapshot.composition_text == L"after");
@@ -215,6 +231,74 @@ void TestCommitPreeditReadTiming() {
     QIQI_TEST_CHECK(cases == 4);
 }
 
+void TestCommitLearningRequiresSuccessfulWrite() {
+    const qiqi::test::TsfTestCaseTrace
+        test_case_trace(__func__);
+    for (const HRESULT write_result :
+         std::array{
+             S_OK,
+             S_FALSE,
+             E_ACCESSDENIED,
+             E_ABORT}) {
+        const auto context =
+            MakeComObject<MockTfContext>();
+        KeyProcessResult result;
+        result.action =
+            KeyActionType::Commit;
+        result.committed_text =
+            L"candidate";
+        unsigned int learned = 0;
+        unsigned int checked = 0;
+        unsigned int ended = 0;
+        const HRESULT action_result =
+            ApplyCompositionEditActionInSession(
+                359,
+                gsl::not_null<ITfContext*>(
+                    context.Get()),
+                result,
+                [&] {
+                    ++checked;
+                    return true;
+                },
+                [](TfEditCookie,
+                   gsl::not_null<ITfContext*>) {
+                    QIQI_TEST_CHECK(false);
+                },
+                [&](TfEditCookie,
+                    gsl::not_null<ITfContext*> target,
+                    const std::wstring& text)
+                    -> HRESULT {
+                    QIQI_TEST_CHECK(
+                        target.get() ==
+                            context.Get() &&
+                        text ==
+                            result.committed_text);
+                    return write_result;
+                },
+                [&] {
+                    ++learned;
+                },
+                [](TfEditCookie,
+                   gsl::not_null<ITfContext*>,
+                   const KeyProcessResult&) {
+                    QIQI_TEST_CHECK(false);
+                },
+                [&] {
+                    ++ended;
+                });
+        QIQI_TEST_CHECK(
+            action_result == write_result);
+        QIQI_TEST_CHECK(
+            learned ==
+                (write_result == S_OK
+                     ? 1u
+                     : 0u));
+        QIQI_TEST_CHECK(
+            checked == 1 &&
+            ended == 1);
+    }
+}
+
 } // namespace
 
 void RunTsfCompositionEditActionTests() {
@@ -222,6 +306,7 @@ void RunTsfCompositionEditActionTests() {
     TestActionBranches();
     TestActionCallbackBoundaries();
     TestCommitPreeditReadTiming();
+    TestCommitLearningRequiresSuccessfulWrite();
 }
 
 } // namespace qiqi::test
