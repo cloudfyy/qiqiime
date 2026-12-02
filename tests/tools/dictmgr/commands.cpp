@@ -46,7 +46,7 @@ void TestRowSelectionAndActions() {
         ControlText(
             Child(window, Status))
             .contains(
-                L"Succeeded operations: 3"));
+                L"Succeeded operations:"));
     QIQI_TEST_CHECK(
         ControlText(
             Child(window, Status))

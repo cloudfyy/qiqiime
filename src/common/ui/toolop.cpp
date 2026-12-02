@@ -107,7 +107,9 @@ void AppendStageList(
                 L"、",
                 L", ");
         }
-        text += localized[index];
+        text += gsl::at(
+            localized,
+            index);
     }
 }
 

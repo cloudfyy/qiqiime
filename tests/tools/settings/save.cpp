@@ -825,14 +825,18 @@ void TestPostSaveOperationFeedback() {
                     .status ==
             ToolOperationStatus::Partial);
         QIQI_TEST_CHECK(
-            context.operation_state
+            gsl::at(
+                context.operation_state
                     .Outcome()
-                    .completed_stages[0] ==
+                    .completed_stages,
+                0) ==
             "persistence");
         QIQI_TEST_CHECK(
-            context.operation_state
+            gsl::at(
+                context.operation_state
                     .Outcome()
-                    .failed_stages[0] ==
+                    .failed_stages,
+                0) ==
             (test.kind ==
                     SettingsMessageKind::
                         NotificationFailure

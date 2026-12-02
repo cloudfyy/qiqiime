@@ -214,8 +214,8 @@ void RenderSettingsLanguageLabels(HWND hwnd, UiLanguage lang) noexcept {
     ::SetDlgItemTextW(hwnd, kIdBtnExportConfig, str.dlg_btn_create_backup);
     ::SetDlgItemTextW(hwnd, kIdBtnOk, str.dlg_btn_ok);
     ::SetDlgItemTextW(hwnd, kIdBtnCancel, str.dlg_btn_cancel);
-    auto* context =
-        reinterpret_cast<DialogContext*>(
+    const auto* context =
+        reinterpret_cast<const DialogContext*>(
             ::GetWindowLongPtrW(
                 hwnd,
                 GWLP_USERDATA));
