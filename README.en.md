@@ -11,11 +11,10 @@ the native Text Services Framework (TSF).
 ## Downloads and supported systems
 
 Download installers from [GitHub Releases](https://github.com/cloudfyy/qiqiime/releases).
-The source version is **1.3.6**, with release tag `v1.3.6`, and
-changes recorded in the [release notes](docs/release-notes.md). Release CI
-rebuilds, tests, and packages the tagged source. Until `v1.3.6` publishes,
-the `v1.3.5` release assets remain available.
-Historical tags and assets remain unchanged.
+The source version is **1.3.7**; the main branch also contains subsequent tool
+workflow improvements recorded in the [release notes](docs/release-notes.md).
+Source versions do not establish release availability. Release CI rebuilds,
+tests, and packages the tagged source. Historical tags and assets remain unchanged.
 The files actually attached to a release are authoritative; a tag alone does not
 mean that its build or publication succeeded.
 
@@ -37,53 +36,34 @@ and AppContainer guides are available in English.
 
 ## Features
 
-- **1.3.6 Chinese output and offline lookup:** Choose Simplified Chinese
-  (default) or Traditional Chinese. Optional features include full-code practice,
-  phrase-character selection, leading-`z` pinyin lookup, and Caps Lock switching.
-  Settings labels and AppContainer diagnostics have also been improved.
-- **1.3.5 Wubi and Settings improvements:** Choose from three Space/Enter
-  behaviors or enable strict single-character candidates, with existing defaults
-  unchanged. Standalone tools honor the saved UI language, Settings previews
-  installed candidate fonts, and saving uses the draft's own base revision to
-  avoid overwriting newer configuration.
-- **1.3.4 AppContainer config-routing patch:** Select the
-  configuration source from token capabilities before any DCOM activation.
-  `lpacCom` uses the Broker, `registryRead` alone uses the read-only registry,
-  and no capability uses built-in settings, skins, and available bundled/core
-  dictionaries. The local routes remain read-only and do not change IME FSM
-  transitions.
-- **1.3.3 Shell compatibility patch (pending release):** Fix the
-  AppContainer indicator menu and expose only the active Searchbox candidate
-  page while preserving desktop and ordinary UILess paging. Host selections are
-  mapped back to global candidate indices. Log Monitor now redraws status text
-  only when it changes and documents local eviction versus ETW loss and
-  allocation failures.
-- **1.3.2 AppContainer Broker patch (pending release):** Broker DCOM
-  registration now grants package-aware access, launch, and read/execute
-  permissions for the installed Search package, the Broker, and both native
-  proxies. During testing, same-user AppContainer callers can exercise Read,
-  Save, Reset, and Publish while other users remain denied. Real
-  AppContainer activation and Feedback Hub skin-refresh acceptance are still
-  required before release.
-- **1.3.1 emergency fix:** The Broker DCOM AccessPermission and
-  LaunchPermission now use valid, separate rights masks, so Windows can activate
-  the configuration server. Settings, Dictionary Manager, and IME paths retain
-  real Broker/thread-pool/cache/save HRESULTs instead of replacing
-  `0x80040153` with `0x8000FFFF`.
-- **New in 1.3.0:** A dedicated signed-out-of-process configuration Broker is
-  the single HKCU owner for desktop, UWP, Full Trust, and LPAC clients. The
-  release adds CAS saves, transactional skin/config commits, x86/x64 DCOM
-  proxies, process/session identity checks, durable commit lineage, structured
-  cross-process ETW activities, and Log Monitor trace filtering/tree display.
-- **1.2.1 emergency fix:** Settings and Dictionary Manager no longer require
-  `miniz.dll`; x64/x86 builds enforce static vcpkg Miniz and release packaging
-  rejects dynamic linkage. This does not change input behavior, configuration,
-  or user-dictionary formats.
-- **New in 1.2.0:** Settings and Dictionary Manager share complete ZIP
-  backup/restore; candidate skins and fonts are configurable without recoloring
-  the host process; Shortcuts/About are rightmost Settings pages; and the IME
-  activates the standalone Settings EXE through a neutral common bridge instead
-  of linking the Settings tool UI.
+### Recent additions
+
+These describe current source capabilities, not a promise that matching release
+assets are already available. Per-version changes remain in the
+[release notes](docs/release-notes.md).
+
+- **Wubi assistance:** Offline Simplified/Traditional output, optional full-code
+  practice, single-character mode, phrase-character selection, leading-`z`
+  pinyin lookup, Caps Lock switching, and three Space/Enter behaviors.
+- **Dictionary workflow:** Checkboxes, multi-selection, bulk actions, inline
+  editing, import-source management, and managed replacement-primary snapshots
+  for supported AppContainer/LPAC readers. Forgetting a source never deletes words.
+- **Background Settings operations:** Validate primary dictionaries, save
+  configuration, and create/restore complete ZIP backups off the UI thread.
+  Revision conflicts retain local edits and require confirmation after merging.
+- **Stable dictionary browsing:** Preserve selection, focus, and scroll context
+  across filtering and refreshes, reveal saved entries, debounce search, and ask
+  whether to save, keep, or discard a dirty edit before changing filters.
+- **Log browsing without stopping capture:** Reading earlier events or Details
+  pauses automatic following, not a running capture. Newly matching events are
+  counted; **Back to latest** or `Ctrl+End` resumes following.
+- **Clearer feedback and keyboard access:** Tools distinguish running, success,
+  failure, and partial completion, retaining stages and actual HRESULTs. Dictionary
+  editing, log Details, and the splitter have keyboard paths and localized UIA names.
+  See [operation and accessibility guidance](docs/accessibility.md).
+
+### Dictionaries and data
+
 - Jidian Wubi 86 and Haifeng dictionaries, an optional modern vocabulary
   extension, and custom UTF-8 text, supported Rime dictionary YAML, or compiled
   `.qdict` dictionaries.
@@ -128,6 +108,8 @@ and AppContainer guides are available in English.
   inaccessible or invalid snapshots keep an existing mapping, and initial
   failures fall back to the bundled dictionary. Uninstall removes only the
   managed snapshot, never the original external file.
+### Wubi input
+
 - Optional four-code unique-candidate commit, fifth-key commit, empty-code
   clearing, wildcard lookup, code hints, and a `z`-prefixed temporary English mode.
 - **Leading `z` pinyin lookup** (off by default, under Settings → Input):
@@ -144,6 +126,11 @@ and AppContainer guides are available in English.
   and raw-code commits are unchanged. The shared `data\full.idx` is mapped only
   when enabling practice. A missing, invalid, or unreadable index prevents
   enabling practice; ordinary input does not depend on it.
+- **Phrase-character selection** (off by default, under Settings → Input):
+  during Wubi composition, `[` commits the first character and `]` the last
+  character of the highlighted multi-character phrase. It does not edit already
+  committed text or promote the phrase's ordering. Other contexts retain their
+  punctuation behavior.
 - Chinese/English, full-width/half-width, and Chinese/English punctuation modes.
 - **Optional Caps Lock switch** (off by default, under Settings → Input): a
   standalone Caps Lock press toggles Chinese/English once and follows the
@@ -156,6 +143,8 @@ and AppContainer guides are available in English.
   or switching to another IME or keyboard layout. Only the still-owned
   composition range is affected. Host-first termination applies the same policy
   inside its authorized TSF callback; ordinary text is not deleted afterward.
+### Display and integration
+
 - Horizontal or vertical candidates, a language-bar/tray menu, and an optional
   floating status bar, with DPI, theme, and high-contrast support.
   When following the system, candidates and their Settings preview use App mode,
@@ -187,7 +176,15 @@ and AppContainer guides are available in English.
   cleanup. External source dictionaries, exports, backups and other users'
   data are preserved; see the [installation guide](docs/install.md).
 - Local dictionary and configuration sharing between desktop and AppContainer
-  instances; this is **not cloud synchronization**.
+  instances; this is **not cloud synchronization**. Available routes depend on
+  token capabilities: `lpacCom` uses Broker, `registryRead` alone uses the
+  read-only registry, and neither capability uses built-in defaults. The latter
+  two routes cannot save configuration.
+
+Background work does not mean every tool command is asynchronous or establish
+a latency guarantee. The [tool responsiveness baseline](docs/todo.md#tools-responsiveness-measurement)
+is still pending. Dictionary and log context can be restored only for records
+that remain available; Log Monitor's bounded buffers can still evict older events.
 
 Some applications render their own TSF candidate UI. Compatibility and candidate
 positioning depend on the host. See the
@@ -215,6 +212,7 @@ sign out and back in, or restart Windows.
 | `Space` | Commit the highlighted Wubi candidate by default; commit temporary English text |
 | `1` through `9` | Select a candidate in Wubi composition |
 | `Enter` | Commit the raw Wubi code by default; commit temporary English text |
+| `[` / `]` | When phrase-character selection is enabled, commit the highlighted phrase's first/last character |
 | `-` / `=` or `PageUp` / `PageDown` | Previous/next candidate page |
 | `Ctrl + =` | Read a suitable clipboard phrase and add it to the user dictionary |
 | `Ctrl + 1` through `9` | Pin a candidate |
@@ -249,6 +247,22 @@ In **Settings → Input → Space/Enter in Wubi**, choose **Space: Select / Ente
 the selection key follows the existing auto-clear setting: clear the composition
 when enabled, or commit the raw code otherwise. The option applies only to
 unmodified keys during Wubi composition.
+
+## Documentation
+
+| Guide | Scope |
+| --- | --- |
+| [Installation](docs/install.md) | Downloads, upgrades, removal, and personal-data retention |
+| [Release notes](docs/release-notes.md) | Main-branch additions, version history, and release boundaries |
+| [Display and accessibility](docs/accessibility.md) | Themes, skins/fonts, background operations, ZIP backups, keyboard access, and Narrator |
+| [Candidate skins](docs/ime-skins.md) / [palettes](docs/ime-skin-palettes.md) | Skin scope, stable IDs, and paired Light/Dark colors |
+| [Logging](docs/log.md) / [metrics](docs/metrics.md) | Diagnostics, capture versus following, trace filtering, statistics, and export |
+| [Architecture](docs/arch.md) / [development](docs/dev.md) | Module boundaries, builds, tests, and failure diagnostics |
+| [Configuration Broker](docs/config-broker.md) | Cross-process configuration, revisions, DCOM, and read-only routing |
+| [Composition lifecycle](docs/composition.md) / [reentrancy plan](docs/reentrancy-plan.md) | Composition ownership, host callbacks, and checked-identity protocols |
+| [Host records](docs/hosts.md) | Actual host evidence and remaining acceptance boundaries |
+| [Restricted input](docs/restricted.md) / [AppContainer](docs/uwp.md) | Sensitive fields, local sharing capabilities, and host limitations |
+| [Roadmap](docs/todo.md) | Completed work versus pending implementation, measurement, and acceptance |
 
 ## Privacy
 

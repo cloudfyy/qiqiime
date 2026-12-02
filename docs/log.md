@@ -83,7 +83,8 @@ event source's architecture.
    Use **Filter by selected trace/activity** to show a save and its related
    cross-process operations, including the Broker and later subscriber refreshes.
 4. Select rows to inspect details or copy with `Ctrl+C` / `Ctrl+Insert`.
-   **Pause auto-scroll** does not stop capture or aggregation.
+   Browsing earlier rows or Details pauses automatic following, not capture.
+   **Back to latest** or `Ctrl+End` resumes following.
 5. **Stop capture** retains existing records. **Clear** clears only the current
    source; it does not stop capture, remove exports, or reset capture loss counts.
 6. **Export** saves a filtered snapshot after privacy confirmation. Inspect and
@@ -109,6 +110,28 @@ The window follows the saved IME language while open unless overridden in its
 log messages or exports. It also supports system themes, high contrast, and
 per-monitor DPI. The log-list/detail splitter is keyboard
 accessible with `Tab`, arrow keys, `Home`, and `End`.
+
+### Browsing and automatic following
+
+Capture, list refresh, and automatic following are separate. Scrolling away from
+the latest row, selecting events, or focusing Details pauses following while any
+running capture continues. Incremental refresh preserves selection and the visible
+position for events that remain in the bounded buffer; it does not reserve them
+against eviction.
+
+While following is paused, the status shows newly matching events. Use **Back to
+latest** or `Ctrl+End` to reveal the latest row and resume following without
+restarting a stopped capture or changing filters. This count describes the current
+filtered list, not all emitted events or an ETW loss counter.
+
+From the list, `Enter` or `F6` focuses Details; `Esc` or `F6` returns to the list.
+The splitter supports keyboard resizing with arrows and `Home` / `End`.
+See [tool keyboard and accessibility guidance](accessibility.md#工具键盘与无障碍名称)
+for the complete control semantics and validation boundaries.
+
+Operation feedback distinguishes running, success, failure, and partial completion,
+including the actual HRESULT and applicable stages/write effects. An export failure
+does not clear buffered events or guarantee that no output file was written.
 
 ### Metrics capture
 

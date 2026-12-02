@@ -1,3 +1,63 @@
+# 主分支更新：工具体验与响应性（2026-12-02，尚未单独发布）
+
+以下为 1.3.7 版本记录之后合入主分支的改动，源码数字版本仍为 `1.3.7`。
+这不表示已有包含全部改动的发行附件；下载以
+[GitHub Releases](https://github.com/cloudfyy/qiqiime/releases) 实际发布结果为准。
+
+## 主要变更
+
+- **设置后台操作**：主词库选择/保存校验、配置保存与设置页的完整 ZIP
+  备份/恢复移出 UI 调用链。操作中禁止重复提交，过期完成结果不会应用到重开的窗口；
+  保存仍使用窗口草稿的基线版本，冲突时保留编辑并在合并后再次确认。
+- **词典列表与草稿保护**：筛选、保存、置顶、删除和刷新后按词条身份恢复
+  选择、焦点及滚动上下文，保存后定位新词或修改后的词条；连续搜索输入合并后再筛选。
+  未保存编辑切换到搜索/来源筛选时，可选择保存、保留草稿或放弃。
+- **日志浏览与跟随分离**：向上浏览、选择事件或进入详情会暂停自动跟随，
+  正在运行的采集继续；显示新增匹配事件数，并提供“回到最新”和 `Ctrl+End`。
+  增量刷新保留仍在缓冲区中的选择和浏览位置，缓冲淘汰与 ETW 丢失仍分别报告。
+- **统一操作结果**：设置、词库管理器和日志监控器区分进行中、成功、失败、
+  部分完成，展示阶段、实际 HRESULT、写入影响及重试提示。
+  配置已写入但 IME 通知或主词库快照发布失败时分别报告，不暗示回滚。
+- **键盘与辅助功能**：词典列表补齐 `F2` / `Enter` 编辑、保存和 `Esc` 取消路径；
+  日志列表与详情支持 `F6` 往返，详情分隔条支持方向键及 `Home` / `End`。
+  原生控件补齐中英文 UIA 名称、帮助和快捷键信息；设置说明全码练习与相关选项的关系。
+
+## 工程与验证边界
+
+- 拆分 common 的配置模型、传输、客户端、注册表、皮肤、同步和存储依赖；
+  WubiEngine 内部分离词库状态/存储/运行时、候选查询与输入会话。
+  这些职责整理不改变既有输入 FSM、候选顺序或默认选项。
+- 后台化不表示全部工具命令均已异步化；
+  [工具响应性测量基线](todo.md#tools-responsiveness-measurement)仍待完成，不声明大数据量延迟保证。
+  自动回归也不替代真实讲述人、跨屏焦点及安装/升级/卸载验收。
+- 使用方式见[后台操作与辅助功能](accessibility.md)和
+  [日志浏览与跟随](log.md#browsing-and-automatic-following)。
+
+## English
+
+These main-branch changes follow the 1.3.7 entry below; the source version remains
+`1.3.7`. They do not establish the availability of matching release assets.
+
+- Validate primary dictionaries, save Settings, and create/restore Settings ZIP
+  backups in the background. Prevent duplicate submission and reject stale window
+  completions. Preserve draft-based revision checks and confirmation after conflicts.
+- Preserve Dictionary Manager selection, focus, and scroll context by entry identity,
+  reveal saved entries, and debounce search. Before leaving a dirty edit for filters,
+  offer Save, Keep draft, or Discard.
+- Separate Log Monitor capture from following. Reading older events or Details pauses
+  following while capture continues; show new matching events and provide Back to
+  latest / Ctrl+End. Preserve retained browsing context without hiding buffer eviction
+  or ETW loss.
+- Share running/success/failure/partial feedback across tools, including stages,
+  actual HRESULTs, write effects, and retry guidance. A committed configuration and
+  failed notification/snapshot publication are reported separately, not as a rollback.
+- Add keyboard editing, log Details navigation, splitter controls, and localized
+  native-control UIA names/help. Explain Full-code practice's option dependencies.
+- Split common dependencies and the engine's dictionary state/storage/runtime,
+  candidate queries, and input session without changing input FSM or defaults.
+  Responsiveness measurements and real-world accessibility/installation acceptance
+  remain separate work; background execution is not a latency guarantee.
+
 # QiQiIME 1.3.7 词典协同与受限宿主共享（2026-11-29）
 
 数字版本：`1.3.7`；发行标签：`v1.3.7`。安装包、运行组件和调试符号

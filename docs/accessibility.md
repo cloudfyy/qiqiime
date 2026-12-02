@@ -94,6 +94,26 @@ Extra 缩进显示在 Jidian Core 下，并注明依赖关系：只有选中 Cor
 设置程序和它的快捷方式使用独立的蓝底青色齿轮图标，不改输入法品牌或安装产品图标。
 在 [图标生成脚本](../scripts/generate_monitor_icon.ps1) 中使用 `-SettingsOnly` 可单独重建设置图标。
 
+### 后台操作与结果提示
+
+设置窗口的主词库选择/保存校验、配置保存，以及“词库”页的完整 ZIP
+备份/恢复在后台执行。进行中显示操作状态并禁止重复提交；文件选择、
+无效行确认和结果提示仍在窗口中完成。关闭窗口不是撤销操作：
+已经写入的配置或词库不会因此回滚，旧操作的完成结果也不会应用到重开的窗口。
+
+保存仍以当前窗口已应用的基线版本检查冲突，不从进程缓存另取新版本覆盖草稿。
+外部修改与本地编辑合并后，需要核对并再次确认；保存失败保留草稿。
+恢复备份直接修改已保存数据，不属于可由“取消”撤销的窗口预览。
+
+设置、词典管理器和 Log Monitor 的操作反馈区分“进行中 / 成功 / 失败 /
+部分完成”，并按实际结果显示阶段、HRESULT、已完成/失败操作、已有写入和
+可重试信息。配置保存、IME 通知与主词库快照发布分别报告：
+“部分完成”可能表示配置已生效但通知失败，不表示没有修改，也不保证自动回滚。
+成功优先使用状态区，失败仍保留错误详情。
+
+后台化范围不等于全部工具操作，真实大数据量的
+[响应性测量](todo.md#tools-responsiveness-measurement)仍待完成。
+
 ### 完整 ZIP 备份与恢复
 
 “词库”页的“创建备份 / Create backup”把已经保存的一致状态原子写入
@@ -184,6 +204,14 @@ ZIP 只保存模式，不保存随程序分发的繁简转换索引；保存或�
 关怀模式下工具栏显示操作文字，列表行、下拉选项及主要操作区至少高 44 DIP。
 空间不足时筛选项换行，窗口提供纵向滚动与焦点自动显露，
 不通过缩小字号适配小工作区。
+
+### 词典列表与编辑草稿
+
+词典管理器在筛选、保存、删除、置顶和刷新列表时按词条身份恢复选择、
+焦点与滚动位置；目标已不在列表时使用邻近记录，保存后定位新词或修改后的词条。
+连续搜索输入会先合并再筛选，不代表所有筛选已移到后台。
+存在未保存编辑时进入搜索框或来源筛选，会提供“保存 / 保留草稿 / 放弃”；
+“保留草稿”返回编辑器，“放弃”只移除尚未保存的编辑。
 
 ### 工具键盘与无障碍名称
 
@@ -362,6 +390,31 @@ that also fails, editing and saving pause while the intact draft is retained.
 Clicking OK retries the refresh without saving; review the values after it
 succeeds, then click OK again.
 
+### Background operations and result feedback
+
+Settings runs primary-dictionary selection/save validation, configuration saving,
+and its Dictionary page's complete ZIP backup/restore work in the background.
+Running operations show status and prevent duplicate submission; file dialogs,
+invalid-line confirmation, and result prompts remain in the window. Closing the
+window does not undo writes or turn the operation into a rollback. A completed
+operation from an earlier window is not applied to a reopened one.
+
+Saving still uses the window's applied base revision, not a newer process-cache
+revision. Conflicts preserve local edits and require review and confirmation after
+merging. Failed saves retain the draft; restoring a backup changes saved data
+immediately and is not an unsaved preview that Cancel can undo.
+
+Settings, Dictionary Manager, and Log Monitor distinguish running, succeeded,
+failed, and partial outcomes, showing applicable stages, actual HRESULTs,
+completed/failed work, write effects, and retry guidance. Configuration persistence,
+IME notification, and primary-snapshot publication are separate results. Partial
+completion can mean that configuration was saved but notification failed; it does
+not mean that nothing changed or promise automatic rollback. Success favors the
+status area; failures retain error details. Not every tool command is asynchronous,
+and the [responsiveness baseline](todo.md#tools-responsiveness-measurement) is pending.
+
+### Settings layout and tool navigation
+
 Settings has seven themed tabs: Input, Dictionary, Candidates, Display,
 Feedback, Shortcuts, and About. The tab strip, selection, focus, and overflow arrows follow the selected
 theme, with Windows high contrast taking precedence. Use the arrows or
@@ -399,6 +452,13 @@ The Candidates page explains the Full-code practice dependency: it matches
 complete Wubi codes only. While active, abbreviated codes, code completion,
 and `z` pinyin lookup do not participate in candidate queries, but their
 saved options are retained and resume when Full-code practice is turned off.
+
+Dictionary Manager restores selection, focus, and scroll context by entry identity
+after filtering, saving, deletion, pinning, and refresh. Missing targets fall back
+to nearby records; saved entries are revealed. Search changes are debounced, not
+a promise of background filtering. Entering search/source filters with a dirty edit
+offers Save, Keep draft, or Discard. Keep draft returns to the editor; Discard
+removes only the unsaved edit.
 
 Dictionary Manager supports Space to toggle row selection, F2 or Enter to edit,
 Delete to delete/block/restore, Enter to save, and Escape to cancel.
