@@ -216,7 +216,7 @@ void TestOutcomesAndWindow() {
     auto& overflow = gsl::at(summaries, 2);
     overflow.intents = (std::numeric_limits<uint64_t>::max)();
     QIQI_TEST_CHECK(merged.Merge(overflow) == ERROR_ARITHMETIC_OVERFLOW && merged.intents == 110);
-    const auto maximum =
+    constexpr auto maximum =
         (std::numeric_limits<uint64_t>::max)();
     merged.cache_hits = 1;
     merged.cache_misses = 1;
@@ -239,6 +239,9 @@ void TestOutcomesAndWindow() {
             case 3:
                 work_overflow.cache_misses =
                     maximum;
+                break;
+            default:
+                QIQI_TEST_CHECK(false);
                 break;
         }
         QIQI_TEST_CHECK(

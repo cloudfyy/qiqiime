@@ -97,7 +97,7 @@ void TestCandidateQuerySnapshot() {
              .submitted_candidates.empty() &&
         completed_stats.kind ==
             query.Kind(L"xxy"));
-    CandidateQuery no_completion(
+    const CandidateQuery no_completion(
         runtime,
         {
             .enable_code_completion =
@@ -106,7 +106,7 @@ void TestCandidateQuerySnapshot() {
     QIQI_TEST_CHECK(
         no_completion.Kind(L"xxy") ==
             CandidateQueryKind::Exact);
-    CandidateQuery filtered(
+    const CandidateQuery filtered(
         runtime,
         {
             .single_character_mode =
