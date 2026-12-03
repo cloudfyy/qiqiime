@@ -297,10 +297,17 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     const auto restore_keyboard = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK(::SetKeyboardState(previous_keyboard.data()));
     });
-    const auto subkey = std::format(L"Software\\QiQiIME_FocusTest_{}", ::GetCurrentProcessId());
+    const auto suffix = std::format(
+        L"{}_{}",
+        ::GetCurrentProcessId(),
+        ::GetTickCount64());
+    const auto subkey =
+        L"Software\\QiQiIME_FocusTest_" +
+        suffix;
     SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
     const auto directory = std::filesystem::current_path() /
-                           std::format(L"QiQiIME_FocusTest_{}", ::GetCurrentProcessId());
+                           (L"QiQiIME_FocusTest_" +
+                            suffix);
     QIQI_TEST_CHECK(std::filesystem::create_directory(directory));
     wchar_t* previous_appdata = nullptr;
     size_t previous_length = 0;
