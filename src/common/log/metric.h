@@ -123,7 +123,6 @@ public:
     bool Active() const noexcept { return active_; }
     uint64_t OperationId() const noexcept { return active_ ? event_.operation_id : 0; }
 private:
-    bool CaptureUnchanged() const noexcept;
     ScopeApi api_;
     Event event_;
     ClockReading start_;

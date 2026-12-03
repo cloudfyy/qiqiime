@@ -25,6 +25,16 @@ target_include_directories(qiqi_engine_test PRIVATE "${PROJECT_SOURCE_DIR}/tests
 target_link_libraries(qiqi_engine_test PRIVATE qiqi_engine)
 add_test(NAME QiQiEngineTest COMMAND qiqi_engine_test)
 
+add_library(qiqi_ime_test_support STATIC
+    testutil.h
+    testutil.cpp)
+target_include_directories(
+    qiqi_ime_test_support
+    PUBLIC "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(
+    qiqi_ime_test_support
+    PUBLIC bcrypt)
+
 add_executable(qiqi_candidate_replay_test
     replay/candidate.cpp)
 source_group(
@@ -37,8 +47,9 @@ target_link_libraries(
     qiqi_candidate_replay_test
     PRIVATE
         qiqi_engine
+        qiqi_ime_test_support
         nlohmann_json::nlohmann_json
-        bcrypt)
+)
 add_test(
     NAME QiQiCandidateReplayTest
     COMMAND qiqi_candidate_replay_test
@@ -73,9 +84,9 @@ target_link_libraries(
     qiqi_query_benchmark_test
     PRIVATE
         qiqi_engine
-        qiqi_log_monitor
+        qiqi_ime_test_support
+        qiqi_log_monitor_metrics
         nlohmann_json::nlohmann_json
-        bcrypt
         tdh)
 add_test(
     NAME QiQiQueryBenchmarkTest
@@ -220,7 +231,7 @@ target_include_directories(qiqi_tsf_ui_test PRIVATE "${PROJECT_SOURCE_DIR}/tests
 target_link_libraries(qiqi_tsf_ui_test PRIVATE
     qiqi_engine
     qiqi_settings_ui
-    qiqi_log_monitor
+    qiqi_log_monitor_metrics
     dwmapi
     shell32
     ole32
@@ -276,6 +287,15 @@ add_test(NAME QiQiFocusMetricsEtwTest COMMAND qiqi_tsf_ui_test --focus-metrics-e
 set_tests_properties(QiQiFocusMetricsEtwTest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
 add_test(NAME QiQiInputMetricsEtwTest COMMAND qiqi_tsf_ui_test --input-metrics-etw)
 set_tests_properties(QiQiInputMetricsEtwTest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
+add_test(
+    NAME QiQiCompositionBoundaryTest
+    COMMAND qiqi_tsf_ui_test
+        --composition-boundary-tests)
+set_tests_properties(
+    QiQiCompositionBoundaryTest
+    PROPERTIES
+        TIMEOUT 60
+        RUN_SERIAL TRUE)
 
 add_executable(QiQiTsfTestHost WIN32
     tsf/host.cpp

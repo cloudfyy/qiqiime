@@ -52,6 +52,10 @@ endif()
 
 project(QiQiIME VERSION ${QIQIIME_VERSION_STRING} LANGUAGES CXX)
 option(QIQI_METRICS_BENCHMARK_BASELINE "Build inert metric scopes for same-source benchmarks only" OFF)
+option(
+    QIQI_NATIVE_COVERAGE
+    "Configure isolated native binaries for Visual Studio static coverage instrumentation"
+    OFF)
 if(QIQI_METRICS_BENCHMARK_BASELINE)
     message(WARNING "Metrics benchmark baseline: do not install or distribute this DLL")
 endif()
@@ -116,17 +120,28 @@ if(MSVC)
         )
     endif()
     add_compile_options(
-        /W4 /utf-8 /permissive- /EHsc /Gy /Gw
-        "$<$<NOT:$<CONFIG:Debug>>:/Zi>"
-        "$<$<NOT:$<CONFIG:Debug>>:/O1>"
-        "$<$<NOT:$<CONFIG:Debug>>:/GL>"
-    )
-    add_link_options(
-        "$<$<NOT:$<CONFIG:Debug>>:/DEBUG:FULL>"
-        "$<$<NOT:$<CONFIG:Debug>>:/OPT:REF>"
-        "$<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>"
-        "$<$<NOT:$<CONFIG:Debug>>:/LTCG>"
-    )
+        /W4 /utf-8 /permissive- /EHsc /Gy /Gw)
+    if(QIQI_NATIVE_COVERAGE)
+        add_compile_options(
+            /Zi /O1 /GL-)
+        add_link_options(
+            /DEBUG:FULL
+            /PROFILE
+            /INCREMENTAL:NO
+            /OPT:REF
+            /OPT:ICF
+            /LTCG:OFF)
+    else()
+        add_compile_options(
+            "$<$<NOT:$<CONFIG:Debug>>:/Zi>"
+            "$<$<NOT:$<CONFIG:Debug>>:/O1>"
+            "$<$<NOT:$<CONFIG:Debug>>:/GL>")
+        add_link_options(
+            "$<$<NOT:$<CONFIG:Debug>>:/DEBUG:FULL>"
+            "$<$<NOT:$<CONFIG:Debug>>:/OPT:REF>"
+            "$<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>"
+            "$<$<NOT:$<CONFIG:Debug>>:/LTCG>")
+    endif()
 endif()
 
 # Dependencies managed via vcpkg (vcpkg.json)

@@ -74,6 +74,8 @@ public:
         std::wstring_view syllable,
         const PinyinIndex& index,
         CandidateQueryStats* stats = nullptr) const;
+    CandidateQueryKind Kind(
+        std::wstring_view code) const noexcept;
 
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
     std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;

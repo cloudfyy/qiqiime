@@ -1,11 +1,30 @@
 # SPDX-FileCopyrightText: 2026 cloudfyy
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-set(QIQI_MONITOR_SOURCES
-    model.h model.cpp collector.h collector.cpp
-    metric.h metric.cpp
+set(QIQI_MONITOR_METRICS_SOURCES
+    model.h model.cpp
+    capture.h capture.cpp
+    collector.h collector.cpp metric.h metric.cpp
     aggregate.h aggregate.cpp
-    export.h export.cpp
+    export.h export.cpp)
+add_library(
+    qiqi_log_monitor_metrics
+    STATIC
+    ${QIQI_MONITOR_METRICS_SOURCES})
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES
+    ${QIQI_MONITOR_METRICS_SOURCES})
+target_link_libraries(
+    qiqi_log_monitor_metrics
+    PUBLIC
+        qiqi_log
+        qiqi_support
+        qiqi_win
+        tdh
+        advapi32)
+
+set(QIQI_MONITOR_SOURCES
     permissions.h permissions.cpp
     window.h internal.h window.cpp
     ui.cpp view.cpp actions.cpp metrwnd.cpp
@@ -14,6 +33,7 @@ add_library(qiqi_log_monitor STATIC ${QIQI_MONITOR_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_MONITOR_SOURCES})
 target_link_libraries(qiqi_log_monitor PUBLIC
     qiqi_log
+    qiqi_log_monitor_metrics
     qiqi_support
     qiqi_ui
     qiqi_win

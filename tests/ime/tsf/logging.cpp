@@ -382,6 +382,197 @@ void ExerciseInputMetrics() {
             0,
             &eaten) == S_OK &&
         eaten);
+    context->range_->set_text_result_ =
+        S_FALSE;
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            VK_SPACE,
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    context->range_->set_text_result_ =
+        S_OK;
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            'W',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            VK_CAPITAL,
+            0,
+            &eaten) == S_OK &&
+        !eaten);
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            'W',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+
+    const auto rejected_service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    const auto rejected_manager =
+        MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        rejected_service->Activate(
+            rejected_manager.Get(),
+            2) == S_OK);
+    ComPtr<ITfKeyEventSink>
+        rejected_keys;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            rejected_service.As(
+                &rejected_keys)));
+    const auto rejected_context =
+        MakeComObject<MockTfContext>();
+    rejected_context
+        ->edit_session_request_result_ =
+        E_ACCESSDENIED;
+    QIQI_TEST_CHECK(
+        rejected_keys->OnKeyDown(
+            rejected_context.Get(),
+            'A',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        rejected_service
+            ->Deactivate() ==
+        S_OK);
+
+    const auto stale_queue =
+        std::make_shared<
+            MockEditSessionQueue>();
+    const auto stale_context =
+        MakeComObject<MockTfContext>(
+            stale_queue);
+    const auto stale_service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    const auto stale_manager =
+        MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        stale_service->Activate(
+            stale_manager.Get(),
+            3) == S_OK);
+    ComPtr<ITfKeyEventSink>
+        stale_keys;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            stale_service.As(
+                &stale_keys)));
+    QIQI_TEST_CHECK(
+        stale_keys->OnKeyDown(
+            stale_context.Get(),
+            'A',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        stale_queue->PendingCount() ==
+        1);
+    QIQI_TEST_CHECK(
+        stale_service->Deactivate() ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        stale_queue->RunNext() ==
+            S_OK &&
+        stale_queue->PendingCount() ==
+            0);
+
+    const auto rejected_edit_queue =
+        std::make_shared<
+            MockEditSessionQueue>();
+    const auto rejected_edit_context =
+        MakeComObject<MockTfContext>(
+            rejected_edit_queue);
+    const auto rejected_edit_service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    const auto
+        rejected_edit_manager =
+            MakeComObject<
+                MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        rejected_edit_service->Activate(
+            rejected_edit_manager.Get(),
+            5) == S_OK);
+    ComPtr<ITfKeyEventSink>
+        rejected_edit_keys;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            rejected_edit_service.As(
+                &rejected_edit_keys)));
+    QIQI_TEST_CHECK(
+        rejected_edit_keys
+                ->OnKeyDown(
+                    rejected_edit_context
+                        .Get(),
+                    'A',
+                    0,
+                    &eaten) ==
+            S_OK &&
+        eaten);
+    rejected_edit_context
+        ->status_read_only_ = true;
+    QIQI_TEST_CHECK(
+        rejected_edit_queue
+                ->RunNext() ==
+            S_OK &&
+        rejected_edit_queue
+                ->PendingCount() ==
+            0);
+    QIQI_TEST_CHECK(
+        rejected_edit_service
+            ->Deactivate() ==
+        S_OK);
+
+    const auto abandoned_queue =
+        std::make_shared<
+            MockEditSessionQueue>();
+    const auto abandoned_context =
+        MakeComObject<MockTfContext>(
+            abandoned_queue);
+    const auto abandoned_service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    const auto abandoned_manager =
+        MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        abandoned_service->Activate(
+            abandoned_manager.Get(),
+            4) == S_OK);
+    ComPtr<ITfKeyEventSink>
+        abandoned_keys;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            abandoned_service.As(
+                &abandoned_keys)));
+    QIQI_TEST_CHECK(
+        abandoned_keys->OnKeyDown(
+            abandoned_context.Get(),
+            'A',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        abandoned_queue
+                ->PendingCount() ==
+            1 &&
+        abandoned_queue
+                ->ClearForCleanup() ==
+            S_OK);
+    QIQI_TEST_CHECK(
+        abandoned_service
+            ->Deactivate() ==
+        S_OK);
 }
 
 void ExerciseFocusMetrics() {
@@ -955,6 +1146,11 @@ int RunInputMetricsEtwTest() {
     std::array<size_t, 10> metric_counts{};
     uint64_t candidate_work = 0;
     uint64_t mapped_cache_hits = 0;
+    size_t edit_failures = 0;
+    size_t edit_stale = 0;
+    size_t edit_incomplete = 0;
+    size_t edit_rejected = 0;
+    size_t commit_failures = 0;
     for (const auto& event : events) {
         if (event.phase ==
             metrics::Phase::Begin) {
@@ -1009,8 +1205,75 @@ int RunInputMetricsEtwTest() {
                     Commit) {
             QIQI_TEST_CHECK(
                 event.outcome ==
-                metrics::Outcome::
-                    Success);
+                    metrics::Outcome::
+                        Success ||
+                (event.outcome ==
+                     metrics::Outcome::
+                         Failure &&
+                 (event.metric ==
+                      metrics::Metric::
+                          EditSession ||
+                  event.metric ==
+                      metrics::Metric::
+                          Commit)) ||
+                (event.metric ==
+                     metrics::Metric::
+                         EditSession &&
+                 (event.outcome ==
+                      metrics::Outcome::
+                          Stale ||
+                  event.outcome ==
+                      metrics::Outcome::
+                          Incomplete ||
+                  event.outcome ==
+                      metrics::Outcome::
+                          Rejected)));
+            if (event.metric ==
+                    metrics::Metric::
+                        EditSession) {
+                edit_failures +=
+                    event.outcome ==
+                    metrics::Outcome::
+                        Failure;
+                edit_stale +=
+                    event.outcome ==
+                    metrics::Outcome::
+                        Stale;
+                edit_incomplete +=
+                    event.outcome ==
+                    metrics::Outcome::
+                        Incomplete;
+                edit_rejected +=
+                    event.outcome ==
+                    metrics::Outcome::
+                        Rejected;
+                if (event.outcome ==
+                        metrics::Outcome::
+                            Failure) {
+                    QIQI_TEST_CHECK(
+                        event.error_domain ==
+                            metrics::ErrorDomain::
+                                HResult &&
+                        event.error_code !=
+                            0);
+                }
+            }
+            if (event.metric ==
+                    metrics::Metric::
+                        Commit &&
+                event.outcome ==
+                    metrics::Outcome::
+                        Failure) {
+                ++commit_failures;
+                QIQI_TEST_CHECK(
+                    event.error_domain ==
+                        metrics::ErrorDomain::
+                            HResult &&
+                    event.error_code ==
+                        gsl::narrow_cast<
+                            uint32_t>(
+                            S_FALSE));
+            }
             const auto parent =
                 find_parent(event);
             QIQI_TEST_CHECK(
@@ -1046,6 +1309,12 @@ int RunInputMetricsEtwTest() {
         candidate_work > 0 &&
         mapped_cache_hits > 0);
     QIQI_TEST_CHECK(
+        edit_failures == 2 &&
+        edit_stale == 1 &&
+        edit_incomplete == 1 &&
+        edit_rejected == 1 &&
+        commit_failures == 1);
+    QIQI_TEST_CHECK(
         !edit_begins.empty() &&
         edit_begins ==
             edit_ends);
@@ -1057,8 +1326,14 @@ int RunInputMetricsEtwTest() {
         aggregator.UpdateQueueStatus(
             queue.Status()) ==
         ERROR_SUCCESS);
+    const auto metric_status =
+        aggregator.Status();
     QIQI_TEST_CHECK(
-        !aggregator.Status().incomplete);
+        metric_status.incomplete &&
+        metric_status.pending == 0 &&
+        metric_status.unmatched_ends ==
+            0 &&
+        !metric_status.queue.incomplete);
     std::cout
         << "[PASS] Real IME key/query/edit/presentation/commit/cleanup metrics -> TDH -> queue -> aggregation.\n";
     return 0;

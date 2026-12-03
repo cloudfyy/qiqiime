@@ -363,6 +363,34 @@ int wmain(int argc, wchar_t* argv[]) {
         std::cout << "[PASS] QiQi composition components and service lifecycle tests succeeded.\n";
         return 0;
     }
+    if (args.size() == 2 &&
+        std::wstring_view(
+            gsl::at(args, 1)) ==
+            L"--composition-boundary-tests") {
+        const qiqi::test::TsfTestTrace
+            trace("composition-boundary");
+        QIQI_TEST_CHECK(
+            SUCCEEDED(co_hr));
+        qiqi::test::RunTsfTestStage(
+            "comp.edit-execution",
+            qiqi::test::
+                RunTsfCompositionEditExecutionTests);
+        qiqi::test::RunTsfTestStage(
+            "comp.edit-action",
+            qiqi::test::
+                RunTsfCompositionEditActionTests);
+        qiqi::test::RunTsfTestStage(
+            "comp.cleanup",
+            qiqi::test::
+                RunTsfCompositionCleanupTests);
+        qiqi::test::RunTsfTestStage(
+            "comp.presentation",
+            qiqi::test::
+                RunTsfCompositionPresentationTests);
+        std::cout
+            << "[PASS] QiQi composition boundary tests succeeded.\n";
+        return 0;
+    }
 
     const qiqi::test::TsfTestTrace trace("tsf-ui");
     qiqi::test::RunTsfTestStage("trace.failure-reporting", TestTraceFailureReporting);

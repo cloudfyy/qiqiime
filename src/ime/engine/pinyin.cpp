@@ -120,7 +120,9 @@ void WubiEngine::UpdatePinyinCandidates() {
     metrics::Scope metric(
         metrics::Metric::CandidateQuery,
         metric_service_id_,
-        metrics::Mode::ReverseLookup,
+        CandidateMetricMode(
+            CandidateQueryKind::
+                ReverseLookup),
         metric_parent_operation_id_ != 0
             ? metrics::Source::KeyEvent
             : metrics::Source::

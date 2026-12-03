@@ -216,6 +216,77 @@ void TestOutcomesAndWindow() {
     auto& overflow = gsl::at(summaries, 2);
     overflow.intents = (std::numeric_limits<uint64_t>::max)();
     QIQI_TEST_CHECK(merged.Merge(overflow) == ERROR_ARITHMETIC_OVERFLOW && merged.intents == 110);
+    const auto maximum =
+        (std::numeric_limits<uint64_t>::max)();
+    merged.cache_hits = 1;
+    merged.cache_misses = 1;
+    for (const auto field :
+         {0, 1, 2, 3}) {
+        MetricSummary work_overflow;
+        switch (field) {
+            case 0:
+                work_overflow.work_items =
+                    maximum;
+                break;
+            case 1:
+                work_overflow.candidate_count =
+                    maximum;
+                break;
+            case 2:
+                work_overflow.cache_hits =
+                    maximum;
+                break;
+            case 3:
+                work_overflow.cache_misses =
+                    maximum;
+                break;
+        }
+        QIQI_TEST_CHECK(
+            merged.Merge(
+                work_overflow) ==
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+    MetricSummary
+        truncation_overflow;
+    gsl::at(
+        merged.truncations,
+        std::to_underlying(
+            metrics::TruncationReason::
+                CandidateLimit)) = 1;
+    gsl::at(
+        truncation_overflow
+            .truncations,
+        std::to_underlying(
+            metrics::TruncationReason::
+                CandidateLimit)) =
+        maximum;
+    QIQI_TEST_CHECK(
+        merged.Merge(
+            truncation_overflow) ==
+        ERROR_ARITHMETIC_OVERFLOW);
+
+    MetricAggregator work_accumulator;
+    Start(work_accumulator);
+    auto maximum_work =
+        Sample(1);
+    std::get<metrics::Event>(
+        maximum_work.payload)
+        .work.work_items = maximum;
+    QIQI_TEST_CHECK(
+        work_accumulator.Consume(
+            maximum_work) ==
+        ERROR_SUCCESS);
+    auto one_more =
+        Sample(2);
+    std::get<metrics::Event>(
+        one_more.payload)
+        .work.work_items = 1;
+    QIQI_TEST_CHECK(
+        work_accumulator.Consume(
+            one_more) ==
+        ERROR_ARITHMETIC_OVERFLOW &&
+        work_accumulator.Status()
+            .incomplete);
 }
 
 void TestCorrelation() {

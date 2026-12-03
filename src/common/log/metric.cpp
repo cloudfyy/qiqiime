@@ -148,72 +148,164 @@ void RecordInterrupted() noexcept { ++interrupted; }
 CaptureState ReadCaptureState() noexcept { return {log::MetricsEnabled(), log::MetricsCaptureGeneration()}; }
 void Emit(const Event& event) noexcept { log::WriteMetric(event); }
 
-Scope::Scope(Metric metric, uint64_t service_id, Mode mode, Source source,
-    uint64_t parent_operation_id, ScopeApi api) noexcept : api_(api) {
+namespace {
+
+bool CaptureUnchanged(
+    const ScopeApi& api,
+    const Event& event) noexcept {
+    const CaptureState capture =
+        api.capture();
+    return capture.enabled &&
+        capture.generation ==
+            event.capture_generation;
+}
+
+bool StartOperation(
+    Metric metric,
+    uint64_t service_id,
+    Mode mode,
+    Source source,
+    uint64_t parent_operation_id,
+    Phase phase,
+    GUID activity_id,
+    GUID related_activity_id,
+    const ScopeApi& api,
+    Event& event,
+    ClockReading& start) noexcept {
 #ifdef QIQI_METRICS_BENCHMARK_BASELINE
     constexpr CaptureState capture{};
 #else
-    const CaptureState capture = api_.capture();
+    const CaptureState capture =
+        api.capture();
 #endif
     if (!capture.enabled ||
-        service_id == 0) return;
-    const ScopedLastErrorRestore preserve_error;
-    const auto identity = api_.instance();
+        service_id == 0) {
+        return false;
+    }
+    const ScopedLastErrorRestore
+        preserve_error;
+    const auto identity =
+        api.instance();
     if (FAILED(identity.error)) {
-        RecordFailure(FailureKind::Identity, identity.error);
-        return;
+        RecordFailure(
+            FailureKind::Identity,
+            identity.error);
+        return false;
     }
-    event_.instance_id = identity.id;
-    event_.capture_generation = capture.generation;
-    event_.service_id = service_id;
-    event_.operation_id = api_.operation();
-    event_.parent_operation_id = parent_operation_id;
-    event_.metric = metric;
-    event_.mode = mode;
-    event_.source = source;
-    event_.duration_ns = 0;
-    if (Validate(event_) != ValidationError::None) {
-        RecordFailure(FailureKind::Protocol, E_INVALIDARG);
-        return;
+    event.instance_id = identity.id;
+    event.capture_generation =
+        capture.generation;
+    event.service_id = service_id;
+    event.operation_id =
+        api.operation();
+    event.parent_operation_id =
+        parent_operation_id;
+    event.metric = metric;
+    event.phase = phase;
+    event.mode = mode;
+    event.source = source;
+    event.activity_id = activity_id;
+    event.related_activity_id =
+        related_activity_id;
+    if (phase == Phase::Begin) {
+        event.duration_ns.reset();
+        event.outcome =
+            Outcome::Unspecified;
+    } else {
+        event.duration_ns = 0;
     }
-    const HRESULT error = api_.clock(start_);
-    if (FAILED(error) || start_.frequency == 0) {
-        RecordFailure(FailureKind::Clock, FAILED(error) ? error : E_UNEXPECTED);
-        return;
+    if (Validate(event) !=
+        ValidationError::None) {
+        RecordFailure(
+            FailureKind::Protocol,
+            E_INVALIDARG);
+        return false;
     }
-    exceptions_ = std::uncaught_exceptions();
-    active_ = true;
+    const HRESULT error =
+        api.clock(start);
+    if (FAILED(error) ||
+        start.frequency == 0) {
+        RecordFailure(
+            FailureKind::Clock,
+            FAILED(error)
+                ? error
+                : E_UNEXPECTED);
+        return false;
+    }
+    return true;
 }
 
-Scope::~Scope() noexcept {
-    if (!active_) return;
-    const ScopedLastErrorRestore preserve_error;
-    if (!CaptureUnchanged()) {
+void CompleteOperation(
+    const ScopeApi& api,
+    Event& event,
+    ClockReading start) noexcept {
+    const ScopedLastErrorRestore
+        preserve_error;
+    if (!CaptureUnchanged(api, event)) {
         RecordInterrupted();
         return;
     }
     ClockReading end{};
-    const HRESULT read_error = api_.clock(end);
+    const HRESULT read_error =
+        api.clock(end);
     uint64_t duration = 0;
-    const HRESULT error = FAILED(read_error) ? read_error : ElapsedNanoseconds(start_, end, duration);
+    const HRESULT error =
+        FAILED(read_error)
+            ? read_error
+            : ElapsedNanoseconds(
+                start, end, duration);
     if (FAILED(error)) {
-        RecordFailure(FailureKind::Clock, error);
+        RecordFailure(
+            FailureKind::Clock,
+            error);
         return;
     }
-    if (!CaptureUnchanged()) {
+    if (!CaptureUnchanged(api, event)) {
         RecordInterrupted();
         return;
     }
-    event_.duration_ns = duration;
-    if (std::uncaught_exceptions() > exceptions_) {
-        event_.outcome = Outcome::Exception;
+    event.duration_ns = duration;
+    if (Validate(event) !=
+        ValidationError::None) {
+        RecordFailure(
+            FailureKind::Protocol,
+            E_INVALIDARG);
+        return;
     }
-    api_.emit(event_);
+    api.emit(event);
 }
 
-bool Scope::CaptureUnchanged() const noexcept {
-    const CaptureState capture = api_.capture();
-    return capture.enabled && capture.generation == event_.capture_generation;
+} // namespace
+
+Scope::Scope(Metric metric, uint64_t service_id, Mode mode, Source source,
+    uint64_t parent_operation_id, ScopeApi api) noexcept : api_(api) {
+    active_ = StartOperation(
+        metric,
+        service_id,
+        mode,
+        source,
+        parent_operation_id,
+        Phase::Complete,
+        GUID_NULL,
+        GUID_NULL,
+        api_,
+        event_,
+        start_);
+    if (active_) {
+        exceptions_ =
+            std::uncaught_exceptions();
+    }
+}
+
+Scope::~Scope() noexcept {
+    if (!active_) return;
+    if (std::uncaught_exceptions() >
+        exceptions_) {
+        event_.outcome =
+            Outcome::Exception;
+    }
+    CompleteOperation(
+        api_, event_, start_);
 }
 
 void Scope::SetOutcome(Outcome outcome, ErrorDomain domain, uint32_t code) noexcept {
@@ -253,62 +345,22 @@ struct AsyncOperation::State {
         GUID related_activity_id,
         ScopeApi api) noexcept
         : api_(api) {
-#ifdef QIQI_METRICS_BENCHMARK_BASELINE
-        constexpr CaptureState capture{};
-#else
-        const CaptureState capture =
-            api_.capture();
-#endif
-        if (!capture.enabled ||
-            service_id == 0) {
+        if (!StartOperation(
+                metric,
+                service_id,
+                mode,
+                source,
+                parent_operation_id,
+                Phase::Begin,
+                activity_id,
+                related_activity_id,
+                api_,
+                event_,
+                start_)) {
             return;
         }
         const ScopedLastErrorRestore
             preserve_error;
-        const auto identity =
-            api_.instance();
-        if (FAILED(identity.error)) {
-            RecordFailure(
-                FailureKind::Identity,
-                identity.error);
-            return;
-        }
-        event_.instance_id = identity.id;
-        event_.capture_generation =
-            capture.generation;
-        event_.service_id = service_id;
-        event_.operation_id =
-            api_.operation();
-        event_.parent_operation_id =
-            parent_operation_id;
-        event_.metric = metric;
-        event_.phase = Phase::Begin;
-        event_.outcome =
-            Outcome::Unspecified;
-        event_.mode = mode;
-        event_.source = source;
-        event_.activity_id =
-            activity_id;
-        event_.related_activity_id =
-            related_activity_id;
-        if (Validate(event_) !=
-            ValidationError::None) {
-            RecordFailure(
-                FailureKind::Protocol,
-                E_INVALIDARG);
-            return;
-        }
-        const HRESULT clock_result =
-            api_.clock(start_);
-        if (FAILED(clock_result) ||
-            start_.frequency == 0) {
-            RecordFailure(
-                FailureKind::Clock,
-                FAILED(clock_result)
-                    ? clock_result
-                    : E_UNEXPECTED);
-            return;
-        }
         active_.store(
             true,
             std::memory_order_release);
@@ -323,15 +375,6 @@ struct AsyncOperation::State {
             {});
     }
 
-    bool CaptureUnchanged()
-        const noexcept {
-        const CaptureState capture =
-            api_.capture();
-        return capture.enabled &&
-            capture.generation ==
-                event_.capture_generation;
-    }
-
     void Finish(
         Outcome outcome,
         ErrorDomain domain,
@@ -344,48 +387,15 @@ struct AsyncOperation::State {
                 std::memory_order_acq_rel)) {
             return;
         }
-        const ScopedLastErrorRestore
-            preserve_error;
-        if (!CaptureUnchanged()) {
-            RecordInterrupted();
-            return;
-        }
-        ClockReading end{};
-        const HRESULT clock_result =
-            api_.clock(end);
-        uint64_t duration = 0;
-        const HRESULT elapsed =
-            FAILED(clock_result)
-                ? clock_result
-                : ElapsedNanoseconds(
-                    start_,
-                    end,
-                    duration);
-        if (FAILED(elapsed)) {
-            RecordFailure(
-                FailureKind::Clock,
-                elapsed);
-            return;
-        }
-        if (!CaptureUnchanged()) {
-            RecordInterrupted();
-            return;
-        }
         event_.phase = Phase::End;
         event_.outcome = outcome;
-        event_.duration_ns =
-            duration;
         event_.error_domain = domain;
         event_.error_code = code;
         event_.work = work;
-        if (Validate(event_) !=
-            ValidationError::None) {
-            RecordFailure(
-                FailureKind::Protocol,
-                E_INVALIDARG);
-            return;
-        }
-        api_.emit(event_);
+        CompleteOperation(
+            api_,
+            event_,
+            start_);
     }
 
     ScopeApi api_;

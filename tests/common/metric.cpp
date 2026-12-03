@@ -143,6 +143,109 @@ void TestScopes() {
     }
     state = {};
     {
+        const AsyncOperation no_service(
+            Metric::EditSession,
+            0,
+            Mode::Popup,
+            Source::HostEditSession,
+            0,
+            GUID_NULL,
+            GUID_NULL,
+            api);
+        QIQI_TEST_CHECK(
+            !no_service.Active() &&
+            no_service.OperationId() == 0);
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 0 &&
+        state.identities == 0 &&
+        state.operations == 0 &&
+        state.writes == 0);
+    state = {};
+    state.capture.enabled = false;
+    {
+        const AsyncOperation disabled(
+            Metric::EditSession,
+            1,
+            Mode::Popup,
+            Source::HostEditSession,
+            0,
+            GUID_NULL,
+            GUID_NULL,
+            api);
+        QIQI_TEST_CHECK(
+            !disabled.Active() &&
+            disabled.OperationId() == 0);
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 0 &&
+        state.identities == 0 &&
+        state.operations == 0 &&
+        state.writes == 0);
+    state = {};
+    state.identity_error =
+        E_ACCESSDENIED;
+    {
+        const AsyncOperation
+            identity_failure(
+                Metric::EditSession,
+                1,
+                Mode::Popup,
+                Source::HostEditSession,
+                0,
+                GUID_NULL,
+                GUID_NULL,
+                api);
+        QIQI_TEST_CHECK(
+            !identity_failure.Active());
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 0 &&
+        state.writes == 0);
+    state = {};
+    state.clock_error =
+        E_ACCESSDENIED;
+    {
+        const AsyncOperation
+            clock_failure(
+                Metric::EditSession,
+                1,
+                Mode::Popup,
+                Source::HostEditSession,
+                0,
+                GUID_NULL,
+                GUID_NULL,
+                api);
+        QIQI_TEST_CHECK(
+            !clock_failure.Active());
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 1 &&
+        state.writes == 0);
+    state = {};
+    const auto start_protocol_before =
+        Diagnostics().protocol;
+    {
+        const AsyncOperation
+            invalid_start(
+                Metric::EditSession,
+                1,
+                Mode::Popup,
+                Source::HostEditSession,
+                2,
+                GUID_NULL,
+                GUID_NULL,
+                api);
+        QIQI_TEST_CHECK(
+            !invalid_start.Active());
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 0 &&
+        state.writes == 0 &&
+        Diagnostics().protocol ==
+            start_protocol_before + 1);
+    state = {};
+    {
         const Scope no_service(
             Metric::CandidateQuery,
             0,
@@ -160,6 +263,8 @@ void TestScopes() {
         state.writes == 0);
     state = {};
     {
+        ::SetLastError(
+            ERROR_NOT_READY);
         AsyncOperation operation(
             Metric::EditSession,
             1,
@@ -173,6 +278,8 @@ void TestScopes() {
         QIQI_TEST_CHECK(
             operation.Active() &&
             operation.OperationId() == 2 &&
+            ::GetLastError() ==
+                ERROR_NOT_READY &&
             state.writes == 1 &&
             state.event.phase == Phase::Begin);
         operation.End(
@@ -184,6 +291,8 @@ void TestScopes() {
                 .candidate_count = 3,
             });
         QIQI_TEST_CHECK(
+            ::GetLastError() ==
+                ERROR_NOT_READY &&
             !operation.Active() &&
             state.writes == 2 &&
             state.event.phase == Phase::End &&
@@ -215,6 +324,76 @@ void TestScopes() {
         state.event.phase == Phase::End &&
         state.event.outcome ==
             Outcome::Incomplete);
+    state = {};
+    {
+        const AsyncOperation interrupted(
+            Metric::EditSession,
+            1,
+            Mode::Popup,
+            Source::HostEditSession,
+            0,
+            GUID_NULL,
+            GUID_NULL,
+            api);
+        QIQI_TEST_CHECK(
+            interrupted.Active() &&
+            state.writes == 1);
+        state.capture.generation++;
+        interrupted.End(
+            Outcome::Success);
+        QIQI_TEST_CHECK(
+            !interrupted.Active() &&
+            state.writes == 1);
+    }
+    state = {};
+    {
+        const AsyncOperation
+            failed_finish(
+                Metric::EditSession,
+                1,
+                Mode::Popup,
+                Source::HostEditSession,
+                0,
+                GUID_NULL,
+                GUID_NULL,
+                api);
+        QIQI_TEST_CHECK(
+            failed_finish.Active());
+        state.clock_error =
+            E_ACCESSDENIED;
+        failed_finish.End(
+            Outcome::Success);
+        QIQI_TEST_CHECK(
+            !failed_finish.Active() &&
+            state.writes == 1);
+    }
+    state = {};
+    const auto finish_protocol_before =
+        Diagnostics().protocol;
+    {
+        const AsyncOperation invalid_finish(
+            Metric::EditSession,
+            1,
+            Mode::Popup,
+            Source::HostEditSession,
+            0,
+            GUID_NULL,
+            GUID_NULL,
+            api);
+        QIQI_TEST_CHECK(
+            invalid_finish.Active());
+        invalid_finish.End(
+            Outcome::Success,
+            ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                E_ACCESSDENIED));
+        QIQI_TEST_CHECK(
+            !invalid_finish.Active() &&
+            state.writes == 1);
+    }
+    QIQI_TEST_CHECK(
+        Diagnostics().protocol ==
+        finish_protocol_before + 1);
     state = {};
     state.capture.enabled = false;
     {
@@ -305,6 +484,30 @@ void TestScopes() {
         scope.SetOutcome(gsl::narrow_cast<Outcome>(255));
     }
     QIQI_TEST_CHECK(state.writes == 0 && Diagnostics().protocol == protocol_before + 1);
+    state = {};
+    const auto work_protocol_before =
+        Diagnostics().protocol;
+    {
+        Scope scope(
+            Metric::CandidateQuery,
+            1,
+            Mode::Exact,
+            Source::KeyEvent,
+            0,
+            api);
+        QIQI_TEST_CHECK(
+            scope.Active());
+        scope.SetWork({
+            .truncation =
+                gsl::narrow_cast<
+                    TruncationReason>(
+                    255),
+        });
+    }
+    QIQI_TEST_CHECK(
+        state.writes == 0 &&
+        Diagnostics().protocol ==
+            work_protocol_before + 1);
     state = {};
     state.identity_error = E_ACCESSDENIED;
     const auto identity_before = Diagnostics().identity;

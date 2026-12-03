@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "tools/logmonitor/capture.h"
+
 #include "tools/logmonitor/collector.h"
 #include "common/support/i18n.h"
 
@@ -10,12 +12,6 @@
 
 namespace qiqi::monitor {
 
-struct CapturePermissions {
-    bool elevated = false;
-    bool performance_log_user = false;
-};
-
-ULONG QueryCapturePermissions(CapturePermissions& permissions) noexcept;
 void SetElevatedOverrideForTest(std::optional<bool> elevated) noexcept;
 bool IsMonitorProcessElevated() noexcept;
 std::wstring FormatMonitorWindowTitle(UiLanguage language, bool elevated = IsMonitorProcessElevated());

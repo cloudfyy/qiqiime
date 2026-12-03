@@ -7,8 +7,8 @@
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/dictruntime.h"
+#include "ime/testutil.h"
 
-#include <bcrypt.h>
 #include <gsl/gsl>
 #include <nlohmann/json.hpp>
 
@@ -19,10 +19,10 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -56,13 +56,6 @@ void Require(bool condition, std::string_view message) {
     }
 }
 
-std::string Hex(uint64_t value) {
-    std::ostringstream output;
-    output << std::hex << std::setw(16)
-           << std::setfill('0') << value;
-    return output.str();
-}
-
 std::string
 HResultText(HRESULT value) {
     std::ostringstream output;
@@ -75,138 +68,6 @@ HResultText(HRESULT value) {
     return output.str();
 }
 
-class ScopedDirectory final {
-public:
-    explicit ScopedDirectory(
-        std::filesystem::path path)
-        : path_(std::move(path)) {
-        std::filesystem::create_directories(path_);
-    }
-
-    ~ScopedDirectory() noexcept {
-        try {
-            std::error_code error;
-            std::ignore =
-                std::filesystem::remove_all(
-                    path_, error);
-            if (error) {
-                std::cerr
-                    << "[WARN] Could not remove replay temporary directory "
-                    << path_ << ": "
-                    << error.message()
-                    << '\n';
-            }
-        } catch (...) {
-            std::cerr
-                << "[WARN] Candidate replay temporary-directory cleanup threw\n";
-        }
-    }
-
-    ScopedDirectory(
-        const ScopedDirectory&) = delete;
-    ScopedDirectory& operator=(
-        const ScopedDirectory&) = delete;
-
-    const std::filesystem::path&
-    Path() const noexcept {
-        return path_;
-    }
-
-private:
-    std::filesystem::path path_;
-};
-
-std::filesystem::path
-MakeUniqueTemporaryDirectory(
-    std::string_view stem) {
-    const auto suffix =
-        std::to_string(
-            ::GetCurrentProcessId()) +
-        "_" +
-        std::to_string(
-            ::GetTickCount64());
-    return std::filesystem::temp_directory_path() /
-        (std::string(stem) + "_" + suffix);
-}
-
-std::vector<uint8_t>
-ReadBytes(const std::filesystem::path& path) {
-    std::ifstream input(
-        path, std::ios::binary);
-    if (!input) {
-        Fail("Could not open " +
-             path.string());
-    }
-    input.seekg(0, std::ios::end);
-    const std::streamoff size =
-        input.tellg();
-    Require(
-        size >= 0 &&
-            static_cast<uint64_t>(size) <=
-                (std::numeric_limits<ULONG>::max)(),
-        "File is too large to fingerprint: " +
-            path.string());
-    input.seekg(0, std::ios::beg);
-    std::vector<uint8_t> bytes(
-        gsl::narrow_cast<size_t>(size));
-    if (!bytes.empty() &&
-        !input.read(
-            reinterpret_cast<char*>(
-                bytes.data()),
-            gsl::narrow_cast<std::streamsize>(
-                bytes.size()))) {
-        Fail("Could not read " +
-             path.string());
-    }
-    return bytes;
-}
-
-std::string
-Sha256(const std::filesystem::path& path) {
-    const auto bytes = ReadBytes(path);
-    std::array<UCHAR, 32> digest{};
-    auto* const input =
-        reinterpret_cast<PUCHAR>(
-            const_cast<uint8_t*>(
-                bytes.data()));
-#pragma warning(suppress : 26492)
-    const NTSTATUS status =
-        ::BCryptHash(
-            BCRYPT_SHA256_ALG_HANDLE,
-            nullptr,
-            0,
-            input,
-            gsl::narrow_cast<ULONG>(
-                bytes.size()),
-            digest.data(),
-            gsl::narrow_cast<ULONG>(
-                digest.size()));
-    Require(
-        BCRYPT_SUCCESS(status),
-        "BCrypt SHA-256 failed: " +
-            Hex(
-                gsl::narrow_cast<uint64_t>(
-                    status)));
-    constexpr std::array<char, 16>
-        digits{
-            '0', '1', '2', '3',
-            '4', '5', '6', '7',
-            '8', '9', 'a', 'b',
-            'c', 'd', 'e', 'f',
-        };
-    std::string encoded;
-    encoded.reserve(digest.size() * 2);
-    for (const uint8_t byte : digest) {
-        encoded.push_back(
-            gsl::at(
-                digits, byte >> 4));
-        encoded.push_back(
-            gsl::at(
-                digits, byte & 15));
-    }
-    return encoded;
-}
-
 Json
 FileIdentity(
     const std::filesystem::path& path) {
@@ -216,7 +77,8 @@ FileIdentity(
         {"size",
          std::filesystem::file_size(
              path)},
-        {"sha256", Sha256(path)},
+        {"sha256",
+         qiqi::test::Sha256File(path)},
     };
 }
 
@@ -721,7 +583,8 @@ GeneratedFileJson(
         {"size",
          std::filesystem::file_size(
              path)},
-        {"sha256", Sha256(path)},
+        {"sha256",
+         qiqi::test::Sha256File(path)},
     };
 }
 
@@ -828,9 +691,9 @@ GenerateRun(
             data_dir.string());
     std::filesystem::create_directories(
         output_dir);
-    const ScopedDirectory runtime(
-        MakeUniqueTemporaryDirectory(
-            "qiqi-candidate-replay"));
+    const qiqi::test::
+        ScopedTemporaryDirectory runtime(
+            "qiqi-candidate-replay");
     CopyRuntimeData(
         data_dir, runtime.Path());
     const auto clear_cache =
@@ -885,7 +748,8 @@ GenerateRun(
 Json
 ReadJsonFile(
     const std::filesystem::path& path) {
-    const auto bytes = ReadBytes(path);
+    const auto bytes =
+        qiqi::test::ReadFileBytes(path);
     const std::string text(
         reinterpret_cast<const char*>(
             bytes.data()),
@@ -1464,29 +1328,24 @@ InstallGeneratedBaseline(
             baseline_dir /
                 std::filesystem::path(
                     file);
-        const auto temporary =
-            std::filesystem::path(
-                target.wstring() +
-                L".tmp");
-        std::filesystem::copy_file(
-            source,
-            temporary,
-            std::filesystem::
-                copy_options::
-                    overwrite_existing);
-        if (!::MoveFileExW(
-                temporary.c_str(),
-                target.c_str(),
-                MOVEFILE_REPLACE_EXISTING |
-                    MOVEFILE_WRITE_THROUGH)) {
-            Fail(
-                "Could not replace replay baseline file " +
+        const auto bytes =
+            qiqi::test::ReadFileBytes(
+                source);
+        const HRESULT written =
+            qiqi::
+                WriteFileAtomicallyResult(
+                    target,
+                    std::span<
+                        const uint8_t>(
+                        bytes.data(),
+                        bytes.size()));
+        Require(
+            written == S_OK,
+            "Could not replace replay baseline file " +
                 target.string() +
-                " (error=" +
-                std::to_string(
-                    ::GetLastError()) +
+                " (hr=" +
+                HResultText(written) +
                 ")");
-        }
     }
 }
 
@@ -1564,9 +1423,9 @@ Run(
         data_dir(argv[2]);
     const std::filesystem::path
         baseline_dir(argv[3]);
-    const ScopedDirectory generated(
-        MakeUniqueTemporaryDirectory(
-            "qiqi-candidate-generated"));
+    const qiqi::test::
+        ScopedTemporaryDirectory generated(
+            "qiqi-candidate-generated");
     const Json manifest =
         GenerateRun(
             data_dir,

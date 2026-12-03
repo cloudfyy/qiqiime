@@ -8,9 +8,9 @@
 #include "common/version.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/dict.h"
+#include "ime/testutil.h"
 #include "tools/logmonitor/collector.h"
 
-#include <bcrypt.h>
 #include <gsl/gsl>
 #include <nlohmann/json.hpp>
 
@@ -20,9 +20,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -64,137 +62,6 @@ void Require(
     if (!condition) {
         Fail(std::string(message));
     }
-}
-
-class ScopedDirectory final {
-public:
-    explicit ScopedDirectory(
-        std::filesystem::path path)
-        : path_(std::move(path)) {
-        std::filesystem::create_directories(
-            path_);
-    }
-    ~ScopedDirectory() noexcept {
-        try {
-            std::error_code error;
-            std::ignore =
-                std::filesystem::remove_all(
-                    path_, error);
-            if (error) {
-                std::cerr
-                    << "[WARN] Query benchmark cleanup failed for "
-                    << path_ << ": "
-                    << error.message()
-                    << '\n';
-            }
-        } catch (...) {
-            std::cerr
-                << "[WARN] Query benchmark cleanup threw\n";
-        }
-    }
-    ScopedDirectory(
-        const ScopedDirectory&) = delete;
-    ScopedDirectory& operator=(
-        const ScopedDirectory&) = delete;
-    const std::filesystem::path&
-    Path() const noexcept {
-        return path_;
-    }
-
-private:
-    std::filesystem::path path_;
-};
-
-std::filesystem::path
-TemporaryDirectory(
-    std::string_view name) {
-    return std::filesystem::
-               temp_directory_path() /
-        (std::string(name) + "_" +
-         std::to_string(
-             ::GetCurrentProcessId()) +
-         "_" +
-         std::to_string(
-             ::GetTickCount64()));
-}
-
-std::vector<uint8_t>
-ReadBytes(
-    const std::filesystem::path& path) {
-    std::ifstream input(
-        path, std::ios::binary);
-    Require(
-        input.is_open(),
-        "Could not open benchmark input " +
-            path.string());
-    input.seekg(0, std::ios::end);
-    const std::streamoff length =
-        input.tellg();
-    Require(
-        length >= 0 &&
-            gsl::narrow_cast<uint64_t>(
-                length) <=
-                (std::numeric_limits<
-                    ULONG>::max)(),
-        "Benchmark input is too large " +
-            path.string());
-    input.seekg(0, std::ios::beg);
-    std::vector<uint8_t> bytes(
-        gsl::narrow_cast<size_t>(
-            length));
-    if (!bytes.empty()) {
-        input.read(
-            reinterpret_cast<char*>(
-                bytes.data()),
-            gsl::narrow_cast<std::streamsize>(
-                bytes.size()));
-        Require(
-            input.good(),
-            "Could not read benchmark input " +
-                path.string());
-    }
-    return bytes;
-}
-
-std::string
-Sha256(
-    const std::filesystem::path& path) {
-    const auto bytes = ReadBytes(path);
-    std::array<UCHAR, 32> digest{};
-#pragma warning(suppress : 26492)
-    const NTSTATUS status =
-        ::BCryptHash(
-            BCRYPT_SHA256_ALG_HANDLE,
-            nullptr,
-            0,
-            reinterpret_cast<PUCHAR>(
-                const_cast<uint8_t*>(
-                    bytes.data())),
-            gsl::narrow_cast<ULONG>(
-                bytes.size()),
-            digest.data(),
-            gsl::narrow_cast<ULONG>(
-                digest.size()));
-    Require(
-        BCRYPT_SUCCESS(status),
-        "BCryptHash failed with NTSTATUS " +
-            std::to_string(status));
-    constexpr std::array<char, 16>
-        digits{
-            '0', '1', '2', '3',
-            '4', '5', '6', '7',
-            '8', '9', 'a', 'b',
-            'c', 'd', 'e', 'f',
-        };
-    std::string output;
-    output.reserve(64);
-    for (const uint8_t byte : digest) {
-        output.push_back(
-            gsl::at(digits, byte >> 4));
-        output.push_back(
-            gsl::at(digits, byte & 15));
-    }
-    return output;
 }
 
 void
@@ -696,7 +563,8 @@ InputManifest(
                 {"size",
                  std::filesystem::
                      file_size(path)},
-                {"sha256", Sha256(path)},
+                {"sha256",
+                 qiqi::test::Sha256File(path)},
             });
     }
     return inputs;
@@ -732,9 +600,9 @@ Run(
         std::filesystem::
             is_directory(data_dir),
         "Query benchmark data directory does not exist");
-    ScopedDirectory isolated(
-        TemporaryDirectory(
-            "qiqi-query-benchmark"));
+    const qiqi::test::
+        ScopedTemporaryDirectory isolated(
+            "qiqi-query-benchmark");
     CopyInputs(
         data_dir,
         isolated.Path());

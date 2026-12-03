@@ -184,12 +184,15 @@ void WubiEngine::RefreshCandidates() {
     const bool want_display_hints =
         has_wildcard ||
         (show_code_hint_ && session_.RawCode().size() < kMaxCodeLength);
+    const auto query =
+        MakeCandidateQuery();
     CandidateQueryStats stats;
     metrics::Scope metric(
         metrics::Metric::CandidateQuery,
         metric_service_id_,
         CandidateMetricMode(
-            session_.RawCode()),
+            query.Kind(
+                session_.RawCode())),
         metric_parent_operation_id_ != 0
             ? metrics::Source::KeyEvent
             : metrics::Source::
@@ -198,7 +201,7 @@ void WubiEngine::RefreshCandidates() {
     metric.SetActivity(
         metric_activity_id_);
     auto snapshot =
-        MakeCandidateQuery().Query(
+        query.Query(
             session_.RawCode(),
             want_display_hints,
             metric.Active()
@@ -232,31 +235,39 @@ std::wstring WubiEngine::ConvertOutput(std::wstring_view text) const {
 
 metrics::Mode
 WubiEngine::CandidateMetricMode(
-    std::wstring_view code) const noexcept {
-    const bool wildcard =
-        code.find(L'z') !=
-            std::wstring_view::npos ||
-        code.find(L'Z') !=
-            std::wstring_view::npos;
-    return session_.SingleCharacterMode() ||
-                   session_.FullCodePractice()
-        ? metrics::Mode::MultiFilter
-        : wildcard
-            ? metrics::Mode::Wildcard
-            : code.size() <
-                          kMaxCodeLength &&
-                      enable_code_completion_
-                ? metrics::Mode::
-                      Completion
-                : metrics::Mode::Exact;
+    CandidateQueryKind kind) noexcept {
+    switch (kind) {
+    case CandidateQueryKind::Exact:
+        return metrics::Mode::Exact;
+    case CandidateQueryKind::Completion:
+        return metrics::Mode::Completion;
+    case CandidateQueryKind::Wildcard:
+        return metrics::Mode::Wildcard;
+    case CandidateQueryKind::ReverseLookup:
+        return metrics::Mode::
+            ReverseLookup;
+    case CandidateQueryKind::MultiFilter:
+        return metrics::Mode::
+            MultiFilter;
+    default:
+        metrics::RecordFailure(
+            metrics::FailureKind::
+                Protocol,
+            E_INVALIDARG);
+        return metrics::Mode::
+            Unspecified;
+    }
 }
 
 std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view code) const {
+    const auto query =
+        MakeCandidateQuery();
     CandidateQueryStats stats;
     metrics::Scope metric(
         metrics::Metric::CandidateQuery,
         metric_service_id_,
-        CandidateMetricMode(code),
+        CandidateMetricMode(
+            query.Kind(code)),
         metric_parent_operation_id_ != 0
             ? metrics::Source::KeyEvent
             : metrics::Source::
@@ -265,7 +276,7 @@ std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view c
     metric.SetActivity(
         metric_activity_id_);
     auto snapshot =
-        MakeCandidateQuery().Query(
+        query.Query(
             code,
             false,
             metric.Active()

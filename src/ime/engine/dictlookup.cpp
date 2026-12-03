@@ -234,11 +234,14 @@ std::vector<std::wstring> WubiEngine::LookupInputExact(uint32_t packed) const {
 
 std::vector<std::wstring> WubiEngine::LookupCandidates(
     std::wstring_view code, std::vector<std::wstring>* out_display_labels) const {
+    const auto query =
+        MakeCandidateQuery();
     CandidateQueryStats stats;
     metrics::Scope metric(
         metrics::Metric::CandidateQuery,
         metric_service_id_,
-        CandidateMetricMode(code),
+        CandidateMetricMode(
+            query.Kind(code)),
         metric_parent_operation_id_ != 0
             ? metrics::Source::KeyEvent
             : metrics::Source::
@@ -247,7 +250,7 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
     metric.SetActivity(
         metric_activity_id_);
     auto snapshot =
-        MakeCandidateQuery().QueryOriginal(
+        query.QueryOriginal(
             code,
             out_display_labels != nullptr,
             metric.Active()

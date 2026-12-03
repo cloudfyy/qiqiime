@@ -566,9 +566,11 @@ instead of counting missing mappings or unimplemented TODO features as covered.
 #### Native C++
 
 Use Visual Studio Enterprise's `Microsoft.CodeCoverage.Console` with matching
-PDBs and isolated binary copies. Static native instrumentation needs suitable
-`/PROFILE /INCREMENTAL:NO` linking; do not change production release flags or
-instrument installed binaries. Enable child-process collection when testing tools.
+PDBs and isolated binary copies. Configure the isolated tree with
+`-DQIQI_NATIVE_COVERAGE=ON`; this selects `/O1 /Zi /GL-` and
+`/PROFILE /INCREMENTAL:NO /LTCG:OFF` without changing production release
+flags. Do not instrument installed binaries. Enable child-process collection
+when testing tools.
 
 Run coverage tests serially. Include test translation units during collection
 when they instantiate production templates; apply the production-source filter

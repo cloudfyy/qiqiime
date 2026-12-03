@@ -21,6 +21,32 @@ CandidateQuery::CandidateQuery(
     CandidateQueryOptions options) noexcept
     : dictionary_(dictionary), options_(options) {}
 
+CandidateQueryKind
+CandidateQuery::Kind(
+    std::wstring_view code)
+    const noexcept {
+    if (options_.single_character_mode ||
+        options_.full_code_practice) {
+        return CandidateQueryKind::
+            MultiFilter;
+    }
+    if (code.find(L'z') !=
+            std::wstring_view::npos ||
+        code.find(L'Z') !=
+            std::wstring_view::npos) {
+        return CandidateQueryKind::
+            Wildcard;
+    }
+    return code.size() <
+                       DictionaryRuntime::
+                           kMaxCodeLength &&
+                   options_
+                       .enable_code_completion
+        ? CandidateQueryKind::
+              Completion
+        : CandidateQueryKind::Exact;
+}
+
 CandidateSnapshot CandidateQuery::Query(
     std::wstring_view code,
     bool include_display_hints,
@@ -220,21 +246,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
         code.find(L'Z') !=
             std::wstring_view::npos;
     if (stats) {
-        stats->kind =
-            options_.single_character_mode ||
-                    options_.full_code_practice
-                ? CandidateQueryKind::
-                      MultiFilter
-                : has_wildcard
-                    ? CandidateQueryKind::
-                          Wildcard
-                    : code.size() < 4 &&
-                              options_
-                                  .enable_code_completion
-                        ? CandidateQueryKind::
-                              Completion
-                        : CandidateQueryKind::
-                              Exact;
+        stats->kind = Kind(code);
     }
     const uint32_t exact_code = PackWubiCode(code);
     if (exact_code == 0) {

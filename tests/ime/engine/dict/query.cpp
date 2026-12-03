@@ -6,6 +6,7 @@
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/dictruntime.h"
+#include "ime/engine/fullcode.h"
 #include "ime/engine/pinyin.h"
 
 namespace qiqi::test::dict_cases {
@@ -75,6 +76,110 @@ void TestCandidateQuerySnapshot() {
             phonetic.submitted_candidates.size() &&
         phonetic.display_candidates.size() ==
             phonetic.submitted_candidates.size());
+
+    QIQI_TEST_CHECK(
+        query.Kind(L"xxyq") ==
+            CandidateQueryKind::Exact);
+    QIQI_TEST_CHECK(
+        query.Kind(L"xxy") ==
+            CandidateQueryKind::
+                Completion);
+    QIQI_TEST_CHECK(
+        query.Kind(L"xyzz") ==
+            CandidateQueryKind::
+                Wildcard);
+    CandidateQueryStats completed_stats;
+    QIQI_TEST_CHECK(
+        !query.Query(
+                 L"xxy",
+                 false,
+                 &completed_stats)
+             .submitted_candidates.empty() &&
+        completed_stats.kind ==
+            query.Kind(L"xxy"));
+    CandidateQuery no_completion(
+        runtime,
+        {
+            .enable_code_completion =
+                false,
+        });
+    QIQI_TEST_CHECK(
+        no_completion.Kind(L"xxy") ==
+            CandidateQueryKind::Exact);
+    CandidateQuery filtered(
+        runtime,
+        {
+            .single_character_mode =
+                true,
+        });
+    QIQI_TEST_CHECK(
+        filtered.Kind(L"xyzz") ==
+            CandidateQueryKind::
+                MultiFilter);
+    QIQI_TEST_CHECK(
+        query.QueryPinyin(
+                 L"ni",
+                 pinyin,
+                 &completed_stats)
+             .stats.kind ==
+            CandidateQueryKind::
+                ReverseLookup);
+
+    CandidateQueryStats empty_stats;
+    const auto empty =
+        query.QueryOriginal(
+            L"",
+            false,
+            &empty_stats);
+    QIQI_TEST_CHECK(
+        empty.submitted_candidates.empty() &&
+        empty.stats.kind ==
+            CandidateQueryKind::
+                Completion);
+
+    CandidateQueryStats wildcard_stats;
+    const auto wildcard =
+        query.QueryOriginal(
+            L"xxyz",
+            false,
+            &wildcard_stats);
+    QIQI_TEST_CHECK(
+        wildcard_stats.kind ==
+            CandidateQueryKind::
+                Wildcard &&
+        wildcard_stats.scanned_entries >
+            0 &&
+        wildcard_stats.candidate_count ==
+            wildcard.submitted_candidates
+                .size());
+
+    FullCodeIndex full_codes;
+    QIQI_TEST_CHECK(
+        full_codes.OpenBundled() ==
+        S_OK);
+    const CandidateQuery
+        full_code_practice(
+            runtime,
+            {
+                .full_code_practice =
+                    true,
+                .full_code_index =
+                    &full_codes,
+            });
+    CandidateQueryStats practice_stats;
+    const auto practice =
+        full_code_practice
+            .QueryOriginal(
+                L"xxyz",
+                false,
+                &practice_stats);
+    QIQI_TEST_CHECK(
+        practice
+            .submitted_candidates
+            .empty() &&
+        practice.stats.kind ==
+            CandidateQueryKind::
+                MultiFilter);
 }
 
 } // namespace qiqi::test::dict_cases

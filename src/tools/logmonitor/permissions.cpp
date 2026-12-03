@@ -58,23 +58,6 @@ std::wstring FormatMonitorWindowTitle(UiLanguage language, bool elevated) {
     return std::format(L"{} v{} ({})", app_name, version::kVersionW, version::kArchW);
 }
 
-ULONG QueryCapturePermissions(CapturePermissions& permissions) noexcept {
-    ScopedKernelHandle token;
-    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put())) return ::GetLastError();
-    TOKEN_ELEVATION elevation{};
-    DWORD size = 0;
-    if (!::GetTokenInformation(token.Get(), TokenElevation, &elevation, sizeof(elevation), &size)) {
-        return ::GetLastError();
-    }
-    std::array<BYTE, SECURITY_MAX_SID_SIZE> sid{};
-    size = gsl::narrow_cast<DWORD>(sid.size());
-    if (!::CreateWellKnownSid(WinBuiltinPerfLoggingUsersSid, nullptr, sid.data(), &size)) return ::GetLastError();
-    BOOL member = FALSE;
-    if (!::CheckTokenMembership(nullptr, sid.data(), &member)) return ::GetLastError();
-    permissions = {elevation.TokenIsElevated != 0, member != FALSE};
-    return ERROR_SUCCESS;
-}
-
 std::wstring CapturePermissionMessage(UiLanguage language, bool has_captured_logs) {
     const bool english = ResolveUiLanguage(language) == UiLanguage::EnUs;
     std::wstring message = english ?

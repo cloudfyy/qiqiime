@@ -441,8 +441,9 @@ private:
         std::optional<size_t> offset, bool allow_learn, bool defer_phrase_promotion);
     void RefreshCandidates();
     CandidateQuery MakeCandidateQuery() const noexcept;
-    metrics::Mode CandidateMetricMode(
-        std::wstring_view code) const noexcept;
+    static metrics::Mode
+    CandidateMetricMode(
+        CandidateQueryKind kind) noexcept;
     static metrics::Work CandidateMetricWork(
         const CandidateQueryStats& stats) noexcept;
     KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
