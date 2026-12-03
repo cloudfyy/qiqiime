@@ -223,17 +223,40 @@ completion, wildcard, reverse-lookup and multi-filter corpus with metrics off
 and a private metrics-enabled ETL capture:
 
 ```powershell
-ctest --test-dir build\x64 -C Release -R '^QiQi(InputMetricsEtw|QueryBenchmark)Test$' --output-on-failure
+ctest --test-dir build\x64 -C Release -R '^QiQi(InputMetricsEtw|QueryBenchmark|PipelineBenchmark)Test$' --output-on-failure
 .\build\x64\Release\qiqi_query_benchmark_test.exe --check .\data --report .\build\x64\tests\ime\query-benchmark.json
 ```
 
 The benchmark prints one `[BENCH]` JSON object containing input SHA-256 values,
-architecture, cold/warm process-cache loading, P50/P95/P99/max, failure and
+architecture, page size 7, cold/warm process-cache loading, P50/P95/P99/max, failure and
 incomplete counts, truncations, and the metrics-on/off P95 ratio. It records no
 input codes, candidate contents or paths.
 CTest writes the same report to
 `build\<arch>\tests\ime\query-benchmark.json`; the executable also prints it
 as a `[BENCH]` JSON line when run directly.
+
+`QiQiPipelineBenchmarkTest` adds the end-to-end timing boundary used by the
+external [cxx-ime benchmark report](https://github.com/deanxyuan/cxx-ime/blob/master/docs/benchmark-data.md):
+fixed completion/exact/wildcard/reverse-lookup/multi-filter cases, a page size
+of 7, `final_key` (only the last key is timed) and `full_typing` (all keys are
+timed). The full profile uses 100 warmups, 500 samples and 3 rounds, with 10
+seconds between rounds; the report contains every round and the independent
+median of each nearest-rank percentile across rounds.
+
+```powershell
+ctest --test-dir build\x64 -C Release -R '^QiQiPipelineBenchmarkTest$' --output-on-failure
+.\build\x64\Release\qiqi_pipeline_benchmark_test.exe --benchmark .\data `
+    --report .\build\x64\tests\ime\pipeline-benchmark.json
+```
+
+`--check` is the quick CTest profile: 10 warmups, 120 samples, 3 rounds and no
+cooldown. Both modes reject missing/unstable candidates by count plus a private
+synthetic-result checksum. Reports expose only case IDs, path names, input
+lengths and aggregate timings—never literal benchmark codes or candidate text.
+This is an engine benchmark, not a TSF host or UI certification, and does not
+replace `QiQiQueryBenchmarkTest` for query/mapped-dictionary metrics work.
+Because the dictionaries, input schemes and timing boundaries differ, borrowed
+methodology does not make cxx-ime and QiQiIME numbers directly comparable.
 
 To check the floating status bar and tooltips without the full TSF menu suite,
 run `.\build\x64\Release\qiqi_tsf_ui_test.exe --status-bar-tests` (or use `x86`).

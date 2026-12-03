@@ -37,6 +37,25 @@ target_link_libraries(
         bcrypt
         Microsoft.GSL::GSL)
 
+add_library(
+    qiqi_ime_benchmark_support
+    STATIC
+        benchmark/support.h
+        benchmark/support.cpp)
+target_include_directories(
+    qiqi_ime_benchmark_support
+    PUBLIC "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(
+    qiqi_ime_benchmark_support
+    PUBLIC
+        qiqi_engine
+        qiqi_ime_test_support)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES
+        benchmark/support.h
+        benchmark/support.cpp)
+
 add_executable(qiqi_candidate_replay_test
     replay/candidate.cpp)
 source_group(
@@ -73,6 +92,36 @@ add_custom_target(
     USES_TERMINAL
     VERBATIM)
 
+add_executable(
+    qiqi_pipeline_benchmark_test
+        benchmark/pipeline.cpp)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES
+        benchmark/pipeline.cpp)
+target_include_directories(
+    qiqi_pipeline_benchmark_test
+    PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(
+    qiqi_pipeline_benchmark_test
+    PRIVATE
+        qiqi_engine
+        qiqi_ime_benchmark_support
+        nlohmann_json::nlohmann_json)
+add_test(
+    NAME QiQiPipelineBenchmarkTest
+    COMMAND qiqi_pipeline_benchmark_test
+        --check
+        "${PROJECT_SOURCE_DIR}/data"
+        --report
+        "${CMAKE_CURRENT_BINARY_DIR}/pipeline-benchmark.json")
+set_tests_properties(
+    QiQiPipelineBenchmarkTest
+    PROPERTIES
+        TIMEOUT 300
+        RUN_SERIAL TRUE
+        LABELS "pipeline-benchmark")
+
 add_executable(qiqi_query_benchmark_test
     benchmark/query.cpp
     "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp")
@@ -86,6 +135,7 @@ target_link_libraries(
     qiqi_query_benchmark_test
     PRIVATE
         qiqi_engine
+        qiqi_ime_benchmark_support
         qiqi_ime_test_support
         qiqi_log_monitor_metrics
         nlohmann_json::nlohmann_json

@@ -171,7 +171,8 @@ A failed target file can be incomplete; saving is not an atomic replacement.
 Relevant suites are `QiQiMetricsTest`, `QiQiMetricsEtwTest`,
 `QiQiMonitorMetricsTest`, `QiQiMonitorMetricsEtwTest`,
 `QiQiFocusMetricsEtwTest`, `QiQiInputMetricsEtwTest`, and
-`QiQiQueryBenchmarkTest`.
+`QiQiQueryBenchmarkTest`, plus `QiQiPipelineBenchmarkTest` for end-to-end
+engine timing.
 They exercise protocol validation, actual ETW field types, real DLL focus events,
 decode/queue/aggregation, limits, and lifecycle boundaries. GUI checks are also
 part of `QiQiLogMonitorTest`.
@@ -190,7 +191,7 @@ normal or slow realtime consumer. Setup is in the
 `QiQiQueryBenchmarkTest` copies fixed Jidian data into a private directory,
 records source SHA-256 values and architecture, and emits one JSON report. It
 measures exact, prefix-completion, wildcard, reverse-lookup and multi-filter
-queries with 10 warmups and 120 samples per path, plus process-cache cold/warm
+queries at page size 7 with 10 warmups and 120 samples per path, plus process-cache cold/warm
 dictionary loading. Query durations and P50/P95/P99 are reported both with the
 metrics provider disabled and with a private ETL metrics capture. Candidate
 queries must complete with finite, non-negative work counts; failed/incomplete
@@ -200,6 +201,23 @@ cache flush or a real-host claim.
 CTest stores the latest report at
 `build\<arch>\tests\ime\query-benchmark.json`. Direct invocation prints the
 same JSON after `[BENCH]`; `--report <path>` additionally writes it atomically.
+
+`QiQiPipelineBenchmarkTest` complements that query-layer report with external
+engine timing. It adapts the fixed-input, repeated-sampling and three-round
+median method from the
+[cxx-ime benchmark report](https://github.com/deanxyuan/cxx-ime/blob/master/docs/benchmark-data.md).
+Each fixed synthetic case is measured in `final_key` and `full_typing` modes
+at page size 7. The full profile is 500 samples after 100 warmups, repeated for
+3 rounds with a 10-second cooldown. The CTest profile retains the 3-round shape
+with 120 samples, 10 warmups and no cooldown.
+
+Pipeline reports include per-round P50/P95/P99/max, candidate count and a
+checksum; the summary is the median value of each metric across rounds. A
+changed candidate count/checksum aborts the run. Reports intentionally contain
+case IDs, query-path names and input lengths rather than literal codes or
+candidate text. The query benchmark and pipeline benchmark are separate
+measurement boundaries: mapped-dictionary query work is not inferred from
+engine wall-clock time.
 
 Outstanding work includes real-host and cross-process scenarios, normal/slow
 consumer and repeated-toggle overhead measurement, and any future resource/trend

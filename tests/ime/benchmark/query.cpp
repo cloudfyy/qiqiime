@@ -5,7 +5,9 @@
 #include "common/log/logger.h"
 #include "common/log/metric.h"
 #include "common/platform/fileutil.h"
+#include "common/support/dictcodec.h"
 #include "common/version.h"
+#include "ime/benchmark/support.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/dict.h"
 #include "ime/testutil.h"
@@ -37,9 +39,10 @@ namespace {
 using Json = nlohmann::ordered_json;
 using Clock = std::chrono::steady_clock;
 
-constexpr unsigned int kSchema = 1;
+constexpr unsigned int kSchema = 2;
 constexpr size_t kWarmup = 10;
 constexpr size_t kSamples = 120;
+constexpr size_t kPageSize = 7;
 constexpr std::array<std::wstring_view, 6>
     kInputFiles{
         L"wubi86_jidian.txt",
@@ -109,58 +112,9 @@ struct LoadTiming {
     size_t warm_cache_after = 0;
 };
 
-struct QueryFixture {
-    qiqi::WubiEngine engine;
-    qiqi::QiQiConfig config;
-    std::filesystem::path data_path;
-    explicit QueryFixture(
-        const std::filesystem::path&
-            data,
-        bool metrics)
-        : data_path(data) {
-        if (metrics) {
-            engine.SetMetricContext(1);
-        }
-        config.primary_dict =
-            qiqi::PrimaryDict::Jidian;
-        config.enable_jidian_extra =
-            true;
-        config.output_conversion =
-            qiqi::OutputConversion::
-                TraditionalToSimplified;
-        config.enable_code_completion =
-            true;
-        Require(
-            engine.ApplyConfig(config) ==
-                S_OK,
-            "Could not apply benchmark configuration");
-        qiqi::KeyProcessResult conversion;
-        Require(
-            engine.SetOutputConversion(
-                config.output_conversion,
-                conversion,
-                data / L"conv.idx") ==
-                S_OK,
-            "Could not load benchmark conversion index");
-        const auto loaded =
-            engine
-                .LoadConfiguredPrimaryDictionaries(
-                    config,
-                    data,
-                    false);
-        Require(
-            SUCCEEDED(loaded.hr) &&
-                loaded.loaded_count ==
-                    2,
-            "Could not load benchmark dictionaries");
-        Require(
-            engine.SetZPinyinLookup(
-                true,
-                data / L"pinyin.idx") ==
-                S_OK,
-            "Could not load benchmark pinyin index");
-    }
-};
+using QueryFixture =
+    qiqi::test::benchmark::
+        QueryFixture;
 
 uint64_t
 Nanoseconds(
@@ -223,7 +177,8 @@ size_t
 RunWorkload(
     QueryFixture& fixture,
     Workload workload) {
-    auto& engine = fixture.engine;
+    auto& engine =
+        fixture.Engine();
     size_t candidate_count = 0;
     switch (workload) {
     case Workload::Exact:
@@ -267,7 +222,7 @@ RunWorkload(
                 true,
                 true,
                 update,
-                fixture.data_path /
+                fixture.DataPath() /
                     L"full.idx") == S_OK,
             "Could not enable single-character benchmark filter");
         candidate_count =
@@ -292,7 +247,10 @@ MeasureWorkload(
         data,
     Workload workload,
     bool metrics) {
-    QueryFixture fixture(data, metrics);
+    QueryFixture fixture(
+        data,
+        metrics,
+        kPageSize);
     Durations output;
     output.values.reserve(kSamples);
     for (size_t iteration = 0;
@@ -314,7 +272,7 @@ MeasureWorkload(
                     start, end));
         }
         ObserveStats(
-            fixture.engine,
+            fixture.Engine(),
             candidates,
             output);
     }
@@ -750,6 +708,8 @@ Run(
              kFullVersion},
         {"architecture",
          qiqi::version::kArch},
+        {"page_size",
+         kPageSize},
         {"samples_per_mode",
          kSamples},
         {"warmup_per_mode",
@@ -799,13 +759,9 @@ Run(
         const HRESULT written =
             qiqi::WriteFileAtomicallyResult(
                 *report_path,
-                std::span<
-                    const uint8_t>(
-                    reinterpret_cast<
-                        const uint8_t*>(
-                        serialized
-                            .data()),
-                    serialized.size()));
+                qiqi::codec::
+                    AsByteSpan(
+                        serialized));
         Require(
             written == S_OK,
             "Could not write query benchmark report " +
