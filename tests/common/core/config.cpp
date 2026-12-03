@@ -9,6 +9,45 @@
 
 namespace qiqi::test::common_cases {
 
+void TestConfigEqualityCompleteness() {
+    const QiQiConfig baseline;
+    QIQI_TEST_CHECK(baseline == QiQiConfig{});
+    ForEachConfigField(
+        [&](const auto& field) {
+            auto changed = baseline;
+            const auto changed_value =
+                field.Value(baseline) ==
+                        field.minimum
+                    ? field.maximum
+                    : field.minimum;
+            QIQI_TEST_CHECK(
+                changed_value !=
+                field.Value(baseline));
+            QIQI_TEST_CHECK(
+                field.Assign(
+                    changed,
+                    changed_value));
+            QIQI_TEST_CHECK(
+                changed != baseline);
+        });
+    const auto changed_string =
+        [](auto member) {
+            QiQiConfig config;
+            config.*member =
+                L"not-default";
+            QIQI_TEST_CHECK(
+                config !=
+                QiQiConfig{});
+        };
+    changed_string(
+        &QiQiConfig::primary_dict_path);
+    changed_string(
+        &QiQiConfig::user_dict_path);
+    changed_string(
+        &QiQiConfig::
+            candidate_font_family);
+}
+
 void TestConfigTransport() {
     struct RouteCase {
         bool app_container;

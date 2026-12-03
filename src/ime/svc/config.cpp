@@ -890,12 +890,17 @@ STDMETHODIMP QiQiTextService::GetDisplayName(BSTR* pbstrName) noexcept {
 }
 
 HRESULT QiQiTextService::ApplyDynamicEngineSettings() noexcept {
+    HRESULT skin_result = S_OK;
     if (HasConfigRegistrySubKeyOverride()) {
-        std::ignore = log::CheckHResult(
+        skin_result =
             UpdateImeSkinSnapshot(
                 config_.ime_skin_id,
-                ime_skin_snapshot_),
-            "QiQiTextService::ApplyDynamicEngineSettings(UpdateImeSkinSnapshot)");
+                ime_skin_snapshot_);
+        std::ignore = log::CheckHResult(
+            skin_result,
+            "QiQiTextService::"
+            "ApplyDynamicEngineSettings"
+            "(UpdateImeSkinSnapshot)");
     } else {
         config::Snapshot config_snapshot;
         HRESULT config_result =
@@ -929,20 +934,22 @@ HRESULT QiQiTextService::ApplyDynamicEngineSettings() noexcept {
             }
         }
         if (config_result == S_OK) {
-            std::ignore =
-                log::CheckHResult(
-                    UpdateImeSkinSnapshot(
-                        config_.ime_skin_id,
-                        config_snapshot
-                            .skin_catalog,
-                        ime_skin_snapshot_),
-                    "QiQiTextService::"
-                    "ApplyDynamicEngineSettings"
-                    "(UpdateImeSkinSnapshot)");
+            skin_result =
+                UpdateImeSkinSnapshot(
+                    config_.ime_skin_id,
+                    config_snapshot
+                        .skin_catalog,
+                    ime_skin_snapshot_);
+            std::ignore = log::CheckHResult(
+                skin_result,
+                "QiQiTextService::"
+                "ApplyDynamicEngineSettings"
+                "(UpdateImeSkinSnapshot)");
         } else if (
-            config_.ime_skin_id !=
+            config_.ime_skin_id ==
             ImeSkinId::Default) {
             ime_skin_snapshot_.reset();
+        } else {
             QIQI_LOG_WARN(
                 "Skin snapshot unavailable "
                 "without configuration cache "
@@ -950,6 +957,11 @@ HRESULT QiQiTextService::ApplyDynamicEngineSettings() noexcept {
                 gsl::narrow_cast<
                     unsigned long>(
                         config_result));
+            skin_result =
+                FAILED(config_result)
+                    ? config_result
+                    : HRESULT_FROM_WIN32(
+                        ERROR_NOT_READY);
         }
     }
     if (engine_.PageSize() != std::clamp<size_t>(config_.page_size, 1, 9))
@@ -972,7 +984,9 @@ HRESULT QiQiTextService::ApplyDynamicEngineSettings() noexcept {
     if (!log::CheckHResult(pinyin, "IME::SetZPinyinLookup")) {
         ShowSettingsToast(config_.ui_language, SettingsToastKind::PinyinUnavailable);
     }
-    return pinyin;
+    return FAILED(skin_result)
+        ? skin_result
+        : pinyin;
 }
 
 HRESULT QiQiTextService::ApplyOutputConversion(KeyProcessResult& update) {
@@ -1130,6 +1144,9 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
     unsigned int dictionary_reload_calls = 0;
     std::string_view config_status = "not-checked";
     std::string_view phrase_frequency_status = "not-requested";
+    uint64_t checked_revision = 0;
+    bool checked_same_revision = false;
+    bool checked_same_value = false;
     bool completed = false;
     const auto trace_reload = gsl::finally([&]() noexcept {
         if (trace) {
@@ -1138,9 +1155,13 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
                 log::Keyword::Config,
                 &current_lifecycle_activity_,
                 "ReloadConfigIfModified(focus_id={}, config_status={}, dictionary_modified={}, "
-                "dictionary_reload_calls={}, mapped_dicts={}, phrase_frequency_status={}, completed={})",
+                "dictionary_reload_calls={}, mapped_dicts={}, phrase_frequency_status={}, "
+                "completed={}) config(snapshot_revision={}, applied_revision={}, "
+                "same_revision={}, same_value={})",
                 focus_log_id, config_status, dictionary_modified, dictionary_reload_calls,
-                engine_.MappedDictionaryCount(), phrase_frequency_status, completed);
+                engine_.MappedDictionaryCount(), phrase_frequency_status, completed,
+                checked_revision, config_registry_sequence_, checked_same_revision,
+                checked_same_value);
         }
     });
     if (dictionary_modified) {
@@ -1226,9 +1247,23 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             }
         }
     }
-    if (snapshot_result != S_OK ||
+    const bool same_revision =
+        snapshot_result == S_OK &&
         snapshot.revision ==
-            config_registry_sequence_) {
+            config_registry_sequence_;
+    const bool same_value =
+        snapshot_result == S_OK &&
+        snapshot.value == config_;
+    checked_revision =
+        snapshot_result == S_OK
+            ? snapshot.revision
+            : 0;
+    checked_same_revision =
+        same_revision;
+    checked_same_value =
+        same_value;
+    if (snapshot_result != S_OK ||
+        same_value) {
         config_status =
             snapshot_result != S_OK
                 ? (HasConfigRegistrySubKeyOverride()
@@ -1243,6 +1278,42 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
                 "(hr=0x{:08X})",
                 gsl::narrow_cast<unsigned long>(
                     snapshot_result));
+        } else {
+            config_registry_sequence_ =
+                snapshot.revision;
+            const std::optional<
+                ImeSkinSnapshot>
+                previous =
+                    ime_skin_snapshot_;
+            const HRESULT skin_result =
+                UpdateImeSkinSnapshot(
+                    config_.ime_skin_id,
+                    snapshot.skin_catalog,
+                    ime_skin_snapshot_);
+            if (!log::CheckHResult(
+                    skin_result,
+                    "ReloadConfigIfModified::"
+                    "ReapplySkinSnapshot")) {
+                result.Fail(skin_result);
+            } else if (
+                previous !=
+                ime_skin_snapshot_) {
+                QIQI_LOG_ACT_INFO(
+                    log::Level::debug,
+                    log::Keyword::Config,
+                    &current_lifecycle_activity_,
+                    "Rebuilt candidate skin snapshot "
+                    "without config value change "
+                    "(selected={}, revision={})",
+                    ImeSkinIdToString(
+                        config_.ime_skin_id),
+                    snapshot.revision);
+            }
+            if (candidate_ui_) {
+                candidate_ui_
+                    ->SetSkinSnapshot(
+                    ime_skin_snapshot_);
+            }
         }
         completed = true;
         return result;
@@ -1250,7 +1321,10 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
 
     QiQiConfig updated =
         std::move(snapshot.value);
-    config_status = "load-failed";
+    config_status =
+        same_revision
+            ? "reconciled"
+            : "load-failed";
     if (snapshot.revision != 0) {
         config_registry_sequence_ =
             snapshot.revision;

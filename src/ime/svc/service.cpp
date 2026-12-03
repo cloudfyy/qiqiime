@@ -49,7 +49,32 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     std::ignore = log::EnsureInitialized();
     uint64_t initial_revision = 0;
     if (HasConfigRegistrySubKeyOverride()) {
-        config_ = LoadConfig(instance);
+        if (!LoadConfigFromRegistry(
+                config_,
+                &initial_revision,
+                GetActiveConfigRegistrySubKey())) {
+            initial_revision = 0;
+            config_ = {};
+            const HRESULT initialized =
+                SaveConfigToRegistryResult(
+                    config_,
+                    GetActiveConfigRegistrySubKey());
+            if (FAILED(initialized)) {
+                std::ignore = log::CheckHResult(
+                    initialized,
+                    "QiQiTextService::"
+                    "InitializeConfigRegistry");
+            } else if (!LoadConfigFromRegistry(
+                           config_,
+                           &initial_revision,
+                           GetActiveConfigRegistrySubKey())) {
+                initial_revision = 0;
+                QIQI_LOG_ERROR(
+                    "IME default configuration "
+                    "could not be reloaded after "
+                    "registry initialization");
+            }
+        }
     } else {
         config::Snapshot initial;
         HRESULT read =
@@ -162,12 +187,7 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     });
     SetUiPresentationEnabled(false);
     LoadExternalDictionaryNextToDll();
-    config_registry_sequence_ =
-        HasConfigRegistrySubKeyOverride()
-            ? QueryRegistryConfigSequence()
-            : (initial_revision != 0
-                   ? initial_revision
-                   : config::CachedRevision());
+    config_registry_sequence_ = initial_revision;
 }
 
 QiQiTextService::~QiQiTextService() noexcept {

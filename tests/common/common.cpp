@@ -13,6 +13,7 @@ void RunCommonTests() {
     TestFileUtilityBoundaries();
     TestZipArchives();
     TestVersionMechanism();
+    TestConfigEqualityCompleteness();
     TestConfigFieldProjections();
     TestConfigJson();
     TestConfigTransport();

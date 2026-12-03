@@ -333,6 +333,10 @@ struct QiQiConfig {
         candidate_font_weight =
             CandidateFontWeight::Auto;
     bool candidate_font_italic = false;
+
+    bool operator==(
+        const QiQiConfig&)
+        const noexcept = default;
 };
 
 constexpr DisplayPreferences

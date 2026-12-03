@@ -38,6 +38,7 @@ void TestEtwLogger();
 void TestFileUtilityBoundaries();
 void TestZipArchives();
 void TestVersionMechanism();
+void TestConfigEqualityCompleteness();
 void TestConfigFieldProjections();
 void TestConfigJson();
 void TestConfigTransport();

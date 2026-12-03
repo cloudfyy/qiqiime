@@ -79,8 +79,8 @@ void TestSkinConfigReloadPreservesInput() {
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'D', 0, &eaten) == S_OK && eaten);
     ComPtr<ITfCandidateListUIElement> candidates;
     QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
-    const auto* candidate_ui =
-        dynamic_cast<const CandidateUI*>(manager->last_ui_element_.Get());
+    auto* candidate_ui =
+        dynamic_cast<CandidateUI*>(manager->last_ui_element_.Get());
     QIQI_TEST_CHECK(candidate_ui);
     UINT count = 0;
     QIQI_TEST_CHECK(candidates->GetCount(&count) == S_OK && count >= 6);
@@ -89,6 +89,14 @@ void TestSkinConfigReloadPreservesInput() {
         ImeSkinId::Firefly, expected_skin) == S_OK && expected_skin);
     QIQI_TEST_CHECK(candidate_ui->Appearance().palette.window_bg ==
         expected_skin->palettes.light.Get(SkinColor::Background));
+    candidate_ui->SetSkinSnapshot(std::nullopt);
+    QIQI_TEST_CHECK(candidate_ui->Appearance().palette.window_bg !=
+        expected_skin->palettes.light.Get(SkinColor::Background));
+    QIQI_TEST_CHECK(service->OnSetFocus(TRUE) == S_OK);
+    QIQI_TEST_CHECK(candidate_ui->Appearance().palette.window_bg ==
+        expected_skin->palettes.light.Get(SkinColor::Background));
+    const uint64_t applied_revision =
+        QueryRegistryConfigSequence();
     for (const UINT key : {VK_NEXT, VK_DOWN})
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
     UINT page = 0;
@@ -98,6 +106,22 @@ void TestSkinConfigReloadPreservesInput() {
     const auto text = context->range_->text_;
     config.ime_skin_id = ImeSkinId::PeachBlossom;
     QIQI_TEST_CHECK(SaveConfig(config));
+    ScopedRegKey key;
+    QIQI_TEST_CHECK(OpenConfigRegistryKeyResult(
+        key.Put(), KEY_SET_VALUE) == S_OK);
+    QIQI_TEST_CHECK(::RegSetValueExW(
+        key.Get(),
+        L"ConfigSequence",
+        0,
+        REG_QWORD,
+        reinterpret_cast<const BYTE*>(
+            &applied_revision),
+        gsl::narrow_cast<DWORD>(
+            sizeof(applied_revision))) ==
+        ERROR_SUCCESS);
+    QIQI_TEST_CHECK(
+        QueryRegistryConfigSequence() ==
+        applied_revision);
     QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     expected_skin.reset();
     QIQI_TEST_CHECK(UpdateImeSkinSnapshot(

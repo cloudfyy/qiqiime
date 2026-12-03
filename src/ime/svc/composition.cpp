@@ -476,6 +476,31 @@ void QiQiTextService::UpdateCandidateWindowPositionInSession(
 
 // qiqi-reentrancy: context
 void QiQiTextService::BeginOrUpdateCandidateUI(const KeyProcessResult& snapshot) {
+    if (candidate_ui_) {
+        const auto& appearance =
+            candidate_ui_->Appearance();
+        QIQI_LOG_CAT_DEBUG(
+            log::Keyword::UI,
+            "CandidateSkin(service={}, "
+            "selected={}, snapshot={}, "
+            "high_contrast={}, dark={}, "
+            "background=0x{:06X}, "
+            "selection=0x{:06X})",
+            service_log_id_,
+            ImeSkinIdToString(
+                config_.ime_skin_id),
+            ime_skin_snapshot_.has_value(),
+            appearance.high_contrast,
+            appearance.palette.is_dark,
+            ColorRefToRgb24(
+                appearance
+                    .palette
+                    .window_bg),
+            ColorRefToRgb24(
+                appearance
+                    .palette
+                    .selection_bg));
+    }
     EnterCompositionCandidatePresentation(
         candidate_ui_.Get(), thread_mgr_.Get(), composition_lifecycle_,
         [this, &snapshot](EditSessionTicket ticket) {
