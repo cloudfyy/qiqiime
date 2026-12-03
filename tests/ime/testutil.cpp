@@ -5,12 +5,13 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <gsl/gsl>
 
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
-#include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -39,8 +40,8 @@ HexStatus(NTSTATUS status) {
         << std::hex
         << std::setw(8)
         << std::setfill('0')
-        << static_cast<unsigned long>(
-               status);
+        << gsl::narrow_cast<
+               unsigned long>(status);
     return output.str();
 }
 
@@ -82,18 +83,16 @@ ScopedTemporaryDirectory::
             std::filesystem::remove_all(
                 path_, error);
         if (error) {
-            std::cerr
-                << "[WARN] Could not remove temporary directory "
-                << path_
-                << ": "
-                << error.message()
-                << '\n';
+            std::fprintf(
+                stderr,
+                "[WARN] Could not remove temporary directory %ls (error=%d)\n",
+                path_.c_str(),
+                error.value());
         }
     } catch (...) {
-        std::cerr
-            << "[WARN] Temporary-directory cleanup threw for "
-            << path_
-            << '\n';
+        std::fputs(
+            "[WARN] Temporary-directory cleanup threw\n",
+            stderr);
     }
 }
 
@@ -116,7 +115,8 @@ ReadFileBytes(
     const auto length =
         input.tellg();
     if (length < 0 ||
-        static_cast<uint64_t>(length) >
+        gsl::narrow_cast<uint64_t>(
+            length) >
             (std::numeric_limits<ULONG>::
                  max)()) {
         throw std::runtime_error(
@@ -125,12 +125,14 @@ ReadFileBytes(
     }
     input.seekg(0, std::ios::beg);
     std::vector<uint8_t> bytes(
-        static_cast<size_t>(length));
+        gsl::narrow_cast<size_t>(
+            length));
     if (!bytes.empty() &&
         !input.read(
             reinterpret_cast<char*>(
                 bytes.data()),
-            static_cast<std::streamsize>(
+            gsl::narrow_cast<
+                std::streamsize>(
                 bytes.size()))) {
         ThrowFileError(
             "Could not read ", path);
@@ -141,22 +143,19 @@ ReadFileBytes(
 std::string
 Sha256File(
     const std::filesystem::path& path) {
-    const auto bytes =
+    auto bytes =
         ReadFileBytes(path);
     std::array<UCHAR, 32> digest{};
-#pragma warning(suppress : 26492)
     const auto status =
         ::BCryptHash(
             BCRYPT_SHA256_ALG_HANDLE,
             nullptr,
             0,
-            reinterpret_cast<PUCHAR>(
-                const_cast<uint8_t*>(
-                    bytes.data())),
-            static_cast<ULONG>(
+            bytes.data(),
+            gsl::narrow_cast<ULONG>(
                 bytes.size()),
             digest.data(),
-            static_cast<ULONG>(
+            gsl::narrow_cast<ULONG>(
                 digest.size()));
     if (!BCRYPT_SUCCESS(status)) {
         throw std::runtime_error(
@@ -178,9 +177,13 @@ Sha256File(
     for (const uint8_t byte :
          digest) {
         encoded.push_back(
-            digits.at(byte >> 4));
+            gsl::at(
+                digits,
+                byte >> 4));
         encoded.push_back(
-            digits.at(byte & 15));
+            gsl::at(
+                digits,
+                byte & 15));
     }
     return encoded;
 }

@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 cloudfyy
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+data/wubi86_*.txt text eol=lf
 tests/ime/replay/baseline/*.jsonl text eol=lf

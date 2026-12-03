@@ -22,6 +22,12 @@ public:
     ScopedTemporaryDirectory& operator=(
         const ScopedTemporaryDirectory&) =
         delete;
+    ScopedTemporaryDirectory(
+        ScopedTemporaryDirectory&&) =
+        delete;
+    ScopedTemporaryDirectory& operator=(
+        ScopedTemporaryDirectory&&) =
+        delete;
 
     const std::filesystem::path&
     Path() const noexcept;

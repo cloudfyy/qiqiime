@@ -177,7 +177,7 @@ void
 ObserveStats(
     const qiqi::WubiEngine& engine,
     size_t count,
-    Durations& durations) {
+    Durations& durations) noexcept {
     const auto& stats =
         engine.LastQueryStats();
     durations.candidates +=
@@ -628,7 +628,7 @@ Run(
         metrics.failures == 0 &&
             metrics.incomplete == 0,
         "Metrics-enabled query benchmark contained failed or incomplete samples");
-    const uint64_t expected_events =
+    constexpr uint64_t expected_events =
         (kSamples + kWarmup) *
             7;
     Require(
@@ -707,7 +707,7 @@ Run(
             on_values;
         std::ranges::sort(off_sorted);
         std::ranges::sort(on_sorted);
-        const size_t p95_index =
+        constexpr size_t p95_index =
             (kSamples * 95 + 99) /
                 100 -
             1;

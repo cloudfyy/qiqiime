@@ -1131,7 +1131,7 @@ CompareFiles(
 DiffSummary
 AddSummaries(
     const DiffSummary& left,
-    const DiffSummary& right) {
+    const DiffSummary& right) noexcept {
     DiffSummary output = left;
     output.checked_records +=
         right.checked_records;
@@ -1402,27 +1402,29 @@ RunComparatorProbe() {
 
 int
 Run(
-    int argc,
-    wchar_t** argv) {
-    if (argc != 4) {
+    std::span<wchar_t* const> args) {
+    if (args.size() != 4) {
         PrintUsage(
-            argc > 0
-                ? argv[0]
+            !args.empty()
+                ? gsl::at(args, 0)
                 : L"qiqi_candidate_replay_test");
         return 2;
     }
     const std::wstring_view mode =
-        argv[1];
+        gsl::at(args, 1);
     if (mode != L"--check" &&
         mode != L"--update") {
-        PrintUsage(argv[0]);
+        PrintUsage(
+            gsl::at(args, 0));
         return 2;
     }
     RunComparatorProbe();
     const std::filesystem::path
-        data_dir(argv[2]);
+        data_dir(
+            gsl::at(args, 2));
     const std::filesystem::path
-        baseline_dir(argv[3]);
+        baseline_dir(
+            gsl::at(args, 3));
     const qiqi::test::
         ScopedTemporaryDirectory generated(
             "qiqi-candidate-generated");
@@ -1461,8 +1463,19 @@ Run(
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc < 0 ||
+        (argc > 0 && !argv)) {
+        std::fputs(
+            "[FAIL] Candidate replay received invalid command-line arguments.\n",
+            stderr);
+        return 2;
+    }
     try {
-        return Run(argc, argv);
+        const std::span args(
+            argv,
+            gsl::narrow_cast<size_t>(
+                argc));
+        return Run(args);
     } catch (const Json::exception&
                  error) {
         std::cerr

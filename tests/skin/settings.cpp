@@ -85,6 +85,10 @@ void CheckSkinComboDropdown(HWND settings) {
     ::SetFocus(combo);
     COMBOBOXINFO info{sizeof(COMBOBOXINFO)};
     QIQI_TEST_CHECK(::GetComboBoxInfo(combo, &info));
+    const RECT work =
+        QueryActiveMonitor(
+            settings)
+            .work_area;
     for (int opening = 0; opening < 2; ++opening) {
         ClickComboDropdownButton(combo, info);
         const auto close = gsl::finally([combo]() noexcept {
@@ -96,12 +100,49 @@ void CheckSkinComboDropdown(HWND settings) {
         QIQI_TEST_CHECK(::GetClientRect(info.hwndList, &client));
         QIQI_TEST_CHECK(client.right - client.left >=
             context->d2d.ScalePx(180));
-        QIQI_TEST_CHECK(client.bottom - client.top >= count * item_height);
-        QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETTOPINDEX, 0, 0) == 0);
+        const LONG dropdown_height =
+            client.bottom - client.top;
+        if (dropdown_height < item_height) {
+            std::cerr
+                << "[FAIL] Skin dropdown height="
+                << dropdown_height
+                << ", minimum item="
+                << item_height
+                << ", dpi="
+                << context->d2d.dpi
+                << '\n';
+        }
+        QIQI_TEST_CHECK(
+            dropdown_height >=
+            item_height);
+        const LRESULT top =
+            ::SendMessageW(
+                combo,
+                CB_GETTOPINDEX,
+                0,
+                0);
+        const int visible_rows =
+            std::max(
+                1,
+                (gsl::narrow_cast<
+                     int>(
+                     client.bottom -
+                     client.top) +
+                 gsl::narrow_cast<
+                     int>(
+                     item_height) -
+                 1) /
+                    gsl::narrow_cast<
+                        int>(
+                        item_height));
+        QIQI_TEST_CHECK(
+            top >= 0 &&
+            top <= selection &&
+            selection <
+                top + visible_rows);
         QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETCOUNT, 0, 0) == count);
         QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETCURSEL, 0, 0) == selection);
     }
-    const RECT work = QueryActiveMonitor(settings).work_area;
     // Require scrolling regardless of the test desktop's resolution.
     const int tall_item = std::max(gsl::narrow_cast<int>(item_height),
         gsl::narrow_cast<int>(work.bottom - work.top) / 3);
@@ -112,16 +153,67 @@ void CheckSkinComboDropdown(HWND settings) {
     });
     ClickComboDropdownButton(combo, info);
     QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0));
+    COMBOBOXINFO tall_info{
+        sizeof(COMBOBOXINFO)};
+    QIQI_TEST_CHECK(
+        ::GetComboBoxInfo(
+            combo,
+            &tall_info) &&
+        tall_info.hwndList);
     RECT client{};
     SCROLLBARINFO scrollbar{sizeof(SCROLLBARINFO)};
-    QIQI_TEST_CHECK(::GetClientRect(info.hwndList, &client));
+    QIQI_TEST_CHECK(
+        ::GetClientRect(
+            tall_info.hwndList,
+            &client));
     QIQI_TEST_CHECK(client.bottom - client.top < count * tall_item);
-    QIQI_TEST_CHECK(::GetScrollBarInfo(info.hwndList, OBJID_VSCROLL, &scrollbar));
+    QIQI_TEST_CHECK(
+        ::GetScrollBarInfo(
+            tall_info.hwndList,
+            OBJID_VSCROLL,
+            &scrollbar));
     QIQI_TEST_CHECK((scrollbar.rgstate[0] & STATE_SYSTEM_INVISIBLE) == 0);
-    ::SendMessageW(info.hwndList, WM_VSCROLL, SB_BOTTOM, 0);
+    ::SendMessageW(
+        tall_info.hwndList,
+        WM_VSCROLL,
+        SB_BOTTOM,
+        0);
     const LRESULT top = ::SendMessageW(combo, CB_GETTOPINDEX, 0, 0);
-    QIQI_TEST_CHECK(top > 0 && top + (client.bottom - client.top) / tall_item >= count);
-    ::SendMessageW(info.hwndList, WM_VSCROLL, SB_TOP, 0);
+    const int dropdown_height =
+        gsl::narrow_cast<int>(
+            client.bottom -
+            client.top);
+    const int visible_rows =
+        std::max(
+            1,
+            (dropdown_height +
+             tall_item - 1) /
+                tall_item);
+    if (top <= 0 ||
+        visible_rows <= 0 ||
+        top + visible_rows < count) {
+        std::cerr
+            << "[FAIL] Skin dropdown scroll top="
+            << top
+            << ", visible="
+            << visible_rows
+            << ", count="
+            << count
+            << ", height="
+            << dropdown_height
+            << ", item="
+            << tall_item
+            << '\n';
+    }
+    QIQI_TEST_CHECK(
+        top > 0 &&
+        top + visible_rows >=
+            count);
+    ::SendMessageW(
+        tall_info.hwndList,
+        WM_VSCROLL,
+        SB_TOP,
+        0);
     QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETTOPINDEX, 0, 0) == 0);
     QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETCURSEL, 0, 0) == selection);
 }

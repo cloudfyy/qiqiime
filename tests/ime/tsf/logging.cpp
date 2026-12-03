@@ -717,7 +717,8 @@ void ReadHostDiagnostics(
         std::cerr
             << "<unavailable hr=0x"
             << std::hex
-            << static_cast<uint32_t>(
+            << gsl::narrow_cast<
+                   uint32_t>(
                    read_result)
             << std::dec
             << '>';

@@ -374,6 +374,12 @@ struct AsyncOperation::State {
             0,
             {});
     }
+    State(const State&) = delete;
+    State& operator=(const State&) =
+        delete;
+    State(State&&) = delete;
+    State& operator=(State&&) =
+        delete;
 
     void Finish(
         Outcome outcome,

@@ -33,7 +33,9 @@ target_include_directories(
     PUBLIC "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(
     qiqi_ime_test_support
-    PUBLIC bcrypt)
+    PUBLIC
+        bcrypt
+        Microsoft.GSL::GSL)
 
 add_executable(qiqi_candidate_replay_test
     replay/candidate.cpp)
