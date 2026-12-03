@@ -1,3 +1,53 @@
+# QiQiIME 1.4.0 配置启动一致性与皮肤热恢复（2026-12-03）
+
+数字版本：`1.4.0`；发行标签：`v1.4.0`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
+
+## 主要变更
+
+- **配置启动基线修正**：服务只把与构造时实际读入配置配对的 revision
+  作为“已应用版本”，不再以随后到达的进程级缓存 revision 冒充服务状态。
+  进程新建、缓存异步提交和服务构造重叠时，不会提前判定配置无需重载。
+- **完整配置值校验**：热重载同时比较完整 `QiQiConfig`；revision 相同但
+  配置内容不同仍会应用，revision 不同但配置值相同只同步基线并检查派生状态，
+  避免丢失真实修改，也避免无必要的整套重载。
+- **皮肤状态自动恢复**：当配置值与服务基线一致但候选窗的皮肤快照缺失时，
+  focus/reload 会从当前皮肤目录重新生成快照并推送到现有候选 UI，不打断输入。
+  皮肤生成失败保留先前有效快照并传播真实 HRESULT。
+- **配置与候选诊断**：reload 记录 snapshot/applied revision 及值一致性结果；
+  候选展示记录所选皮肤、snapshot 是否存在、主题和实际背景/选中颜色，不记录用户输入。
+- **测试完整性与隔离**：覆盖全部配置 schema 字段和三个路径/字体字符串的相等性，
+  以及“同 revision、配置变更”“同配置、快照缺失”路径；focus 诊断 fixture
+  使用 PID 加时间后缀，避免本机重复运行时复用残留目录或注册表键。
+
+## 工程与验证边界
+
+- 1.4.0 修复的是进程级配置应用与候选皮肤派生状态之间的一致性，不改变
+  皮肤注册表格式、配置持久化协议或用户选择的皮肤编号。
+- x64/x86 构建以及 Common、Skin、CompositionLifecycle 定向回归已验证；
+  自动测试不替代 Notepad 重启和 Windows 10 任务栏搜索框的真实宿主重测。
+
+## English
+
+Source version `1.4.0`; release tag `v1.4.0`. Release assets are authoritative
+after the tagged release workflow completes.
+
+- Pair the startup-applied revision with the configuration actually copied into
+  each service. A later per-process cache update cannot mark an unapplied
+  configuration as current during startup.
+- Compare the complete `QiQiConfig` during reload. Apply same-revision value
+  changes; for revision-only advances, reconcile the baseline and derived state
+  without an unnecessary full reload.
+- Rebuild and apply a missing candidate skin snapshot on focus/reload while
+  preserving active input. Keep the last valid snapshot and propagate the real
+  HRESULT when skin materialization fails.
+- Add non-sensitive diagnostics for config revision/value reconciliation and
+  candidate skin state, including the selected skin, snapshot availability,
+  theme, and rendered colors.
+- Cover complete config equality, same-revision value changes, missing-snapshot
+  recovery, and unique focus-test registry/filesystem fixtures. Local automated
+  validation does not replace real Notepad restart or Windows 10 Search retesting.
+
 # QiQiIME 1.3.8 工具体验、游戏宿主与学习边界（2026-12-03）
 
 数字版本：`1.3.8`；发行标签：`v1.3.8`。安装包、运行组件和调试符号
