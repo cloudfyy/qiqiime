@@ -1,8 +1,7 @@
-# 主分支更新：工具体验与响应性（2026-12-02，尚未单独发布）
+# QiQiIME 1.3.8 工具体验、游戏宿主与学习边界（2026-12-03）
 
-以下为 1.3.7 版本记录之后合入主分支的改动，源码数字版本仍为 `1.3.7`。
-这不表示已有包含全部改动的发行附件；下载以
-[GitHub Releases](https://github.com/cloudfyy/qiqiime/releases) 实际发布结果为准。
+数字版本：`1.3.8`；发行标签：`v1.3.8`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
 
 ## 主要变更
 
@@ -21,6 +20,14 @@
 - **键盘与辅助功能**：词典列表补齐 `F2` / `Enter` 编辑、保存和 `Esc` 取消路径；
   日志列表与详情支持 `F6` 往返，详情分隔条支持方向键及 `Home` / `End`。
   原生控件补齐中英文 UIA 名称、帮助和快捷键信息；设置说明全码练习与相关选项的关系。
+- **输入学习正确性**：动态词频只在宿主确认文本写入成功（严格 `S_OK`）后更新；
+  写入失败、`S_FALSE`、过期上下文或取消路径不学习。caret、selection 或
+  `EndComposition` 后续清理失败与已经完成的文本写入分别诊断。
+- **Unity / Unreal UILess 游戏宿主**：新增共享 Windows x64 TSF bridge，以及可由
+  Unity 和 Unreal 自绘候选的测试项目；引擎宿主通过真实 `ITfUIElementSink`
+  检查候选、分页、选中和 Begin/Update/End 生命周期。生成的 DLL/LIB 不入库。
+- **CI 稳定性**：扩大 ETW 子进程同步等待窗口，并在失败时可靠读取子进程阶段
+  日志，避免云端 trace 初始化较慢时误报退出码 3。
 
 ## 工程与验证边界
 
@@ -30,13 +37,15 @@
 - 后台化不表示全部工具命令均已异步化；
   [工具响应性测量基线](todo.md#tools-responsiveness-measurement)仍待完成，不声明大数据量延迟保证。
   自动回归也不替代真实讲述人、跨屏焦点及安装/升级/卸载验收。
+- Unity/Unreal 宿主的桥接层已通过 C API 冒烟测试及脚本/ABI 检查，但
+  窗口化、无边框全屏和独占全屏仍需在已安装对应引擎的机器上分别验收。
 - 使用方式见[后台操作与辅助功能](accessibility.md)和
   [日志浏览与跟随](log.md#browsing-and-automatic-following)。
 
 ## English
 
-These main-branch changes follow the 1.3.7 entry below; the source version remains
-`1.3.7`. They do not establish the availability of matching release assets.
+Source version `1.3.8`; release tag `v1.3.8`. Release assets are authoritative
+after the tagged release workflow completes.
 
 - Validate primary dictionaries, save Settings, and create/restore Settings ZIP
   backups in the background. Prevent duplicate submission and reject stale window
@@ -57,6 +66,14 @@ These main-branch changes follow the 1.3.7 entry below; the source version remai
   candidate queries, and input session without changing input FSM or defaults.
   Responsiveness measurements and real-world accessibility/installation acceptance
   remain separate work; background execution is not a latency guarantee.
+- Apply dynamic phrase learning only after host text commit returns exactly
+  `S_OK`. Failed, `S_FALSE`, cancelled, or stale writes do not learn. Caret,
+  selection, and `EndComposition` cleanup failures remain separate diagnostics.
+- Add shared native TSF UILess bridge plus Unity and Unreal host projects for
+  engine-rendered candidates, paging, selection and UI-element lifecycle checks.
+  Generated DLL/LIB files are build outputs, not repository artifacts.
+- Stabilize cloud ETW integration by extending child synchronization time and
+  retaining readable stage diagnostics on failure.
 
 # QiQiIME 1.3.7 词典协同与受限宿主共享（2026-11-29）
 

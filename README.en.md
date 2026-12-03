@@ -11,10 +11,10 @@ the native Text Services Framework (TSF).
 ## Downloads and supported systems
 
 Download installers from [GitHub Releases](https://github.com/cloudfyy/qiqiime/releases).
-The source version is **1.3.7**; the main branch also contains subsequent tool
-workflow improvements recorded in the [release notes](docs/release-notes.md).
-Source versions do not establish release availability. Release CI rebuilds,
-tests, and packages the tagged source. Historical tags and assets remain unchanged.
+The source version is **1.3.8**, with release tag `v1.3.8`; see the
+[release notes](docs/release-notes.md). Source versions do not establish release
+availability. Release CI rebuilds, tests, and packages the tagged source.
+Historical tags and assets remain unchanged.
 The files actually attached to a release are authoritative; a tag alone does not
 mean that its build or publication succeeded.
 
