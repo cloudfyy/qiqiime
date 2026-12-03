@@ -378,7 +378,12 @@ void WriteMetric(const metrics::Event& event) noexcept {
     TraceLoggingUInt8(std::to_underlying(event.error_domain), "error_domain"), \
     TraceLoggingUInt32(event.error_code, "error_code"), \
     TraceLoggingUInt8(std::to_underlying(event.mode), "mode"), \
-    TraceLoggingUInt8(std::to_underlying(event.source), "source")
+    TraceLoggingUInt8(std::to_underlying(event.source), "source"), \
+    TraceLoggingUInt64(event.work.work_items, "work_items"), \
+    TraceLoggingUInt64(event.work.candidate_count, "candidate_count"), \
+    TraceLoggingUInt64(event.work.cache_hits, "cache_hits"), \
+    TraceLoggingUInt64(event.work.cache_misses, "cache_misses"), \
+    TraceLoggingUInt8(std::to_underlying(event.work.truncation), "truncation")
     const GUID* const related = event.related_activity_id != GUID_NULL ? &event.related_activity_id : nullptr;
     if (event.phase == metrics::Phase::Begin) {
         TraceLoggingWriteActivity(g_qiqi_etw_provider, "QiQiMetric", &event.activity_id, related, QIQI_METRIC_FIELDS);

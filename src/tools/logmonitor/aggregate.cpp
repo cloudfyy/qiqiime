@@ -108,6 +108,47 @@ bool Accumulate(metrics::DiagnosticCounts& target, const metrics::DiagnosticCoun
     target.interrupted += delta.interrupted;
     return true;
 }
+bool CanAccumulateWork(
+    const MetricSummary& target,
+    const metrics::Work& delta) noexcept {
+    constexpr auto maximum =
+        (std::numeric_limits<uint64_t>::max)();
+    const auto truncation =
+        std::to_underlying(delta.truncation);
+    return
+        delta.work_items <=
+            maximum - target.work_items &&
+        delta.candidate_count <=
+            maximum - target.candidate_count &&
+        delta.cache_hits <=
+            maximum - target.cache_hits &&
+        delta.cache_misses <=
+            maximum - target.cache_misses &&
+        (delta.truncation ==
+             metrics::TruncationReason::None ||
+         gsl::at(target.truncations,
+                 truncation) < maximum);
+}
+void AccumulateWork(
+    MetricSummary& target,
+    const metrics::Work& delta) noexcept {
+    target.work_items +=
+        delta.work_items;
+    target.candidate_count +=
+        delta.candidate_count;
+    target.cache_hits +=
+        delta.cache_hits;
+    target.cache_misses +=
+        delta.cache_misses;
+    if (delta.truncation !=
+        metrics::TruncationReason::
+            None) {
+        ++gsl::at(
+            target.truncations,
+            std::to_underlying(
+                delta.truncation));
+    }
+}
 } // namespace
 
 ULONG MetricHistogram::Observe(uint64_t duration_ns, uint64_t threshold_ns) noexcept {
@@ -183,7 +224,17 @@ ULONG MetricSummary::Merge(const MetricSummary& other) noexcept {
     constexpr auto maximum = (std::numeric_limits<uint64_t>::max)();
     if (other.intents > maximum - intents || other.observed_terminals > maximum - observed_terminals ||
         other.pending > maximum - pending || other.success.Samples() > maximum - success.Samples() ||
-        other.failure.Samples() > maximum - failure.Samples() || other.other_errors > maximum - other_errors) return ERROR_ARITHMETIC_OVERFLOW;
+        other.failure.Samples() > maximum - failure.Samples() || other.other_errors > maximum - other_errors ||
+        other.work_items > maximum - work_items ||
+        other.candidate_count > maximum - candidate_count ||
+        other.cache_hits > maximum - cache_hits ||
+        other.cache_misses > maximum - cache_misses) return ERROR_ARITHMETIC_OVERFLOW;
+    for (size_t i = 0; i < truncations.size(); ++i) {
+        if (gsl::at(other.truncations, i) >
+            maximum - gsl::at(truncations, i)) {
+            return ERROR_ARITHMETIC_OVERFLOW;
+        }
+    }
     for (const auto [outcome_count, other_outcome_count] : std::views::zip(outcomes, other.outcomes)) {
         if (other_outcome_count > maximum - outcome_count) return ERROR_ARITHMETIC_OVERFLOW;
     }
@@ -197,6 +248,14 @@ ULONG MetricSummary::Merge(const MetricSummary& other) noexcept {
     }
     for (const auto& error : std::span(other.errors).first(other.error_count)) std::ignore = AddError(*this, error.domain, error.code, error.count);
     other_errors += other.other_errors;
+    work_items += other.work_items;
+    candidate_count += other.candidate_count;
+    cache_hits += other.cache_hits;
+    cache_misses += other.cache_misses;
+    for (size_t i = 0; i < truncations.size(); ++i) {
+        gsl::at(truncations, i) +=
+            gsl::at(other.truncations, i);
+    }
     cumulative = cumulative && other.cumulative;
     return ERROR_SUCCESS;
 }
@@ -353,6 +412,20 @@ struct MetricAggregator::Impl {
             window = &entry.first->second;
             inserted_window = entry.second;
         }
+        auto& summary =
+            dimension->second.cumulative;
+        if (event.phase !=
+                metrics::Phase::Begin &&
+            (!CanAccumulateWork(
+                 summary, event.work) ||
+             (window &&
+              !CanAccumulateWork(
+                  *window,
+                  event.work)))) {
+            return Reject(
+                status.protocol_errors,
+                ERROR_ARITHMETIC_OVERFLOW);
+        }
         const bool new_operation = operation == operations.end();
         if (new_operation) {
             operation = operations.emplace(operation_key, Operation{key, event.parent_operation_id, event.capture_generation, false}).first;
@@ -363,7 +436,6 @@ struct MetricAggregator::Impl {
             *service = {event.service_id, 0};
         }
         if (inserted_dimension) { ++service->dimensions; ++status.dimensions; }
-        auto& summary = dimension->second.cumulative;
         if (new_operation) { ++summary.intents; if (window) ++window->intents; }
         if (event.phase == metrics::Phase::Begin) {
             ++summary.pending;
@@ -373,6 +445,8 @@ struct MetricAggregator::Impl {
             const bool unmatched = new_operation && event.phase == metrics::Phase::End;
             const auto outcome = unmatched ? metrics::Outcome::Incomplete : event.outcome;
             const auto update = [&](MetricSummary& target) noexcept {
+                AccumulateWork(
+                    target, event.work);
                 ++gsl::at(target.outcomes, std::to_underlying(outcome));
                 if (outcome != metrics::Outcome::Incomplete) ++target.observed_terminals;
                 if (outcome == metrics::Outcome::Success) std::ignore = target.success.Observe(*event.duration_ns, MetricThresholdNs(event.metric));

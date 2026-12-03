@@ -3,6 +3,7 @@
 
 #pragma once
 #include "common/log/logger.h"
+#include "common/log/metric.h"
 #include "ime/comp/state.h"
 #include "ime/engine/engine.h"
 #include "ime/tsf/editsession.h"
@@ -44,26 +45,72 @@ void PresentCompositionCandidates(
     const KeyProcessResult& snapshot, ITfDocumentMgr* document,
     const EditSessionEpoch& attempted_epoch,
     uint64_t service_id, const GUID& activity, GetManager get_manager, IsCurrent is_current) {
+    const bool force_uiless =
+        (activate_flags &
+         TF_TMAE_UIELEMENTENABLEDONLY) != 0;
+    metrics::Scope presentation_metric(
+        metrics::Metric::CandidateUpdate,
+        service_id,
+        force_uiless
+            ? metrics::Mode::Uiless
+            : metrics::Mode::Popup,
+        metrics::Source::CandidateUi,
+        snapshot.metric_parent_operation_id);
+    presentation_metric.SetActivity(
+        snapshot.metric_activity_id !=
+                GUID_NULL
+            ? snapshot.metric_activity_id
+            : activity);
+    presentation_metric.SetWork({
+        .candidate_count =
+            snapshot
+                .all_candidates
+                .size(),
+    });
     auto& lifecycle = candidate_ui.UiElementLifecycle();
     const HRESULT retirement_hr = lifecycle.RetryRetirements(
         "ITfUIElementMgr::EndUIElement(pending-retirement)");
-    if (retirement_hr == E_PENDING) return;
+    if (retirement_hr == E_PENDING) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Incomplete,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                E_PENDING));
+        return;
+    }
     if (FAILED(retirement_hr)) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Failure,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                retirement_hr));
         std::ignore = candidate_ui.Show(FALSE);
         return;
     }
     lifecycle.ClearDocumentManagerIfIdle();
-    if (!is_current()) return;
-    const bool force_uiless = (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) != 0;
+    if (!is_current()) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Stale);
+        return;
+    }
     Microsoft::WRL::ComPtr<ITfUIElementMgr> ui_mgr;
     const HRESULT manager_hr = get_manager()->QueryInterface(IID_PPV_ARGS(&ui_mgr));
     const bool manager_ok = log::CheckHResult(
         manager_hr, "BeginOrUpdateCandidateUI::QueryInterface(ITfUIElementMgr)", log::Level::debug);
     if (!is_current()) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Stale);
         lifecycle.ClearDocumentManagerIfIdle();
         return;
     }
     if (!manager_ok || !ui_mgr) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Failure,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                FAILED(manager_hr)
+                    ? manager_hr
+                    : E_NOINTERFACE));
         QIQI_LOG_ACT_INFO(
             log::Level::warn,
             log::Keyword::UI,
@@ -92,6 +139,11 @@ void PresentCompositionCandidates(
             "ITfUIElementMgr::EndUIElement(manager-change)");
         if (!log::CheckHResult(
                 end_hr, "BeginOrUpdateCandidateUI::RetireManagerChanged")) {
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Failure,
+                metrics::ErrorDomain::HResult,
+                gsl::narrow_cast<uint32_t>(
+                    end_hr));
             return;
         }
     }
@@ -116,7 +168,11 @@ void PresentCompositionCandidates(
 
     if (!lifecycle.HasActiveRegistration()) {
         const auto begin_token = lifecycle.TryBeginRegistration();
-        if (!begin_token) return;
+        if (!begin_token) {
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Rejected);
+            return;
+        }
         const auto finish_begin = gsl::finally([&lifecycle, token = *begin_token]() noexcept {
             lifecycle.AbortBeginRegistration(token);
         });
@@ -128,7 +184,11 @@ void PresentCompositionCandidates(
             snapshot.current_page,
             snapshot.selected_index,
             document, &snapshot.all_candidates);
-        if (!is_current()) return;
+        if (!is_current()) {
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Stale);
+            return;
+        }
         lifecycle.PrepareInitialUpdate();
         BOOL show_own_ui = TRUE;
         DWORD element_id = TF_INVALID_UIELEMENTID;
@@ -136,6 +196,8 @@ void PresentCompositionCandidates(
         const bool begin_ok = log::CheckHResult(begin_hr, "BeginOrUpdateCandidateUI::BeginUIElement");
         const bool valid_id = element_id != TF_INVALID_UIELEMENTID;
         if (!is_current()) {
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Stale);
             QIQI_LOG_ACT_INFO(
                 log::Level::debug,
                 log::Keyword::UI,
@@ -155,6 +217,8 @@ void PresentCompositionCandidates(
             return;
         }
         if (!lifecycle.IsBeginRegistrationCurrent(*begin_token)) {
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Stale);
             if (valid_id) {
                 const HRESULT retire_hr = lifecycle.RetireRegistration(
                     element_id, ui_mgr.Get(),
@@ -175,7 +239,11 @@ void PresentCompositionCandidates(
                 "BeginOrUpdateCandidateUI: BeginUIElement(id={}, show_own_ui={}, show_popup={}, force_uiless={})",
                 element_id, show_own_ui != FALSE, show_popup, force_uiless);
             std::ignore = candidate_ui.Show(show_popup ? TRUE : FALSE);
-            if (!is_current()) return;
+            if (!is_current()) {
+                presentation_metric.SetOutcome(
+                    metrics::Outcome::Stale);
+                return;
+            }
             if (!show_popup) {
                 const auto update = lifecycle.TryBeginUpdate();
                 if (update) {
@@ -183,12 +251,32 @@ void PresentCompositionCandidates(
                         [&lifecycle, token = *update]() noexcept {
                             std::ignore = lifecycle.CompleteUpdate(token);
                         });
-                    std::ignore = publish_update(
+                    const HRESULT update_hr =
+                        publish_update(
                         *update,
                         "ITfUIElementMgr::UpdateUIElement(initial-uiless)");
+                    if (FAILED(update_hr)) {
+                        presentation_metric
+                            .SetOutcome(
+                                metrics::Outcome::
+                                    Failure,
+                                metrics::
+                                    ErrorDomain::
+                                        HResult,
+                                gsl::narrow_cast<
+                                    uint32_t>(
+                                    update_hr));
+                    } else {
+                        presentation_metric
+                            .SetOutcome(
+                                metrics::Outcome::
+                                    Success);
+                    }
                 }
             } else {
                 lifecycle.AcknowledgeUpdate(lifecycle.UpdateRevision());
+                presentation_metric.SetOutcome(
+                    metrics::Outcome::Success);
             }
         } else {
             if (valid_id) {
@@ -201,6 +289,11 @@ void PresentCompositionCandidates(
                 lifecycle.AbortBeginRegistration(*begin_token);
             }
             const HRESULT diagnostic_hr = begin_ok ? E_INVALIDARG : begin_hr;
+            presentation_metric.SetOutcome(
+                metrics::Outcome::Failure,
+                metrics::ErrorDomain::HResult,
+                gsl::narrow_cast<uint32_t>(
+                    diagnostic_hr));
             QIQI_LOG_ACT_INFO(
                 log::Level::warn,
                 log::Keyword::UI,
@@ -214,7 +307,11 @@ void PresentCompositionCandidates(
     }
 
     const auto update = lifecycle.TryBeginUpdate();
-    if (!update) return;
+    if (!update) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Rejected);
+        return;
+    }
     const auto finish_update = gsl::finally(
         [&lifecycle, token = *update]() noexcept {
             std::ignore = lifecycle.CompleteUpdate(token);
@@ -226,9 +323,23 @@ void PresentCompositionCandidates(
         snapshot.current_page,
         snapshot.selected_index,
         document, &snapshot.all_candidates);
-    if (!is_current()) return;
-    std::ignore = publish_update(
+    if (!is_current()) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Stale);
+        return;
+    }
+    const HRESULT update_hr = publish_update(
         *update, "ITfUIElementMgr::UpdateUIElement(subsequent)");
+    if (FAILED(update_hr)) {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Failure,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                update_hr));
+    } else {
+        presentation_metric.SetOutcome(
+            metrics::Outcome::Success);
+    }
 }
 
 inline HRESULT EndCompositionCandidatePresentation(

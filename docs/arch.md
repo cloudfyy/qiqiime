@@ -383,9 +383,11 @@ register it. Preserve actual HRESULT/Win32 domains; queue acceptance and callbac
 exit are not host-operation success.
 
 Metrics use a separate explicit keyword subscription, independent of ordinary
-log capture. Typed protocol, bounded aggregation, Metrics view, and JSON export are
-implemented; production samples currently cover three focus segments only.
-Broader instrumentation and full overhead acceptance remain incomplete.
+log capture. Typed protocol, bounded aggregation, Metrics view, and JSON export
+cover focus, key callbacks, candidate queries/presentation, host edit sessions,
+actual text commit, and cleanup. Structured query work counts and a fixed
+synthetic query benchmark are available; real-host and full overhead acceptance
+remain incomplete.
 See [capture](log.md) and [measurement semantics](metrics.md).
 
 The DLL inherits host permissions. Registration/shared data can grant read access

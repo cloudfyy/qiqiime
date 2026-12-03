@@ -6,6 +6,7 @@
 #include "ime/comp/state.h"
 #include "ime/engine/engine.h"
 #include "ime/tsf/editsession.h"
+#include "common/log/metric.h"
 #include <functional>
 #include <gsl/gsl>
 #include <wrl/client.h>
@@ -19,7 +20,29 @@ public:
     CompositionEditTask(
         Microsoft::WRL::ComPtr<ITfContext> context, const KeyProcessResult& snapshot,
         EditSessionTicket ticket, GUID activity)
-        : context_(std::move(context)), snapshot_(snapshot), ticket_(ticket), activity_(activity) {
+        : context_(std::move(context)),
+          snapshot_(snapshot),
+          ticket_(ticket),
+          activity_(activity),
+          metric_operation_(
+              metrics::Metric::EditSession,
+              0) {
+        Expects(context_ != nullptr && ticket_.target == context_.Get());
+    }
+    CompositionEditTask(
+        Microsoft::WRL::ComPtr<ITfContext> context,
+        const KeyProcessResult& snapshot,
+        EditSessionTicket ticket,
+        GUID activity,
+        metrics::AsyncOperation
+            metric_operation)
+        : context_(std::move(context)),
+          snapshot_(snapshot),
+          ticket_(ticket),
+          activity_(activity),
+          metric_operation_(
+              std::move(
+                  metric_operation)) {
         Expects(context_ != nullptr && ticket_.target == context_.Get());
     }
     ~CompositionEditTask() = default;
@@ -32,12 +55,17 @@ public:
     [[nodiscard]] const KeyProcessResult& Snapshot() const noexcept { return snapshot_; }
     [[nodiscard]] EditSessionTicket Ticket() const noexcept { return ticket_; }
     [[nodiscard]] const GUID& Activity() const noexcept { return activity_; }
+    [[nodiscard]] const metrics::AsyncOperation&
+    MetricOperation() const noexcept {
+        return metric_operation_;
+    }
 
 private:
     Microsoft::WRL::ComPtr<ITfContext> context_;
     KeyProcessResult snapshot_;
     EditSessionTicket ticket_;
     GUID activity_;
+    metrics::AsyncOperation metric_operation_;
 };
 
 enum class CompositionEditDisposition { Discard, Requeue, Execute };
@@ -61,7 +89,7 @@ void EnterCompositionEditRequest(
     request(ctx_holder, ticket);
 }
 
-inline void RequestCompositionEditSession(
+inline HRESULT RequestCompositionEditSession(
     gsl::not_null<ITfContext*> context, gsl::not_null<ITfEditSession*> session, TfClientId client_id,
     CompositionCleanupCoordinator& cleanups, const GUID& lifecycle_activity, const GUID& edit_act_id) {
     HRESULT session_hr = S_OK;
@@ -79,7 +107,11 @@ inline void RequestCompositionEditSession(
             "RequestEditSession failed (req_hr=0x{:08x}, session_hr=0x{:08x})",
             gsl::narrow_cast<unsigned int>(req_hr),
             gsl::narrow_cast<unsigned int>(session_hr));
+        return FAILED(req_hr)
+            ? req_hr
+            : session_hr;
     }
+    return S_OK;
 }
 
 template <typename IsCurrent, typename Cancel, typename Commit, typename Committed, typename Sync, typename EndUI>

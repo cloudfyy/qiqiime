@@ -212,13 +212,24 @@
   候选集合、可见集合与位置移动统计；更新只通过显式
   `qiqi_update_candidate_replay_baseline` target，基线不进入安装包或发行附件。
 
-- [ ] <a id="ime-e03"></a> **E03：补齐输入链路测量与可复现查询基准。**
+- [x] <a id="ime-e03"></a> **E03：补齐输入链路测量与可复现查询基准。**
   复用[现有 ETW/Metrics](metrics.md)，补齐按键、查词、edit session、
   实际上屏、清理与候选呈现的生产埋点；请求受理不算实际操作成功。
   记录扫描量、候选数量、缓存命中及截断原因，分别测精确、补全、通配、反查和多过滤路径。
   固定合成输入、词库指纹、架构及冷/热缓存条件，报告 P50/P95/P99、最大值和失败/不完整样本。
   关联[已有分配与队列滞留测量](#input-path-allocation-metrics)，不重复创建同类任务；
   比较 metrics 开/关开销，复用现有关注线，不把关注线或无样本当成性能保证。
+  Metrics 协议升级为 v2，`KeyCallback / CandidateQuery / CandidateUpdate /
+  EditSession / Commit / Cleanup` 已接生产路径；上屏只在真实写入严格
+  `S_OK` 后记成功，过期、拒绝、重排队、请求失败及清理取消分别记录。
+  Event 增加 work item、候选数、映射词典缓存命中/缺失与候选上限截断计数，
+  Log Monitor 聚合、详情和 JSON 导出同步支持；输入文本、编码与候选内容不采集。
+  `QiQiQueryBenchmarkTest` 固定极点词库/扩展、`conv/full/pinyin` 数据指纹，
+  对精确、补全、通配、反查及多过滤执行 10 warmup + 120 样本，比较 metrics
+  关闭与私有 ETL 开启结果并报告 P50/P95/P99/max、冷/热进程缓存、失败、
+  不完整、截断和 P95 开销比。`QiQiInputMetricsEtwTest` 验证真实 mock-host
+  key → query → edit → presentation → commit/cleanup 关联与成功语义。
+  合成基准不是宿主或全链路性能保证；跨进程、慢消费者及真实宿主仍属验收边界。
 
 ### P2：候选、查询与学习机制
 

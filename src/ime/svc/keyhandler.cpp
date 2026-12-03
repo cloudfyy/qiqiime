@@ -252,8 +252,12 @@ void QiQiTextService::HandleKeyDown(
         // Industry standard: pressing CapsLock mid-composition commits the raw English code
         // while letting VK_CAPITAL pass through (*pfEaten = FALSE) so Windows toggles CapsLock state.
         *pfEaten = FALSE;
-        const KeyProcessResult result = engine_.ProcessKey(
+        KeyProcessResult result = engine_.ProcessKey(
             vk, key.shift, key.ctrl, key.alt, caps, active_policy.can_learn, true);
+        result.metric_parent_operation_id =
+            engine_.MetricOperationId();
+        result.metric_activity_id =
+            engine_.MetricActivityId();
         if (pic && result.action != KeyActionType::PassThrough) {
             ApplyEngineResult(pic, result);
         }
@@ -266,8 +270,12 @@ void QiQiTextService::HandleKeyDown(
     }
 
     *pfEaten = TRUE;
-    const KeyProcessResult result = engine_.ProcessKey(
+    KeyProcessResult result = engine_.ProcessKey(
         vk, key.shift, key.ctrl, key.alt, caps, active_policy.can_learn, true);
+    result.metric_parent_operation_id =
+        engine_.MetricOperationId();
+    result.metric_activity_id =
+        engine_.MetricActivityId();
     if (result.empty_4code_warning) {
         PlayImeSound(SoundEffectKind::EmptyCodeBeep);
     } else if (result.dup_4code_warning) {

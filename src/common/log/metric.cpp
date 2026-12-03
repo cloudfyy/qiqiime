@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <exception>
 #include <limits>
+#include <new>
 #include <utility>
 
 namespace qiqi::metrics {
@@ -64,13 +65,19 @@ ValidationError Validate(const Event& event) noexcept {
     if (event.instance_id == GUID_NULL || event.service_id == 0 || event.operation_id == 0 ||
         event.parent_operation_id == event.operation_id) return ValidationError::Identity;
     if (event.capture_generation == 0) return ValidationError::Generation;
-    if (event.metric < Metric::FocusTotal || event.metric > Metric::Cleanup ||
+    if (event.metric < Metric::FocusTotal || event.metric > Metric::EditSession ||
         event.phase > Phase::Complete || event.outcome > Outcome::Rejected ||
-        event.error_domain > ErrorDomain::Win32 || event.mode > Mode::FocusLost ||
-        event.source > Source::KeyEvent) return ValidationError::Enumeration;
+        event.error_domain > ErrorDomain::Win32 || event.mode > Mode::MultiFilter ||
+        event.source > Source::HostEditSession ||
+        event.work.truncation > TruncationReason::CandidateLimit) return ValidationError::Enumeration;
     if (event.phase == Phase::Begin) {
         if (event.duration_ns || event.outcome != Outcome::Unspecified) return ValidationError::Duration;
         if (event.error_domain != ErrorDomain::None || event.error_code != 0) return ValidationError::Error;
+        if (event.work.work_items != 0 || event.work.candidate_count != 0 ||
+            event.work.cache_hits != 0 || event.work.cache_misses != 0 ||
+            event.work.truncation != TruncationReason::None) {
+            return ValidationError::Duration;
+        }
     } else if (!event.duration_ns || event.outcome == Outcome::Unspecified) {
         return ValidationError::Duration;
     }
@@ -148,7 +155,8 @@ Scope::Scope(Metric metric, uint64_t service_id, Mode mode, Source source,
 #else
     const CaptureState capture = api_.capture();
 #endif
-    if (!capture.enabled) return;
+    if (!capture.enabled ||
+        service_id == 0) return;
     const ScopedLastErrorRestore preserve_error;
     const auto identity = api_.instance();
     if (FAILED(identity.error)) {
@@ -219,10 +227,237 @@ void Scope::SetOutcome(Outcome outcome, ErrorDomain domain, uint32_t code) noexc
     }
 }
 
+void Scope::SetWork(const Work& work) noexcept {
+    if (!active_) return;
+    event_.work = work;
+    if (Validate(event_) != ValidationError::None) {
+        RecordFailure(FailureKind::Protocol, E_INVALIDARG);
+        active_ = false;
+    }
+}
+
 void Scope::SetActivity(GUID activity, GUID related) noexcept {
     if (!active_) return;
     event_.activity_id = activity;
     event_.related_activity_id = related;
+}
+
+struct AsyncOperation::State {
+    State(
+        Metric metric,
+        uint64_t service_id,
+        Mode mode,
+        Source source,
+        uint64_t parent_operation_id,
+        GUID activity_id,
+        GUID related_activity_id,
+        ScopeApi api) noexcept
+        : api_(api) {
+#ifdef QIQI_METRICS_BENCHMARK_BASELINE
+        constexpr CaptureState capture{};
+#else
+        const CaptureState capture =
+            api_.capture();
+#endif
+        if (!capture.enabled ||
+            service_id == 0) {
+            return;
+        }
+        const ScopedLastErrorRestore
+            preserve_error;
+        const auto identity =
+            api_.instance();
+        if (FAILED(identity.error)) {
+            RecordFailure(
+                FailureKind::Identity,
+                identity.error);
+            return;
+        }
+        event_.instance_id = identity.id;
+        event_.capture_generation =
+            capture.generation;
+        event_.service_id = service_id;
+        event_.operation_id =
+            api_.operation();
+        event_.parent_operation_id =
+            parent_operation_id;
+        event_.metric = metric;
+        event_.phase = Phase::Begin;
+        event_.outcome =
+            Outcome::Unspecified;
+        event_.mode = mode;
+        event_.source = source;
+        event_.activity_id =
+            activity_id;
+        event_.related_activity_id =
+            related_activity_id;
+        if (Validate(event_) !=
+            ValidationError::None) {
+            RecordFailure(
+                FailureKind::Protocol,
+                E_INVALIDARG);
+            return;
+        }
+        const HRESULT clock_result =
+            api_.clock(start_);
+        if (FAILED(clock_result) ||
+            start_.frequency == 0) {
+            RecordFailure(
+                FailureKind::Clock,
+                FAILED(clock_result)
+                    ? clock_result
+                    : E_UNEXPECTED);
+            return;
+        }
+        active_.store(
+            true,
+            std::memory_order_release);
+        api_.emit(event_);
+    }
+
+    ~State() noexcept {
+        Finish(
+            Outcome::Incomplete,
+            ErrorDomain::None,
+            0,
+            {});
+    }
+
+    bool CaptureUnchanged()
+        const noexcept {
+        const CaptureState capture =
+            api_.capture();
+        return capture.enabled &&
+            capture.generation ==
+                event_.capture_generation;
+    }
+
+    void Finish(
+        Outcome outcome,
+        ErrorDomain domain,
+        uint32_t code,
+        const Work& work) noexcept {
+        bool expected = true;
+        if (!active_.compare_exchange_strong(
+                expected,
+                false,
+                std::memory_order_acq_rel)) {
+            return;
+        }
+        const ScopedLastErrorRestore
+            preserve_error;
+        if (!CaptureUnchanged()) {
+            RecordInterrupted();
+            return;
+        }
+        ClockReading end{};
+        const HRESULT clock_result =
+            api_.clock(end);
+        uint64_t duration = 0;
+        const HRESULT elapsed =
+            FAILED(clock_result)
+                ? clock_result
+                : ElapsedNanoseconds(
+                    start_,
+                    end,
+                    duration);
+        if (FAILED(elapsed)) {
+            RecordFailure(
+                FailureKind::Clock,
+                elapsed);
+            return;
+        }
+        if (!CaptureUnchanged()) {
+            RecordInterrupted();
+            return;
+        }
+        event_.phase = Phase::End;
+        event_.outcome = outcome;
+        event_.duration_ns =
+            duration;
+        event_.error_domain = domain;
+        event_.error_code = code;
+        event_.work = work;
+        if (Validate(event_) !=
+            ValidationError::None) {
+            RecordFailure(
+                FailureKind::Protocol,
+                E_INVALIDARG);
+            return;
+        }
+        api_.emit(event_);
+    }
+
+    ScopeApi api_;
+    Event event_;
+    ClockReading start_;
+    std::atomic<bool> active_{false};
+};
+
+AsyncOperation::AsyncOperation(
+    Metric metric,
+    uint64_t service_id,
+    Mode mode,
+    Source source,
+    uint64_t parent_operation_id,
+    GUID activity_id,
+    GUID related_activity_id,
+    ScopeApi api) noexcept {
+#ifdef QIQI_METRICS_BENCHMARK_BASELINE
+    constexpr CaptureState capture{};
+#else
+    const CaptureState capture =
+        api.capture();
+#endif
+    if (!capture.enabled ||
+        service_id == 0) {
+        return;
+    }
+    try {
+        state_ =
+            std::make_shared<State>(
+                metric,
+                service_id,
+                mode,
+                source,
+                parent_operation_id,
+                activity_id,
+                related_activity_id,
+                api);
+    } catch (const std::bad_alloc&) {
+        RecordFailure(
+            FailureKind::Write,
+            E_OUTOFMEMORY);
+    }
+}
+
+void AsyncOperation::End(
+    Outcome outcome,
+    ErrorDomain domain,
+    uint32_t code,
+    const Work& work) const noexcept {
+    if (state_) {
+        state_->Finish(
+            outcome,
+            domain,
+            code,
+            work);
+    }
+}
+
+bool AsyncOperation::Active()
+    const noexcept {
+    return state_ &&
+        state_->active_.load(
+            std::memory_order_acquire);
+}
+
+uint64_t AsyncOperation::OperationId()
+    const noexcept {
+    return state_ &&
+               Active()
+        ? state_->event_.operation_id
+        : 0;
 }
 
 } // namespace qiqi::metrics

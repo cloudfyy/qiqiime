@@ -3,6 +3,7 @@
 
 #pragma once
 #include "common/storage/dictimports.h"
+#include "common/log/metric.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,8 @@ struct KeyProcessResult {
     bool empty_4code_warning = false;
     bool dup_4code_warning = false;
     bool trigger_key_sound = false;
+    uint64_t metric_parent_operation_id = 0;
+    GUID metric_activity_id = GUID_NULL;
 };
 
 class WubiEngine {
@@ -261,6 +264,23 @@ public:
 
     // Mode & configuration management
     HRESULT ApplyConfig(const QiQiConfig& cfg);
+    void SetMetricContext(
+        uint64_t service_id) noexcept {
+        metric_service_id_ = service_id;
+    }
+    void SetMetricOperation(
+        uint64_t parent_operation_id,
+        GUID activity_id) noexcept {
+        metric_parent_operation_id_ =
+            parent_operation_id;
+        metric_activity_id_ = activity_id;
+    }
+    uint64_t MetricOperationId() const noexcept {
+        return metric_parent_operation_id_;
+    }
+    GUID MetricActivityId() const noexcept {
+        return metric_activity_id_;
+    }
     bool IsChineseMode() const noexcept { return session_.IsChineseMode(); }
     void SetChineseMode(bool enabled) noexcept;
     void ToggleChineseMode() noexcept;
@@ -322,6 +342,14 @@ public:
     }
     const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
         return session_.AllDisplayCandidates();
+    }
+    const CandidateQueryStats&
+    LastCandidateStats() const noexcept {
+        return session_.CandidateStats();
+    }
+    const CandidateQueryStats&
+    LastQueryStats() const noexcept {
+        return last_query_stats_;
     }
     std::vector<std::wstring> CurrentPageCandidates() const;
     size_t SelectedInPage() const noexcept { return session_.SelectedInPage(); }
@@ -413,6 +441,10 @@ private:
         std::optional<size_t> offset, bool allow_learn, bool defer_phrase_promotion);
     void RefreshCandidates();
     CandidateQuery MakeCandidateQuery() const noexcept;
+    metrics::Mode CandidateMetricMode(
+        std::wstring_view code) const noexcept;
+    static metrics::Work CandidateMetricWork(
+        const CandidateQueryStats& stats) noexcept;
     KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
     std::wstring ConvertOutput(std::wstring_view text) const;
     std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;
@@ -466,6 +498,11 @@ private:
     bool enable_key_sound_ = false;
     bool up_down_page_turn_ = false;
     WubiSpaceEnterMode space_enter_mode_ = WubiSpaceEnterMode::SpaceSelectEnterCode;
+    uint64_t metric_service_id_ = 0;
+    uint64_t metric_parent_operation_id_ = 0;
+    GUID metric_activity_id_ = GUID_NULL;
+    mutable CandidateQueryStats
+        last_query_stats_;
 };
 
 } // namespace qiqi

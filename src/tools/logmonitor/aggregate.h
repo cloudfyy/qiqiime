@@ -14,7 +14,7 @@ inline constexpr size_t kMetricBucketCount = 512;
 inline constexpr uint64_t kMetricHistogramLimitNs = 60'000'000'000;
 inline constexpr size_t kMetricAggregationBudget = 64 * 1024 * 1024;
 inline constexpr size_t kMetricMaxServicesPerInstance = 16;
-inline constexpr size_t kMetricMaxDimensionsPerService = 16;
+inline constexpr size_t kMetricMaxDimensionsPerService = 32;
 inline constexpr size_t kMetricMaxPending = 4096;
 inline constexpr size_t kMetricMaxErrorCodes = 32;
 inline constexpr uint64_t kMetricWindowSeconds = 60;
@@ -25,12 +25,14 @@ inline constexpr uint64_t kKeyCallbackThresholdNs = 5'000'000;
 inline constexpr uint64_t kCandidateUpdateThresholdNs = 5'000'000;
 inline constexpr uint64_t kCandidateQueryThresholdNs = 2'000'000;
 inline constexpr uint64_t kCommitThresholdNs = 20'000'000;
+inline constexpr uint64_t kEditSessionThresholdNs = 20'000'000;
 constexpr uint64_t MetricThresholdNs(metrics::Metric metric) noexcept {
     switch (metric) {
     case metrics::Metric::KeyCallback: return kKeyCallbackThresholdNs;
     case metrics::Metric::CandidateUpdate: return kCandidateUpdateThresholdNs;
     case metrics::Metric::CandidateQuery: return kCandidateQueryThresholdNs;
     case metrics::Metric::Commit: return kCommitThresholdNs;
+    case metrics::Metric::EditSession: return kEditSessionThresholdNs;
     default: return 0;
     }
 }
@@ -74,6 +76,11 @@ struct MetricSummary {
     std::array<MetricErrorCount, kMetricMaxErrorCodes> errors{};
     size_t error_count = 0;
     uint64_t other_errors = 0;
+    uint64_t work_items = 0;
+    uint64_t candidate_count = 0;
+    uint64_t cache_hits = 0;
+    uint64_t cache_misses = 0;
+    std::array<uint64_t, 2> truncations{};
     bool cumulative = true;
     uint64_t Count(metrics::Outcome outcome) const noexcept;
     // Zero is a valid denominator; overflow is returned as the Win32 error value.

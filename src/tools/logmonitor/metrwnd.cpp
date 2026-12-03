@@ -16,13 +16,16 @@ using enum ControlId;
 namespace {
 constexpr std::array kMetricKinds{metrics::Metric::FocusTotal, metrics::Metric::FocusReload,
     metrics::Metric::FocusPosition, metrics::Metric::KeyCallback, metrics::Metric::CandidateQuery,
-    metrics::Metric::CandidateUpdate, metrics::Metric::Commit, metrics::Metric::Cleanup};
+    metrics::Metric::CandidateUpdate, metrics::Metric::Commit, metrics::Metric::Cleanup,
+    metrics::Metric::EditSession};
 constexpr std::array kMetricOutcomes{metrics::Outcome::Unspecified, metrics::Outcome::Success,
     metrics::Outcome::Failure, metrics::Outcome::Cancelled, metrics::Outcome::Stale,
     metrics::Outcome::Incomplete, metrics::Outcome::Exception, metrics::Outcome::Unhandled,
     metrics::Outcome::Rejected};
 constexpr std::array kMetricModes{metrics::Mode::Unspecified, metrics::Mode::Popup,
-    metrics::Mode::Uiless, metrics::Mode::FocusGained, metrics::Mode::FocusLost};
+    metrics::Mode::Uiless, metrics::Mode::FocusGained, metrics::Mode::FocusLost,
+    metrics::Mode::Exact, metrics::Mode::Completion, metrics::Mode::Wildcard,
+    metrics::Mode::ReverseLookup, metrics::Mode::MultiFilter};
 
 void CheckMetricResult(ULONG error, const char* operation) {
     if (error != ERROR_SUCCESS) throw std::system_error(gsl::narrow_cast<int>(error), std::system_category(), operation);
@@ -56,6 +59,7 @@ const wchar_t* MonitorWindow::Impl::MetricName(metrics::Metric metric) const noe
     case metrics::Metric::CandidateUpdate: return Text(L"候选更新", L"Candidate update");
     case metrics::Metric::Commit: return Text(L"提交", L"Commit");
     case metrics::Metric::Cleanup: return Text(L"清理", L"Cleanup");
+    case metrics::Metric::EditSession: return Text(L"编辑会话", L"Edit session");
     }
     return Text(L"未知指标", L"Unknown metric");
 }
@@ -80,6 +84,11 @@ const wchar_t* MonitorWindow::Impl::ModeName(metrics::Mode mode) const noexcept 
     case metrics::Mode::Uiless: return Text(L"无界面", L"UI-less");
     case metrics::Mode::FocusGained: return Text(L"获得焦点", L"Focus gained");
     case metrics::Mode::FocusLost: return Text(L"失去焦点", L"Focus lost");
+    case metrics::Mode::Exact: return Text(L"精确查询", L"Exact");
+    case metrics::Mode::Completion: return Text(L"前缀补全", L"Completion");
+    case metrics::Mode::Wildcard: return Text(L"通配查询", L"Wildcard");
+    case metrics::Mode::ReverseLookup: return Text(L"反查", L"Reverse lookup");
+    case metrics::Mode::MultiFilter: return Text(L"多重过滤", L"Multiple filters");
     }
     return Text(L"未知模式", L"Unknown mode");
 }
@@ -381,6 +390,22 @@ std::wstring MonitorWindow::Impl::MetricDetails() const {
     }
     MetricSummary summary;
     CheckMetricResult(metrics.Snapshot(*metric_selected, metric_window, summary), "Metric error details snapshot");
+    text += std::format(
+        L"\r\n{}: {} | {}: {} | {}: {} | {}: {} | {}: {}\r\n",
+        Text(L"扫描/工作项", L"Work items"),
+        summary.work_items,
+        Text(L"候选数", L"Candidate count"),
+        summary.candidate_count,
+        Text(L"缓存命中", L"Cache hits"),
+        summary.cache_hits,
+        Text(L"缓存缺失", L"Cache misses"),
+        summary.cache_misses,
+        Text(L"候选上限截断", L"Candidate-limit truncations"),
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    CandidateLimit)));
     text += std::format(L"\r\n{}: {}\r\n", Text(L"其它错误(容量溢出)", L"Other errors (capacity overflow)"), summary.other_errors);
     for (const auto& error : std::span(summary.errors).first(summary.error_count)) {
         text += std::format(L"{} 0x{:08X} ({}) : {}\r\n",

@@ -151,6 +151,15 @@ void TestOutcomesAndWindow() {
     auto& failure = std::get<metrics::Event>(failed.payload);
     failure.error_domain = metrics::ErrorDomain::HResult;
     failure.error_code = gsl::narrow_cast<uint32_t>(E_ACCESSDENIED);
+    failure.work = {
+        .work_items = 17,
+        .candidate_count = 9,
+        .cache_hits = 2,
+        .cache_misses = 1,
+        .truncation =
+            metrics::TruncationReason::
+                CandidateLimit,
+    };
     QIQI_TEST_CHECK(aggregator.Consume(failed) == ERROR_SUCCESS);
     for (const auto outcome : {metrics::Outcome::Cancelled, metrics::Outcome::Stale, metrics::Outcome::Exception,
         metrics::Outcome::Unhandled, metrics::Outcome::Rejected, metrics::Outcome::Incomplete}) {
@@ -161,6 +170,16 @@ void TestOutcomesAndWindow() {
     QIQI_TEST_CHECK(summary->success.Samples() == 1000 && summary->success.Maximum() == 1000);
     QIQI_TEST_CHECK(summary->success.Quantile(99).state == QuantileState::Value && summary->failure.Samples() == 1);
     QIQI_TEST_CHECK(summary->error_count == 1 && gsl::at(summary->errors, 0).code == gsl::narrow_cast<uint32_t>(E_ACCESSDENIED));
+    QIQI_TEST_CHECK(
+        summary->work_items == 17 &&
+        summary->candidate_count == 9 &&
+        summary->cache_hits == 2 &&
+        summary->cache_misses == 1 &&
+        gsl::at(
+            summary->truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    CandidateLimit)) == 1);
     QIQI_TEST_CHECK(summary->FailureRate() && *summary->FailureRate() == 1.0 / 1001.0);
     QIQI_TEST_CHECK(summary->Coverage() && *summary->Coverage() == 1006.0 / 1007.0);
     QIQI_TEST_CHECK(aggregator.Advance(59'999) == ERROR_SUCCESS);
@@ -189,7 +208,10 @@ void TestOutcomesAndWindow() {
     other.intents = 10;
     other.observed_terminals = 10;
     gsl::at(other.outcomes, std::to_underlying(metrics::Outcome::Failure)) = 10;
+    other.work_items = 3;
+    other.candidate_count = 2;
     QIQI_TEST_CHECK(merged.Merge(other) == ERROR_SUCCESS && merged.intents == 110 &&
+        merged.work_items == 3 && merged.candidate_count == 2 &&
         merged.FailureRate() && *merged.FailureRate() == 10.0 / 110.0);
     auto& overflow = gsl::at(summaries, 2);
     overflow.intents = (std::numeric_limits<uint64_t>::max)();
@@ -261,15 +283,25 @@ void TestLimitsAndBudget() {
     }
     MetricAggregator dimensions;
     Start(dimensions);
-    for (uint64_t index = 0; index < 17; ++index) {
+    for (uint64_t index = 0;
+         index <
+             kMetricMaxDimensionsPerService +
+                 1;
+         ++index) {
         auto record = Sample(index + 1);
         auto& event = std::get<metrics::Event>(record.payload);
         event.metric = gsl::narrow_cast<metrics::Metric>(index / 5 + 1);
         event.mode = gsl::narrow_cast<metrics::Mode>(index % 5);
-        const ULONG expected = index < 16 ? ERROR_SUCCESS : ERROR_TOO_MANY_NAMES;
+        const ULONG expected =
+            index <
+                    kMetricMaxDimensionsPerService
+                ? ERROR_SUCCESS
+                : ERROR_TOO_MANY_NAMES;
         QIQI_TEST_CHECK(dimensions.Consume(record) == expected);
     }
-    QIQI_TEST_CHECK(dimensions.Status().dimensions == 16);
+    QIQI_TEST_CHECK(
+        dimensions.Status().dimensions ==
+        kMetricMaxDimensionsPerService);
     MetricAggregator instances;
     QIQI_TEST_CHECK(instances.BeginCapture(1) == ERROR_SUCCESS);
     for (DWORD pid = 1; pid <= 33; ++pid) {

@@ -47,6 +47,7 @@ constexpr std::array<PreservedKeyDef, 4> kPreservedKeys = {{
 QiQiTextService::QiQiTextService(HINSTANCE instance)
     : service_log_id_(++next_service_log_id), composition_lifecycle_(service_log_id_) {
     std::ignore = log::EnsureInitialized();
+    engine_.SetMetricContext(service_log_id_);
     uint64_t initial_revision = 0;
     if (HasConfigRegistrySubKeyOverride()) {
         if (!LoadConfigFromRegistry(

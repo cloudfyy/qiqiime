@@ -141,13 +141,18 @@ ULONG DecodeMetric(EVENT_RECORD& record, const TRACE_EVENT_INFO& info, std::span
     read(L"error_code", TDH_INTYPE_UINT32, event.error_code);
     read(L"mode", TDH_INTYPE_UINT8, event.mode);
     read(L"source", TDH_INTYPE_UINT8, event.source);
+    read(L"work_items", TDH_INTYPE_UINT64, event.work.work_items);
+    read(L"candidate_count", TDH_INTYPE_UINT64, event.work.candidate_count);
+    read(L"cache_hits", TDH_INTYPE_UINT64, event.work.cache_hits);
+    read(L"cache_misses", TDH_INTYPE_UINT64, event.work.cache_misses);
+    read(L"truncation", TDH_INTYPE_UINT8, event.work.truncation);
     if (event.phase != metrics::Phase::Begin) {
         uint64_t duration = 0;
         read(L"duration_ns", TDH_INTYPE_UINT64, duration);
         event.duration_ns = duration;
     }
     if (error != ERROR_SUCCESS) return error;
-    if (info.TopLevelPropertyCount != (event.phase == metrics::Phase::Begin ? 13u : 14u)) return ERROR_INVALID_DATA;
+    if (info.TopLevelPropertyCount != (event.phase == metrics::Phase::Begin ? 18u : 19u)) return ERROR_INVALID_DATA;
     return metrics::Validate(event) == metrics::ValidationError::None ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 

@@ -5,6 +5,7 @@
 
 #include "common/platform/fileutil.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace qiqi {
@@ -15,7 +16,9 @@ public:
 
     HRESULT Open(const std::filesystem::path& path) noexcept;
     HRESULT OpenBundled() noexcept;
-    std::vector<std::wstring> Lookup(std::wstring_view syllable) const;
+    std::vector<std::wstring> Lookup(
+        std::wstring_view syllable,
+        uint64_t* scanned_entries = nullptr) const;
 
 private:
     ReadOnlyFileMapping mapping_;

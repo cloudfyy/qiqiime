@@ -157,6 +157,11 @@ void TestExportEdges() {
         event.metric = metrics::Metric::KeyCallback;
         event.mode = metrics::Mode::Popup;
         event.source = metrics::Source::KeyEvent;
+        event.work = {
+            .work_items = 4,
+            .candidate_count = 3,
+            .cache_hits = 1,
+        };
         QIQI_TEST_CHECK(aggregator.Consume(sample) == ERROR_SUCCESS);
     }
     selection.metric = metrics::Metric::KeyCallback;
@@ -167,11 +172,27 @@ void TestExportEdges() {
     QIQI_TEST_CHECK(bytes.contains("\"over_threshold\":{\"count\":1,\"state\":\"value\"}"));
     QIQI_TEST_CHECK(bytes.contains("\"over_threshold\":{\"count\":null,\"state\":\"no_samples\"}"));
     QIQI_TEST_CHECK(bytes.contains("\"selected_timing\":{\"samples\":3"));
+    QIQI_TEST_CHECK(
+        bytes.contains(
+            "\"work\":{\"work_items\":12,\"candidate_count\":9,\"cache_hits\":3,"
+            "\"cache_misses\":0,\"truncations\":{\"candidate_limit\":0}}"));
     for (uint32_t code = 1; code <= kMetricMaxErrorCodes + 1; ++code) {
         auto sample = ExportSample(gsl::narrow_cast<uint64_t>(code) + 10, 61'000, metrics::Outcome::Failure, 1);
         auto& event = std::get<metrics::Event>(sample.payload);
         event.error_domain = metrics::ErrorDomain::Win32;
         event.error_code = code;
+        if (code == 1) {
+            event.work = {
+                .work_items = 25,
+                .candidate_count = 7,
+                .cache_hits = 2,
+                .cache_misses = 1,
+                .truncation =
+                    metrics::
+                        TruncationReason::
+                            CandidateLimit,
+            };
+        }
         QIQI_TEST_CHECK(aggregator.Consume(sample) == ERROR_SUCCESS);
     }
     selection.metric = metrics::Metric::FocusTotal;
@@ -181,6 +202,10 @@ void TestExportEdges() {
     QIQI_TEST_CHECK(bytes.contains("\"errors\":[{\"domain\":\"win32\",\"code\":1,\"count\":1}"));
     QIQI_TEST_CHECK(bytes.contains("\"code\":1,\"count\":1},{\"domain\":\"win32\",\"code\":2,\"count\":1}"));
     QIQI_TEST_CHECK(bytes.contains("\"other_errors\":1"));
+    QIQI_TEST_CHECK(
+        bytes.contains(
+            "\"work\":{\"work_items\":25,\"candidate_count\":7,\"cache_hits\":2,"
+            "\"cache_misses\":1,\"truncations\":{\"candidate_limit\":1}}"));
     QIQI_TEST_CHECK(bytes.contains("\"error_codes_dropped\":1"));
 }
 void TestExportQuantileGates() {
@@ -229,6 +254,15 @@ void RunMetricExportTests(const std::filesystem::path& fixtures) {
     auto& failed_event = std::get<metrics::Event>(failure.payload);
     failed_event.error_domain = metrics::ErrorDomain::HResult;
     failed_event.error_code = gsl::narrow_cast<uint32_t>(E_ACCESSDENIED);
+    failed_event.work = {
+        .work_items = 25,
+        .candidate_count = 7,
+        .cache_hits = 2,
+        .cache_misses = 1,
+        .truncation =
+            metrics::TruncationReason::
+                CandidateLimit,
+    };
     QIQI_TEST_CHECK(aggregator.Consume(failure) == ERROR_SUCCESS);
     QIQI_TEST_CHECK(aggregator.Consume(ExportSample(1002, 60'000, metrics::Outcome::Cancelled)) == ERROR_SUCCESS);
     auto pending = ExportSample(1003, 60'000);

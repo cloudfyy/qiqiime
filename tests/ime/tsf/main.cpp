@@ -26,6 +26,7 @@ void RunTsfSearchIntegrationTests();
 void RunRestrictedInputContractTests();
 void RunRestrictedInputDiagnostics();
 int RunFocusMetricsEtwTest();
+int RunInputMetricsEtwTest();
 void RunFocusEnvironmentIsolationTest();
 void RunSkinTests();
 int RunFocusBenchmark(const std::filesystem::path& dll, std::wstring_view mode);
@@ -263,6 +264,15 @@ int wmain(int argc, wchar_t* argv[]) {
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--focus-metrics-etw") {
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));
         return qiqi::test::RunFocusMetricsEtwTest();
+    }
+    if (args.size() == 2 &&
+        std::wstring_view(
+            gsl::at(args, 1)) ==
+            L"--input-metrics-etw") {
+        QIQI_TEST_CHECK(
+            SUCCEEDED(co_hr));
+        return qiqi::test::
+            RunInputMetricsEtwTest();
     }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--focus-environment-test") {
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));

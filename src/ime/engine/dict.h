@@ -178,7 +178,9 @@ public:
 
     // Append exact matches for packed_code into out_words (deduplicated).
     void LookupExact(uint32_t packed_code, std::vector<std::wstring>& out_words,
-                     bool single_character_only = false, const FullCodeIndex* full_codes = nullptr) const;
+                     bool single_character_only = false,
+                     const FullCodeIndex* full_codes = nullptr,
+                     uint64_t* scanned_entries = nullptr) const;
 
     // Append prefix matches in [prefix_lo, prefix_hi] (excluding exact_code) up to max_results,
     // optionally recording "word(~suffix)" progressive code hints in out_display_labels.
@@ -189,14 +191,16 @@ public:
                       size_t max_results,
                       std::wstring_view typed_prefix = {},
                       std::vector<std::wstring>* out_display_labels = nullptr,
-                      bool single_character_only = false) const;
+                      bool single_character_only = false,
+                      uint64_t* scanned_entries = nullptr) const;
 
     // Append wildcard ('z') matches up to max_results, optionally recording "word(code)" display labels.
     void LookupWildcard(std::wstring_view pattern,
                         std::vector<std::wstring>& out_words,
                         size_t max_results,
                         std::vector<std::wstring>* out_display_labels = nullptr,
-                        bool single_character_only = false) const;
+                        bool single_character_only = false,
+                        uint64_t* scanned_entries = nullptr) const;
 
     // Find the longest Wubi code (up to 4 letters) associated with a single character or word.
     std::wstring FindLongestCodeForWord(std::wstring_view word) const;
@@ -234,7 +238,9 @@ private:
     bool AppendWordsForCodeEntry(const DictCodeIndex& entry,
                                  std::vector<std::wstring>& out_words,
                                  size_t max_results,
-                                 bool single_character_only, const FullCodeIndex* full_codes = nullptr) const;
+                                 bool single_character_only,
+                                 const FullCodeIndex* full_codes = nullptr,
+                                 uint64_t* scanned_entries = nullptr) const;
 
     ReadOnlyFileMapping mapping_;
     std::vector<uint8_t> fallback_buffer_;

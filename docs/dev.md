@@ -184,11 +184,12 @@ Repeat with the x86 preset and build directory. Use
 
 | Area | CTest names |
 | --- | --- |
-| Common, synchronization, engine | `QiQiCommonTest`, `QiQiChangeSyncTest`, `QiQiEngineTest`, `QiQiCandidateReplayTest` |
+| Common, synchronization, engine | `QiQiCommonTest`, `QiQiChangeSyncTest`, `QiQiEngineTest`, `QiQiCandidateReplayTest`, `QiQiQueryBenchmarkTest` |
 | TSF and composition | `QiQiTsfUiTest`, `QiQiCompositionLifecycleTest`, `QiQiCapsLockSwitchTest` |
 | Desktop tools | `QiQiSettingsTest`, `QiQiDictManagerTest`, `QiQiLogMonitorTest`, `QiQiLogMonitorStartupTest`, `QiQiStandaloneToolsTest` |
 | Skin catalog, selection, rendering and input preservation | `QiQiSkinTest` |
 | Metrics | `QiQiMetricsTest`, `QiQiMonitorMetricsTest` |
+| Input-pipeline metrics | `QiQiInputMetricsEtwTest`, `QiQiQueryBenchmarkTest` |
 | Installer sources and runtime layout | `QiQiInstallerShortcutsTest`, `QiQiRuntimeArchitectureTest` |
 | Installer basic/reduced uninstall consent | `QiQiInstallerActionsTest` |
 
@@ -213,6 +214,26 @@ cmake --build --preset x64-release --target qiqi_update_candidate_replay_baselin
 
 Replay baseline files are test-only and are not part of installer or release
 asset inputs.
+
+`QiQiInputMetricsEtwTest` captures a real mock-host key/query/edit-session/
+candidate-presentation/commit/cleanup chain through ETW and verifies parent
+operation relationships, real outcomes, candidate work counts and mapped
+dictionary cache hits. `QiQiQueryBenchmarkTest` runs the fixed exact,
+completion, wildcard, reverse-lookup and multi-filter corpus with metrics off
+and a private metrics-enabled ETL capture:
+
+```powershell
+ctest --test-dir build\x64 -C Release -R '^QiQi(InputMetricsEtw|QueryBenchmark)Test$' --output-on-failure
+.\build\x64\Release\qiqi_query_benchmark_test.exe --check .\data --report .\build\x64\tests\ime\query-benchmark.json
+```
+
+The benchmark prints one `[BENCH]` JSON object containing input SHA-256 values,
+architecture, cold/warm process-cache loading, P50/P95/P99/max, failure and
+incomplete counts, truncations, and the metrics-on/off P95 ratio. It records no
+input codes, candidate contents or paths.
+CTest writes the same report to
+`build\<arch>\tests\ime\query-benchmark.json`; the executable also prints it
+as a `[BENCH]` JSON line when run directly.
 
 To check the floating status bar and tooltips without the full TSF menu suite,
 run `.\build\x64\Release\qiqi_tsf_ui_test.exe --status-bar-tests` (or use `x86`).

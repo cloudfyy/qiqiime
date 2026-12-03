@@ -60,6 +60,37 @@ add_custom_target(
     USES_TERMINAL
     VERBATIM)
 
+add_executable(qiqi_query_benchmark_test
+    benchmark/query.cpp
+    "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp")
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES benchmark/query.cpp)
+target_include_directories(
+    qiqi_query_benchmark_test
+    PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(
+    qiqi_query_benchmark_test
+    PRIVATE
+        qiqi_engine
+        qiqi_log_monitor
+        nlohmann_json::nlohmann_json
+        bcrypt
+        tdh)
+add_test(
+    NAME QiQiQueryBenchmarkTest
+    COMMAND qiqi_query_benchmark_test
+        --check
+        "${PROJECT_SOURCE_DIR}/data"
+        --report
+        "${CMAKE_CURRENT_BINARY_DIR}/query-benchmark.json")
+set_tests_properties(
+    QiQiQueryBenchmarkTest
+    PROPERTIES
+        TIMEOUT 300
+        RUN_SERIAL TRUE
+        LABELS "query-benchmark")
+
 set(QIQI_TSF_UI_TEST_SOURCES
     comp/tests.h
     comp/cleanup.cpp
@@ -243,6 +274,8 @@ add_test(NAME QiQiFocusEnvironmentTest COMMAND qiqi_tsf_ui_test --focus-environm
 set_tests_properties(QiQiFocusEnvironmentTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME QiQiFocusMetricsEtwTest COMMAND qiqi_tsf_ui_test --focus-metrics-etw)
 set_tests_properties(QiQiFocusMetricsEtwTest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
+add_test(NAME QiQiInputMetricsEtwTest COMMAND qiqi_tsf_ui_test --input-metrics-etw)
+set_tests_properties(QiQiInputMetricsEtwTest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
 
 add_executable(QiQiTsfTestHost WIN32
     tsf/host.cpp

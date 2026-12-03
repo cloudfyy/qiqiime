@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -126,6 +127,7 @@ void WaitForImeCanUnload(HMODULE module) {
 }
 
 thread_local monitor::MetricQueue* focus_metric_queue = nullptr;
+thread_local monitor::MetricQueue* input_metric_queue = nullptr;
 
 constexpr size_t kFocusBenchmarkSamples = 10'000;
 constexpr size_t kFocusBenchmarkWarmup = 1'000;
@@ -297,6 +299,89 @@ ULONG ObserveFocusMetric(EVENT_RECORD& record) {
     const ULONG error = monitor::DecodeMetricEvent(record, 1, decoded);
     if (error != ERROR_SUCCESS) return error;
     return focus_metric_queue->Push(decoded);
+}
+
+ULONG ObserveInputMetric(EVENT_RECORD& record) {
+    monitor::MetricRecord decoded;
+    const ULONG error =
+        monitor::DecodeMetricEvent(
+            record, 1, decoded);
+    if (error != ERROR_SUCCESS) {
+        return error;
+    }
+    return input_metric_queue->Push(
+        decoded);
+}
+
+void ExerciseInputMetrics() {
+    FocusTestEnvironment environment(
+        false);
+    environment.config.primary_dict =
+        PrimaryDict::Jidian;
+    QIQI_TEST_CHECK(
+        SaveConfigToRegistry(
+            environment.config));
+    const auto service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    const auto manager =
+        MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        service->Activate(
+            manager.Get(),
+            1) == S_OK);
+    const auto deactivate =
+        gsl::finally(
+            [&]() noexcept {
+                QIQI_TEST_CHECK_CLEANUP(
+                    service->Deactivate() ==
+                    S_OK);
+            });
+    ComPtr<ITfKeyEventSink> keys;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            service.As(&keys)));
+    const auto context =
+        MakeComObject<MockTfContext>();
+    BOOL eaten = FALSE;
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            'A',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            'B',
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            VK_BACK,
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            VK_SPACE,
+            0,
+            &eaten) == S_OK &&
+        eaten);
+    QIQI_TEST_CHECK(
+        context->range_->text_ ==
+        L"工");
+    QIQI_TEST_CHECK(
+        keys->OnKeyDown(
+            context.Get(),
+            'W',
+            0,
+            &eaten) == S_OK &&
+        eaten);
 }
 
 void ExerciseFocusMetrics() {
@@ -778,6 +863,204 @@ int RunFocusMetricsEtwTest() {
         summary->failure.Samples() == 2 && summary->Count(metrics::Outcome::Stale) == 1 &&
         summary->Count(metrics::Outcome::Cancelled) == 1 && summary->FailureRate().has_value());
     std::cout << "[PASS] Real IME focus metrics -> TDH -> queue -> aggregation.\n";
+    return 0;
+}
+
+int RunInputMetricsEtwTest() {
+    monitor::MetricQueue queue;
+    QIQI_TEST_CHECK(
+        queue.BeginCapture(1) ==
+        ERROR_SUCCESS);
+    input_metric_queue = &queue;
+    const auto reset =
+        gsl::finally(
+            []() noexcept {
+                input_metric_queue =
+                    nullptr;
+            });
+    const int result =
+        RunMetricsEtwTest(
+            ObserveInputMetric,
+            ExerciseInputMetrics);
+    if (result != 0) {
+        return result;
+    }
+    queue.EndCapture();
+    const auto records = queue.Take();
+    monitor::MetricAggregator
+        aggregator;
+    QIQI_TEST_CHECK(
+        aggregator.BeginCapture(1) ==
+        ERROR_SUCCESS);
+    std::vector<metrics::Event> events;
+    std::set<uint64_t> edit_begins;
+    std::set<uint64_t> edit_ends;
+    for (const auto& record : records) {
+        QIQI_TEST_CHECK(
+            record.pid ==
+            ::GetCurrentProcessId());
+        QIQI_TEST_CHECK(
+            aggregator.Consume(record) ==
+            ERROR_SUCCESS);
+        if (const auto* event =
+                std::get_if<
+                    metrics::Event>(
+                    &record.payload)) {
+            if (event->phase ==
+                metrics::Phase::Begin) {
+                QIQI_TEST_CHECK(
+                    event->metric ==
+                        metrics::Metric::
+                            EditSession &&
+                    event->outcome ==
+                        metrics::Outcome::
+                            Unspecified &&
+                    !event->duration_ns);
+                edit_begins.insert(
+                    event->operation_id);
+            } else {
+                QIQI_TEST_CHECK(
+                    event->duration_ns
+                        .has_value());
+                if (event->phase ==
+                    metrics::Phase::
+                        End) {
+                    QIQI_TEST_CHECK(
+                        event->metric ==
+                        metrics::Metric::
+                            EditSession);
+                    edit_ends.insert(
+                        event
+                            ->operation_id);
+                }
+            }
+            events.push_back(*event);
+        }
+    }
+    QIQI_TEST_CHECK(!events.empty());
+    const auto find_parent =
+        [&](const metrics::Event&
+                child) {
+            return std::ranges::
+                find_if(
+                    events,
+                    [&](const auto&
+                            candidate) {
+                        return candidate
+                                   .operation_id ==
+                               child
+                                   .parent_operation_id;
+                    });
+        };
+    std::array<size_t, 10> metric_counts{};
+    uint64_t candidate_work = 0;
+    uint64_t mapped_cache_hits = 0;
+    for (const auto& event : events) {
+        if (event.phase ==
+            metrics::Phase::Begin) {
+            continue;
+        }
+        ++gsl::at(
+            metric_counts,
+            std::to_underlying(
+                event.metric));
+        QIQI_TEST_CHECK(
+            event.instance_id ==
+                metrics::
+                    ModuleInstance()
+                        .id &&
+            event.service_id != 0);
+        if (event.metric ==
+            metrics::Metric::
+                CandidateQuery) {
+            QIQI_TEST_CHECK(
+                event.work
+                        .candidate_count >
+                    0 &&
+                event.work.work_items >
+                    0);
+            candidate_work +=
+                event.work.work_items;
+            mapped_cache_hits +=
+                event.work.cache_hits;
+            QIQI_TEST_CHECK(
+                event.outcome ==
+                metrics::Outcome::
+                    Success);
+            const auto parent =
+                find_parent(event);
+            QIQI_TEST_CHECK(
+                parent != events.end() &&
+                parent->metric ==
+                    metrics::Metric::
+                        KeyCallback &&
+                parent->outcome ==
+                    metrics::Outcome::
+                        Success);
+        } else if (
+            event.metric ==
+                metrics::Metric::
+                    CandidateUpdate ||
+            event.metric ==
+                metrics::Metric::
+                    EditSession ||
+            event.metric ==
+                metrics::Metric::
+                    Commit) {
+            QIQI_TEST_CHECK(
+                event.outcome ==
+                metrics::Outcome::
+                    Success);
+            const auto parent =
+                find_parent(event);
+            QIQI_TEST_CHECK(
+                event.parent_operation_id !=
+                    0 &&
+                parent != events.end() &&
+                parent->metric ==
+                    metrics::Metric::
+                        KeyCallback);
+        }
+    }
+    for (const auto metric :
+         {
+             metrics::Metric::
+                 KeyCallback,
+             metrics::Metric::
+                 CandidateQuery,
+             metrics::Metric::
+                 CandidateUpdate,
+             metrics::Metric::
+                 EditSession,
+             metrics::Metric::Commit,
+             metrics::Metric::Cleanup,
+         }) {
+        QIQI_TEST_CHECK(
+            gsl::at(
+                metric_counts,
+                std::to_underlying(
+                    metric)) >
+            0);
+    }
+    QIQI_TEST_CHECK(
+        candidate_work > 0 &&
+        mapped_cache_hits > 0);
+    QIQI_TEST_CHECK(
+        !edit_begins.empty() &&
+        edit_begins ==
+            edit_ends);
+    QIQI_TEST_CHECK(
+        aggregator.Stop(
+            ::GetTickCount64()) ==
+        ERROR_SUCCESS);
+    QIQI_TEST_CHECK(
+        aggregator.UpdateQueueStatus(
+            queue.Status()) ==
+        ERROR_SUCCESS);
+    QIQI_TEST_CHECK(
+        !aggregator.Status().incomplete);
+    std::cout
+        << "[PASS] Real IME key/query/edit/presentation/commit/cleanup metrics -> TDH -> queue -> aggregation.\n";
     return 0;
 }
 

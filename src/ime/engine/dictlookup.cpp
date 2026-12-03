@@ -4,6 +4,7 @@
 #include "ime/engine/engine.h"
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/dictdetail.h"
+#include "common/log/metric.h"
 
 #include <algorithm>
 #include <bit>
@@ -24,10 +25,15 @@ bool WubiMappedDict::AppendWordsForCodeEntry(
     const DictCodeIndex& entry,
     std::vector<std::wstring>& out_words,
     size_t max_results,
-    bool single_character_only, const FullCodeIndex* full_codes) const {
+    bool single_character_only,
+    const FullCodeIndex* full_codes,
+    uint64_t* scanned_entries) const {
     const size_t end_idx = std::min<size_t>(
         gsl::narrow_cast<size_t>(entry.first_word_idx) + entry.word_count, word_slices_.size());
     for (size_t i = entry.first_word_idx; i < end_idx; ++i) {
+        if (scanned_entries) {
+            ++*scanned_entries;
+        }
         const std::wstring_view word = GetWordView(gsl::at(word_slices_, i));
         if (!word.empty() && dictdetail::AllowsExactCandidate(
                 entry.packed_code, word, single_character_only, full_codes)) {
@@ -42,7 +48,9 @@ bool WubiMappedDict::AppendWordsForCodeEntry(
 
 void WubiMappedDict::LookupExact(
     uint32_t packed_code, std::vector<std::wstring>& out_words,
-    bool single_character_only, const FullCodeIndex* full_codes) const {
+    bool single_character_only,
+    const FullCodeIndex* full_codes,
+    uint64_t* scanned_entries) const {
     if (packed_code == 0 || code_index_.empty()) {
         return;
     }
@@ -56,7 +64,13 @@ void WubiMappedDict::LookupExact(
     if (it == code_index_.end() || it->packed_code != packed_code) {
         return;
     }
-    AppendWordsForCodeEntry(*it, out_words, SIZE_MAX, single_character_only, full_codes);
+    AppendWordsForCodeEntry(
+        *it,
+        out_words,
+        SIZE_MAX,
+        single_character_only,
+        full_codes,
+        scanned_entries);
 }
 
 void WubiMappedDict::LookupPrefix(
@@ -67,7 +81,8 @@ void WubiMappedDict::LookupPrefix(
     size_t max_results,
     std::wstring_view typed_prefix,
     std::vector<std::wstring>* out_display_labels,
-    bool single_character_only) const {
+    bool single_character_only,
+    uint64_t* scanned_entries) const {
     if (prefix_lo == 0 || code_index_.empty() || out_words.size() >= max_results) {
         return;
     }
@@ -84,7 +99,14 @@ void WubiMappedDict::LookupPrefix(
             continue;
         }
         const size_t prev_count = out_words.size();
-        const bool reached_cap = AppendWordsForCodeEntry(*it, out_words, max_results, single_character_only);
+        const bool reached_cap =
+            AppendWordsForCodeEntry(
+                *it,
+                out_words,
+                max_results,
+                single_character_only,
+                nullptr,
+                scanned_entries);
         if (out_display_labels && out_words.size() > prev_count) {
             const std::wstring code_str = UnpackWubiCode(it->packed_code);
             const std::wstring_view suffix = (code_str.size() > typed_prefix.size())
@@ -106,7 +128,8 @@ void WubiMappedDict::LookupWildcard(
     std::vector<std::wstring>& out_words,
     size_t max_results,
     std::vector<std::wstring>* out_display_labels,
-    bool single_character_only) const {
+    bool single_character_only,
+    uint64_t* scanned_entries) const {
     if (pattern.empty() || code_index_.empty() || out_words.size() >= max_results) {
         return;
     }
@@ -132,7 +155,14 @@ void WubiMappedDict::LookupWildcard(
             continue;
         }
         const size_t prev_count = out_words.size();
-        const bool reached_cap = AppendWordsForCodeEntry(*it, out_words, max_results, single_character_only);
+        const bool reached_cap =
+            AppendWordsForCodeEntry(
+                *it,
+                out_words,
+                max_results,
+                single_character_only,
+                nullptr,
+                scanned_entries);
         if (out_display_labels && out_words.size() > prev_count) {
             const std::wstring code_str = UnpackWubiCode(it->packed_code);
             for (size_t idx = prev_count; idx < out_words.size(); ++idx) {
@@ -204,8 +234,30 @@ std::vector<std::wstring> WubiEngine::LookupInputExact(uint32_t packed) const {
 
 std::vector<std::wstring> WubiEngine::LookupCandidates(
     std::wstring_view code, std::vector<std::wstring>* out_display_labels) const {
-    auto snapshot = MakeCandidateQuery().QueryOriginal(
-        code, out_display_labels != nullptr);
+    CandidateQueryStats stats;
+    metrics::Scope metric(
+        metrics::Metric::CandidateQuery,
+        metric_service_id_,
+        CandidateMetricMode(code),
+        metric_parent_operation_id_ != 0
+            ? metrics::Source::KeyEvent
+            : metrics::Source::
+                  Unspecified,
+        metric_parent_operation_id_);
+    metric.SetActivity(
+        metric_activity_id_);
+    auto snapshot =
+        MakeCandidateQuery().QueryOriginal(
+            code,
+            out_display_labels != nullptr,
+            metric.Active()
+                ? &stats
+                : nullptr);
+    last_query_stats_ = stats;
+    metric.SetWork(
+        CandidateMetricWork(stats));
+    metric.SetOutcome(
+        metrics::Outcome::Success);
     if (out_display_labels) {
         *out_display_labels = std::move(snapshot.display_candidates);
     }

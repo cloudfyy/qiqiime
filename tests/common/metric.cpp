@@ -30,7 +30,7 @@ void TestProtocol() {
     const auto valid = ValidEvent();
     QIQI_TEST_CHECK(Validate(valid) == ValidationError::None);
     auto event = valid;
-    event.schema_version = 2;
+    event.schema_version = 3;
     QIQI_TEST_CHECK(Validate(event) == ValidationError::Version);
     for (int field = 0; field < 4; ++field) {
         event = valid;
@@ -43,7 +43,7 @@ void TestProtocol() {
     event = valid;
     event.capture_generation = 0;
     QIQI_TEST_CHECK(Validate(event) == ValidationError::Generation);
-    for (int field = 0; field < 6; ++field) {
+    for (int field = 0; field < 7; ++field) {
         event = valid;
         if (field == 0) event.metric = gsl::narrow_cast<Metric>(255);
         if (field == 1) event.phase = gsl::narrow_cast<Phase>(255);
@@ -51,6 +51,7 @@ void TestProtocol() {
         if (field == 3) event.error_domain = gsl::narrow_cast<ErrorDomain>(255);
         if (field == 4) event.mode = gsl::narrow_cast<Mode>(255);
         if (field == 5) event.source = gsl::narrow_cast<Source>(255);
+        if (field == 6) event.work.truncation = gsl::narrow_cast<TruncationReason>(255);
         QIQI_TEST_CHECK(Validate(event) == ValidationError::Enumeration);
     }
     event = valid;
@@ -59,6 +60,9 @@ void TestProtocol() {
     event.phase = Phase::Begin;
     event.outcome = Outcome::Unspecified;
     QIQI_TEST_CHECK(Validate(event) == ValidationError::None);
+    event.work.candidate_count = 1;
+    QIQI_TEST_CHECK(Validate(event) == ValidationError::Duration);
+    event.work = {};
     event.duration_ns = 0;
     QIQI_TEST_CHECK(Validate(event) == ValidationError::Duration);
     event = valid;
@@ -138,6 +142,80 @@ void TestScopes() {
         QIQI_TEST_CHECK(!disabled.Active() && !log::IsEtwProviderRegistered());
     }
     state = {};
+    {
+        const Scope no_service(
+            Metric::CandidateQuery,
+            0,
+            Mode::Exact,
+            Source::Unspecified,
+            0,
+            api);
+        QIQI_TEST_CHECK(
+            !no_service.Active());
+    }
+    QIQI_TEST_CHECK(
+        state.clocks == 0 &&
+        state.identities == 0 &&
+        state.operations == 0 &&
+        state.writes == 0);
+    state = {};
+    {
+        AsyncOperation operation(
+            Metric::EditSession,
+            1,
+            Mode::Popup,
+            Source::HostEditSession,
+            7,
+            kInstance,
+            log::kProviderId,
+            api);
+        const auto copy = operation;
+        QIQI_TEST_CHECK(
+            operation.Active() &&
+            operation.OperationId() == 2 &&
+            state.writes == 1 &&
+            state.event.phase == Phase::Begin);
+        operation.End(
+            Outcome::Success,
+            ErrorDomain::None,
+            0,
+            {
+                .work_items = 1,
+                .candidate_count = 3,
+            });
+        QIQI_TEST_CHECK(
+            !operation.Active() &&
+            state.writes == 2 &&
+            state.event.phase == Phase::End &&
+            state.event.outcome ==
+                Outcome::Success &&
+            state.event.work
+                    .candidate_count == 3);
+        copy.End(Outcome::Failure);
+        QIQI_TEST_CHECK(
+            state.writes == 2);
+    }
+    state = {};
+    {
+        const AsyncOperation abandoned(
+            Metric::EditSession,
+            1,
+            Mode::Popup,
+            Source::HostEditSession,
+            0,
+            GUID_NULL,
+            GUID_NULL,
+            api);
+        QIQI_TEST_CHECK(
+            abandoned.Active() &&
+            state.writes == 1);
+    }
+    QIQI_TEST_CHECK(
+        state.writes == 2 &&
+        state.event.phase == Phase::End &&
+        state.event.outcome ==
+            Outcome::Incomplete);
+    state = {};
     state.capture.enabled = false;
     {
         Scope scope(Metric::FocusTotal, 1, Mode::Unspecified, Source::Unspecified, 0, api);
@@ -156,10 +234,20 @@ void TestScopes() {
                     outcome == Outcome::Failure ? gsl::narrow_cast<uint32_t>(E_ACCESSDENIED) : 0);
             }
             scope.SetActivity(kInstance, log::kProviderId);
+            scope.SetWork({
+                .work_items = 7,
+                .candidate_count = 3,
+                .cache_hits = 1,
+                .cache_misses = 0,
+                .truncation = TruncationReason::CandidateLimit,
+            });
         }
         QIQI_TEST_CHECK(::GetLastError() == ERROR_NOT_READY && state.writes == 1 && state.clocks == 2);
         QIQI_TEST_CHECK(state.event.outcome == outcome && state.event.duration_ns == 50'100);
         QIQI_TEST_CHECK(state.event.parent_operation_id == 7 && state.event.source == Source::ThreadManager);
+        QIQI_TEST_CHECK(state.event.work.work_items == 7 &&
+            state.event.work.candidate_count == 3 && state.event.work.cache_hits == 1 &&
+            state.event.work.truncation == TruncationReason::CandidateLimit);
         QIQI_TEST_CHECK(state.event.activity_id == kInstance && state.event.related_activity_id == log::kProviderId);
         QIQI_TEST_CHECK(Validate(state.event) == ValidationError::None);
     }

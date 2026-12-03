@@ -365,6 +365,15 @@ struct MonitorWindowTestAccess {
         QIQI_TEST_CHECK(ui.metric_selected == selected);
         QIQI_TEST_CHECK(ReadWindowTextString(ui.Child(Details)).contains(L"HRESULT 0x80070005"));
         QIQI_TEST_CHECK(ReadWindowTextString(ui.Child(Details)).contains(L"Build: test"));
+        QIQI_TEST_CHECK(
+            ReadWindowTextString(
+                ui.Child(Details))
+                .contains(
+                    L"Work items:") &&
+            ReadWindowTextString(
+                ui.Child(Details))
+                .contains(
+                    L"Candidate count:"));
         QIQI_TEST_CHECK(ReadWindowTextString(ui.Child(Details)).contains(L"Latest activity"));
         QIQI_TEST_CHECK(!ReadWindowTextString(ui.Child(Details)).contains(L"ordinary log"));
         QIQI_TEST_CHECK(ui.UiCommand(Copy).enabled);

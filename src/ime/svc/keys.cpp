@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "common/log/metric.h"
 
 namespace qiqi {
 
@@ -22,9 +23,31 @@ STDMETHODIMP QiQiTextService::OnTestKeyDown(
 STDMETHODIMP QiQiTextService::OnKeyDown(
     ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
+    metrics::Scope metric(
+        metrics::Metric::KeyCallback,
+        service_log_id_,
+        (activate_flags_ &
+             TF_TMAE_UIELEMENTENABLEDONLY) != 0
+            ? metrics::Mode::Uiless
+            : metrics::Mode::Popup,
+        metrics::Source::KeyEvent);
+    metric.SetActivity(
+        current_lifecycle_activity_);
+    engine_.SetMetricOperation(
+        metric.OperationId(),
+        current_lifecycle_activity_);
+    const auto restore_metric_operation =
+        gsl::finally([this]() noexcept {
+            engine_.SetMetricOperation(
+                0, GUID_NULL);
+        });
     // Capture before host calls can dispatch a newer keyboard message.
     const KeyEvent key = ReadKeyEvent(wParam, lParam);
     HandleKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
+    metric.SetOutcome(
+        *pfEaten != FALSE
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Unhandled);
     return S_OK;
 }
 

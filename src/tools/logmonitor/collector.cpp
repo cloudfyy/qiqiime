@@ -152,13 +152,16 @@ ULONG ReadEventMetadata(EVENT_RECORD& record, std::vector<BYTE>& storage, ULONG 
     }
     return ERROR_SUCCESS;
 }
-constexpr std::array<MetricField, 14> kMetricFields{{
+constexpr std::array<MetricField, 19> kMetricFields{{
     MetricField{L"schema_version", TDH_INTYPE_UINT16}, {L"instance_id", TDH_INTYPE_GUID},
     {L"capture_generation", TDH_INTYPE_UINT64}, {L"service_id", TDH_INTYPE_UINT64},
     {L"operation_id", TDH_INTYPE_UINT64}, {L"parent_operation_id", TDH_INTYPE_UINT64},
     {L"metric", TDH_INTYPE_UINT8}, {L"phase", TDH_INTYPE_UINT8}, {L"outcome", TDH_INTYPE_UINT8},
     {L"error_domain", TDH_INTYPE_UINT8}, {L"error_code", TDH_INTYPE_UINT32},
-    {L"mode", TDH_INTYPE_UINT8}, {L"source", TDH_INTYPE_UINT8}, {L"duration_ns", TDH_INTYPE_UINT64}
+    {L"mode", TDH_INTYPE_UINT8}, {L"source", TDH_INTYPE_UINT8},
+    {L"work_items", TDH_INTYPE_UINT64}, {L"candidate_count", TDH_INTYPE_UINT64},
+    {L"cache_hits", TDH_INTYPE_UINT64}, {L"cache_misses", TDH_INTYPE_UINT64},
+    {L"truncation", TDH_INTYPE_UINT8}, {L"duration_ns", TDH_INTYPE_UINT64}
 }};
 constexpr std::array<MetricField, 10> kInstanceFields{{
     MetricField{L"schema_version", TDH_INTYPE_UINT16}, {L"instance_id", TDH_INTYPE_GUID},
@@ -373,7 +376,7 @@ ULONG DecodeMetricEvent(EVENT_RECORD& record, uint64_t capture_generation, Metri
         if (!error && instance.schema_version != metrics::kSchemaVersion) error = ERROR_REVISION_MISMATCH;
         result.payload = instance;
     } else {
-        if (info->TopLevelPropertyCount != 13 && info->TopLevelPropertyCount != 14) return ERROR_INVALID_DATA;
+        if (info->TopLevelPropertyCount != 18 && info->TopLevelPropertyCount != 19) return ERROR_INVALID_DATA;
         error = ValidateMetricFields(*info, storage, std::span(kMetricFields).first(info->TopLevelPropertyCount));
         metrics::Event metric;
         metric.activity_id = record.EventHeader.ActivityId;
@@ -399,7 +402,12 @@ ULONG DecodeMetricEvent(EVENT_RECORD& record, uint64_t capture_generation, Metri
         read(L"error_code", metric.error_code);
         read(L"mode", metric.mode);
         read(L"source", metric.source);
-        if (info->TopLevelPropertyCount == 14) {
+        read(L"work_items", metric.work.work_items);
+        read(L"candidate_count", metric.work.candidate_count);
+        read(L"cache_hits", metric.work.cache_hits);
+        read(L"cache_misses", metric.work.cache_misses);
+        read(L"truncation", metric.work.truncation);
+        if (info->TopLevelPropertyCount == 19) {
             uint64_t duration = 0;
             read(L"duration_ns", duration);
             metric.duration_ns = duration;

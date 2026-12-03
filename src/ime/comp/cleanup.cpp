@@ -4,6 +4,7 @@
 #include "ime/comp/cleanup.h"
 #include "ime/comp/attribute.h"
 #include "ime/tsf/editsession.h"
+#include "common/log/metric.h"
 #include <algorithm>
 #include <gsl/gsl>
 
@@ -58,6 +59,16 @@ void CompositionCleanup::LogResult(
 
 HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, TfEditCookie ec) {
     Expects(cleanup != nullptr && cleanup->context != nullptr && cleanup->composition != nullptr);
+    metrics::Scope cleanup_metric(
+        metrics::Metric::Cleanup,
+        cleanup->service_id,
+        metrics::Mode::Unspecified,
+        metrics::Source::HostEditSession);
+    cleanup_metric.SetActivity(
+        cleanup->activity_id);
+    cleanup_metric.SetWork({
+        .work_items = 1,
+    });
     cleanup->started = true;
     QIQI_LOG_ACT_INFO(
         log::Level::debug,
@@ -76,6 +87,8 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
     });
     const auto initial_policy = EffectiveCompositionExitPolicy(*cleanup);
     if (initial_policy.authority == CompositionExitAuthority::None) {
+        cleanup_metric.SetOutcome(
+            metrics::Outcome::Cancelled);
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
             log::Keyword::Composition,
@@ -85,6 +98,8 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
         return S_OK;
     }
     if (initial_policy.reason == CompositionExitReason::HostTermination) {
+        cleanup_metric.SetOutcome(
+            metrics::Outcome::Cancelled);
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
             log::Keyword::Composition,
@@ -111,7 +126,19 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
             "TsfCleanup(service={}, cleanup={}, stage={})",
             cleanup->service_id, cleanup->id,
             cleanup->context_removed ? "skip-end-after-context-removal" : "skip-end-after-host-termination");
-        return cleanup->outcome.RequiredError();
+        const HRESULT result =
+            cleanup->outcome.RequiredError();
+        if (result == S_OK) {
+            cleanup_metric.SetOutcome(
+                metrics::Outcome::Success);
+        } else {
+            cleanup_metric.SetOutcome(
+                metrics::Outcome::Failure,
+                metrics::ErrorDomain::HResult,
+                gsl::narrow_cast<uint32_t>(
+                    result));
+        }
+        return result;
     }
     const HRESULT hr = cleanup->composition->EndComposition(ec);
     cleanup->outcome.end_composition = hr;
@@ -119,7 +146,19 @@ HRESULT ExecuteCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, T
     std::ignore = log::CheckHResult(
         hr, "DeactivateComposition::EndComposition", log::Level::warn,
         log::LogContext{log::Keyword::Composition, log::Opcode::Info, &cleanup->activity_id, nullptr});
-    return cleanup->outcome.RequiredError();
+    const HRESULT result =
+        cleanup->outcome.RequiredError();
+    if (result == S_OK) {
+        cleanup_metric.SetOutcome(
+            metrics::Outcome::Success);
+    } else {
+        cleanup_metric.SetOutcome(
+            metrics::Outcome::Failure,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                result));
+    }
+    return result;
 }
 
 void RequestCompositionCleanup(std::shared_ptr<CompositionCleanup> cleanup, TfClientId client_id) {

@@ -26,10 +26,34 @@ struct CandidateQueryOptions {
     const ConversionIndex* conversion_index = nullptr;
 };
 
+enum class CandidateQueryKind : uint8_t {
+    Exact,
+    Completion,
+    Wildcard,
+    ReverseLookup,
+    MultiFilter,
+};
+
+enum class CandidateTruncationReason : uint8_t {
+    None,
+    CandidateLimit,
+};
+
+struct CandidateQueryStats {
+    CandidateQueryKind kind =
+        CandidateQueryKind::Exact;
+    uint64_t scanned_entries = 0;
+    uint64_t candidate_count = 0;
+    uint64_t mapped_dictionary_hits = 0;
+    CandidateTruncationReason truncation =
+        CandidateTruncationReason::None;
+};
+
 struct CandidateSnapshot {
     std::vector<std::wstring> original_candidates;
     std::vector<std::wstring> submitted_candidates;
     std::vector<std::wstring> display_candidates;
+    CandidateQueryStats stats;
 };
 
 class CandidateQuery final {
@@ -38,11 +62,18 @@ public:
         const DictionaryRuntime& dictionary,
         CandidateQueryOptions options = {}) noexcept;
 
-    CandidateSnapshot Query(std::wstring_view code, bool include_display_hints = false) const;
+    CandidateSnapshot Query(
+        std::wstring_view code,
+        bool include_display_hints = false,
+        CandidateQueryStats* stats = nullptr) const;
     CandidateSnapshot QueryOriginal(
-        std::wstring_view code, bool include_display_hints = false) const;
+        std::wstring_view code,
+        bool include_display_hints = false,
+        CandidateQueryStats* stats = nullptr) const;
     CandidateSnapshot QueryPinyin(
-        std::wstring_view syllable, const PinyinIndex& index) const;
+        std::wstring_view syllable,
+        const PinyinIndex& index,
+        CandidateQueryStats* stats = nullptr) const;
 
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
     std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;
@@ -50,10 +81,16 @@ public:
 
 private:
     CandidateSnapshot QueryImpl(
-        std::wstring_view code, bool include_display_hints, bool convert_output) const;
+        std::wstring_view code,
+        bool include_display_hints,
+        bool convert_output,
+        CandidateQueryStats* stats) const;
     std::vector<std::wstring> LookupExact(
-        uint32_t packed_code, const FullCodeIndex* full_codes) const;
-    CandidateSnapshot ConvertSnapshot(CandidateSnapshot snapshot) const;
+        uint32_t packed_code,
+        const FullCodeIndex* full_codes,
+        CandidateQueryStats* stats) const;
+    CandidateSnapshot ConvertSnapshot(
+        CandidateSnapshot snapshot) const;
 
     const DictionaryRuntime& dictionary_;
     CandidateQueryOptions options_;

@@ -5,6 +5,7 @@
 #include "common/support/dictcodec.h"
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/engine.h"
+#include "common/log/metric.h"
 
 #include <new>
 #include <utility>
@@ -63,7 +64,10 @@ HRESULT PinyinIndex::OpenBundled() noexcept {
     return SUCCEEDED(resolved) ? Open(path) : resolved;
 }
 
-std::vector<std::wstring> PinyinIndex::Lookup(std::wstring_view syllable) const {
+std::vector<std::wstring>
+PinyinIndex::Lookup(
+    std::wstring_view syllable,
+    uint64_t* scanned_entries) const {
     const auto bytes = mapping_.Bytes();
     const uint32_t key = PackSyllable(syllable);
     if (bytes.empty() || key == 0) return {};
@@ -75,12 +79,18 @@ std::vector<std::wstring> PinyinIndex::Lookup(std::wstring_view syllable) const 
     size_t first = 0;
     size_t last = size;
     while (first < last) {
+        if (scanned_entries) {
+            ++*scanned_entries;
+        }
         const size_t middle = first + (last - first) / 2;
         if (read_row(middle).ReadLe32() < key) first = middle + 1;
         else last = middle;
     }
     std::vector<std::wstring> candidates;
     for (; first < size; ++first) {
+        if (scanned_entries) {
+            ++*scanned_entries;
+        }
         auto row = read_row(first);
         if (row.ReadLe32() != key) break;
         candidates.push_back(ScalarText(row.ReadLe32()));
@@ -106,8 +116,32 @@ HRESULT WubiEngine::SetZPinyinLookup(bool enabled, const std::filesystem::path& 
 void WubiEngine::UpdatePinyinCandidates() {
     std::wstring_view syllable(session_.RawCode());
     syllable.remove_prefix(1);
+    CandidateQueryStats stats;
+    metrics::Scope metric(
+        metrics::Metric::CandidateQuery,
+        metric_service_id_,
+        metrics::Mode::ReverseLookup,
+        metric_parent_operation_id_ != 0
+            ? metrics::Source::KeyEvent
+            : metrics::Source::
+                  Unspecified,
+        metric_parent_operation_id_);
+    metric.SetActivity(
+        metric_activity_id_);
+    auto snapshot =
+        MakeCandidateQuery().QueryPinyin(
+            syllable,
+            *pinyin_index_,
+            metric.Active()
+                ? &stats
+                : nullptr);
+    last_query_stats_ = stats;
+    metric.SetWork(
+        CandidateMetricWork(stats));
+    metric.SetOutcome(
+        metrics::Outcome::Success);
     session_.SetCandidates(
-        MakeCandidateQuery().QueryPinyin(syllable, *pinyin_index_));
+        std::move(snapshot));
 }
 
 WubiEngine::TransitionOutcome WubiEngine::HandleStartPinyinLookup(const KeyInputContext& /*ctx*/) {

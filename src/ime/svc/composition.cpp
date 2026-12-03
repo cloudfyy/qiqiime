@@ -10,6 +10,7 @@
 #include "ime/comp/target.h"
 #include "ime/comp/update.h"
 #include "ime/tsf/editsession.h"
+#include "common/log/metric.h"
 #include "common/log/logger.h"
 #include "common/ui/dpi.h"
 #include <new>
@@ -306,51 +307,156 @@ void QiQiTextService::ApplyEngineResult(ITfContext* context, const KeyProcessRes
         [this, context, &result](const ComPtr<ITfContext>& ctx_holder, EditSessionTicket ticket) {
             ComPtr<QiQiTextService> self_holder(this);
             const GUID edit_act_id = log::CreateActivityId();
-
+            metrics::AsyncOperation
+                edit_operation(
+                    metrics::Metric::
+                        EditSession,
+                    service_log_id_,
+                    (activate_flags_ &
+                         TF_TMAE_UIELEMENTENABLEDONLY) !=
+                            0
+                        ? metrics::Mode::
+                              Uiless
+                        : metrics::Mode::
+                              Popup,
+                    metrics::Source::
+                        HostEditSession,
+                    result
+                        .metric_parent_operation_id,
+                    edit_act_id);
+            const CompositionEditTask task(
+                ctx_holder,
+                result,
+                ticket,
+                edit_act_id,
+                std::move(
+                    edit_operation));
             const ComPtr<LambdaEditSession> session = MakeComObject<LambdaEditSession>(
-                [self_holder, task = CompositionEditTask(ctx_holder, result, ticket, edit_act_id)](TfEditCookie ec) -> HRESULT {
+                [self_holder, task](TfEditCookie ec) -> HRESULT {
                     return self_holder->ApplyCompositionEditInSession(ec, task);
             });
 
-            RequestCompositionEditSession(
+            const HRESULT request_result =
+                RequestCompositionEditSession(
                 gsl::not_null<ITfContext*>(context), gsl::not_null<ITfEditSession*>(session.Get()),
                 client_id_, composition_lifecycle_.Cleanups(), current_lifecycle_activity_, edit_act_id);
+            if (request_result != S_OK) {
+                task.MetricOperation().End(
+                    metrics::Outcome::Failure,
+                    metrics::ErrorDomain::HResult,
+                    gsl::narrow_cast<uint32_t>(
+                        request_result),
+                    {
+                        .work_items = 1,
+                        .candidate_count =
+                            result
+                                .all_candidates
+                                .size(),
+                    });
+            }
         });
 }
 
 // qiqi-reentrancy: context
 HRESULT QiQiTextService::ApplyCompositionEditInSession(TfEditCookie ec, const CompositionEditTask& task) {
-    return ExecuteCompositionEditInSession(
+    const bool current =
+        IsEditSessionCurrent(
+            task.Ticket());
+    const bool requeued =
+        current &&
+        composition_lifecycle_
+            .Cleanups()
+            .HasPending(
+                task.Context().Get(),
+                task.Activity());
+    if (!current || requeued) {
+        task.MetricOperation().End(
+            current
+                ? metrics::Outcome::
+                      Incomplete
+                : metrics::Outcome::
+                      Stale,
+            metrics::ErrorDomain::
+                None,
+            0,
+            {
+                .work_items = 1,
+                .candidate_count =
+                    task.Snapshot()
+                        .all_candidates
+                        .size(),
+            });
+    }
+    metrics::Outcome metric_outcome =
+        metrics::Outcome::Incomplete;
+    const HRESULT edit_result =
+        ExecuteCompositionEditInSession(
         ec, task, current_lifecycle_activity_, composition_lifecycle_.Cleanups(), service_log_id_,
         [this](EditSessionTicket expected) noexcept { return IsEditSessionCurrent(expected); },
         [this](ITfContext* context, const KeyProcessResult& result) { ApplyEngineResult(context, result); },
-        [this](TfEditCookie cookie, gsl::not_null<ITfContext*> context,
+        [this, &metric_outcome](TfEditCookie cookie, gsl::not_null<ITfContext*> context,
                const KeyProcessResult& result, EditSessionTicket ticket) {
-            return ApplyAdmittedCompositionEditInSession(cookie, context, result, ticket);
+            return ApplyAdmittedCompositionEditInSession(
+                cookie,
+                context,
+                result,
+                ticket,
+                metric_outcome);
         });
+    if (current && !requeued) {
+        task.MetricOperation().End(
+            metric_outcome,
+            edit_result != S_OK
+                ? metrics::ErrorDomain::
+                      HResult
+                : metrics::ErrorDomain::
+                      None,
+            edit_result != S_OK
+                ? gsl::narrow_cast<uint32_t>(
+                      edit_result)
+                : 0,
+            {
+                .work_items = 1,
+                .candidate_count =
+                    task.Snapshot()
+                        .all_candidates
+                        .size(),
+            });
+    }
+    return edit_result;
 }
 
 // qiqi-reentrancy: context
 HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context,
-    const KeyProcessResult& result, EditSessionTicket ticket) {
+    const KeyProcessResult& result, EditSessionTicket ticket,
+    metrics::Outcome& metric_outcome) {
     const ContextEditGuard guard(composition_lifecycle_, ticket, service_log_id_, current_lifecycle_activity_);
     const AccessPolicy policy = EvaluateContextAccessInSession(ec, context, ticket, true);
     if (!policy.can_input || !guard.Current()) {
+        metric_outcome =
+            policy.can_input
+                ? metrics::Outcome::Stale
+                : metrics::Outcome::Rejected;
         return S_OK;
     }
-    return ApplyCompositionEditActionInSession(
+    const HRESULT result_hr =
+        ApplyCompositionEditActionInSession(
         ec, context, result,
         [&guard]() noexcept { return guard.CurrentComposition(nullptr); },
         [this](TfEditCookie cancel_cookie, gsl::not_null<ITfContext*> target) {
             CancelCompositionInSession(cancel_cookie, target);
         },
-        [this](TfEditCookie commit_cookie, gsl::not_null<ITfContext*> target,
+        [this, &result](TfEditCookie commit_cookie, gsl::not_null<ITfContext*> target,
                const std::wstring& text) -> HRESULT {
             return CommitAndEndCompositionInSession(
                 commit_cookie,
                 target,
-                text);
+                text,
+                result
+                    .metric_parent_operation_id,
+                result
+                    .metric_activity_id);
         },
         [this, &result, can_learn = policy.can_learn] {
             engine_.ApplyDeferredPhrasePromotion(
@@ -361,6 +467,14 @@ HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
             SyncCompositionUIInSession(sync_cookie, target, snapshot);
         },
         [this] { EndCandidateUI(); });
+    if (result_hr == S_OK) {
+        metric_outcome =
+            metrics::Outcome::Success;
+    } else {
+        metric_outcome =
+            metrics::Outcome::Failure;
+    }
+    return result_hr;
 }
 
 // qiqi-reentrancy: composition
@@ -421,14 +535,46 @@ ComPtr<ITfComposition> QiQiTextService::StartOrUpdateCompositionInSession(
 }
 
 HRESULT QiQiTextService::CommitAndEndCompositionInSession(
-    TfEditCookie ec, gsl::not_null<ITfContext*> context, const std::wstring& committed_text) {
+    TfEditCookie ec,
+    gsl::not_null<ITfContext*> context,
+    const std::wstring& committed_text,
+    uint64_t metric_parent_operation_id,
+    GUID metric_activity_id) {
+    metrics::Scope commit_metric(
+        metrics::Metric::Commit,
+        service_log_id_,
+        (activate_flags_ &
+             TF_TMAE_UIELEMENTENABLEDONLY) != 0
+            ? metrics::Mode::Uiless
+            : metrics::Mode::Popup,
+        metrics::Source::HostEditSession,
+        metric_parent_operation_id);
+    commit_metric.SetActivity(
+        metric_activity_id != GUID_NULL
+            ? metric_activity_id
+            : current_lifecycle_activity_);
+    commit_metric.SetWork({
+        .work_items = 1,
+    });
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context.get()};
     const ContextEditGuard guard(composition_lifecycle_, ticket, service_log_id_, current_lifecycle_activity_);
-    return FinishOrInsertCompositionInSession(
+    const HRESULT result =
+        FinishOrInsertCompositionInSession(
         ec, context, composition_lifecycle_, has_valid_caret_pos_, CompositionFinishKind::Commit, committed_text,
         [&guard](const ITfComposition* composition) noexcept {
             return guard.CurrentComposition(composition);
         });
+    if (result == S_OK) {
+        commit_metric.SetOutcome(
+            metrics::Outcome::Success);
+    } else {
+        commit_metric.SetOutcome(
+            metrics::Outcome::Failure,
+            metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(
+                result));
+    }
+    return result;
 }
 
 void QiQiTextService::CancelCompositionInSession(TfEditCookie ec, gsl::not_null<ITfContext*> context) {

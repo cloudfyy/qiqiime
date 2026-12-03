@@ -5,6 +5,7 @@
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/fullcode.h"
+#include "common/log/metric.h"
 #include "common/log/logger.h"
 
 #include <windows.h>
@@ -28,6 +29,28 @@ constexpr EngineState WubiStateForCodeLength(size_t length) noexcept {
 }
 
 } // namespace
+
+metrics::Work
+WubiEngine::CandidateMetricWork(
+    const CandidateQueryStats& stats) noexcept {
+    return {
+        .work_items =
+            stats.scanned_entries,
+        .candidate_count =
+            stats.candidate_count,
+        .cache_hits =
+            stats.mapped_dictionary_hits,
+        .cache_misses = 0,
+        .truncation =
+            stats.truncation ==
+                    CandidateTruncationReason::
+                        CandidateLimit
+                ? metrics::TruncationReason::
+                      CandidateLimit
+                : metrics::TruncationReason::
+                      None,
+    };
+}
 
 HRESULT WubiEngine::ApplyConfig(const QiQiConfig& cfg) {
     SetPageSize(cfg.page_size);
@@ -161,8 +184,33 @@ void WubiEngine::RefreshCandidates() {
     const bool want_display_hints =
         has_wildcard ||
         (show_code_hint_ && session_.RawCode().size() < kMaxCodeLength);
+    CandidateQueryStats stats;
+    metrics::Scope metric(
+        metrics::Metric::CandidateQuery,
+        metric_service_id_,
+        CandidateMetricMode(
+            session_.RawCode()),
+        metric_parent_operation_id_ != 0
+            ? metrics::Source::KeyEvent
+            : metrics::Source::
+                  Unspecified,
+        metric_parent_operation_id_);
+    metric.SetActivity(
+        metric_activity_id_);
+    auto snapshot =
+        MakeCandidateQuery().Query(
+            session_.RawCode(),
+            want_display_hints,
+            metric.Active()
+                ? &stats
+                : nullptr);
+    last_query_stats_ = stats;
+    metric.SetWork(
+        CandidateMetricWork(stats));
+    metric.SetOutcome(
+        metrics::Outcome::Success);
     session_.SetCandidates(
-        MakeCandidateQuery().Query(session_.RawCode(), want_display_hints));
+        std::move(snapshot));
 }
 
 CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
@@ -182,8 +230,55 @@ std::wstring WubiEngine::ConvertOutput(std::wstring_view text) const {
     return MakeCandidateQuery().ConvertOutput(text);
 }
 
+metrics::Mode
+WubiEngine::CandidateMetricMode(
+    std::wstring_view code) const noexcept {
+    const bool wildcard =
+        code.find(L'z') !=
+            std::wstring_view::npos ||
+        code.find(L'Z') !=
+            std::wstring_view::npos;
+    return session_.SingleCharacterMode() ||
+                   session_.FullCodePractice()
+        ? metrics::Mode::MultiFilter
+        : wildcard
+            ? metrics::Mode::Wildcard
+            : code.size() <
+                          kMaxCodeLength &&
+                      enable_code_completion_
+                ? metrics::Mode::
+                      Completion
+                : metrics::Mode::Exact;
+}
+
 std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view code) const {
-    return MakeCandidateQuery().Query(code).submitted_candidates;
+    CandidateQueryStats stats;
+    metrics::Scope metric(
+        metrics::Metric::CandidateQuery,
+        metric_service_id_,
+        CandidateMetricMode(code),
+        metric_parent_operation_id_ != 0
+            ? metrics::Source::KeyEvent
+            : metrics::Source::
+                  Unspecified,
+        metric_parent_operation_id_);
+    metric.SetActivity(
+        metric_activity_id_);
+    auto snapshot =
+        MakeCandidateQuery().Query(
+            code,
+            false,
+            metric.Active()
+                ? &stats
+                : nullptr);
+    last_query_stats_ = stats;
+    metric.SetWork(
+        CandidateMetricWork(stats));
+    metric.SetOutcome(
+        metrics::Outcome::Success);
+    return std::move(
+        snapshot
+            .submitted_candidates);
 }
 
 HRESULT WubiEngine::SetCandidateFilters(bool single_character, bool full_code_practice,

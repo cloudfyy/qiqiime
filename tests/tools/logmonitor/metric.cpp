@@ -126,6 +126,11 @@ void MetricFixture(metrics::Event event = Metric()) {
     Add(L"error_code", TDH_INTYPE_UINT32, event.error_code);
     Add(L"mode", TDH_INTYPE_UINT8, event.mode);
     Add(L"source", TDH_INTYPE_UINT8, event.source);
+    Add(L"work_items", TDH_INTYPE_UINT64, event.work.work_items);
+    Add(L"candidate_count", TDH_INTYPE_UINT64, event.work.candidate_count);
+    Add(L"cache_hits", TDH_INTYPE_UINT64, event.work.cache_hits);
+    Add(L"cache_misses", TDH_INTYPE_UINT64, event.work.cache_misses);
+    Add(L"truncation", TDH_INTYPE_UINT8, event.work.truncation);
     if (event.duration_ns) Add(L"duration_ns", TDH_INTYPE_UINT64, *event.duration_ns);
 }
 
@@ -212,9 +217,9 @@ void TestDecoder() {
     fixture.declared_size = sizeof(TRACE_EVENT_INFO) - 1;
     expect(ERROR_INVALID_DATA);
     MetricFixture();
-    gsl::at(fixture.fields, 0).bytes = {2, 0};
+    gsl::at(fixture.fields, 0).bytes = {3, 0};
     expect(ERROR_REVISION_MISMATCH);
-    for (const size_t index : {6u, 7u, 8u, 9u, 11u, 12u}) {
+    for (const size_t index : {6u, 7u, 8u, 9u, 11u, 12u, 17u}) {
         MetricFixture();
         gsl::at(fixture.fields, index).bytes = {255};
         expect(ERROR_INVALID_DATA);
@@ -223,10 +228,10 @@ void TestDecoder() {
     fixture.fields.pop_back();
     expect(ERROR_INVALID_DATA);
     MetricFixture();
-    gsl::at(fixture.fields, 13).type = TDH_INTYPE_DOUBLE;
+    gsl::at(fixture.fields, 18).type = TDH_INTYPE_DOUBLE;
     expect(ERROR_INVALID_DATA);
     MetricFixture();
-    gsl::at(fixture.fields, 13).bytes.resize(7);
+    gsl::at(fixture.fields, 18).bytes.resize(7);
     expect(ERROR_INVALID_DATA);
     MetricFixture();
     gsl::at(fixture.fields, 0).flags = PropertyStruct;

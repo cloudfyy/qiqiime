@@ -249,7 +249,8 @@ private:
     HRESULT ApplyCompositionEditInSession(TfEditCookie ec, const CompositionEditTask& task);
     HRESULT ApplyAdmittedCompositionEditInSession(
         TfEditCookie ec, gsl::not_null<ITfContext*> context,
-        const KeyProcessResult& result, EditSessionTicket ticket);
+        const KeyProcessResult& result, EditSessionTicket ticket,
+        metrics::Outcome& metric_outcome);
     void SyncCompositionUIInSession(
         TfEditCookie ec, gsl::not_null<ITfContext*> context, const KeyProcessResult& snapshot);
     ComPtr<ITfComposition> StartOrUpdateCompositionInSession(
@@ -257,7 +258,9 @@ private:
     HRESULT CommitAndEndCompositionInSession(
         TfEditCookie ec,
         gsl::not_null<ITfContext*> context,
-        const std::wstring& committed_text);
+        const std::wstring& committed_text,
+        uint64_t metric_parent_operation_id = 0,
+        GUID metric_activity_id = GUID_NULL);
     void CancelCompositionInSession(TfEditCookie ec, gsl::not_null<ITfContext*> context);
     void RequestCandidateWindowLayout(
         gsl::not_null<ITfContext*> context, ComPtr<ITfContextView> view, const GUID& activity,

@@ -7,20 +7,38 @@
 #include <cguid.h>
 #include <gsl/gsl>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace qiqi::metrics {
 
-inline constexpr uint16_t kSchemaVersion = 1;
+inline constexpr uint16_t kSchemaVersion = 2;
 
 enum class Metric : uint8_t {
-    FocusTotal = 1, FocusReload, FocusPosition, KeyCallback, CandidateQuery, CandidateUpdate, Commit, Cleanup
+    FocusTotal = 1, FocusReload, FocusPosition, KeyCallback, CandidateQuery,
+    CandidateUpdate, Commit, Cleanup, EditSession
 };
 enum class Phase : uint8_t { Begin, End, Complete };
 enum class Outcome : uint8_t { Unspecified, Success, Failure, Cancelled, Stale, Incomplete, Exception, Unhandled, Rejected };
 enum class ErrorDomain : uint8_t { None, HResult, Win32 };
-enum class Mode : uint8_t { Unspecified, Popup, Uiless, FocusGained, FocusLost };
-enum class Source : uint8_t { Unspecified, ThreadManager, KeyEvent };
+enum class Mode : uint8_t {
+    Unspecified, Popup, Uiless, FocusGained, FocusLost,
+    Exact, Completion, Wildcard, ReverseLookup, MultiFilter
+};
+enum class Source : uint8_t {
+    Unspecified, ThreadManager, KeyEvent, CandidateUi, HostEditSession
+};
+enum class TruncationReason : uint8_t {
+    None, CandidateLimit
+};
+
+struct Work {
+    uint64_t work_items = 0;
+    uint64_t candidate_count = 0;
+    uint64_t cache_hits = 0;
+    uint64_t cache_misses = 0;
+    TruncationReason truncation = TruncationReason::None;
+};
 
 struct Event {
     uint16_t schema_version = kSchemaVersion;
@@ -39,6 +57,7 @@ struct Event {
     uint32_t error_code = 0;
     Mode mode = Mode::Unspecified;
     Source source = Source::Unspecified;
+    Work work;
 };
 
 enum class ValidationError : uint8_t { None, Version, Identity, Generation, Enumeration, Duration, Error };
@@ -99,6 +118,7 @@ public:
     Scope(Scope&&) = delete;
     Scope& operator=(Scope&&) = delete;
     void SetOutcome(Outcome outcome, ErrorDomain domain = ErrorDomain::None, uint32_t code = 0) noexcept;
+    void SetWork(const Work& work) noexcept;
     void SetActivity(GUID activity, GUID related = GUID_NULL) noexcept;
     bool Active() const noexcept { return active_; }
     uint64_t OperationId() const noexcept { return active_ ? event_.operation_id : 0; }
@@ -109,6 +129,44 @@ private:
     ClockReading start_;
     int exceptions_ = 0;
     bool active_ = false;
+};
+
+class AsyncOperation final {
+public:
+    AsyncOperation(
+        Metric metric,
+        uint64_t service_id,
+        Mode mode = Mode::Unspecified,
+        Source source = Source::Unspecified,
+        uint64_t parent_operation_id = 0,
+        GUID activity_id = GUID_NULL,
+        GUID related_activity_id =
+            GUID_NULL,
+        ScopeApi api = {}) noexcept;
+    ~AsyncOperation() = default;
+    AsyncOperation(
+        const AsyncOperation&) =
+        default;
+    AsyncOperation& operator=(
+        const AsyncOperation&) =
+        default;
+    AsyncOperation(
+        AsyncOperation&&) noexcept =
+        default;
+    AsyncOperation& operator=(
+        AsyncOperation&&) noexcept =
+        default;
+    void End(
+        Outcome outcome,
+        ErrorDomain domain = ErrorDomain::None,
+        uint32_t code = 0,
+        const Work& work = {}) const noexcept;
+    bool Active() const noexcept;
+    uint64_t OperationId() const noexcept;
+
+private:
+    struct State;
+    std::shared_ptr<State> state_;
 };
 
 } // namespace qiqi::metrics

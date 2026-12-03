@@ -58,6 +58,10 @@ public:
     const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
         return candidates_.display_candidates;
     }
+    const CandidateQueryStats&
+    CandidateStats() const noexcept {
+        return candidates_.stats;
+    }
     void SetCandidates(CandidateSnapshot candidates) noexcept;
     CandidateSnapshot TakeCandidates() noexcept;
     void RestoreCandidates(

@@ -23,21 +23,43 @@ CandidateQuery::CandidateQuery(
 
 CandidateSnapshot CandidateQuery::Query(
     std::wstring_view code,
-    bool include_display_hints) const {
-    return QueryImpl(code, include_display_hints, true);
+    bool include_display_hints,
+    CandidateQueryStats* stats) const {
+    return QueryImpl(
+        code,
+        include_display_hints,
+        true,
+        stats);
 }
 
 CandidateSnapshot CandidateQuery::QueryOriginal(
     std::wstring_view code,
-    bool include_display_hints) const {
-    return QueryImpl(code, include_display_hints, false);
+    bool include_display_hints,
+    CandidateQueryStats* stats) const {
+    return QueryImpl(
+        code,
+        include_display_hints,
+        false,
+        stats);
 }
 
 CandidateSnapshot CandidateQuery::QueryPinyin(
     std::wstring_view syllable,
-    const PinyinIndex& index) const {
+    const PinyinIndex& index,
+    CandidateQueryStats* stats) const {
+    if (stats) {
+        *stats = {};
+        stats->kind =
+            CandidateQueryKind::
+                ReverseLookup;
+    }
     CandidateSnapshot snapshot;
-    snapshot.submitted_candidates = index.Lookup(syllable);
+    snapshot.submitted_candidates =
+        index.Lookup(
+            syllable,
+            stats
+                ? &stats->scanned_entries
+                : nullptr);
     snapshot.original_candidates = snapshot.submitted_candidates;
     snapshot.display_candidates.reserve(snapshot.submitted_candidates.size());
     for (const auto& candidate : snapshot.submitted_candidates) {
@@ -45,18 +67,31 @@ CandidateSnapshot CandidateQuery::QueryPinyin(
         snapshot.display_candidates.push_back(
             candidate + L"(" + (code.empty() ? L"-" : code) + L")");
     }
+    if (stats) {
+        stats->candidate_count =
+            snapshot
+                .submitted_candidates
+                .size();
+        snapshot.stats = *stats;
+    }
     return snapshot;
 }
 
 std::vector<std::wstring> CandidateQuery::LookupExact(std::wstring_view code) const {
-    return LookupExact(PackWubiCode(code), nullptr);
+    return LookupExact(
+        PackWubiCode(code),
+        nullptr,
+        nullptr);
 }
 
 std::vector<std::wstring> CandidateQuery::LookupInputExact(uint32_t packed_code) const {
     Expects(!options_.full_code_practice || options_.full_code_index);
     return LookupExact(
         packed_code,
-        options_.full_code_practice ? options_.full_code_index : nullptr);
+        options_.full_code_practice
+            ? options_.full_code_index
+            : nullptr,
+        nullptr);
 }
 
 std::wstring CandidateQuery::ConvertOutput(std::wstring_view text) const {
@@ -69,7 +104,8 @@ std::wstring CandidateQuery::ConvertOutput(std::wstring_view text) const {
 
 std::vector<std::wstring> CandidateQuery::LookupExact(
     uint32_t packed_code,
-    const FullCodeIndex* full_codes) const {
+    const FullCodeIndex* full_codes,
+    CandidateQueryStats* stats) const {
     if (packed_code == 0) {
         return {};
     }
@@ -77,6 +113,9 @@ std::vector<std::wstring> CandidateQuery::LookupExact(
     std::vector<std::wstring> results;
     const auto& state = dictionary_.State();
     const auto append_exact_word = [&](std::wstring_view word) {
+        if (stats) {
+            ++stats->scanned_entries;
+        }
         if (dictdetail::AllowsExactCandidate(
                 packed_code, word, options_.single_character_mode, full_codes) &&
             !state.IsEntryRemoved(packed_code, word)) {
@@ -92,8 +131,18 @@ std::vector<std::wstring> CandidateQuery::LookupExact(
     const size_t pinned_count = results.size();
 
     for (const auto& mapped : state.ActiveDictionaries()) {
+        if (stats) {
+            ++stats
+                ->mapped_dictionary_hits;
+        }
         mapped->LookupExact(
-            packed_code, results, options_.single_character_mode, full_codes);
+            packed_code,
+            results,
+            options_.single_character_mode,
+            full_codes,
+            stats
+                ? &stats->scanned_entries
+                : nullptr);
     }
     if (!state.BlockedEntries().empty()) {
         std::erase_if(
@@ -160,10 +209,40 @@ std::vector<std::wstring> CandidateQuery::LookupExact(
 CandidateSnapshot CandidateQuery::QueryImpl(
     std::wstring_view code,
     bool include_display_hints,
-    bool convert_output) const {
+    bool convert_output,
+    CandidateQueryStats* stats) const {
+    if (stats) {
+        *stats = {};
+    }
+    const bool has_wildcard =
+        code.find(L'z') !=
+            std::wstring_view::npos ||
+        code.find(L'Z') !=
+            std::wstring_view::npos;
+    if (stats) {
+        stats->kind =
+            options_.single_character_mode ||
+                    options_.full_code_practice
+                ? CandidateQueryKind::
+                      MultiFilter
+                : has_wildcard
+                    ? CandidateQueryKind::
+                          Wildcard
+                    : code.size() < 4 &&
+                              options_
+                                  .enable_code_completion
+                        ? CandidateQueryKind::
+                              Completion
+                        : CandidateQueryKind::
+                              Exact;
+    }
     const uint32_t exact_code = PackWubiCode(code);
     if (exact_code == 0) {
-        return {};
+        CandidateSnapshot empty;
+        if (stats) {
+            empty.stats = *stats;
+        }
+        return empty;
     }
     Expects(!options_.full_code_practice || options_.full_code_index);
 
@@ -171,15 +250,20 @@ CandidateSnapshot CandidateQuery::QueryImpl(
     CandidateSnapshot snapshot;
     auto& results = snapshot.submitted_candidates;
     const auto& state = dictionary_.State();
-    const bool has_wildcard =
-        code.find(L'z') != std::wstring_view::npos ||
-        code.find(L'Z') != std::wstring_view::npos;
     if (has_wildcard) {
         if (options_.full_code_practice) {
-            return {};
+            if (stats) {
+                snapshot.stats =
+                    *stats;
+            }
+            return snapshot;
         }
         const auto append_wildcard_word =
             [&](uint32_t packed_code, std::wstring_view word) {
+                if (stats) {
+                    ++stats
+                        ->scanned_entries;
+                }
                 if (!dictdetail::AllowsCandidateWord(
                         word, options_.single_character_mode)) {
                     return false;
@@ -194,6 +278,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                 return results.size() >= kMaxCandidateResults;
             };
         for (const auto& mapped : state.ActiveDictionaries()) {
+            if (stats) {
+                ++stats
+                    ->mapped_dictionary_hits;
+            }
             mapped->LookupWildcard(
                 code,
                 results,
@@ -201,7 +289,11 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                 include_display_hints
                     ? &snapshot.display_candidates
                     : nullptr,
-                options_.single_character_mode);
+                options_.single_character_mode,
+                stats
+                    ? &stats
+                          ->scanned_entries
+                    : nullptr);
             if (results.size() >= kMaxCandidateResults) {
                 break;
             }
@@ -212,6 +304,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     continue;
                 }
                 for (const auto& word : words) {
+                    if (stats) {
+                        ++stats
+                            ->scanned_entries;
+                    }
                     if (append_wildcard_word(packed, word)) {
                         break;
                     }
@@ -223,6 +319,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
         }
         if (results.size() < kMaxCandidateResults) {
             for (const auto& entry : kSortedBuiltinWubi86Dict) {
+                if (stats) {
+                    ++stats
+                        ->scanned_entries;
+                }
                 if (MatchesWildcardPattern(entry.packed_code, code) &&
                     append_wildcard_word(
                         entry.packed_code, entry.word)) {
@@ -231,7 +331,12 @@ CandidateSnapshot CandidateQuery::QueryImpl(
             }
         }
     } else {
-        results = LookupInputExact(exact_code);
+        results = LookupExact(
+            exact_code,
+            options_.full_code_practice
+                ? options_.full_code_index
+                : nullptr,
+            stats);
         if (results.size() > kMaxCandidateResults) {
             results.resize(kMaxCandidateResults);
         }
@@ -244,6 +349,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
             const uint32_t prefix_hi = PackWubiPrefixUpperBound(code);
             const auto append_prefix_word =
                 [&](uint32_t packed_code, std::wstring_view word) {
+                    if (stats) {
+                        ++stats
+                            ->scanned_entries;
+                    }
                     if (!dictdetail::AllowsCandidateWord(
                             word, options_.single_character_mode)) {
                         return false;
@@ -265,6 +374,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     return results.size() >= kMaxCandidateResults;
                 };
             for (const auto& mapped : state.ActiveDictionaries()) {
+                if (stats) {
+                    ++stats
+                        ->mapped_dictionary_hits;
+                }
                 mapped->LookupPrefix(
                     exact_code,
                     exact_code,
@@ -275,7 +388,11 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     include_display_hints
                         ? &snapshot.display_candidates
                         : nullptr,
-                    options_.single_character_mode);
+                    options_.single_character_mode,
+                    stats
+                        ? &stats
+                              ->scanned_entries
+                        : nullptr);
                 if (results.size() >= kMaxCandidateResults) {
                     break;
                 }
@@ -286,6 +403,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     it->first <= prefix_hi;
                     ++it) {
                     for (const auto& word : it->second) {
+                        if (stats) {
+                            ++stats
+                                ->scanned_entries;
+                        }
                         if (!state.IsEntryRemoved(it->first, word) &&
                             append_prefix_word(it->first, word)) {
                             break;
@@ -298,6 +419,10 @@ CandidateSnapshot CandidateQuery::QueryImpl(
             }
             if (results.size() < kMaxCandidateResults) {
                 for (const auto& entry : kSortedBuiltinWubi86Dict) {
+                    if (stats) {
+                        ++stats
+                            ->scanned_entries;
+                    }
                     if (entry.packed_code <= exact_code) {
                         continue;
                     }
@@ -319,6 +444,19 @@ CandidateSnapshot CandidateQuery::QueryImpl(
     if (!include_display_hints) {
         snapshot.display_candidates = results;
     }
+    if (stats) {
+        stats->candidate_count =
+            snapshot
+                .submitted_candidates
+                .size();
+        if (stats->candidate_count >=
+            kMaxCandidateResults) {
+            stats->truncation =
+                CandidateTruncationReason::
+                    CandidateLimit;
+        }
+        snapshot.stats = *stats;
+    }
     if (convert_output) {
         return ConvertSnapshot(std::move(snapshot));
     }
@@ -338,6 +476,7 @@ CandidateSnapshot CandidateQuery::ConvertSnapshot(
         snapshot.submitted_candidates.size());
     Expects(options_.conversion_index != nullptr);
     CandidateSnapshot converted;
+    converted.stats = snapshot.stats;
     converted.original_candidates.reserve(
         snapshot.original_candidates.size());
     converted.submitted_candidates.reserve(
@@ -358,6 +497,10 @@ CandidateSnapshot CandidateQuery::ConvertSnapshot(
         converted.submitted_candidates.push_back(std::move(candidate));
         converted.display_candidates.push_back(std::move(display));
     }
+    converted.stats.candidate_count =
+        converted
+            .submitted_candidates
+            .size();
     return converted;
 }
 

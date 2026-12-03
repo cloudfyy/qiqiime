@@ -6,9 +6,11 @@ Metrics are local, explicitly enabled, and consumed by `QiQiIMELogMonitor.exe`.
 The implementation includes typed ETW events, gated RAII timing, strict decoding,
 an independent bounded queue, aggregation, a Metrics view, and JSON export.
 
-Production instrumentation currently covers **FocusTotal**, **FocusReload**, and
-**FocusPosition**. Protocol support for key callbacks, candidate queries/updates,
-commit, and cleanup does not mean those paths emit production samples.
+Production instrumentation covers focus total/reload/position, handled key
+callbacks, candidate queries and presentation, actual host edit sessions, text
+commit, and composition cleanup. An accepted edit-session request is not recorded
+as a completed host operation; synchronous terminal events come from the actual
+callback, and stale/requeued or rejected work has an explicit outcome.
 There is no host-resource polling service or long-term trend collector.
 Full instrumentation-overhead and cross-process acceptance remain incomplete.
 
@@ -18,7 +20,7 @@ See the [logging guide](log.md#metrics-capture) for operating details.
 
 ## Protocol and instrumentation
 
-The [shared protocol](../src/common/log/metric.h) uses schema version 1 and the existing
+The [shared protocol](../src/common/log/metric.h) uses schema version 2 and the existing
 `QiQiIME.TraceLogging` provider:
 
 | Event or keyword | Purpose |
@@ -30,7 +32,10 @@ The [shared protocol](../src/common/log/metric.h) uses schema version 1 and the 
 
 Metrics require a separate subscription from ordinary logs. Without a metrics
 subscription, synchronous scopes do not read the timing clock or allocate an
-operation ID/instance GUID; the enable-state check still has a cost.
+operation ID/instance GUID; a zero service ID is also explicitly inactive for
+non-service engine/tool callers. Candidate scan counters are populated only by
+an active metrics scope. The enable-state check and nullable-statistics branch
+still have a cost.
 
 Each measurement carries:
 
@@ -38,6 +43,8 @@ Each measurement carries:
 - numeric `service_id`, `operation_id`, and `parent_operation_id`;
 - finite `metric`, `phase`, `outcome`, `mode`, and `source` enums;
 - integer `duration_ns` when applicable;
+- work counters: scanned/indexed work items, submitted candidate count, attached
+  dictionary-view cache hits/misses, and a finite truncation reason;
 - explicit `error_domain` and actual `error_code`;
 - PID/TID, event time, and explicit activity/related activity from ETW metadata.
 
@@ -97,7 +104,7 @@ the capture so eviction cannot silently admit late duplicates.
 | Metrics queue | 2,000 records / 4 MiB |
 | Module instances | 32 |
 | Services per instance | 16 |
-| Dimensions per service | 16 |
+| Dimensions per service | 32 |
 | Pending asynchronous operations | 4,096 |
 | Error codes per dimension | 32, then an "other errors" count |
 | Aggregator allocation budget | 64 MiB |
@@ -113,8 +120,9 @@ Unattributed loss conservatively marks the capture incomplete. Clearing the
 display does not make it complete; no detected loss is not proof of completeness.
 
 Current threshold presets are 5 ms for key callback and candidate update, 2 ms
-for candidate query, and 20 ms for commit. Generic focus samples have no threshold
-because they do not distinguish hot checks from actual reloads.
+for candidate query, and 20 ms for host commit and edit session. Generic focus
+samples have no threshold because they do not distinguish hot checks from actual
+reloads.
 These are engineering attention lines, not performance guarantees.
 
 ## JSON export
@@ -135,6 +143,7 @@ Empty captures and filters with no matches still produce valid empty snapshots.
 | `thresholds_ns` | Configured attention thresholds; unconfigured values are `null` |
 | `instances` | Capture-local aliases, build/architecture, protocol and diagnostics |
 | `dimensions` | Per-dimension counts, coverage, errors, and timing distributions |
+| `dimensions[].counts.work` | Sums of work items, candidate counts, cache hits/misses and candidate-limit truncations |
 | `integrity` | Loss, rejection, generation, and source diagnostic information |
 
 Receive ticks are not UTC or exact ETW API start/stop times. The statistics start
@@ -160,7 +169,9 @@ A failed target file can be incomplete; saving is not an atomic replacement.
 ## Validation and remaining work
 
 Relevant suites are `QiQiMetricsTest`, `QiQiMetricsEtwTest`,
-`QiQiMonitorMetricsTest`, `QiQiMonitorMetricsEtwTest`, and `QiQiFocusMetricsEtwTest`.
+`QiQiMonitorMetricsTest`, `QiQiMonitorMetricsEtwTest`,
+`QiQiFocusMetricsEtwTest`, `QiQiInputMetricsEtwTest`, and
+`QiQiQueryBenchmarkTest`.
 They exercise protocol validation, actual ETW field types, real DLL focus events,
 decode/queue/aggregation, limits, and lifecycle boundaries. GUI checks are also
 part of `QiQiLogMonitorTest`.
@@ -176,11 +187,25 @@ handling, not handled keys. Private ETL capture followed by decoding is not a
 normal or slow realtime consumer. Setup is in the
 [development guide](dev.md#focus-performance-benchmarks).
 
-Outstanding work includes broader production instrumentation, real-host and
-cross-process scenarios, normal/slow consumer and repeated-toggle overhead
-measurement, and any future resource/trend sampling. Existing focus-only results
-do not establish a stable whole-pipeline performance budget. Never discard slow
-samples, change denominators, or silently sample events to claim compliance.
+`QiQiQueryBenchmarkTest` copies fixed Jidian data into a private directory,
+records source SHA-256 values and architecture, and emits one JSON report. It
+measures exact, prefix-completion, wildcard, reverse-lookup and multi-filter
+queries with 10 warmups and 120 samples per path, plus process-cache cold/warm
+dictionary loading. Query durations and P50/P95/P99 are reported both with the
+metrics provider disabled and with a private ETL metrics capture. Candidate
+queries must complete with finite, non-negative work counts; failed/incomplete
+samples are reported, not discarded. The process-cache labels mean only the
+in-process mapped-dictionary cache state; they are not an operating-system file
+cache flush or a real-host claim.
+CTest stores the latest report at
+`build\<arch>\tests\ime\query-benchmark.json`. Direct invocation prints the
+same JSON after `[BENCH]`; `--report <path>` additionally writes it atomically.
+
+Outstanding work includes real-host and cross-process scenarios, normal/slow
+consumer and repeated-toggle overhead measurement, and any future resource/trend
+sampling. The synthetic query benchmark is not a stable whole-pipeline budget
+and does not replace host edit timing. Never discard slow samples, change
+denominators, or silently sample events to claim compliance.
 
 ## Privacy and maintenance
 

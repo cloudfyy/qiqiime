@@ -14,9 +14,11 @@ namespace {
 constexpr std::array kOutcomeNames{"unspecified", "success", "failure", "cancelled", "stale",
     "incomplete", "exception", "unhandled", "rejected"};
 constexpr std::array kMetricNames{"focus_total", "focus_reload", "focus_position", "key_callback",
-    "candidate_query", "candidate_update", "commit", "cleanup"};
-constexpr std::array kModeNames{"unspecified", "popup", "ui_less", "focus_gained", "focus_lost"};
-constexpr std::array kSourceNames{"unspecified", "thread_manager", "key_event"};
+    "candidate_query", "candidate_update", "commit", "cleanup", "edit_session"};
+constexpr std::array kModeNames{"unspecified", "popup", "ui_less", "focus_gained", "focus_lost",
+    "exact", "completion", "wildcard", "reverse_lookup", "multi_filter"};
+constexpr std::array kSourceNames{"unspecified", "thread_manager", "key_event", "candidate_ui",
+    "host_edit_session"};
 struct JsonError { ULONG code; };
 void Check(ULONG error) {
     if (error != ERROR_SUCCESS) throw JsonError{error};
@@ -184,6 +186,25 @@ void WriteSummary(JsonWriter& json, const MetricSummary& summary) {
         json.Append("}");
     }
     json.Append("],\"other_errors\":"); json.Number(summary.other_errors);
+    json.Append(",\"work\":{\"work_items\":");
+    json.Number(summary.work_items);
+    json.Append(",\"candidate_count\":");
+    json.Number(summary.candidate_count);
+    json.Append(",\"cache_hits\":");
+    json.Number(summary.cache_hits);
+    json.Append(",\"cache_misses\":");
+    json.Number(summary.cache_misses);
+    json.Append(",\"truncations\":{");
+    json.String("candidate_limit");
+    json.Append(":");
+    json.Number(
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    CandidateLimit)));
+    json.Append("}");
+    json.Append("}");
     json.Append("}");
 }
 }
@@ -191,9 +212,9 @@ void WriteSummary(JsonWriter& json, const MetricSummary& summary) {
 bool MetricExportSelection::Valid() const noexcept {
     return (window == MetricView::Cumulative || window == MetricView::Recent) &&
         (!instance || (instance->pid != 0 && instance->instance_id != GUID_NULL)) &&
-        (!metric || (*metric >= metrics::Metric::FocusTotal && *metric <= metrics::Metric::Cleanup)) &&
+        (!metric || (*metric >= metrics::Metric::FocusTotal && *metric <= metrics::Metric::EditSession)) &&
         (!outcome || *outcome <= metrics::Outcome::Rejected) &&
-        (!mode || *mode <= metrics::Mode::FocusLost);
+        (!mode || *mode <= metrics::Mode::MultiFilter);
 }
 bool MetricExportSelection::MatchesDimension(const MetricDimension& dimension) const noexcept {
     return (!instance || (dimension.pid == instance->pid && dimension.instance_id == instance->instance_id)) &&
