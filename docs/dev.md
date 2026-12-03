@@ -184,7 +184,7 @@ Repeat with the x86 preset and build directory. Use
 
 | Area | CTest names |
 | --- | --- |
-| Common, synchronization, engine | `QiQiCommonTest`, `QiQiChangeSyncTest`, `QiQiEngineTest` |
+| Common, synchronization, engine | `QiQiCommonTest`, `QiQiChangeSyncTest`, `QiQiEngineTest`, `QiQiCandidateReplayTest` |
 | TSF and composition | `QiQiTsfUiTest`, `QiQiCompositionLifecycleTest`, `QiQiCapsLockSwitchTest` |
 | Desktop tools | `QiQiSettingsTest`, `QiQiDictManagerTest`, `QiQiLogMonitorTest`, `QiQiLogMonitorStartupTest`, `QiQiStandaloneToolsTest` |
 | Skin catalog, selection, rendering and input preservation | `QiQiSkinTest` |
@@ -196,6 +196,23 @@ Repeat with the x86 preset and build directory. Use
 after the caller releases its own reference, and that the module unloads once
 the work returns. IME sound effects use the same lifetime guard: playback runs
 on a worker that retains the WAV data, with at most one newer effect pending.
+
+`QiQiCandidateReplayTest` deterministically replays every Jidian and Haifeng
+input prefix plus isolated pin/block/promotion/short-code/single-character rules.
+It compares the results with the versioned JSONL baseline under
+`tests\ime\replay\baseline`; normal tests never update it. After an intentional
+candidate or dictionary change, review the reported first-choice, exact/short
+code, candidate-set, visible-set, and position-movement metrics, then explicitly
+run `qiqi_update_candidate_replay_baseline` and commit the generated change:
+
+```powershell
+cmake --build --preset x64-release --target qiqi_candidate_replay_test
+ctest --test-dir build\x64 -C Release -R '^QiQiCandidateReplayTest$' --output-on-failure
+cmake --build --preset x64-release --target qiqi_update_candidate_replay_baseline
+```
+
+Replay baseline files are test-only and are not part of installer or release
+asset inputs.
 
 To check the floating status bar and tooltips without the full TSF menu suite,
 run `.\build\x64\Release\qiqi_tsf_ui_test.exe --status-bar-tests` (or use `x86`).

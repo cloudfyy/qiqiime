@@ -1,0 +1,3 @@
+{"scenario":"pin-promote-block","code":"abcd","original":["普通词乙","普通词甲","单","普通词丙"]}
+{"scenario":"short-code-before-completion","code":"abc","original":["精确短码","普通词甲","单","普通词乙","普通词丙","补全词甲","补全词乙"],"display":["精确短码","普通词甲(~d)","单(~d)","普通词乙(~d)","普通词丙(~d)","补全词甲(~x)","补全词乙(~y)"]}
+{"scenario":"single-character-position","code":"abcd","original":["单"]}

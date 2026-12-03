@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "generator": 1,
+  "query": {
+    "single_character_mode": false,
+    "full_code_practice": false,
+    "enable_code_completion": true,
+    "show_code_hint": true,
+    "output_conversion": "TraditionalToSimplified",
+    "maximum_candidates": 50
+  },
+  "inputs": [
+    {
+      "name": "wubi86_jidian.txt",
+      "size": 993655,
+      "sha256": "b9dabee752a577e5e3f3281e3013ae4cb54df5c9c528a6b848368b0d442fc11e"
+    },
+    {
+      "name": "wubi86_jidian_extra.txt",
+      "size": 31716,
+      "sha256": "a48d73a0331292bd2f379a745cd85ecf32b02b80da0cfe7e666cbbebfa59f452"
+    },
+    {
+      "name": "wubi86_haifeng.txt",
+      "size": 1383817,
+      "sha256": "61c05bbfa3b7418e95ab93cf105f259de59b73789bc9fe624595001a931ac1ce"
+    },
+    {
+      "name": "conv.idx",
+      "size": 1110020,
+      "sha256": "26b1da4d40929a5e98543eb3a2f5a64dae9fef30c8fbe46c97285a14ae3d3e72"
+    }
+  ],
+  "profiles": [
+    {
+      "file": "jidian.jsonl",
+      "records": 87466,
+      "submitted_candidates": 199504,
+      "size": 6405854,
+      "sha256": "9ead211168f052871ed394414ec5b114ba283089baadb55678b36198b51ce976",
+      "name": "jidian",
+      "primary": "Jidian",
+      "enable_jidian_extra": true
+    },
+    {
+      "file": "haifeng.jsonl",
+      "records": 109314,
+      "submitted_candidates": 300009,
+      "size": 8284031,
+      "sha256": "b392c1f57e11cde29ad1289ffe3a71d11e9cce4c4fef17de5932c8c1c38c86bc",
+      "name": "haifeng",
+      "primary": "Haifeng",
+      "enable_jidian_extra": false
+    },
+    {
+      "file": "rules.jsonl",
+      "records": 3,
+      "submitted_candidates": 12,
+      "size": 483,
+      "sha256": "4bb9518f20728a6c233c4e3d79ed375b62b3b7ae1af10ad0fa7eff998b155432",
+      "name": "rules",
+      "fixture": "candidate-sort-rules-v1"
+    }
+  ],
+  "thresholds": {
+    "changed_records": 0,
+    "added_records": 0,
+    "removed_records": 0
+  }
+}

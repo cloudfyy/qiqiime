@@ -25,6 +25,41 @@ target_include_directories(qiqi_engine_test PRIVATE "${PROJECT_SOURCE_DIR}/tests
 target_link_libraries(qiqi_engine_test PRIVATE qiqi_engine)
 add_test(NAME QiQiEngineTest COMMAND qiqi_engine_test)
 
+add_executable(qiqi_candidate_replay_test
+    replay/candidate.cpp)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES replay/candidate.cpp)
+target_include_directories(
+    qiqi_candidate_replay_test
+    PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(
+    qiqi_candidate_replay_test
+    PRIVATE
+        qiqi_engine
+        nlohmann_json::nlohmann_json
+        bcrypt)
+add_test(
+    NAME QiQiCandidateReplayTest
+    COMMAND qiqi_candidate_replay_test
+        --check
+        "${PROJECT_SOURCE_DIR}/data"
+        "${CMAKE_CURRENT_SOURCE_DIR}/replay/baseline")
+set_tests_properties(
+    QiQiCandidateReplayTest
+    PROPERTIES
+        TIMEOUT 300
+        LABELS "candidate-replay")
+add_custom_target(
+    qiqi_update_candidate_replay_baseline
+    COMMAND qiqi_candidate_replay_test
+        --update
+        "${PROJECT_SOURCE_DIR}/data"
+        "${CMAKE_CURRENT_SOURCE_DIR}/replay/baseline"
+    DEPENDS qiqi_candidate_replay_test
+    USES_TERMINAL
+    VERBATIM)
+
 set(QIQI_TSF_UI_TEST_SOURCES
     comp/tests.h
     comp/cleanup.cpp
