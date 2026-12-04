@@ -174,7 +174,7 @@ Nanoseconds(
             .count());
 }
 
-uint64_t
+constexpr uint64_t
 AppendHash(
     uint64_t hash,
     std::wstring_view value) noexcept {
