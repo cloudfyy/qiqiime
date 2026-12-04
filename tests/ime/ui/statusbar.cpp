@@ -104,20 +104,20 @@ void TestStatusBarUI() {
 
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEACTIVATE, 0, 0);
 
-    // 2. Test leftmost vertical pill gripper [0..22) and blank margins/gaps hit-test (HTCAPTION), cursor, and window moving (WM_MOVE)
+    // 2. Test that every status-bar point remains client space for the custom drag state machine.
     POINT grip_screen{10, 18};
     ::ClientToScreen(bar.WindowHandle(), &grip_screen);
-    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(grip_screen.x, grip_screen.y)) == HTCAPTION);
-    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_SETCURSOR, reinterpret_cast<WPARAM>(bar.WindowHandle()), MAKELPARAM(HTCAPTION, WM_MOUSEMOVE)) == TRUE);
+    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(grip_screen.x, grip_screen.y)) == HTCLIENT);
+    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_SETCURSOR, reinterpret_cast<WPARAM>(bar.WindowHandle()), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE)) == TRUE);
 
-    // Top/bottom blank border and inter-button gap also return HTCAPTION for blank-area dragging
+    // Top/bottom blank border and inter-button gaps also stay in client space.
     POINT top_margin_screen{40, 1};
     ::ClientToScreen(bar.WindowHandle(), &top_margin_screen);
-    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(top_margin_screen.x, top_margin_screen.y)) == HTCAPTION);
+    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(top_margin_screen.x, top_margin_screen.y)) == HTCLIENT);
 
     POINT gap_screen{58, 18};
     ::ClientToScreen(bar.WindowHandle(), &gap_screen);
-    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(gap_screen.x, gap_screen.y)) == HTCAPTION);
+    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(gap_screen.x, gap_screen.y)) == HTCLIENT);
 
     POINT btn_screen{40, 18};
     ::ClientToScreen(bar.WindowHandle(), &btn_screen);
@@ -131,7 +131,7 @@ void TestStatusBarUI() {
     QIQI_TEST_CHECK(std::wstring(bar.GetTooltipTextForX(-5)).empty());
     QIQI_TEST_CHECK(std::wstring(bar.GetTooltipTextForX(999)).empty());
 
-    ::SendMessageW(bar.WindowHandle(), WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(grip_screen.x, grip_screen.y));
+    ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, 0, MAKELPARAM(10, 18));
     QIQI_TEST_CHECK(bar.HoveredZone() == 0);
     QIQI_TEST_CHECK(bar.ActiveTooltipText() == kZhCnStrings.tip_grip);
     QIQI_TEST_CHECK(bar.TooltipWindowHandle() != nullptr);
@@ -165,6 +165,8 @@ void TestStatusBarUI() {
     };
     send_left_click(bar.WindowHandle(), 10, 18);
     send_left_click(bar.WindowHandle(), 300, 18);
+    send_left_click(bar.WindowHandle(), 40, 1);
+    send_left_click(bar.WindowHandle(), 58, 18);
     QIQI_TEST_CHECK(clicked_action == static_cast<LangBarMenuId>(0));
 
     send_left_click(bar.WindowHandle(), 35, 18);
@@ -197,6 +199,18 @@ void TestStatusBarUI() {
     QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_SETCURSOR, reinterpret_cast<WPARAM>(bar.WindowHandle()), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE)) == TRUE);
     QIQI_TEST_CHECK(bar.Position().x != before_drag.x || bar.Position().y != before_drag.y);
     ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(70, 38));
+    QIQI_TEST_CHECK(clicked_action == static_cast<LangBarMenuId>(0));
+    QIQI_TEST_CHECK(reported_pos.x == bar.Position().x && reported_pos.y == bar.Position().y);
+
+    clicked_action = static_cast<LangBarMenuId>(0);
+    reported_pos = POINT{-9999, -9999};
+    const POINT before_grip_drag = bar.Position();
+    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 18));
+    ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(16, 20));
+    QIQI_TEST_CHECK(
+        bar.Position().x != before_grip_drag.x ||
+        bar.Position().y != before_grip_drag.y);
+    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(16, 20));
     QIQI_TEST_CHECK(clicked_action == static_cast<LangBarMenuId>(0));
     QIQI_TEST_CHECK(reported_pos.x == bar.Position().x && reported_pos.y == bar.Position().y);
 
@@ -318,20 +332,23 @@ void TestStatusBarBoundariesAtDifferentDpis() {
                 const int right = zone == 0 ? offset : left + cell_width;
                 for (const int x : {left, right - 1}) {
                     QIQI_TEST_CHECK(std::wstring(bar.GetTooltipTextForX(x)) == gsl::at(tips, zone));
+                }
+                if (zone != 0) {
+                    const int x = left + cell_width / 2;
+                    const int y = bar.CurrentHeight() / 2;
                     const size_t previous_clicks = clicked.size();
-                    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, 1));
-                    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(x, 1));
-                    QIQI_TEST_CHECK(clicked.size() == previous_clicks + (zone == 0 ? 0 : 1));
-                    if (zone != 0) {
-                        QIQI_TEST_CHECK(clicked.back() == gsl::at(actions, zone - 1));
-                    }
+                    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+                    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+                    QIQI_TEST_CHECK(clicked.size() == previous_clicks + 1);
+                    QIQI_TEST_CHECK(clicked.back() == gsl::at(actions, zone - 1));
                 }
             }
+            const int center_y = bar.CurrentHeight() / 2;
             for (const int x : {-1, bar.CurrentWidth(), bar.CurrentWidth() + cell_width}) {
                 QIQI_TEST_CHECK(std::wstring(bar.GetTooltipTextForX(x)).empty());
                 const size_t previous_clicks = clicked.size();
-                ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, 1));
-                ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(x, 1));
+                ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, center_y));
+                ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(x, center_y));
                 QIQI_TEST_CHECK(clicked.size() == previous_clicks);
             }
         }

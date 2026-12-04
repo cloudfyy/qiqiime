@@ -171,7 +171,7 @@ void StatusBarUI::Show(bool visible) noexcept {
         if (EnsureBarWindow()) {
             ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
             ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
-            ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+            ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
         }
     } else {
         HideTooltip();
@@ -187,7 +187,7 @@ void StatusBarUI::UpdateState(const LangBarState& state) noexcept {
     if (language_changed) UpdateDpiAndFonts(dpi_);
     Show(state.show_status_bar);
     if (visible_ && hwnd_) {
-        ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+        ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     }
 }
 
@@ -373,7 +373,7 @@ void StatusBarUI::PaintBar(HDC hdc, const RECT& client_rect) noexcept {
     }
 }
 
-void StatusBarUI::OnMouseMove(POINT pt) {
+void StatusBarUI::OnMouseMove(POINT pt, bool non_client) {
     if (left_button_down_ && hwnd_) {
         POINT screen_pt = pt;
         ::ClientToScreen(hwnd_.Get(), &screen_pt);
@@ -384,7 +384,7 @@ void StatusBarUI::OnMouseMove(POINT pt) {
             is_dragging_ = true;
             hovered_zone_ = -1;
             HideTooltip();
-            ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+            ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
         }
         if (is_dragging_) {
             pos_.x = drag_start_pos_.x + dx;
@@ -404,15 +404,20 @@ void StatusBarUI::OnMouseMove(POINT pt) {
     if (!tracking_mouse_ && hwnd_) {
         TRACKMOUSEEVENT tme{};
         tme.cbSize = sizeof(tme);
-        tme.dwFlags = TME_LEAVE;
+        tme.dwFlags = TME_LEAVE | (non_client ? TME_NONCLIENT : 0);
         tme.hwndTrack = hwnd_.Get();
         tracking_mouse_ = (::TrackMouseEvent(&tme) != FALSE);
+        if (!tracking_mouse_) {
+            QIQI_LOG_WARN(
+                "StatusBarUI::OnMouseMove TrackMouseEvent failed (error={})",
+                ::GetLastError());
+        }
     }
     const int zone = HitTestZone(pt.x);
     if (zone != hovered_zone_) {
         hovered_zone_ = zone;
         if (hwnd_) {
-            ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+            ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
         }
         UpdateTooltipForZone(zone, pt.x);
     }
@@ -423,7 +428,7 @@ void StatusBarUI::OnMouseLeave() noexcept {
     if (hovered_zone_ != -1) {
         hovered_zone_ = -1;
         if (hwnd_) {
-            ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+            ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
         }
     }
     HideTooltip();
@@ -463,7 +468,10 @@ void StatusBarUI::OnLeftButtonUp(POINT pt) {
     const bool was_down = left_button_down_;
     const bool was_dragging = is_dragging_;
     EndDragTracking(true);
-    if (!was_down || was_dragging || !action_callback_) {
+    if (!was_down ||
+        was_dragging ||
+        !action_callback_ ||
+        IsDraggableBlankPoint(pt)) {
         return;
     }
     const int zone = HitTestZone(pt.x);
@@ -497,7 +505,7 @@ void StatusBarUI::OnDpiChanged(UINT new_dpi, const RECT* suggested_rect) noexcep
     }
     ClampToCurrentMonitor();
     if (hwnd_) {
-        ::InvalidateRect(hwnd_.Get(), nullptr, TRUE);
+        ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     }
 }
 
@@ -516,15 +524,21 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
-        case WM_NCHITTEST: {
-            const POINT pt = ClientPointFromLParam(hwnd, lparam, true);
-            return IsDraggableBlankPoint(pt) ? HTCAPTION : HTCLIENT;
-        }
-        case WM_SETCURSOR:
-            ::SetCursor(::LoadCursorW(
-                nullptr,
-                (LOWORD(lparam) == HTCAPTION || is_dragging_) ? IDC_SIZEALL : IDC_HAND));
+        case WM_NCHITTEST:
+            return HTCLIENT;
+        case WM_SETCURSOR: {
+            bool drag_cursor = is_dragging_;
+            POINT screen_pt{};
+            if (::GetCursorPos(&screen_pt) && ::ScreenToClient(hwnd, &screen_pt)) {
+                drag_cursor = drag_cursor || IsDraggableBlankPoint(screen_pt);
+            } else {
+                QIQI_LOG_WARN(
+                    "StatusBarUI::WM_SETCURSOR cursor query failed (error={})",
+                    ::GetLastError());
+            }
+            ::SetCursor(::LoadCursorW(nullptr, drag_cursor ? IDC_SIZEALL : IDC_HAND));
             return TRUE;
+        }
         case WM_MOVE:
             pos_ = PointFromLParam(lparam);
             HideTooltip();
@@ -543,7 +557,9 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             return 0;
         case WM_MOUSEMOVE:
         case WM_NCMOUSEMOVE:
-            OnMouseMove(ClientPointFromLParam(hwnd, lparam, msg == WM_NCMOUSEMOVE));
+            OnMouseMove(
+                ClientPointFromLParam(hwnd, lparam, msg == WM_NCMOUSEMOVE),
+                msg == WM_NCMOUSEMOVE);
             return 0;
         case WM_MOUSELEAVE:
         case WM_NCMOUSELEAVE:
@@ -578,8 +594,10 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             if (action_callback_) {
                 action_callback_(LangBarMenuId::SyncMenuState);
             }
-            ::InvalidateRect(hwnd, nullptr, TRUE);
+            ::InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case WM_ERASEBKGND:
+            return 1;
         case WM_PAINT:
             return PaintWindowClient(hwnd, [this](HDC hdc, const RECT& rc) noexcept { PaintBar(hdc, rc); });
         default:

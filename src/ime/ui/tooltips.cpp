@@ -99,7 +99,7 @@ void StatusBarUI::UpdateTooltipForZone(int zone, int client_x) {
         tip_w,
         tip_h,
         SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    ::InvalidateRect(tooltip_hwnd_.Get(), nullptr, TRUE);
+    ::InvalidateRect(tooltip_hwnd_.Get(), nullptr, FALSE);
     ::UpdateWindow(tooltip_hwnd_.Get());
 }
 
@@ -144,6 +144,8 @@ LRESULT CALLBACK StatusBarUI::TooltipWndProc(HWND hwnd, UINT msg, WPARAM wparam,
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
+        case WM_ERASEBKGND:
+            return 1;
         case WM_PAINT:
             return PaintWindowClient(hwnd, [self](HDC hdc, const RECT& rc) noexcept { self->PaintTooltip(hdc, rc); });
         default:

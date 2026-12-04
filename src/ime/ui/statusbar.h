@@ -92,7 +92,7 @@ private:
     void HideTooltip() noexcept;
     void PaintBar(HDC hdc, const RECT& client_rect) noexcept;
     void PaintTooltip(HDC hdc, const RECT& client_rect) const noexcept;
-    void OnMouseMove(POINT pt);
+    void OnMouseMove(POINT pt, bool non_client = false);
     void OnMouseLeave() noexcept;
     void OnLeftButtonDown(POINT pt) noexcept;
     void OnLeftButtonUp(POINT pt);
