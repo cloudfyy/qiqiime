@@ -439,6 +439,10 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
         QIQI_TEST_CHECK(host_engine.AddUserEntry(L"abcd", L"容器增量词", user_dict));
         for (const uint32_t vk : {'Q', 'R', 'S', 'T'}) host_engine.ProcessKey(vk);
         QIQI_TEST_CHECK(host_engine.CommitCandidate(1).committed_text == L"短语二");
+        QIQI_TEST_CHECK(
+            SUCCEEDED(
+                host_engine
+                    .FlushDataPersistence()));
         Channel channel(fixture.directory, kSource);
         Batch batch;
         QIQI_TEST_CHECK(channel.Read({}, batch) == S_OK);
