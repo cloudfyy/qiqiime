@@ -651,6 +651,7 @@ void TestSettingsAccessibleLayout() {
             ::MapWindowPoints(tabs, dialog.Get(), &tab_center, 1);
             const HWND wheel_target = ::GetDlgItem(
                 dialog.Get(), kIdComboEnglishSwitch);
+#pragma warning(suppress : 26496) // The window subclass updates this through DWORD_PTR.
             SettingsTabPaintProbe tab_paint;
             constexpr UINT_PTR paint_probe_id = 0x5151;
             QIQI_TEST_CHECK(::SetWindowSubclass(
