@@ -50,3 +50,19 @@ interface IQiQiConfigBroker : IUnknown {
         [out, size_is(, (unsigned long) (*snapshot_size))] byte** snapshot,
         [out] QIQI_CONFIG_TRACE_RESULT* trace_result);
 };
+
+[
+    object,
+    uuid(8E7B9D31-5A42-4C81-9F11-202610290022),
+    pointer_default(unique)
+]
+interface IQiQiDataBroker : IUnknown {
+    // Mirrors kMaxBrokerDataRequestBytes in datawire.h.
+    HRESULT Apply(
+        [in, range(0, 33554432)] ULONG request_size,
+        [in, size_is(request_size)] byte* request,
+        [in] QIQI_CONFIG_TRACE_CONTEXT* trace_context,
+        [in, out] ULONG* result_size,
+        [out, size_is(, (unsigned long) (*result_size))] byte** result,
+        [out] QIQI_CONFIG_TRACE_RESULT* trace_result);
+};

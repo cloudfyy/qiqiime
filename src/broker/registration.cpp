@@ -676,6 +676,11 @@ HRESULT RegisterProxy(
     if (FAILED(result)) {
         return result;
     }
+    result = register_interface(
+        kIIDQiQiDataBroker);
+    if (FAILED(result)) {
+        return result;
+    }
 
     ScopedRegKey sync_async;
     result = CreateKey(
@@ -985,6 +990,9 @@ HRESULT UnregisterServer() noexcept {
             L"Interface\\" +
                 GuidString(
                     kIIDAsyncQiQiConfigBroker),
+            L"Interface\\" +
+                GuidString(
+                    kIIDQiQiDataBroker),
         };
         std::vector<RegistryRoot> roots;
 #ifdef _WIN64

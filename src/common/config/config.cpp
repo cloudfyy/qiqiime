@@ -4,6 +4,8 @@
 #include "common/config/config.h"
 #include "common/platform/appcontainer.h"
 #include "common/config/configclient.h"
+#include "common/storage/datawire.h"
+#include "common/sync/changesync.h"
 #include "common/support/comobj.h"
 #include "common/log/logger.h"
 #include "common/support/RAII.h"
@@ -133,7 +135,8 @@ HRESULT SaveSharedDictionarySyncDirectoryAndWait(
         HRESULT published =
             HRESULT_FROM_WIN32(ERROR_RETRY);
         for (int attempt = 0;
-             attempt < 4;
+             attempt <
+                 sync::kMaxPublishAttempts;
              ++attempt) {
             config::Snapshot snapshot;
             HRESULT result =
@@ -365,6 +368,12 @@ QiQiConfig LoadConfig(void* /*module_handle*/) noexcept {
         gsl::narrow_cast<unsigned long>(
             result));
     return cfg;
+}
+
+bool ShouldUseDataBrokerForAuthoritativeWrites()
+    noexcept {
+    return !HasConfigRegistrySubKeyOverride() ||
+        data::HasApplyOverrideForTest();
 }
 
 } // namespace qiqi

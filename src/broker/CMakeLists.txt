@@ -111,6 +111,25 @@ qiqi_forbid_link(
     qiqi_config_broker_store
     qiqi_config)
 
+add_library(qiqi_data_broker_store STATIC
+    datastore.cpp
+    datastore.h
+)
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES
+    datastore.cpp
+    datastore.h
+)
+target_include_directories(qiqi_data_broker_store PUBLIC
+    "${PROJECT_SOURCE_DIR}/src"
+)
+target_link_libraries(qiqi_data_broker_store PUBLIC
+    qiqi_config_broker_store
+    qiqi_datawire
+    qiqi_engine
+    qiqi_log
+    qiqi_support
+)
+
 set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
 set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
 set(QIQI_RESOURCE_FILENAME "QiQiIMEConfigBroker.exe")
@@ -150,8 +169,11 @@ target_include_directories(
 target_link_libraries(
     QiQiIMEConfigBroker PRIVATE
     qiqi_brokerctrl
+    qiqi_datawire
     qiqi_log
+    qiqi_engine
     qiqi_config_broker_store
+    qiqi_data_broker_store
     qiqi_support
     qiqi_win
     advapi32

@@ -42,6 +42,7 @@ void TestConfigEqualityCompleteness();
 void TestConfigFieldProjections();
 void TestConfigJson();
 void TestConfigTransport();
+void TestDataTransport();
 void TestDictionaryLoadPlans();
 void TestIniConfiguration();
 void TestScopedHandleTemplate();

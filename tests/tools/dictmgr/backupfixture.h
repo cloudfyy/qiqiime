@@ -77,6 +77,8 @@ private:
 
 void TestZipCompression();
 void TestBackupConfig(BackupFixture& fixture);
+void TestBrokerRoutedRestore(
+    BackupFixture& fixture);
 void TestInvalidConfig(BackupFixture& fixture);
 void TestCustomDictionary(BackupFixture& fixture);
 void TestRestoreWithBom(BackupFixture& fixture);

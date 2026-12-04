@@ -59,6 +59,20 @@ public:
             trace_result) noexcept = 0;
 };
 
+MIDL_INTERFACE("8E7B9D31-5A42-4C81-9F11-202610290022")
+IQiQiDataBroker : public IUnknown {
+public:
+    virtual HRESULT STDMETHODCALLTYPE Apply(
+        ULONG request_size,
+        byte* request,
+        QIQI_CONFIG_TRACE_CONTEXT*
+            trace_context,
+        ULONG* result_size,
+        byte** result,
+        QIQI_CONFIG_TRACE_RESULT*
+            trace_result) noexcept = 0;
+};
+
 MIDL_INTERFACE("8E7B9D31-5A42-4C81-9F11-202610290021")
 AsyncIQiQiConfigBroker : public IUnknown {
 public:

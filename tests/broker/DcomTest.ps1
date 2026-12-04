@@ -11,7 +11,7 @@ param(
     [string] $Configuration = 'Release',
     [string] $BuildDirectory = (Join-Path `
             $PSScriptRoot `
-            '..\..\..\build\x64'),
+            '..\..\build\x64'),
     [switch] $AutomaticActivation,
     [Parameter(Mandatory = $true)]
     [string] $LaunchLowPath,
@@ -35,6 +35,8 @@ $launchLow =
 $subkey = "Software\QiQiIME_BrokerDcom_$PID"
 $brokerProcess = $null
 $lowBrokerProcess = $null
+$dataPath = $null
+$dataDirectory = $null
 $diagnosticLog = Join-Path `
     $env:LOCALAPPDATA `
     'QiQiIME\ConfigBroker\broker-test.log'
@@ -402,6 +404,32 @@ try {
                     'Medium Broker seed probe failed with ' +
                     "exit code $LASTEXITCODE.")
             }
+            $dataDirectory =
+                Join-Path `
+                    $env:TEMP `
+                    "qiqi-dcom-data-$PID"
+            $dataPath =
+                Join-Path `
+                    $dataDirectory `
+                    'user-dict.txt'
+            Remove-Item `
+                -LiteralPath $dataPath `
+                -Force `
+                -ErrorAction SilentlyContinue
+            & $probe `
+                '--data-mutation' `
+                $dataPath
+            if ($LASTEXITCODE -ne 0) {
+                throw (
+                    'Data Broker mutation probe failed with ' +
+                    "exit code $LASTEXITCODE.")
+            }
+            if (-not (
+                    Test-Path `
+                        -LiteralPath $dataPath `
+                        -PathType Leaf)) {
+                throw 'Data Broker did not create the configured user dictionary.'
+            }
             Stop-ManualBroker `
                 -Process $brokerProcess
             Grant-LowReadAccess `
@@ -540,6 +568,13 @@ try {
         -Recurse `
         -Force `
         -ErrorAction SilentlyContinue
+    if ($dataPath) {
+        Remove-Item `
+            -LiteralPath $dataDirectory `
+            -Recurse `
+            -Force `
+            -ErrorAction SilentlyContinue
+    }
     if ($useMachineRegistration) {
         Assert-QiQiBrokerMachineRegistrationAbsent `
             -FailurePrefix (

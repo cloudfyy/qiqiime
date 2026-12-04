@@ -160,7 +160,9 @@ public:
     HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
     HRESULT ForgetImportSourceResult(std::wstring_view id);
     HRESULT RestoreUserDictionaryResult(
-        const dict_import::WordMap& entries, const dict_import::State& imports);
+        const dict_import::WordMap& entries,
+        const dict_import::State& imports,
+        bool replace_existing = false);
     bool PinUserEntry(
         std::wstring_view code,
         std::wstring_view word,
@@ -201,6 +203,44 @@ public:
     const std::filesystem::path& PhraseFreqPath() const noexcept { return dictionary_.PhraseFreqPath(); }
     bool LoadPhraseFrequencies(const std::filesystem::path& file_path);
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
+    HRESULT FlushDataPersistence(
+        DWORD timeout_ms = INFINITE) const noexcept {
+        return dictionary_
+            .FlushDataPersistence(
+                timeout_ms);
+    }
+    size_t PendingDataMutations()
+        const noexcept {
+        return dictionary_
+            .PendingDataMutations();
+    }
+    HRESULT SetDataPersistencePausedForTest(
+        bool paused) noexcept {
+        return dictionary_
+            .SetDataPersistencePausedForTest(
+                paused);
+    }
+    HRESULT SetDataBrokerEnabled(
+        bool enabled) noexcept {
+        if (!enabled) {
+            dictionary_
+                .SetDataBrokerEnabled(
+                    false);
+            return S_OK;
+        }
+        bool available = false;
+        const HRESULT queried =
+            data::CanApply(available);
+        if (FAILED(queried)) {
+            dictionary_
+                .SetDataBrokerEnabled(
+                    false);
+            return queried;
+        }
+        dictionary_.SetDataBrokerEnabled(
+            available);
+        return S_OK;
+    }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code,
         std::wstring_view word,
@@ -431,6 +471,9 @@ private:
     KeyDispatch EvaluateKeyTransition(
         EngineState state, uint32_t vk, bool shift_down, bool ctrl_down, bool alt_down, bool caps_lock_on) const noexcept;
     void PromotePhraseForCode(std::wstring_view code, std::wstring_view word);
+    trace::Context
+        DataPersistenceTrace() const
+        noexcept;
     std::optional<size_t> PageCandidateOffset(size_t index_in_page) const noexcept;
     const std::wstring& OriginalCandidateAt(size_t offset) const noexcept;
     const CandidateIdentity& CandidateIdentityAt(

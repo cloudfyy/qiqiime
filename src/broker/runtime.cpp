@@ -393,6 +393,8 @@ HRESULT Runtime::Save(
         return config::
             kBrokerMutationHandoffRequired;
     }
+    std::scoped_lock lock(
+        mutation_mutex_);
     config::Snapshot snapshot;
     const HRESULT result = store_.Save(
         request.expected_revision,
@@ -422,6 +424,8 @@ HRESULT Runtime::Reset(
         return config::
             kBrokerMutationHandoffRequired;
     }
+    std::scoped_lock lock(
+        mutation_mutex_);
     config::Snapshot snapshot;
     const HRESULT result = store_.Reset(
         expected_revision,
@@ -450,6 +454,8 @@ HRESULT Runtime::PublishSyncDirectory(
         return config::
             kBrokerMutationHandoffRequired;
     }
+    std::scoped_lock lock(
+        mutation_mutex_);
     config::Snapshot snapshot;
     const HRESULT result =
         store_.PublishSyncDirectory(
@@ -471,6 +477,81 @@ HRESULT Runtime::PublishSyncDirectory(
         trace,
         payload,
         trace_result);
+}
+
+HRESULT Runtime::ApplyDataMutations(
+    const data::Request& request,
+    const trace::Context& trace,
+    data::Result& data_result,
+    trace::Result& trace_result) noexcept {
+    if (!CanWriteConfiguration()) {
+        return config::
+            kBrokerMutationHandoffRequired;
+    }
+    std::scoped_lock lock(
+        mutation_mutex_);
+    config::Snapshot snapshot;
+    HRESULT result =
+        store_.Read(snapshot);
+    if (FAILED(result)) {
+        return result;
+    }
+    std::optional<
+        std::filesystem::path>
+        primary_directory;
+    std::optional<
+        std::filesystem::path>
+        user_directory;
+    result =
+        data_store_.Apply(
+            snapshot,
+            request,
+            data_result,
+            user_directory,
+            primary_directory);
+    if (FAILED(result)) {
+        return result;
+    }
+    if (primary_directory ||
+        user_directory) {
+        config::Snapshot updated;
+        const auto& directory =
+            primary_directory
+                ? *primary_directory
+                : *user_directory;
+        const auto kind =
+            primary_directory
+                ? SharedDictionaryKind::
+                      SystemPrimaryDictionary
+                : SharedDictionaryKind::
+                      UserDictionary;
+        result =
+            store_.PublishSyncDirectory(
+                snapshot.revision,
+                kind,
+                directory,
+                trace,
+                trace_result
+                    .broker_activity_id,
+                updated);
+        if (FAILED(result)) {
+            return result;
+        }
+        std::vector<uint8_t> ignored;
+        result =
+            PublishSnapshot(
+                updated,
+                updated.revision !=
+                    snapshot.revision,
+                trace,
+                ignored,
+                trace_result);
+        if (FAILED(result)) {
+            return result;
+        }
+    }
+    Touch();
+    return S_OK;
 }
 
 void Runtime::AddObject() noexcept {

@@ -67,7 +67,12 @@ public:
     void SetPrimaryDirectoryPublisher(DirectoryPublisher publisher) noexcept {
         primary_directory_publisher_ = publisher;
     }
-    void PromotePhraseForCode(std::wstring_view code, std::wstring_view word);
+    void PromotePhraseForCode(
+        std::wstring_view code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace =
+                trace::Context{});
 
 private:
     bool dynamic_phrase_freq_ = false;

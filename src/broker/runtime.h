@@ -6,12 +6,15 @@
 #include "broker/security.h"
 
 #include "broker/configstore.h"
+#include "broker/datastore.h"
 
 #include "common/platform/brokerctrl.h"
 #include "common/log/trace.h"
+#include "common/storage/datawire.h"
 
 #include <atomic>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -51,6 +54,11 @@ public:
         const trace::Context& trace,
         std::vector<uint8_t>& payload,
         trace::Result& trace_result) noexcept;
+    HRESULT ApplyDataMutations(
+        const data::Request& request,
+        const trace::Context& trace,
+        data::Result& result,
+        trace::Result& trace_result) noexcept;
 
     void AddObject() noexcept;
     void RemoveObject() noexcept;
@@ -63,6 +71,8 @@ public:
 
 private:
     ConfigStore store_;
+    DataStore data_store_;
+    std::mutex mutation_mutex_;
     std::atomic<long> objects_{0};
     std::atomic<long> server_locks_{0};
     std::atomic<uint64_t> last_activity_{

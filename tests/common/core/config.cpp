@@ -5,7 +5,9 @@
 #include "common/config/cfgjson.h"
 #include "common/config/configclient.h"
 #include "common/config/configwire.h"
+#include "common/storage/datawire.h"
 #include "common/support/dictcodec.h"
+#include "common/support/wubicode.h"
 
 namespace qiqi::test::common_cases {
 
@@ -108,6 +110,15 @@ void TestConfigTransport() {
                 route_case
                     .has_registry_read) ==
             route_case.expected);
+        QIQI_TEST_CHECK(
+            config::CanUseBroker(
+                route_case
+                    .app_container,
+                route_case
+                    .has_lpac_com) ==
+            (route_case.expected ==
+             config::ConfigReadRoute::
+                 Broker));
     }
     config::ConfigReadRoute process_route =
         config::ConfigReadRoute::
@@ -449,6 +460,316 @@ void TestConfigTransport() {
             reinterpret_cast<const byte*>(
                 1),
             round_trip_bytes)));
+}
+
+void TestDataTransport() {
+    const auto phrase =
+        [&](std::wstring word) {
+            return data::Mutation{
+                .kind =
+                    data::Kind::
+                        PhraseFrequency,
+                .operation =
+                    data::Operation::
+                        Reorder,
+                .packed_code =
+                    PackWubiCode(L"abcd"),
+                .word =
+                    std::move(word),
+            };
+        };
+    data::Request request;
+    request.mutations = {
+        phrase(L"词组甲"),
+        phrase(L"词组乙"),
+    };
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            data::ValidateRequest(
+                request)));
+    std::vector<uint8_t> bytes;
+    QIQI_TEST_CHECK(
+        data::EncodeRequest(
+            request, bytes) ==
+        S_OK);
+    data::Request decoded;
+    QIQI_TEST_CHECK(
+        data::DecodeRequest(
+            bytes, decoded) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        decoded.mutations.size() ==
+            2 &&
+        decoded.mutations.front()
+                .kind ==
+            data::Kind::
+                PhraseFrequency &&
+        decoded.mutations.front()
+                .operation ==
+            data::Operation::
+                Reorder &&
+        decoded.mutations.front()
+                .packed_code ==
+            PackWubiCode(L"abcd") &&
+        decoded.mutations.front()
+                .word ==
+            L"词组甲" &&
+        decoded.mutations.back()
+                .word ==
+            L"词组乙");
+
+    auto corrupted = bytes;
+    gsl::at(corrupted, 19) ^= 1;
+    auto unchanged = decoded;
+    QIQI_TEST_CHECK(
+        FAILED(
+            data::DecodeRequest(
+                corrupted,
+                unchanged)));
+    QIQI_TEST_CHECK(
+        unchanged.mutations
+                .front()
+                .word ==
+        L"词组甲");
+
+    data::Request invalid;
+    invalid.mutations = {
+        phrase(L"词组甲"),
+        data::Mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::Add,
+            .packed_code =
+                PackWubiCode(L"abcd"),
+            .word = L"用户词",
+        },
+    };
+    QIQI_TEST_CHECK(
+        FAILED(
+            data::ValidateRequest(
+                invalid)));
+    QIQI_TEST_CHECK(
+        FAILED(
+            data::EncodeRequest(
+                invalid, bytes)));
+    invalid.mutations = {
+        data::Mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::Clear,
+        },
+        phrase(L"词组乙"),
+    };
+    QIQI_TEST_CHECK(
+        FAILED(
+            data::ValidateRequest(
+                invalid)));
+
+    invalid.mutations = {
+        data::Mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::
+                    Restore,
+            .entries = {
+                {PackWubiCode(
+                     L"abcd"),
+                 {L"备份词组"}},
+            },
+            .replace_existing =
+                true,
+        },
+        phrase(L"词组乙"),
+    };
+    QIQI_TEST_CHECK(
+        FAILED(
+            data::ValidateRequest(
+                invalid)));
+
+    data::Request restore;
+    restore.mutations.push_back({
+        .kind =
+            data::Kind::
+                UserDictionary,
+        .operation =
+            data::Operation::Restore,
+        .entries =
+            dict_import::WordMap{
+                {PackWubiCode(L"abcd"),
+                 {L"词条甲",
+                  L"词条乙"}},
+            },
+        .metadata =
+            std::string{"{}"},
+        .replace_existing = true,
+    });
+    QIQI_TEST_CHECK(
+        data::EncodeRequest(
+            restore, bytes) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        data::DecodeRequest(
+            bytes, decoded) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        decoded.mutations.size() ==
+            1 &&
+        decoded.mutations.front()
+                .entries ==
+            restore.mutations.front()
+                .entries &&
+        decoded.mutations.front()
+                .metadata ==
+            "{}" &&
+        decoded.mutations.front()
+                .replace_existing);
+
+    data::Request primary_restore;
+    primary_restore
+        .mutations.push_back({
+            .kind =
+                data::Kind::
+                    PrimaryDictionary,
+            .operation =
+                data::Operation::
+                    Restore,
+            .bytes =
+                std::vector<uint8_t>{
+                    1, 2, 3, 4},
+            .binary = true,
+        });
+    QIQI_TEST_CHECK(
+        data::EncodeRequest(
+            primary_restore,
+            bytes) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        data::DecodeRequest(
+            bytes, decoded) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        decoded.mutations.front()
+                .kind ==
+            data::Kind::
+                PrimaryDictionary &&
+        decoded.mutations.front()
+                .bytes ==
+            primary_restore
+                .mutations.front()
+                .bytes &&
+        decoded.mutations.front()
+                .binary);
+
+    primary_restore
+        .mutations.front()
+        .bytes.resize(
+            config::
+                    kMaxConfigTransportBytes +
+                1);
+    QIQI_TEST_CHECK(
+        data::EncodeRequest(
+            primary_restore,
+            bytes) ==
+        S_OK);
+    std::vector<uint8_t>
+        rpc_bytes;
+    QIQI_TEST_CHECK(
+        config::ReadRpcBuffer(
+            gsl::narrow_cast<ULONG>(
+                bytes.size()),
+            bytes.data(),
+            rpc_bytes) ==
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+    QIQI_TEST_CHECK(
+        config::ReadRpcBuffer(
+            gsl::narrow_cast<ULONG>(
+                bytes.size()),
+            bytes.data(),
+            rpc_bytes,
+            data::
+                kMaxBrokerDataRequestBytes) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        rpc_bytes == bytes);
+
+    data::Result result;
+    result.import_summary = {
+        .added = 3,
+        .associated = 4,
+        .blocked = 1,
+        .invalid_lines = 2,
+        .reused_source = true,
+        .effects_possible = true,
+    };
+    result
+        .phrase_frequency_baseline = {
+        0x10203040,
+        0x5060,
+        0x7080,
+        {0x90, 0xA0,
+         0xB0, 0xC0,
+         0xD0, 0xE0,
+         0xF0, 0x01}};
+    result
+        .phrase_frequency_sequence = 9;
+    result.primary_dictionary_path =
+        L"C:\\QiQiIME\\primary.qdict";
+    QIQI_TEST_CHECK(
+        data::EncodeResult(
+            result, bytes) ==
+        S_OK);
+    data::Result result_decoded;
+    QIQI_TEST_CHECK(
+        data::DecodeResult(
+            bytes, result_decoded) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        result_decoded.import_summary
+                .added ==
+            3 &&
+        result_decoded.import_summary
+                .associated ==
+            4 &&
+        result_decoded.import_summary
+                .blocked ==
+            1 &&
+        result_decoded.import_summary
+                .invalid_lines ==
+            2 &&
+        result_decoded.import_summary
+                .reused_source &&
+        result_decoded.import_summary
+                .effects_possible &&
+        result_decoded
+                .phrase_frequency_baseline ==
+            result
+                .phrase_frequency_baseline &&
+        result_decoded
+                .phrase_frequency_sequence ==
+            9 &&
+        result_decoded
+                .primary_dictionary_path ==
+            result
+                .primary_dictionary_path);
+
+    data::Result invalid_result =
+        result;
+    invalid_result
+        .phrase_frequency_sequence =
+        0;
+    QIQI_TEST_CHECK(
+        data::EncodeResult(
+            invalid_result,
+            bytes) ==
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
 }
 
 void TestConfigJson() {

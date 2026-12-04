@@ -287,7 +287,11 @@ must not publish partially applied candidate state or advance a successful versi
 Configuration/dictionary updates do not promise immediate cross-process visibility.
 
 Phrase ordering uses checksummed `QPF1` storage, with legacy text reading retained.
-Desktop processes coordinate writes; AppContainer processes remain read-only.
+Normal desktop and `lpacCom` processes submit semantic mutations to the Broker;
+input paths update candidate memory immediately and queue persistence on the
+module-aware Windows thread pool. AppContainer processes remain read-only and
+consume the Broker-published snapshot/journal. Large restore operations rotate
+the ChangeSync baseline instead of publishing an unbounded delta journal.
 Apply dictionary/ordering updates at safe focus/new-input boundaries, not in the
 middle of composition.
 
@@ -296,6 +300,7 @@ middle of composition.
 | Scope | Examples and mechanism |
 | --- | --- |
 | Per-user persistent configuration | Dictionary choices, input defaults, UI language, visibility, sounds; Broker-owned `HKCU\Software\QiQiIME` and per-process snapshots |
+| Authoritative user data | User dictionary, phrase frequency, and managed custom-primary restore; Broker-owned writes, local/shared read routes, explicit-path transfer remains at the tool boundary |
 | TSF thread/session mode | Open/close, width and punctuation through system compartments |
 | Current input | Preedit, candidates, page/selection, target and epochs; not global configuration |
 | Shared transient UI state | Status-bar coordinates through a dedicated global compartment |

@@ -218,6 +218,26 @@ qiqi_forbid_link(
     qiqi_cfgwire
     qiqi_ui)
 
+set(QIQI_DATAWIRE_SOURCES
+    storage/datawire.cpp
+    storage/datawire.h
+)
+add_library(qiqi_datawire STATIC
+    ${QIQI_DATAWIRE_SOURCES}
+)
+source_group(
+    TREE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES ${QIQI_DATAWIRE_SOURCES})
+target_include_directories(
+    qiqi_datawire
+    PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    qiqi_datawire
+    PUBLIC
+        qiqi_dictimports
+        qiqi_log
+        Microsoft.GSL::GSL)
+
 set(QIQI_SKINREG_SOURCES
     appearance/skin.cpp
     appearance/skin.h
@@ -265,6 +285,7 @@ target_link_libraries(
         qiqi_brokerctrl
         qiqi_cfgreg
         qiqi_cfgwire
+        qiqi_datawire
         qiqi_log
         qiqi_skinreg
         qiqi_win

@@ -40,6 +40,27 @@ GetDefaultPhraseFreqPath() {
 }
 
 std::filesystem::path
+GetManagedRestoredPrimaryPath(
+    const std::filesystem::path&
+        user_dict_path,
+    bool binary) {
+    auto parent =
+        user_dict_path.parent_path();
+    if (parent.empty()) {
+        parent =
+            GetDefaultUserDictPath()
+                .parent_path();
+    }
+    auto path =
+        parent /
+        L"qiqiime-restored-primary";
+    path.replace_extension(
+        binary ? L".qdict"
+               : L".txt");
+    return path;
+}
+
+std::filesystem::path
 GetSyncChannelDirectoryForFile(
     const std::filesystem::path&
         file_path) {

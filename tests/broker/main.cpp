@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/configstore.h"
+#include "broker/datastore.h"
 #include "broker/runtime.h"
 #include "broker/security.h"
 #include "common/platform/appcontainer.h"
@@ -11,6 +12,10 @@
 #include "common/config/configclient.h"
 #include "common/support/RAII.h"
 #include "common/support.h"
+#include "common/storage/datawire.h"
+#include "common/support/wubicode.h"
+#include "ime/engine/dictruntime.h"
+#include "ime/engine/dictdetail.h"
 
 #include <gsl/gsl>
 #include <aclapi.h>
@@ -388,11 +393,439 @@ void CheckWindowsSearchPackageAccess(
     }
 }
 
+void CheckDataStore() {
+    const auto root =
+        std::filesystem::
+            temp_directory_path() /
+        (L"qiqiime_data_broker_" +
+         std::to_wstring(
+             ::GetCurrentProcessId()));
+    std::error_code error;
+    std::filesystem::remove_all(
+        root, error);
+    QIQI_TEST_CHECK(!error);
+    QIQI_TEST_CHECK(
+        std::filesystem::
+            create_directories(
+                root));
+    const auto cleanup =
+        gsl::finally(
+            [&]() noexcept {
+                std::error_code remove_error;
+                std::filesystem::
+                    remove_all(
+                        root,
+                        remove_error);
+                QIQI_TEST_CHECK(
+                    !remove_error);
+            });
+    const auto user_path =
+        root / L"user_dict.txt";
+    const auto phrase_path =
+        root /
+        L"phrase_freq.qfreq";
+    qiqi::config::Snapshot snapshot;
+    snapshot.value.user_dict_path =
+        user_path.wstring();
+    qiqi::broker::DataStore store(
+        phrase_path);
+
+    const auto apply =
+        [&](const qiqi::data::Mutation&
+                mutation,
+            qiqi::data::Result& result,
+            std::optional<
+                std::filesystem::path>&
+                user_directory,
+            std::optional<
+                std::filesystem::path>&
+                primary_directory) {
+            qiqi::data::Request
+                request;
+            request.mutations = {
+                mutation,
+            };
+            return store.Apply(
+                snapshot,
+                request,
+                result,
+                user_directory,
+                primary_directory);
+        };
+
+    qiqi::data::Result data_result;
+    std::optional<
+        std::filesystem::path>
+        user_directory;
+    std::optional<
+        std::filesystem::path>
+        primary_directory;
+    QIQI_TEST_CHECK(
+        apply(
+            {
+                .kind =
+                    qiqi::data::Kind::
+                        UserDictionary,
+                .operation =
+                    qiqi::data::
+                        Operation::Add,
+                .packed_code =
+                    qiqi::PackWubiCode(
+                        L"abcd"),
+                .word = L"用户词",
+            },
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        user_directory ==
+        qiqi::
+            GetSyncChannelDirectoryForFile(
+                user_path) &&
+        !primary_directory &&
+        std::filesystem::exists(
+            user_path));
+
+    qiqi::data::Request user_replace;
+    user_replace.mutations = {
+        {
+            .kind =
+                qiqi::data::Kind::
+                    UserDictionary,
+            .operation =
+                qiqi::data::Operation::
+                    Restore,
+            .entries = {
+                {qiqi::PackWubiCode(
+                     L"efgh"),
+                 {L"替换用户词"}},
+            },
+            .replace_existing =
+                true,
+        },
+    };
+    QIQI_TEST_CHECK(
+        store.Apply(
+            snapshot,
+            user_replace,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    qiqi::dict_import::WordMap
+        replaced_user;
+    qiqi::dict_import::State
+        replaced_imports;
+    QIQI_TEST_CHECK(
+        qiqi::dictdetail::
+            ReadUserDictionaryDocumentResult(
+                user_path,
+                replaced_user,
+                replaced_imports) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        replaced_user ==
+        user_replace.mutations
+            .front()
+            .entries);
+    const qiqi::data::Mutation
+        remove_replaced{
+            .kind =
+                qiqi::data::Kind::
+                    UserDictionary,
+            .operation =
+                qiqi::data::Operation::
+                    Remove,
+            .packed_code =
+                qiqi::PackWubiCode(
+                    L"efgh"),
+            .word = L"替换用户词",
+        };
+    QIQI_TEST_CHECK(
+        apply(
+            remove_replaced,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        apply(
+            remove_replaced,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+
+    qiqi::data::Request phrase_request;
+    phrase_request.mutations = {
+        {
+            .kind =
+                qiqi::data::Kind::
+                    PhraseFrequency,
+            .operation =
+                qiqi::data::Operation::
+                    Reorder,
+            .packed_code =
+                qiqi::PackWubiCode(
+                    L"abcd"),
+            .word = L"词频一",
+        },
+        {
+            .kind =
+                qiqi::data::Kind::
+                    PhraseFrequency,
+            .operation =
+                qiqi::data::Operation::
+                    Reorder,
+            .packed_code =
+                qiqi::PackWubiCode(
+                    L"abcd"),
+            .word = L"词频二",
+        },
+    };
+    QIQI_TEST_CHECK(
+        store.Apply(
+            snapshot,
+            phrase_request,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        !user_directory &&
+        !primary_directory &&
+        std::filesystem::exists(
+            phrase_path) &&
+        data_result
+                .phrase_frequency_baseline !=
+            GUID_NULL &&
+        data_result
+                .phrase_frequency_sequence >
+            0);
+    qiqi::DictionaryRuntime reader;
+    QIQI_TEST_CHECK(
+        reader.LoadPhraseFrequencies(
+            phrase_path));
+    QIQI_TEST_CHECK(
+        reader.PromotedPhrases()
+                .at(qiqi::PackWubiCode(
+                    L"abcd")) ==
+        (std::vector<std::wstring>{
+            L"词频二",
+            L"词频一",
+        }));
+
+    qiqi::data::Request
+        phrase_restore;
+    phrase_restore.mutations = {
+        {
+            .kind =
+                qiqi::data::Kind::
+                    PhraseFrequency,
+            .operation =
+                qiqi::data::Operation::
+                    Restore,
+            .entries = {
+                {qiqi::PackWubiCode(
+                     L"wxyz"),
+                 {L"恢复词频甲",
+                  L"恢复词频乙"}},
+            },
+            .replace_existing =
+                true,
+        },
+    };
+    QIQI_TEST_CHECK(
+        store.Apply(
+            snapshot,
+            phrase_restore,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    qiqi::DictionaryRuntime
+        restored_phrase_reader;
+    QIQI_TEST_CHECK(
+        restored_phrase_reader
+            .LoadPhraseFrequencies(
+                phrase_path));
+    QIQI_TEST_CHECK(
+        restored_phrase_reader
+                .PromotedPhrases() ==
+        phrase_restore.mutations
+            .front()
+            .entries);
+
+    const std::string_view
+        primary_text =
+        "# restored primary\n"
+        "aaaa 恢复主词\n";
+    qiqi::data::Request
+        primary_restore;
+    primary_restore.mutations = {
+        {
+            .kind =
+                qiqi::data::Kind::
+                    PrimaryDictionary,
+            .operation =
+                qiqi::data::Operation::
+                    Restore,
+            .bytes =
+                std::vector<uint8_t>(
+                    primary_text.begin(),
+                    primary_text.end()),
+        },
+    };
+    QIQI_TEST_CHECK(
+        store.Apply(
+            snapshot,
+            primary_restore,
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    const auto restored_primary =
+        qiqi::
+            GetManagedRestoredPrimaryPath(
+                user_path,
+                false);
+    QIQI_TEST_CHECK(
+        data_result
+                .primary_dictionary_path ==
+            restored_primary.wstring() &&
+        std::filesystem::exists(
+            restored_primary));
+
+    qiqi::dict_import::WordMap
+        imported{
+            {qiqi::PackWubiCode(
+                 L"efgh"),
+             {L"导入甲",
+              L"导入乙"}},
+        };
+    QIQI_TEST_CHECK(
+        apply(
+            {
+                .kind =
+                    qiqi::data::Kind::
+                        UserDictionary,
+                .operation =
+                    qiqi::data::Operation::
+                        Import,
+                .word = L"来源词库.txt",
+                .entries =
+                    imported,
+            },
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        data_result.import_summary
+                .added ==
+            2 &&
+        data_result.import_summary
+                .associated ==
+            2);
+    reader.SetUserDictPath(
+        user_path);
+    qiqi::dict_import::State imports;
+    QIQI_TEST_CHECK(
+        reader.ReadImportSourcesResult(
+            imports) ==
+        S_OK &&
+        imports.present &&
+        imports.sources.size() ==
+            1);
+    const auto source_id =
+        imports.sources.front()
+            .id;
+    QIQI_TEST_CHECK(
+        apply(
+            {
+                .kind =
+                    qiqi::data::Kind::
+                        UserDictionary,
+                .operation =
+                    qiqi::data::
+                        Operation::
+                            RenameImportSource,
+                .word = source_id,
+                .replacement_word =
+                    L"导入来源",
+            },
+            data_result,
+            user_directory,
+            primary_directory) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        reader.ReadImportSourcesResult(
+            imports) ==
+            S_OK &&
+        imports.sources.front()
+                .name ==
+            L"导入来源");
+
+    qiqi::data::Request invalid;
+    invalid.mutations = {
+        {
+            .kind =
+                qiqi::data::Kind::
+                    PhraseFrequency,
+            .operation =
+                qiqi::data::Operation::
+                    Reorder,
+            .packed_code =
+                qiqi::PackWubiCode(
+                    L"abcd"),
+            .word = L"不应写入",
+        },
+        {
+            .kind =
+                qiqi::data::Kind::
+                    UserDictionary,
+            .operation =
+                qiqi::data::Operation::
+                    Add,
+            .packed_code =
+                qiqi::PackWubiCode(
+                    L"wxyz"),
+            .word = L"不应写入",
+        },
+    };
+    QIQI_TEST_CHECK(
+        FAILED(
+            store.Apply(
+                snapshot,
+                invalid,
+                data_result,
+                user_directory,
+                primary_directory)));
+    qiqi::DictionaryRuntime final_reader;
+    final_reader.SetUserDictPath(
+        user_path);
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            final_reader
+                .SynchronizeUserDictionary(
+                    qiqi::sync::
+                        InputBoundary::
+                            NewInput)));
+    QIQI_TEST_CHECK(
+        !final_reader
+             .UserDictionaryEntries()
+             .contains(
+                 qiqi::PackWubiCode(
+                     L"wxyz")));
+}
+
 } // namespace
 
 int main() {
     CheckCallerSecurityPolicy();
     CheckBrokerHandoffPolicy();
+    CheckDataStore();
     const std::wstring subkey =
         L"Software\\QiQiIME_BrokerStore_" +
         std::to_wstring(

@@ -151,8 +151,21 @@ void TestSettingsZipBackupFlow() {
         L"efgh", L"备份置顶", user)));
     QIQI_TEST_CHECK(SUCCEEDED(source.BlockSystemEntryResult(
         L"ijkl", L"备份屏蔽", user)));
-    QIQI_TEST_CHECK(SUCCEEDED(source.PromoteUserPhraseFrequencyResult(
-        L"abcd", L"备份词条", phrase)));
+    const HRESULT phrase_result =
+        source
+            .PromoteUserPhraseFrequencyResult(
+                L"abcd",
+                L"备份词条",
+                phrase);
+    if (FAILED(phrase_result)) {
+        std::cerr << std::format(
+            "[FAIL] settings phrase setup hr=0x{:08X}\n",
+            gsl::narrow_cast<
+                unsigned long>(
+                phrase_result));
+    }
+    QIQI_TEST_CHECK(
+        SUCCEEDED(phrase_result));
 
     CompleteBackup complete(module);
     QIQI_TEST_CHECK(SUCCEEDED(complete.CreateFileResult(backup)));

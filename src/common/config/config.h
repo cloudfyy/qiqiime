@@ -40,6 +40,8 @@ HRESULT LoadSharedDictionarySyncDirectory(
     std::filesystem::path& directory,
     const wchar_t* subkey = nullptr);
 
+bool ShouldUseDataBrokerForAuthoritativeWrites()
+    noexcept;
 QiQiConfig LoadConfig(
     void* module_handle = nullptr) noexcept;
 bool SaveConfig(

@@ -6,6 +6,7 @@
 #include "ime/engine/dictstate.h"
 #include "common/sync/changesync.h"
 #include "common/storage/dictimports.h"
+#include "common/storage/datawire.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +17,8 @@
 #include <string_view>
 
 namespace qiqi {
+
+class DataPersistenceWorker;
 
 class DictionaryStore {
 public:
@@ -70,7 +73,9 @@ public:
     HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
     HRESULT ForgetImportSourceResult(std::wstring_view id);
     HRESULT RestoreUserDictionaryResult(
-        const dict_import::WordMap& entries, const dict_import::State& imports);
+        const dict_import::WordMap& entries,
+        const dict_import::State& imports,
+        bool replace_existing = false);
     bool PinUserEntry(
         std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& user_dict_path = {});
@@ -103,6 +108,32 @@ public:
     const std::filesystem::path& PhraseFreqPath() const noexcept { return phrase_freq_path_; }
     bool LoadPhraseFrequencies(const std::filesystem::path& file_path);
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
+    HRESULT FlushDataPersistence(
+        DWORD timeout_ms = INFINITE) const noexcept;
+    size_t PendingDataMutations() const noexcept;
+    HRESULT SetDataPersistencePausedForTest(
+        bool paused) noexcept;
+    HRESULT QueueDataMutationForBroker(
+        data::Mutation mutation,
+        const trace::Context&
+            persistence_trace) noexcept;
+    bool PinUserEntryForInput(
+        std::wstring_view code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace);
+    bool DeleteOrBlockUserOrSystemEntryForInput(
+        std::wstring_view code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace);
+    void SetDataBrokerEnabled(
+        bool enabled) noexcept {
+        data_broker_enabled_ = enabled;
+    }
+    bool DataBrokerEnabled() const noexcept {
+        return data_broker_enabled_;
+    }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& file_path = {});
@@ -117,6 +148,21 @@ public:
         const std::filesystem::path& file_path = {});
     HRESULT ClearPhraseFrequenciesResult(const std::filesystem::path& file_path = {});
     HRESULT SynchronizePhraseFrequencies(sync::InputBoundary boundary);
+    HRESULT ApplyPhraseFrequencyMutationsLocal(
+        const std::filesystem::path& file_path,
+        std::span<const data::Mutation> mutations) noexcept;
+    HRESULT RestorePhraseFrequenciesResult(
+        const dict_import::WordMap& entries,
+        bool replace_existing,
+        const std::filesystem::path&
+            file_path = {});
+    HRESULT RestorePrimaryDictionaryResult(
+        bool binary,
+        std::span<const uint8_t> bytes,
+        const std::filesystem::path&
+            fallback_path,
+        std::filesystem::path&
+            restored_path);
     uint64_t PhraseFreqIncrementalSyncCount() const noexcept {
         return phrase_freq_incremental_syncs_;
     }
@@ -150,7 +196,14 @@ public:
 
 protected:
     DictionaryStore() noexcept = default;
-    ~DictionaryStore() noexcept = default;
+    ~DictionaryStore() noexcept;
+
+    HRESULT QueuePhraseFrequencyPromotion(
+        const std::filesystem::path& target_path,
+        uint32_t packed_code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace) noexcept;
 
     bool IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const;
     void ClearUserDictionaryEntries() noexcept;
@@ -183,7 +236,7 @@ protected:
     HRESULT shared_user_dict_status_ = S_OK;
     std::filesystem::path phrase_freq_path_;
     sync::Version user_dict_sync_version_{};
-    sync::Version phrase_freq_sync_version_{};
+    mutable sync::Version phrase_freq_sync_version_{};
     sync::Version primary_dict_sync_version_{};
     uint64_t user_dict_incremental_syncs_ = 0;
     uint64_t user_dict_snapshot_syncs_ = 0;
@@ -195,6 +248,9 @@ protected:
     uint64_t primary_dict_published_hash_ = 0;
     DirectoryPublisher user_directory_publisher_ = nullptr;
     DirectoryPublisher primary_directory_publisher_ = nullptr;
+    mutable std::shared_ptr<DataPersistenceWorker>
+        data_persistence_;
+    bool data_broker_enabled_ = false;
 };
 
 } // namespace qiqi

@@ -44,13 +44,6 @@ std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
     return output;
 }
 
-std::filesystem::path RestoredCustomPrimaryPath(
-    const std::filesystem::path& user_dict_path) {
-    std::filesystem::path parent = user_dict_path.parent_path();
-    if (parent.empty()) parent = GetDefaultUserDictPath().parent_path();
-    return parent / L"qiqiime-restored-primary.txt";
-}
-
 std::filesystem::path ValidationPath(
     const std::filesystem::path& target, bool binary) {
     static std::atomic<uint64_t> sequence{};
@@ -127,10 +120,13 @@ HRESULT ValidatePrimaryDictionaryBackup(
 CompleteBackup::CompleteBackup(
     const std::filesystem::path& module_dir,
     const std::filesystem::path& user_dict_path,
-    const std::filesystem::path& phrase_freq_path)
+    const std::filesystem::path& phrase_freq_path,
+    bool use_data_broker)
     : module_dir_(module_dir) {
     const QiQiConfig config = LoadConfig();
-    publish_user_dict_directory_ = user_dict_path.empty();
+    publish_user_dict_directory_ =
+        use_data_broker ||
+        user_dict_path.empty();
     user_dict_path_ = !user_dict_path.empty()
         ? user_dict_path
         : (config.user_dict_path.empty()
@@ -144,6 +140,9 @@ CompleteBackup::CompleteBackup(
 
 HRESULT CompleteBackup::ReloadStateResult() {
     runtime_ = DictionaryRuntime{};
+    runtime_.SetDataBrokerEnabled(
+        publish_user_dict_directory_ &&
+        ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);
     active_primary_path_.clear();
     HRESULT result = S_OK;
@@ -294,7 +293,9 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         return result;
     }
     const auto custom_primary_path =
-        RestoredCustomPrimaryPath(user_dict_path_);
+        GetManagedRestoredPrimaryPath(
+            user_dict_path_,
+            false);
     BackupArchivePlan plan;
     BackupArchiveReadStage read_stage =
         BackupArchiveReadStage::Read;
@@ -347,6 +348,9 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     }
 
     runtime_ = DictionaryRuntime{};
+    runtime_.SetDataBrokerEnabled(
+        publish_user_dict_directory_ &&
+        ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);
     runtime_.SetDynamicPhraseFreq(true);
     runtime_.SetUserDictPath(user_dict_path_);
@@ -387,7 +391,8 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         return result;
     };
 
-    if (mode == BackupConflictMode::Replace) {
+    if (mode == BackupConflictMode::Replace &&
+        !runtime_.DataBrokerEnabled()) {
         ScopedFileHandle user_channel, phrase_channel;
         const auto open_channel = [](const std::filesystem::path& source, ScopedFileHandle& folder) {
             return OpenDataItemNoReparse(GetSyncChannelDirectoryForFile(source), true, 0, folder);
@@ -450,11 +455,23 @@ BackupRestoreResult CompleteBackup::RestoreFile(
             fail(BackupRestoreStage::UserDictionary, error);
         }
     };
-    if (plan.import_sources.present) {
+    if (plan.import_sources.present ||
+        (mode ==
+             BackupConflictMode::
+                 Replace &&
+         runtime_
+             .DataBrokerEnabled())) {
         size_t count = 0;
         for (const auto& [packed, words] : plan.user_entries) count += words.size();
         result.effects_possible = true;
-        const HRESULT restored = runtime_.RestoreUserDictionaryResult(plan.user_entries, plan.import_sources);
+        const HRESULT restored =
+            runtime_
+                .RestoreUserDictionaryResult(
+                    plan.user_entries,
+                    plan.import_sources,
+                    mode ==
+                        BackupConflictMode::
+                            Replace);
         if (SUCCEEDED(restored)) {
             result.summary.user_entries_applied += count;
             ++result.operations_succeeded;
@@ -493,38 +510,86 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         }
     }
 
-    for (const auto& [packed, words] : plan.phrase_entries) {
-        const std::wstring code = UnpackWubiCode(packed);
-        for (auto iterator = words.rbegin();
-             iterator != words.rend(); ++iterator) {
-            result.effects_possible = true;
-            const HRESULT error =
-                runtime_.PromoteUserPhraseFrequencyResult(
-                    code, *iterator, phrase_freq_path_);
-            if (SUCCEEDED(error)) {
-                ++result.summary.phrase_freq_applied;
-                ++result.operations_succeeded;
-            } else {
-                ++result.summary.phrase_freq_failed;
-                fail(BackupRestoreStage::PhraseFrequency, error);
+    if (runtime_.DataBrokerEnabled()) {
+        size_t count = 0;
+        for (const auto& [packed, words] :
+             plan.phrase_entries) {
+            count += words.size();
+        }
+        result.effects_possible =
+            true;
+        const HRESULT restored =
+            runtime_
+                .RestorePhraseFrequenciesResult(
+                    plan.phrase_entries,
+                    mode ==
+                        BackupConflictMode::
+                            Replace,
+                    phrase_freq_path_);
+        if (SUCCEEDED(restored)) {
+            result.summary
+                .phrase_freq_applied +=
+                count;
+            ++result
+                .operations_succeeded;
+        } else {
+            result.summary
+                .phrase_freq_failed +=
+                count;
+            fail(
+                BackupRestoreStage::
+                    PhraseFrequency,
+                restored);
+        }
+    } else {
+        for (const auto& [packed, words] : plan.phrase_entries) {
+            const std::wstring code = UnpackWubiCode(packed);
+            for (auto iterator = words.rbegin();
+                 iterator != words.rend(); ++iterator) {
+                result.effects_possible = true;
+                const HRESULT error =
+                    runtime_.PromoteUserPhraseFrequencyResult(
+                        code, *iterator, phrase_freq_path_);
+                if (SUCCEEDED(error)) {
+                    ++result.summary.phrase_freq_applied;
+                    ++result.operations_succeeded;
+                } else {
+                    ++result.summary.phrase_freq_failed;
+                    fail(BackupRestoreStage::PhraseFrequency, error);
+                }
             }
         }
     }
 
     if (result.operations_failed == 0) {
         if (plan.has_custom_primary_dictionary) {
+            std::filesystem::path
+                restored_path;
             const HRESULT write_custom =
-                WriteFileAtomicallyResult(
-                    plan.restored_custom_primary_path,
-                    codec::AsByteSpan(
-                        plan.custom_primary_dictionary->data));
+                runtime_
+                    .RestorePrimaryDictionaryResult(
+                        plan
+                            .custom_primary_dictionary
+                            ->binary,
+                        codec::AsByteSpan(
+                            plan
+                                .custom_primary_dictionary
+                                ->data),
+                        plan
+                            .restored_custom_primary_path,
+                        restored_path);
             if (FAILED(write_custom)) {
                 fail(
                     BackupRestoreStage::CustomDictionary,
                     write_custom);
             } else {
-                WubiMappedDict::InvalidateProcessCacheForPath(
-                    plan.restored_custom_primary_path);
+                plan
+                    .restored_custom_primary_path =
+                    restored_path;
+                plan.config
+                    .primary_dict_path =
+                    restored_path
+                        .wstring();
                 result.summary.custom_primary_dict_restored = true;
                 result.effects_possible = true;
                 ++result.operations_succeeded;

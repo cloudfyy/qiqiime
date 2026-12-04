@@ -91,6 +91,9 @@ HRESULT DictManagerModel::ReloadAllResult() {
     const GUID activity_id = log::CreateActivityId();
     QIQI_LOG_ACT_START(log::Level::debug, log::Keyword::Dictionary, &activity_id, nullptr, "DictManagerModel::ReloadAll(begin)");
     runtime_ = DictionaryRuntime{};
+    runtime_.SetDataBrokerEnabled(
+        publish_user_dict_directory_ &&
+        ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);
     HRESULT result = S_OK;
     const auto check = [&result](HRESULT error) {
@@ -707,7 +710,10 @@ HRESULT DictManagerModel::CreateBackupBundleResult(
     const std::filesystem::path& backup_path) const {
     try {
         CompleteBackup backup(
-            module_dir_, user_dict_path_, phrase_freq_path_);
+            module_dir_,
+            user_dict_path_,
+            phrase_freq_path_,
+            publish_user_dict_directory_);
         return backup.CreateFileResult(backup_path);
     } catch (const std::bad_alloc&) {
         QIQI_LOG_ERROR("CreateBackupBundleResult ran out of memory");
@@ -727,7 +733,10 @@ BackupRestoreResult DictManagerModel::RestoreBackupBundle(
     BackupConflictMode mode) {
     try {
         CompleteBackup backup(
-            module_dir_, user_dict_path_, phrase_freq_path_);
+            module_dir_,
+            user_dict_path_,
+            phrase_freq_path_,
+            publish_user_dict_directory_);
         auto result = backup.RestoreFile(backup_path, mode);
         if (result.stage != BackupRestoreStage::Read &&
             result.stage != BackupRestoreStage::Validate) {

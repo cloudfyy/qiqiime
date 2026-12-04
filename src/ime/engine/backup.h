@@ -13,7 +13,8 @@ public:
     CompleteBackup(
         const std::filesystem::path& module_dir,
         const std::filesystem::path& user_dict_path = {},
-        const std::filesystem::path& phrase_freq_path = {});
+        const std::filesystem::path& phrase_freq_path = {},
+        bool use_data_broker = false);
 
     HRESULT CreateFileResult(const std::filesystem::path& path);
     BackupRestoreResult RestoreFile(

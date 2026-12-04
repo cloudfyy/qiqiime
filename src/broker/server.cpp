@@ -6,6 +6,7 @@
 #include "common/support/comobj.h"
 #include "common/config/configrpc.h"
 #include "common/config/configwire.h"
+#include "common/storage/datawire.h"
 #include "common/log/logger.h"
 
 #include <wrl/client.h>
@@ -22,12 +23,14 @@ using Microsoft::WRL::ComPtr;
 class BrokerObject final
     : public ComObjectBase<
           BrokerObject,
-          IQiQiConfigBroker> {
+          IQiQiConfigBroker,
+          IQiQiDataBroker> {
 public:
     using Base =
         ComObjectBase<
             BrokerObject,
-            IQiQiConfigBroker>;
+            IQiQiConfigBroker,
+            IQiQiDataBroker>;
 
     explicit BrokerObject(
         Runtime& runtime) noexcept
@@ -324,6 +327,84 @@ public:
                     payload,
                     *snapshot_size,
                     *snapshot);
+        }
+        return operation.Finish(
+            result);
+    }
+
+    STDMETHODIMP Apply(
+        ULONG request_size,
+        byte* request,
+        QIQI_CONFIG_TRACE_CONTEXT*
+            trace_context,
+        ULONG* result_size,
+        byte** result_buffer,
+        QIQI_CONFIG_TRACE_RESULT*
+            trace_result) noexcept override {
+        if (!trace_context ||
+            !result_size ||
+            !result_buffer ||
+            !trace_result) {
+            return E_POINTER;
+        }
+        *result_size = 0;
+        *result_buffer = nullptr;
+        trace::OperationSpan operation(
+            "DataBroker",
+            "apply",
+            trace::Endpoint::Broker,
+            0,
+            *trace_context,
+            *trace_result);
+        if (!operation.Valid()) {
+            return operation.Finish(
+                E_INVALIDARG);
+        }
+        HRESULT result =
+            ValidateCaller(
+                operation,
+                CallerAccess::Mutation);
+        if (FAILED(result)) {
+            return operation.Finish(
+                result);
+        }
+        std::vector<uint8_t> bytes;
+        result =
+            config::ReadRpcBuffer(
+                request_size,
+                request,
+                bytes,
+                data::
+                    kMaxBrokerDataRequestBytes);
+        data::Request decoded;
+        data::Result output;
+        if (SUCCEEDED(result)) {
+            result =
+                data::DecodeRequest(
+                    bytes,
+                    decoded);
+        }
+        if (SUCCEEDED(result)) {
+            result =
+                runtime_.ApplyDataMutations(
+                    decoded,
+                    operation.GetContext(),
+                    output,
+                    operation.GetResult());
+        }
+        std::vector<uint8_t> encoded;
+        if (SUCCEEDED(result)) {
+            result =
+                data::EncodeResult(
+                    output,
+                    encoded);
+        }
+        if (SUCCEEDED(result)) {
+            result =
+                config::AllocateRpcBuffer(
+                    encoded,
+                    *result_size,
+                    *result_buffer);
         }
         return operation.Finish(
             result);

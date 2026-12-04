@@ -22,7 +22,8 @@ int main(int argc, char* argv[]) {
             gsl::at(gsl::span(argv, argc), 1)) ==
             "--config-transport-test") {
         qiqi::test::common_cases::TestConfigTransport();
-        std::cout << "[PASS] QiQi config transport tests\n";
+        qiqi::test::common_cases::TestDataTransport();
+        std::cout << "[PASS] QiQi config and data transport tests\n";
         return 0;
     }
 

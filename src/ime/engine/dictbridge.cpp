@@ -99,8 +99,13 @@ HRESULT WubiEngine::ForgetImportSourceResult(std::wstring_view id) {
 
 HRESULT WubiEngine::RestoreUserDictionaryResult(
     const dict_import::WordMap& entries,
-    const dict_import::State& imports) {
-    return dictionary_.RestoreUserDictionaryResult(entries, imports);
+    const dict_import::State& imports,
+    bool replace_existing) {
+    return dictionary_
+        .RestoreUserDictionaryResult(
+            entries,
+            imports,
+            replace_existing);
 }
 
 bool WubiEngine::PinUserEntry(
@@ -227,7 +232,10 @@ bool WubiEngine::SynchronizeCrossProcessChanges(sync::InputBoundary boundary) {
 }
 
 void WubiEngine::PromotePhraseForCode(std::wstring_view code, std::wstring_view word) {
-    dictionary_.PromotePhraseForCode(code, word);
+    dictionary_.PromotePhraseForCode(
+        code,
+        word,
+        DataPersistenceTrace());
 }
 
 } // namespace qiqi

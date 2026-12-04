@@ -3,7 +3,74 @@
 
 #include "ime/engine/dict/test.h"
 
+#include <atomic>
+
 namespace qiqi::test::dict_cases {
+namespace {
+
+std::atomic<size_t>
+    captured_data_requests{
+        0};
+std::atomic<size_t>
+    captured_data_mutations{
+        0};
+std::atomic<bool> captured_phrase{false};
+std::atomic<bool> captured_pin{false};
+std::atomic<bool> captured_remove{false};
+
+HRESULT CaptureDataApply(
+    const data::Request& request,
+    data::Result& result) noexcept {
+    ++captured_data_requests;
+    captured_data_mutations +=
+        request.mutations.size();
+    for (const auto& mutation :
+         request.mutations) {
+        if (mutation.kind ==
+                data::Kind::
+                    PhraseFrequency) {
+            captured_phrase = true;
+            result
+                .phrase_frequency_baseline = {
+                0x12345678,
+                0x9ABC,
+                0xDEF0,
+                {1, 2, 3,
+                 4, 5, 6,
+                 7, 8}};
+            result
+                .phrase_frequency_sequence =
+                37;
+        }
+        if (mutation.kind ==
+                data::Kind::
+                    UserDictionary &&
+            mutation.operation ==
+                data::Operation::Add &&
+            mutation.word.starts_with(
+                L"^")) {
+            captured_pin = true;
+        }
+        if (mutation.kind ==
+                data::Kind::
+                    UserDictionary &&
+            mutation.operation ==
+                data::Operation::Remove) {
+            captured_remove = true;
+        }
+    }
+    return S_OK;
+}
+
+void ResetCapturedDataApply() {
+    captured_data_requests = 0;
+    captured_data_mutations = 0;
+    captured_phrase = false;
+    captured_pin = false;
+    captured_remove = false;
+}
+
+} // namespace
 
 void TestCrossProcessDictAndPhraseFreqSync() {
     const auto base_dir = std::filesystem::temp_directory_path() /
@@ -115,6 +182,18 @@ void TestCrossProcessDictAndPhraseFreqSync() {
     // Writer selects "短语二" (index 2 on page) -> promotes "短语二" ahead of "短语一"
     for (const uint32_t vk : {'Q', 'R', 'S', 'T'}) writer.ProcessKey(vk);
     QIQI_TEST_CHECK(writer.CommitCandidate(2).committed_text == L"短语二");
+    const auto writer_immediate =
+        writer.LookupExact(L"qrst");
+    QIQI_TEST_CHECK(
+        writer_immediate.front() ==
+            L"单" &&
+        gsl::at(
+            writer_immediate, 1) ==
+        L"短语二");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            writer
+                .FlushDataPersistence()));
 
     // Verify binary QPF1 magic header on disk
     std::string raw_freq;
@@ -130,6 +209,10 @@ void TestCrossProcessDictAndPhraseFreqSync() {
     // Writer promotes "短语三" -> reader receives incremental Operation::Reorder without snapshot reload
     for (const uint32_t vk : {'Q', 'R', 'S', 'T'}) writer.ProcessKey(vk);
     QIQI_TEST_CHECK(writer.CommitCandidate(3).committed_text == L"短语三");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            writer
+                .FlushDataPersistence()));
     QIQI_TEST_CHECK(reader.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput) == S_OK);
     QIQI_TEST_CHECK(reader.PhraseFreqSnapshotSyncCount() == 1 && reader.PhraseFreqIncrementalSyncCount() == 1);
     r_qrst = reader.LookupExact(L"qrst");
@@ -141,6 +224,10 @@ void TestCrossProcessDictAndPhraseFreqSync() {
     for (const uint32_t vk : {'Q', 'R', 'S', 'T'}) reader.ProcessKey(vk);
     QIQI_TEST_CHECK(reader.SynchronizePhraseFrequencies(sync::InputBoundary::Composing) == S_FALSE);
     QIQI_TEST_CHECK(reader.CommitCandidate(3).committed_text == L"短语一");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            reader
+                .FlushDataPersistence()));
     QIQI_TEST_CHECK(writer.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput) == S_OK);
     const auto w_qrst = writer.LookupExact(L"qrst");
     QIQI_TEST_CHECK(w_qrst.size() == 4 && gsl::at(w_qrst, 0) == L"单" &&
@@ -511,6 +598,290 @@ void TestPhraseFrequencySaveFailures() {
             codec::kPhraseFreqBinaryMagic, codec::kPhraseFreqBinaryVer));
         QIQI_TEST_CHECK(loaded == engine.PromotedPhrases());
     }
+
+    const auto batch_path =
+        directory /
+        L"batched-frequency.qfreq";
+    WubiEngine batched;
+    batched.AddEntry(
+        L"abcd", L"短语一");
+    batched.AddEntry(
+        L"abcd", L"短语二");
+    batched.SetDynamicPhraseFreq(
+        true);
+    batched.SetPhraseFreqPath(
+        batch_path);
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            batched
+                .SetDataPersistencePausedForTest(
+                    true)));
+    for (const size_t selected :
+         {size_t{1}, size_t{0}}) {
+        for (const uint32_t key :
+             {'A', 'B', 'C', 'D'}) {
+            batched.ProcessKey(key);
+        }
+        QIQI_TEST_CHECK(
+            batched
+                    .CommitCandidate(
+                        selected)
+                    .action ==
+            KeyActionType::Commit);
+    }
+    const auto batched_immediate =
+        batched.LookupExact(L"abcd");
+    QIQI_TEST_CHECK(
+        batched
+                .PendingDataMutations() ==
+            2 &&
+        batched
+                .PhraseFreqSyncVersion()
+                .sequence ==
+            0 &&
+        gsl::at(
+            batched_immediate,
+            0) ==
+            L"短语二");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            batched
+                .SetDataPersistencePausedForTest(
+                    false)));
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            batched
+                .FlushDataPersistence()) &&
+        batched
+                .PendingDataMutations() ==
+            0 &&
+        batched
+                .PhraseFreqSyncVersion()
+                .sequence >=
+            2);
+    sync::Channel batch_channel(
+        GetSyncChannelDirectoryForFile(
+            batch_path),
+        {
+            sync::DataType::
+                PhraseFrequency,
+            kGuidSyncSourcePhraseFrequency,
+        });
+    sync::Batch batch_journal;
+    QIQI_TEST_CHECK(
+        batch_channel.Read(
+            {},
+            batch_journal) ==
+            S_OK &&
+        batch_journal.version.sequence ==
+            2);
+
+    const auto retry_path =
+        directory /
+        L"retry-frequency.qfreq";
+    WubiEngine retry;
+    retry.AddEntry(
+        L"abcd", L"重试一");
+    retry.AddEntry(
+        L"abcd", L"重试二");
+    retry.SetDynamicPhraseFreq(
+        true);
+    retry.SetPhraseFreqPath(
+        retry_path);
+    QIQI_TEST_CHECK(
+        retry.SavePhraseFrequencies(
+            retry_path));
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            retry
+                .SetDataPersistencePausedForTest(
+                    true)));
+    for (const uint32_t key :
+         {'A', 'B', 'C', 'D'}) {
+        retry.ProcessKey(key);
+    }
+    QIQI_TEST_CHECK(
+        retry.CommitCandidate(1)
+            .action ==
+        KeyActionType::Commit &&
+        retry
+                .PendingDataMutations() ==
+            1);
+    {
+        const auto retry_channel =
+            GetSyncChannelDirectoryForFile(
+                retry_path);
+        const ScopedFileHandle
+            blocker(
+                ::CreateFileW(
+                    (retry_channel /
+                     L"writer.lock")
+                        .c_str(),
+                    GENERIC_READ,
+                    0,
+                    nullptr,
+                    OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,
+                    nullptr));
+        QIQI_TEST_CHECK(blocker);
+        QIQI_TEST_CHECK(
+            SUCCEEDED(
+                retry
+                    .SetDataPersistencePausedForTest(
+                        false)));
+        const HRESULT failed =
+            retry
+                .FlushDataPersistence(
+                    5'000);
+        QIQI_TEST_CHECK(
+            FAILED(failed) &&
+            failed !=
+                HRESULT_FROM_WIN32(
+                    ERROR_TIMEOUT) &&
+            retry
+                    .PendingDataMutations() ==
+                1);
+    }
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            retry
+                .FlushDataPersistence(
+                    5'000)) &&
+        retry
+                .PendingDataMutations() ==
+            0);
+
+    const auto destructor_path =
+        directory /
+        L"destructor-frequency.qfreq";
+    {
+        WubiEngine exiting;
+        exiting.AddEntry(
+            L"abcd", L"退出一");
+        exiting.AddEntry(
+            L"abcd", L"退出二");
+        exiting.SetDynamicPhraseFreq(
+            true);
+        exiting.SetPhraseFreqPath(
+            destructor_path);
+        QIQI_TEST_CHECK(
+            SUCCEEDED(
+                exiting
+                    .SetDataPersistencePausedForTest(
+                        true)));
+        for (const uint32_t key :
+             {'A', 'B', 'C', 'D'}) {
+            exiting.ProcessKey(key);
+        }
+        QIQI_TEST_CHECK(
+            exiting
+                    .CommitCandidate(
+                        1)
+                    .action ==
+            KeyActionType::Commit);
+        QIQI_TEST_CHECK(
+            exiting
+                    .PendingDataMutations() ==
+            1);
+    }
+    QIQI_TEST_CHECK(
+        std::filesystem::exists(
+            destructor_path));
+
+    WubiEngine broker_input;
+    broker_input.AddEntry(
+        L"abcd", L"异步置顶");
+    broker_input.AddEntry(
+        L"abcd", L"异步删除");
+    broker_input.SetDynamicPhraseFreq(
+        true);
+    broker_input.SetPhraseFreqPath(
+        directory /
+        L"broker-input.qfreq");
+    QIQI_TEST_CHECK(
+        broker_input
+                .SetDataBrokerEnabled(
+                    true) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            broker_input
+                .SetDataPersistencePausedForTest(
+                    true)));
+    ResetCapturedDataApply();
+    data::SetApplyOverrideForTest(
+        &CaptureDataApply);
+    const auto reset_data_apply =
+        gsl::finally(
+            []() noexcept {
+                data::
+                    SetApplyOverrideForTest(
+                        nullptr);
+            });
+    for (const uint32_t key :
+         {'A', 'B', 'C', 'D'}) {
+        broker_input.ProcessKey(key);
+    }
+    QIQI_TEST_CHECK(
+        broker_input
+                .CommitCandidate(1)
+                .action ==
+        KeyActionType::Commit);
+    for (const uint32_t key :
+         {'A', 'B', 'C', 'D'}) {
+        broker_input.ProcessKey(key);
+    }
+    QIQI_TEST_CHECK(
+        broker_input
+                .ProcessKey(
+                    '1',
+                    false,
+                    true,
+                    false)
+                .action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        broker_input
+                .ProcessKey(
+                    VK_DELETE,
+                    false,
+                    true,
+                    false)
+                .action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        captured_data_requests ==
+            0 &&
+        captured_data_mutations ==
+            0 &&
+        broker_input
+                .PendingDataMutations() ==
+            3);
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            broker_input
+                .SetDataPersistencePausedForTest(
+                    false)));
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            broker_input
+                .FlushDataPersistence(
+                    5'000)));
+    QIQI_TEST_CHECK(
+        captured_data_requests ==
+            3 &&
+        captured_data_mutations ==
+            3 &&
+        captured_phrase &&
+        captured_pin &&
+        captured_remove &&
+        broker_input
+                .PhraseFreqSyncVersion()
+                .sequence ==
+            37 &&
+        broker_input
+                .PendingDataMutations() ==
+            0);
 }
 
 } // namespace qiqi::test::dict_cases

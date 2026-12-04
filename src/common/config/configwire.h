@@ -53,10 +53,14 @@ HRESULT DecodeSyncDirectoryRequest(
 HRESULT AllocateRpcBuffer(
     std::span<const uint8_t> bytes,
     ULONG& output_size,
-    uint8_t*& output) noexcept;
+    uint8_t*& output,
+    size_t maximum_bytes =
+        kMaxConfigTransportBytes) noexcept;
 HRESULT ReadRpcBuffer(
     ULONG size,
     const uint8_t* bytes,
-    std::vector<uint8_t>& output) noexcept;
+    std::vector<uint8_t>& output,
+    size_t maximum_bytes =
+        kMaxConfigTransportBytes) noexcept;
 
 } // namespace qiqi::config

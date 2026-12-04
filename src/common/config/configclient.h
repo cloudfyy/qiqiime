@@ -19,12 +19,20 @@ enum class ConfigReadRoute : uint8_t {
     BuiltinDefaults,
 };
 
+constexpr bool CanUseBroker(
+    bool app_container,
+    bool has_lpac_com) noexcept {
+    return !app_container ||
+        has_lpac_com;
+}
+
 constexpr ConfigReadRoute SelectConfigReadRoute(
     bool app_container,
     bool has_lpac_com,
     bool has_registry_read) noexcept {
-    if (!app_container ||
-        has_lpac_com) {
+    if (CanUseBroker(
+            app_container,
+            has_lpac_com)) {
         return ConfigReadRoute::Broker;
     }
     return has_registry_read
@@ -70,6 +78,8 @@ constexpr HRESULT DecodeAsyncResult(
 
 HRESULT QueryProcessConfigReadRoute(
     ConfigReadRoute& route) noexcept;
+HRESULT QueryProcessCanUseBroker(
+    bool& available) noexcept;
 void SetConfigReadRouteOverrideForTest(
     std::optional<ConfigReadRoute> route) noexcept;
 

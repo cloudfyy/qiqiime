@@ -4,6 +4,10 @@
 #include "common/config/configclient.h"
 #include "common/platform/brokerctrl.h"
 #include "common/config/configrpc.h"
+#include "common/config/configwire.h"
+#include "common/storage/datawire.h"
+#include "common/support/wubicode.h"
+#include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
 #include "common/support.h"
@@ -55,11 +59,17 @@ int main(
         std::string_view(
             gsl::at(args, 1)) ==
             "--handoff-control";
+    const bool data_mutation =
+        args.size() == 3 &&
+        std::string_view(
+            gsl::at(args, 1)) ==
+            "--data-mutation";
     QIQI_TEST_CHECK(
         args.size() == 1 ||
         read_only ||
         mutation_handoff ||
-        handoff_control);
+        handoff_control ||
+        data_mutation);
     qiqi::log::SetExternalLogWriter(
         &WriteProbeLog);
     if (handoff_control) {
@@ -176,6 +186,100 @@ int main(
         direct.Reset();
         qiqi::log::SetExternalLogWriter(
             nullptr);
+        return 0;
+    }
+    if (data_mutation) {
+        qiqi::config::Snapshot saved;
+        qiqi::QiQiConfig changed =
+            initial.value;
+        changed.user_dict_path =
+            qiqi::Utf8ToWide(
+                gsl::at(args, 2));
+        const trace::Context save_trace =
+            trace::CreateContext();
+        QIQI_TEST_CHECK(
+            qiqi::config::SaveSnapshot(
+                {
+                    initial.revision,
+                    changed,
+                },
+                save_trace,
+                saved) ==
+            S_OK);
+        const qiqi::data::Mutation
+            mutation{
+                .kind =
+                    qiqi::data::Kind::
+                        UserDictionary,
+                .operation =
+                    qiqi::data::
+                        Operation::Add,
+                .packed_code =
+                    qiqi::PackWubiCode(
+                        L"abcd"),
+                .word = L"Broker写入",
+            };
+        qiqi::data::Result
+            data_result;
+        QIQI_TEST_CHECK(
+            qiqi::data::Apply(
+                std::span(
+                    &mutation, 1),
+                data_result,
+                trace::CreateContext()) ==
+            S_OK);
+        std::string raw;
+        QIQI_TEST_CHECK(
+            qiqi::
+                ReadFileToUtf8String(
+                    changed
+                        .user_dict_path,
+                    raw) &&
+            raw.contains(
+                "Broker"));
+        std::string primary_text =
+            "aaaa Broker主词\n";
+        while (primary_text.size() <=
+               qiqi::config::
+                   kMaxConfigTransportBytes) {
+            primary_text +=
+                "# transport padding\n";
+        }
+        const qiqi::data::Mutation
+            primary_mutation{
+                .kind =
+                    qiqi::data::Kind::
+                        PrimaryDictionary,
+                .operation =
+                    qiqi::data::Operation::
+                        Restore,
+                .bytes =
+                    std::vector<uint8_t>(
+                        primary_text.begin(),
+                        primary_text.end()),
+            };
+        qiqi::data::Result
+            primary_result;
+        QIQI_TEST_CHECK(
+            qiqi::data::Apply(
+                std::span(
+                    &primary_mutation,
+                    1),
+                primary_result,
+                trace::
+                    CreateContext()) ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            !primary_result
+                 .primary_dictionary_path
+                 .empty());
+        std::cout
+            << "[PASS] Generic data "
+               "Broker mutation succeeded.\n";
+        direct.Reset();
+        qiqi::log::
+            SetExternalLogWriter(
+                nullptr);
         return 0;
     }
     if (mutation_handoff) {

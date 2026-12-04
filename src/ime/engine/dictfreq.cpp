@@ -7,9 +7,14 @@
 #include "common/platform/appcontainer.h"
 #include "common/platform/datapath.h"
 #include "common/platform/fileutil.h"
+#include "common/support/threadpool.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -35,6 +40,46 @@ void DictionaryStore::SetPhraseFreqPath(std::filesystem::path path) noexcept {
 
 namespace {
 
+std::optional<sync::Version>
+PhraseFrequencyVersionFromResult(
+    const data::Result& result) noexcept {
+    if (result
+                .phrase_frequency_baseline ==
+            GUID_NULL ||
+        result
+                .phrase_frequency_sequence ==
+            0) {
+        return std::nullopt;
+    }
+    return sync::Version{
+        result
+            .phrase_frequency_baseline,
+        result
+            .phrase_frequency_sequence};
+}
+
+void RestorePhraseFrequenciesInMap(
+    dict_import::WordMap& target,
+    const dict_import::WordMap& incoming,
+    bool replace_existing) {
+    if (replace_existing) {
+        target = incoming;
+        return;
+    }
+    for (const auto& [packed, words] :
+         incoming) {
+        for (auto iterator =
+                 words.rbegin();
+             iterator != words.rend();
+             ++iterator) {
+            PromotePhraseInMap(
+                target,
+                packed,
+                *iterator);
+        }
+    }
+}
+
 HRESULT WritePhraseFreqSnapshot(const std::filesystem::path& path,
     const std::map<uint32_t, std::vector<std::wstring>>& entries) {
     try {
@@ -52,13 +97,962 @@ HRESULT WritePhraseFreqSnapshot(const std::filesystem::path& path,
     }
 }
 
+struct PendingDataMutation {
+    std::filesystem::path path;
+    uint32_t packed_code = 0;
+    std::wstring word;
+    sync::Operation operation =
+        sync::Operation::Reorder;
+    bool use_broker = false;
+    std::optional<data::Mutation>
+        data_mutation;
+    trace::Context
+        persistence_trace;
+};
+
+HRESULT LoadPhraseFrequencySnapshot(
+    const std::filesystem::path& path,
+    const std::filesystem::path& channel_directory,
+    std::map<uint32_t,
+             std::vector<std::wstring>>& entries) {
+    std::string raw;
+    HRESULT read =
+        ReadFileToUtf8StringResult(
+            path, raw);
+    if (read ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND)) {
+        read =
+            ReadFileToUtf8StringResult(
+                channel_directory /
+                    L"snapshot.qfreq",
+                raw);
+    }
+    if (read ==
+            HRESULT_FROM_WIN32(
+                ERROR_FILE_NOT_FOUND) ||
+        read ==
+            HRESULT_FROM_WIN32(
+                ERROR_PATH_NOT_FOUND)) {
+        entries.clear();
+        return S_OK;
+    }
+    if (FAILED(read)) {
+        return read;
+    }
+    entries.clear();
+    if (!DecodePhraseFreqSnapshot(
+            codec::AsByteSpan(raw),
+            entries)) {
+        if (raw.starts_with("QPF1")) {
+            return HRESULT_FROM_WIN32(
+                ERROR_INVALID_DATA);
+        }
+        WubiMappedDict::
+            ParseTextDictEntries(
+                Utf8ToWide(
+                    StripUtf8Bom(raw)),
+                entries);
+        FilterMultiCharacterPhrasesOnly(
+            entries);
+        if (!raw.empty() &&
+            entries.empty()) {
+            return HRESULT_FROM_WIN32(
+                ERROR_INVALID_DATA);
+        }
+    }
+    return S_OK;
+}
+
+HRESULT PersistPhraseFrequencyBatch(
+    std::span<const
+              PendingDataMutation>
+        batch,
+    sync::Version* committed_output) noexcept {
+    if (batch.empty()) {
+        return S_OK;
+    }
+    try {
+        const auto& path =
+            batch.front().path;
+        Expects(
+            std::ranges::all_of(
+                batch,
+                [&path](
+                    const auto& promotion) {
+                    return promotion.path ==
+                        path;
+                }));
+        const auto channel_directory =
+            GetSyncChannelDirectoryForFile(
+                path);
+        const sync::Source source{
+            sync::DataType::PhraseFrequency,
+            kGuidSyncSourcePhraseFrequency};
+        const sync::Channel channel(
+            channel_directory, source);
+        std::vector<
+            std::vector<uint8_t>>
+            payloads;
+        payloads.reserve(batch.size());
+        for (const auto& promotion :
+             batch) {
+            payloads.push_back(
+                EncodeDictEntryDelta(
+                    promotion.packed_code,
+                    promotion.word));
+        }
+        std::vector<sync::Publication>
+            publications;
+        publications.reserve(
+            batch.size());
+        for (size_t index = 0;
+             index < payloads.size();
+             ++index) {
+            publications.push_back({
+                gsl::at(batch, index)
+                    .operation,
+                gsl::at(
+                    payloads,
+                    index),
+            });
+        }
+
+        HRESULT last_error =
+            HRESULT_FROM_WIN32(
+                ERROR_RETRY);
+        for (int attempt = 0;
+             attempt <
+             kMaxSyncPublishAttempts;
+             ++attempt) {
+            const HRESULT created =
+                sync::Channel::Create(
+                    channel_directory,
+                    source);
+            if (FAILED(created)) {
+                last_error = created;
+                if (created !=
+                        HRESULT_FROM_WIN32(
+                            ERROR_LOCK_VIOLATION) &&
+                    created !=
+                        HRESULT_FROM_WIN32(
+                            ERROR_REVISION_MISMATCH)) {
+                    break;
+                }
+                ::SwitchToThread();
+                continue;
+            }
+            sync::Batch current;
+            const HRESULT read =
+                channel.Read({}, current);
+            if (FAILED(read)) {
+                last_error = read;
+                break;
+            }
+            std::map<
+                uint32_t,
+                std::vector<std::wstring>>
+                staged;
+            const HRESULT loaded =
+                LoadPhraseFrequencySnapshot(
+                    path,
+                    channel_directory,
+                    staged);
+            if (FAILED(loaded)) {
+                last_error = loaded;
+                break;
+            }
+            for (const auto& promotion :
+                 batch) {
+                if (promotion.operation ==
+                    sync::Operation::Remove) {
+                    if (!EraseWordFromCodeMap(
+                            staged,
+                            promotion
+                                .packed_code,
+                            promotion.word)) {
+                        return HRESULT_FROM_WIN32(
+                            ERROR_NOT_FOUND);
+                    }
+                } else {
+                    PromotePhraseInMap(
+                        staged,
+                        promotion
+                            .packed_code,
+                        promotion.word);
+                }
+            }
+            const auto snapshot =
+                EncodePhraseFreqSnapshot(
+                    staged);
+            sync::Version committed;
+            const HRESULT published =
+                channel.PublishBatch(
+                    current.version,
+                    publications,
+                    [&]() -> HRESULT {
+                        const HRESULT
+                            source_written =
+                            WriteFileAtomicallyResult(
+                                path,
+                                snapshot);
+                        if (FAILED(
+                                source_written)) {
+                            return source_written;
+                        }
+                        return WriteFileAtomicallyResult(
+                            channel_directory /
+                                L"snapshot.qfreq",
+                            snapshot);
+                    },
+                    committed);
+            if (published == S_OK) {
+                if (committed_output) {
+                    *committed_output =
+                        committed;
+                }
+                return S_OK;
+            }
+            last_error = published;
+            if (published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_LOCK_VIOLATION) &&
+                published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_REVISION_MISMATCH)) {
+                break;
+            }
+            ::SwitchToThread();
+        }
+        return last_error;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
+HRESULT RestorePhraseFrequencySnapshot(
+    const std::filesystem::path& path,
+    const dict_import::WordMap& incoming,
+    bool replace_existing,
+    sync::Version&
+        committed_output) noexcept {
+    try {
+        if (path.empty()) {
+            return E_INVALIDARG;
+        }
+        const auto channel_directory =
+            GetSyncChannelDirectoryForFile(
+                path);
+        const sync::Source source{
+            sync::DataType::PhraseFrequency,
+            kGuidSyncSourcePhraseFrequency};
+        const sync::Channel channel(
+            channel_directory, source);
+        HRESULT last_error =
+            HRESULT_FROM_WIN32(
+                ERROR_RETRY);
+        for (int attempt = 0;
+             attempt <
+             kMaxSyncPublishAttempts;
+             ++attempt) {
+            const HRESULT created =
+                sync::Channel::Create(
+                    channel_directory,
+                    source);
+            if (FAILED(created)) {
+                last_error = created;
+                if (created !=
+                        HRESULT_FROM_WIN32(
+                            ERROR_LOCK_VIOLATION) &&
+                    created !=
+                        HRESULT_FROM_WIN32(
+                            ERROR_REVISION_MISMATCH)) {
+                    break;
+                }
+                ::SwitchToThread();
+                continue;
+            }
+            sync::Batch current;
+            const HRESULT read =
+                channel.Read({}, current);
+            if (FAILED(read)) {
+                last_error = read;
+                break;
+            }
+            dict_import::WordMap
+                restored;
+            if (replace_existing) {
+                restored = incoming;
+            } else {
+                const HRESULT loaded =
+                    LoadPhraseFrequencySnapshot(
+                        path,
+                        channel_directory,
+                        restored);
+                if (FAILED(loaded)) {
+                    last_error =
+                        loaded;
+                    break;
+                }
+                RestorePhraseFrequenciesInMap(
+                    restored,
+                    incoming,
+                    false);
+            }
+            const auto snapshot =
+                EncodePhraseFreqSnapshot(
+                    restored);
+            sync::Version committed;
+            const HRESULT published =
+                channel.PublishSnapshot(
+                    current.version,
+                    [&]() -> HRESULT {
+                        const HRESULT
+                            source_written =
+                            WriteFileAtomicallyResult(
+                                path,
+                                snapshot);
+                        if (FAILED(
+                                source_written)) {
+                            return source_written;
+                        }
+                        return WriteFileAtomicallyResult(
+                            channel_directory /
+                                L"snapshot.qfreq",
+                            snapshot);
+                    },
+                    committed);
+            if (published == S_OK) {
+                committed_output =
+                    committed;
+                return S_OK;
+            }
+            last_error = published;
+            if (published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_LOCK_VIOLATION) &&
+                published !=
+                    HRESULT_FROM_WIN32(
+                        ERROR_REVISION_MISMATCH)) {
+                break;
+            }
+            ::SwitchToThread();
+        }
+        return last_error;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
 } // namespace
 
-void DictionaryRuntime::PromotePhraseForCode(std::wstring_view code, std::wstring_view word) {
+class DataPersistenceWorker final
+    : public std::enable_shared_from_this<
+          DataPersistenceWorker> {
+public:
+    HRESULT Enqueue(
+        const std::filesystem::path& path,
+        uint32_t packed_code,
+        std::wstring_view word,
+        bool use_broker,
+        const trace::Context&
+            persistence_trace) noexcept {
+        try {
+            {
+                std::lock_guard lock(mutex_);
+                pending_.push_back({
+                    path,
+                    packed_code,
+                    std::wstring(word),
+                    sync::Operation::Reorder,
+                    use_broker,
+                    std::nullopt,
+                    persistence_trace,
+                });
+            }
+            return Start(false, false);
+        } catch (const std::bad_alloc&) {
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            return E_UNEXPECTED;
+        }
+    }
+
+    HRESULT Enqueue(
+        data::Mutation mutation,
+        const trace::Context&
+            persistence_trace)
+        noexcept {
+        try {
+            {
+                std::lock_guard lock(mutex_);
+                pending_.push_back({
+                    {},
+                    0,
+                    {},
+                    sync::Operation::
+                        Reorder,
+                    true,
+                    std::move(mutation),
+                    persistence_trace,
+                });
+            }
+            return Start(false, false);
+        } catch (const std::bad_alloc&) {
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            return E_UNEXPECTED;
+        }
+    }
+
+    HRESULT SetPaused(bool paused) noexcept {
+        {
+            std::lock_guard lock(mutex_);
+            paused_ = paused;
+        }
+        return paused
+            ? S_OK
+            : Start(true, false);
+    }
+
+    size_t Pending() const noexcept {
+        std::lock_guard lock(mutex_);
+        return pending_.size();
+    }
+
+    HRESULT Flush(DWORD timeout_ms) noexcept {
+        const HRESULT started =
+            Start(true, true);
+        if (FAILED(started)) {
+            Run();
+        }
+
+        std::unique_lock lock(mutex_);
+        const auto complete = [&]() {
+            return !running_;
+        };
+        if (timeout_ms == INFINITE) {
+            completed_.wait(
+                lock, complete);
+        } else if (!completed_.wait_for(
+                       lock,
+                       std::chrono::
+                           milliseconds(
+                               timeout_ms),
+                       complete)) {
+            return HRESULT_FROM_WIN32(
+                ERROR_TIMEOUT);
+        }
+        if (!running_) {
+            return last_error_;
+        }
+        return last_error_ != S_OK
+            ? last_error_
+            : HRESULT_FROM_WIN32(
+                  ERROR_RETRY);
+    }
+
+    std::optional<sync::Version>
+    TakeCommittedVersion() noexcept {
+        std::lock_guard lock(mutex_);
+        return std::exchange(
+            committed_version_,
+            std::nullopt);
+    }
+
+private:
+    HRESULT Start(
+        bool ignore_pause,
+        bool keep_running_on_submit_failure)
+        noexcept {
+        bool submit = false;
+        {
+            std::lock_guard lock(mutex_);
+            if (running_ ||
+                pending_.empty() ||
+                (paused_ &&
+                 !ignore_pause)) {
+                return S_OK;
+            }
+            running_ = true;
+            submit = true;
+        }
+        Expects(submit);
+        const HRESULT submitted =
+            SubmitModuleCallback(
+                [self = shared_from_this()]()
+                    noexcept {
+                    self->Run();
+                });
+        if (FAILED(submitted)) {
+            std::lock_guard lock(mutex_);
+            last_error_ = submitted;
+            if (!keep_running_on_submit_failure) {
+                running_ = false;
+                completed_.notify_all();
+            }
+        }
+        std::ignore =
+            log::CheckHResult(
+                submitted,
+                "DataPersistenceWorker::Submit");
+        return submitted;
+    }
+
+    void Run() noexcept {
+        try {
+            for (;;) {
+                std::vector<
+                    PendingDataMutation>
+                    batch;
+                {
+                    std::lock_guard
+                        lock(mutex_);
+                    if (pending_.empty()) {
+                        running_ = false;
+                        completed_.notify_all();
+                        return;
+                    }
+                    const auto& path =
+                        pending_.front().path;
+                    batch.reserve(
+                        std::min(
+                            pending_.size(),
+                            sync::Channel::
+                                kMaxRecords));
+                    auto promotion =
+                        pending_.begin();
+                    const bool batch_phrase =
+                        !pending_.front()
+                             .data_mutation ||
+                        pending_.front()
+                                .data_mutation
+                                ->kind ==
+                            data::Kind::
+                                PhraseFrequency;
+                    while (promotion !=
+                               pending_.end() &&
+                           batch.size() <
+                               sync::Channel::
+                                   kMaxRecords &&
+                           promotion->path ==
+                               path) {
+                        if (promotion
+                                ->use_broker !=
+                            pending_.front()
+                                .use_broker) {
+                            break;
+                        }
+                        if (!batch_phrase &&
+                            !batch.empty()) {
+                            break;
+                        }
+                        const bool current_phrase =
+                            !promotion
+                                 ->data_mutation ||
+                            promotion
+                                    ->data_mutation
+                                    ->kind ==
+                                data::Kind::
+                                    PhraseFrequency;
+                        if (batch_phrase !=
+                            current_phrase) {
+                            break;
+                        }
+                        batch.push_back(
+                            *promotion++);
+                    }
+                }
+
+                HRESULT persisted =
+                    S_OK;
+                if (batch.front()
+                        .use_broker) {
+                    std::vector<
+                        data::Mutation>
+                        mutations;
+                    mutations.reserve(
+                        batch.size());
+                    for (const auto&
+                             promotion :
+                         batch) {
+                        mutations.push_back(
+                            promotion
+                                    .data_mutation
+                                ? *promotion
+                                       .data_mutation
+                                : data::Mutation{
+                                      .kind =
+                                          data::
+                                              Kind::
+                                                  PhraseFrequency,
+                                      .operation =
+                                          data::
+                                              Operation::
+                                                  Reorder,
+                                      .packed_code =
+                                          promotion
+                                              .packed_code,
+                                      .word =
+                                          promotion
+                                              .word,
+                                  });
+                    }
+                    data::Result
+                        data_result;
+                    persisted =
+                        data::Apply(
+                            mutations,
+                            data_result,
+                            trace::
+                                NormalizeContext(
+                                    batch.front()
+                                        .persistence_trace));
+                    if (persisted == S_OK) {
+                        if (const auto version =
+                                PhraseFrequencyVersionFromResult(
+                                    data_result)) {
+                            std::lock_guard
+                                lock(mutex_);
+                            committed_version_ =
+                                *version;
+                        }
+                    }
+                } else {
+                    sync::Version
+                        committed;
+                    persisted =
+                        PersistPhraseFrequencyBatch(
+                            batch,
+                            &committed);
+                    if (persisted ==
+                        S_OK) {
+                        std::lock_guard
+                            lock(mutex_);
+                        committed_version_ =
+                            committed;
+                    }
+                }
+                {
+                    std::lock_guard
+                        lock(mutex_);
+                    if (FAILED(persisted)) {
+                        last_error_ =
+                            persisted;
+                        running_ = false;
+                        completed_.notify_all();
+                        std::ignore =
+                            log::CheckHResult(
+                                persisted,
+                                "DataPersistenceWorker::Persist");
+                        return;
+                    }
+                    for (size_t index = 0;
+                         index <
+                         batch.size();
+                         ++index) {
+                        pending_.pop_front();
+                    }
+                    last_error_ = S_OK;
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            FailWorker(
+                E_OUTOFMEMORY);
+        } catch (...) {
+            FailWorker(
+                E_UNEXPECTED);
+        }
+    }
+
+    void FailWorker(HRESULT error)
+        noexcept {
+        std::lock_guard lock(mutex_);
+        last_error_ = error;
+        running_ = false;
+        completed_.notify_all();
+        std::ignore =
+            log::CheckHResult(
+                error,
+                "DataPersistenceWorker::Worker");
+    }
+
+    mutable std::mutex mutex_;
+    std::condition_variable
+        completed_;
+    std::deque<
+        PendingDataMutation>
+        pending_;
+    HRESULT last_error_ = S_OK;
+    bool running_ = false;
+    bool paused_ = false;
+    std::optional<sync::Version>
+        committed_version_;
+};
+
+DictionaryStore::~DictionaryStore() noexcept {
+    std::ignore =
+        log::CheckHResult(
+            FlushDataPersistence(
+                INFINITE),
+            "DictionaryStore::FlushDataPersistence");
+}
+
+HRESULT DictionaryStore::QueuePhraseFrequencyPromotion(
+    const std::filesystem::path& target_path,
+    uint32_t packed_code,
+    std::wstring_view word,
+    const trace::Context&
+        persistence_trace) noexcept {
+    try {
+        if (!data_persistence_) {
+            data_persistence_ =
+                std::make_shared<
+                    DataPersistenceWorker>();
+        }
+        return data_persistence_
+            ->Enqueue(
+                target_path,
+                packed_code,
+                word,
+                data_broker_enabled_,
+                persistence_trace);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
+HRESULT DictionaryStore::
+    QueueDataMutationForBroker(
+        data::Mutation mutation,
+        const trace::Context&
+            persistence_trace) noexcept {
+    if (!data_broker_enabled_) {
+        return E_ACCESSDENIED;
+    }
+    try {
+        if (!data_persistence_) {
+            data_persistence_ =
+                std::make_shared<
+                    DataPersistenceWorker>();
+        }
+        return data_persistence_
+            ->Enqueue(
+                std::move(mutation),
+                persistence_trace);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
+HRESULT DictionaryStore::
+    FlushDataPersistence(
+        DWORD timeout_ms) const noexcept {
+    if (!data_persistence_) {
+        return S_OK;
+    }
+    const HRESULT flushed =
+        data_persistence_
+            ->Flush(timeout_ms);
+    if (const auto committed =
+            data_persistence_
+                ->TakeCommittedVersion()) {
+        phrase_freq_sync_version_ =
+            *committed;
+    }
+    return flushed;
+}
+
+size_t DictionaryStore::
+    PendingDataMutations()
+        const noexcept {
+    return data_persistence_
+        ? data_persistence_
+              ->Pending()
+        : 0;
+}
+
+HRESULT DictionaryStore::
+    SetDataPersistencePausedForTest(
+        bool paused) noexcept {
+    try {
+        if (!data_persistence_) {
+            data_persistence_ =
+                std::make_shared<
+                    DataPersistenceWorker>();
+        }
+        return data_persistence_
+            ->SetPaused(paused);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
+HRESULT DictionaryStore::
+    ApplyPhraseFrequencyMutationsLocal(
+        const std::filesystem::path&
+            file_path,
+        std::span<const data::Mutation>
+            mutations) noexcept {
+    if (file_path.empty() ||
+        mutations.empty()) {
+        return E_INVALIDARG;
+    }
+    if (mutations.size() == 1 &&
+        gsl::at(mutations, 0).kind ==
+            data::Kind::
+                PhraseFrequency &&
+        gsl::at(mutations, 0).operation ==
+            data::Operation::Clear) {
+        try {
+            return ClearPhraseFrequenciesResult(
+                file_path);
+        } catch (const std::bad_alloc&) {
+            return E_OUTOFMEMORY;
+        } catch (const std::length_error&) {
+            return HRESULT_FROM_WIN32(
+                ERROR_ARITHMETIC_OVERFLOW);
+        } catch (...) {
+            return E_UNEXPECTED;
+        }
+    }
+    try {
+        std::vector<
+            PendingDataMutation>
+            batch;
+        batch.reserve(
+            mutations.size());
+        for (const auto& mutation :
+             mutations) {
+            if (mutation.kind !=
+                    data::Kind::
+                        PhraseFrequency ||
+                (mutation.operation !=
+                     data::Operation::
+                         Reorder &&
+                 mutation.operation !=
+                     data::Operation::
+                         Remove) ||
+                mutation.packed_code ==
+                    0 ||
+                mutation.word.empty()) {
+                return E_INVALIDARG;
+            }
+            batch.push_back({
+                file_path,
+                mutation.packed_code,
+                mutation.word,
+                mutation.operation ==
+                        data::Operation::
+                            Remove
+                    ? sync::Operation::
+                          Remove
+                    : sync::Operation::
+                          Reorder,
+            });
+        }
+        sync::Version committed;
+        const HRESULT persisted =
+            PersistPhraseFrequencyBatch(
+                batch,
+                &committed);
+        if (FAILED(persisted)) {
+            return persisted;
+        }
+        SetPhraseFreqPath(file_path);
+        phrase_freq_sync_version_ =
+            committed;
+        for (const auto& mutation :
+             mutations) {
+            if (mutation.operation ==
+                data::Operation::Remove) {
+                std::ignore =
+                    EraseWordFromCodeMap(
+                        dictionary_state_
+                            .PromotedPhrases(),
+                        mutation.packed_code,
+                        mutation.word);
+            } else {
+                PromotePhraseInMap(
+                    dictionary_state_
+                        .PromotedPhrases(),
+                    mutation.packed_code,
+                    mutation.word);
+            }
+        }
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
+void DictionaryRuntime::PromotePhraseForCode(
+    std::wstring_view code,
+    std::wstring_view word,
+    const trace::Context&
+        persistence_trace) {
     if (!dynamic_phrase_freq_) {
         return;
     }
-    std::ignore = PromoteUserPhraseFrequency(code, word, phrase_freq_path_);
+    if (SplitUtf16Codepoints(word).size() <
+        2) {
+        std::ignore =
+            log::CheckHResult(
+                E_INVALIDARG,
+                "PromotePhraseForCode phrase length");
+        return;
+    }
+    const uint32_t packed =
+        PackWubiCode(code);
+    if (packed == 0) {
+        std::ignore =
+            log::CheckHResult(
+                E_INVALIDARG,
+                "PromotePhraseForCode code");
+        return;
+    }
+    PromotePhraseInMap(
+        dictionary_state_
+            .PromotedPhrases(),
+        packed,
+        word);
+    if (phrase_freq_path_.empty()) {
+        return;
+    }
+    if (IsProcessAppContainer() &&
+        !data_broker_enabled_) {
+        std::ignore =
+            log::CheckHResult(
+                E_ACCESSDENIED,
+                "PromotePhraseForCode persistence");
+        return;
+    }
+    const HRESULT queued =
+        QueuePhraseFrequencyPromotion(
+            phrase_freq_path_,
+            packed,
+            word,
+            persistence_trace);
+    std::ignore =
+        log::CheckHResult(
+            queued,
+            "PromotePhraseForCode persistence");
 }
 
 bool DictionaryStore::PromoteUserPhraseFrequency(
@@ -72,6 +1066,11 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& file_path) {
+    const HRESULT flushed =
+        FlushDataPersistence();
+    if (FAILED(flushed)) {
+        return flushed;
+    }
     if (SplitUtf16Codepoints(word).size() < 2) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "PromoteUserPhraseFrequency phrase length");
         return E_INVALIDARG;
@@ -82,6 +1081,45 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
+    if (data_broker_enabled_) {
+        if (target_path.empty()) {
+            return E_INVALIDARG;
+        }
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::
+                    Reorder,
+            .packed_code = packed,
+            .word =
+                std::wstring(word),
+        };
+        data::Result data_result;
+        const HRESULT applied =
+            data::Apply(
+            std::span(
+                &mutation, 1),
+            data_result,
+            trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            SetPhraseFreqPath(
+                target_path);
+            if (const auto version =
+                    PhraseFrequencyVersionFromResult(
+                        data_result)) {
+                phrase_freq_sync_version_ =
+                    *version;
+            }
+            PromotePhraseInMap(
+                dictionary_state_
+                    .PromotedPhrases(),
+                packed,
+                word);
+        }
+        return applied;
+    }
     if (target_path.empty()) {
         PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         return S_OK;
@@ -90,61 +1128,21 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
         PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         return E_ACCESSDENIED;
     }
-    SetPhraseFreqPath(target_path);
-
-    const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(target_path);
-    const sync::Source source{sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency};
-    const sync::Channel channel(channel_dir, source);
-    const std::vector<uint8_t> payload = EncodeDictEntryDelta(packed, word);
-    HRESULT last_error = HRESULT_FROM_WIN32(ERROR_RETRY);
-    for (int attempt = 0; attempt < kMaxSyncPublishAttempts; ++attempt) {
-        // Synchronization can remove an orphaned journal when the source is missing.
-        std::ignore = SynchronizePhraseFrequencies(sync::InputBoundary::NewInput);
-        const HRESULT create_hr = sync::Channel::Create(channel_dir, source);
-        PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
-        if (FAILED(create_hr)) {
-            if (!SavePhraseFrequencies(target_path)) {
-                QIQI_LOG_CAT_WARN(log::Keyword::Dictionary, "PromoteUserPhraseFrequency: in-memory order updated but persistence failed");
-                return create_hr;
-            }
-            return S_OK;
-        }
-        sync::Batch current_batch;
-        const HRESULT read_hr = channel.Read(phrase_freq_sync_version_, current_batch);
-        if (FAILED(read_hr)) {
-            last_error = read_hr;
-            break;
-        }
-        sync::Version committed{};
-        const HRESULT hr = channel.Publish(
-            current_batch.version,
-            sync::Operation::Reorder,
-            payload,
-            [&]() -> HRESULT {
-                const std::vector<uint8_t> snapshot_bytes =
-                    EncodePhraseFreqSnapshot(dictionary_state_.PromotedPhrases());
-                const HRESULT file_hr = WriteFileAtomicallyResult(target_path, snapshot_bytes);
-                if (FAILED(file_hr)) {
-                    return file_hr;
-                }
-                return WriteFileAtomicallyResult(channel_dir / L"snapshot.qfreq", snapshot_bytes);
-            },
-            committed);
-        if (hr == S_OK) {
-            phrase_freq_sync_version_ = committed;
-            return S_OK;
-        }
-        last_error = FAILED(hr) ? hr : E_UNEXPECTED;
-        if (hr != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
-            hr != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) {
-            break;
-        }
-        ::SwitchToThread();
-    }
-    QIQI_LOG_CAT_WARN(log::Keyword::Dictionary,
-        "PromoteUserPhraseFrequency: in-memory order updated but coordinated persistence failed (hr=0x{:08x})",
-        gsl::narrow_cast<unsigned int>(last_error));
-    return last_error;
+    const data::Mutation mutation{
+        .kind =
+            data::Kind::
+                PhraseFrequency,
+        .operation =
+            data::Operation::
+                Reorder,
+        .packed_code = packed,
+        .word =
+            std::wstring(word),
+    };
+    return ApplyPhraseFrequencyMutationsLocal(
+        target_path,
+        std::span(
+            &mutation, 1));
 }
 
 bool DictionaryStore::RemovePhraseFrequency(
@@ -156,12 +1154,56 @@ bool DictionaryStore::RemovePhraseFrequency(
 
 HRESULT DictionaryStore::RemovePhraseFrequencyResult(
     std::wstring_view code, std::wstring_view word, const std::filesystem::path& file_path) {
+    const HRESULT flushed =
+        FlushDataPersistence();
+    if (FAILED(flushed)) {
+        return flushed;
+    }
     const uint32_t packed = PackWubiCode(code);
     if (packed == 0 || word.empty()) {
         std::ignore = log::CheckHResult(E_INVALIDARG, "RemovePhraseFrequency");
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
+    if (data_broker_enabled_) {
+        if (target_path.empty()) {
+            return E_INVALIDARG;
+        }
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::Remove,
+            .packed_code = packed,
+            .word =
+                std::wstring(word),
+        };
+        data::Result data_result;
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                data_result,
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            SetPhraseFreqPath(
+                target_path);
+            if (const auto version =
+                    PhraseFrequencyVersionFromResult(
+                        data_result)) {
+                phrase_freq_sync_version_ =
+                    *version;
+            }
+            std::ignore =
+                EraseWordFromCodeMap(
+                    dictionary_state_
+                        .PromotedPhrases(),
+                    packed,
+                    word);
+        }
+        return applied;
+    }
     if (target_path.empty()) {
         return EraseWordFromCodeMap(dictionary_state_.PromotedPhrases(), packed, word)
             ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
@@ -170,59 +1212,62 @@ HRESULT DictionaryStore::RemovePhraseFrequencyResult(
         std::ignore = log::CheckHResult(E_ACCESSDENIED, "RemovePhraseFrequency");
         return E_ACCESSDENIED;
     }
-    SetPhraseFreqPath(target_path);
-
-    const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(target_path);
-    const sync::Source source{sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency};
-    const HRESULT created = sync::Channel::Create(channel_dir, source);
-    if (FAILED(created)) return created;
-    const sync::Channel channel(channel_dir, source);
-    const std::vector<uint8_t> payload = EncodeDictEntryDelta(packed, word);
-    for (int attempt = 0; attempt < kMaxSyncPublishAttempts; ++attempt) {
-        sync::Batch current_batch;
-        const HRESULT read = channel.Read(phrase_freq_sync_version_, current_batch);
-        if (FAILED(read)) return read;
-        std::map<uint32_t, std::vector<std::wstring>> staged;
-        sync::Version committed{};
-        const HRESULT hr = channel.Publish(
-            current_batch.version,
-            sync::Operation::Remove,
-            payload,
-            [&]() -> HRESULT {
-                std::string raw;
-                const HRESULT source_hr = ReadFileToUtf8StringResult(target_path, raw);
-                if (FAILED(source_hr)) return source_hr;
-                if (!DecodePhraseFreqSnapshot(codec::AsByteSpan(raw), staged)) {
-                    if (raw.starts_with("QPF1")) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-                    WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw)), staged);
-                    FilterMultiCharacterPhrasesOnly(staged);
-                    if (!raw.empty() && staged.empty()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-                }
-                if (!EraseWordFromCodeMap(staged, packed, word)) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-                const std::vector<uint8_t> snapshot_bytes = EncodePhraseFreqSnapshot(staged);
-                const HRESULT file_hr = WriteFileAtomicallyResult(target_path, snapshot_bytes);
-                if (FAILED(file_hr)) {
-                    return file_hr;
-                }
-                return WriteFileAtomicallyResult(channel_dir / L"snapshot.qfreq", snapshot_bytes);
-            },
-            committed);
-        if (hr == S_OK) {
-            dictionary_state_.PromotedPhrases().swap(staged);
-            phrase_freq_sync_version_ = committed;
-            return S_OK;
-        }
-        if (hr != HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) &&
-            hr != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) {
-            return FAILED(hr) ? hr : E_UNEXPECTED;
-        }
-        ::SwitchToThread();
-    }
-    return HRESULT_FROM_WIN32(ERROR_RETRY);
+    const data::Mutation mutation{
+        .kind =
+            data::Kind::
+                PhraseFrequency,
+        .operation =
+            data::Operation::Remove,
+        .packed_code = packed,
+        .word =
+            std::wstring(word),
+    };
+    return ApplyPhraseFrequencyMutationsLocal(
+        target_path,
+        std::span(
+            &mutation, 1));
 }
 
 HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::path& file_path) {
+    const HRESULT flushed =
+        FlushDataPersistence();
+    if (FAILED(flushed)) {
+        return flushed;
+    }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::Clear,
+        };
+        data::Result data_result;
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                data_result,
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            SetPhraseFreqPath(
+                target_path);
+            dictionary_state_
+                .PromotedPhrases()
+                .clear();
+            if (const auto version =
+                    PhraseFrequencyVersionFromResult(
+                        data_result)) {
+                phrase_freq_sync_version_ =
+                    *version;
+            } else {
+                phrase_freq_sync_version_ =
+                    {};
+            }
+        }
+        return applied;
+    }
     if (target_path.empty()) {
         dictionary_state_.PromotedPhrases().clear();
         return S_OK;
@@ -254,7 +1299,110 @@ HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::pat
     return S_OK;
 }
 
+HRESULT DictionaryStore::
+    RestorePhraseFrequenciesResult(
+        const dict_import::WordMap&
+            entries,
+        bool replace_existing,
+        const std::filesystem::path&
+            file_path) {
+    for (const auto& [packed, words] :
+         entries) {
+        if (packed == 0 ||
+            PackWubiCode(
+                UnpackWubiCode(
+                    packed)) !=
+                packed ||
+            words.empty()) {
+            return E_INVALIDARG;
+        }
+        for (const auto& word : words) {
+            if (SplitUtf16Codepoints(
+                    word)
+                    .size() <
+                2) {
+                return E_INVALIDARG;
+            }
+        }
+    }
+    const HRESULT flushed =
+        FlushDataPersistence();
+    if (FAILED(flushed)) {
+        return flushed;
+    }
+    const auto target_path =
+        !file_path.empty()
+            ? file_path
+            : phrase_freq_path_;
+    if (target_path.empty()) {
+        return E_INVALIDARG;
+    }
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    PhraseFrequency,
+            .operation =
+                data::Operation::
+                    Restore,
+            .entries = entries,
+            .replace_existing =
+                replace_existing,
+        };
+        data::Result result;
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                result,
+                trace::CreateContext());
+        if (FAILED(applied)) {
+            return applied;
+        }
+        SetPhraseFreqPath(
+            target_path);
+        RestorePhraseFrequenciesInMap(
+            dictionary_state_
+                .PromotedPhrases(),
+            entries,
+            replace_existing);
+        if (const auto version =
+                PhraseFrequencyVersionFromResult(
+                    result)) {
+            phrase_freq_sync_version_ =
+                *version;
+        }
+        return S_OK;
+    }
+    if (IsProcessAppContainer()) {
+        return E_ACCESSDENIED;
+    }
+    sync::Version committed;
+    const HRESULT restored =
+        RestorePhraseFrequencySnapshot(
+            target_path,
+            entries,
+            replace_existing,
+            committed);
+    if (FAILED(restored)) {
+        return restored;
+    }
+    SetPhraseFreqPath(target_path);
+    RestorePhraseFrequenciesInMap(
+        dictionary_state_
+            .PromotedPhrases(),
+        entries,
+        replace_existing);
+    phrase_freq_sync_version_ =
+        committed;
+    return S_OK;
+}
+
 bool DictionaryStore::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
+    if (FAILED(
+            FlushDataPersistence())) {
+        return false;
+    }
     if (file_path.empty()) {
         return false;
     }
@@ -290,6 +1438,24 @@ bool DictionaryStore::LoadPhraseFrequencies(const std::filesystem::path& file_pa
 }
 
 bool DictionaryStore::SavePhraseFrequencies(const std::filesystem::path& file_path) const {
+    if (FAILED(
+            FlushDataPersistence())) {
+        return false;
+    }
+    if (data_broker_enabled_) {
+        if (file_path.empty()) {
+            std::ignore =
+                log::CheckHResult(
+                    E_INVALIDARG,
+                    "SavePhraseFrequencies");
+            return false;
+        }
+        std::ignore =
+            log::CheckHResult(
+                E_NOTIMPL,
+                "SavePhraseFrequencies broker mode");
+        return false;
+    }
     if (file_path.empty() || IsProcessAppContainer()) {
         std::ignore = log::CheckHResult(file_path.empty() ? E_INVALIDARG : E_ACCESSDENIED, "SavePhraseFrequencies");
         return false;
@@ -301,9 +1467,21 @@ HRESULT DictionaryStore::SynchronizePhraseFrequencies(sync::InputBoundary bounda
     if (boundary == sync::InputBoundary::Composing) {
         return S_FALSE;
     }
+    if (PendingDataMutations() >
+        0) {
+        return S_FALSE;
+    }
     const std::filesystem::path freq_path = phrase_freq_path_;
     if (freq_path.empty()) {
         return S_OK;
+    }
+    if (data_persistence_) {
+        if (const auto committed =
+                data_persistence_
+                    ->TakeCommittedVersion()) {
+            phrase_freq_sync_version_ =
+                *committed;
+        }
     }
     const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(freq_path);
     std::error_code ec;

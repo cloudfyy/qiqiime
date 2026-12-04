@@ -3,8 +3,9 @@
 ## Goal
 
 Make a signed `QiQiIMEConfigBroker.exe` the only runtime authority for writing
-QiQiIME user configuration. Normal desktop clients and AppContainers with the
-`lpacCom` capability use a cached snapshot obtained from the broker.
+QiQiIME user configuration and authoritative user-data stores. Normal desktop
+clients and AppContainers with the `lpacCom` capability use a cached snapshot
+obtained from the broker.
 AppContainers select their read route from token capabilities before attempting
 COM: `registryRead` without `lpacCom` reads the known config/skin registry schema
 with `KEY_READ`; a token with neither capability uses validated built-in defaults
@@ -18,8 +19,10 @@ refresh, and explicit save operations.
 
 ## Public contract
 
-The broker exposes one custom `IQiQiConfigBroker` DCOM interface and its
-MIDL-generated native asynchronous facade. Clients
+The broker exposes `IQiQiConfigBroker` and `IQiQiDataBroker`. The configuration
+interface has a MIDL-generated native asynchronous facade; the data interface
+uses the bounded synchronous `Apply` operation so input code can enqueue work
+away from the key/edit path while tools can wait for a structured result. Clients
 exchange a bounded binary request/response envelope through a conformant
 `byte*` array plus a separate `ULONG` length. MIDL generates an architecture-specific COM
 proxy/stub DLL for x86 and x64; the interface itself is not `IDispatch`.
@@ -43,7 +46,7 @@ The matching `QIQI_CONFIG_TRACE_RESULT` returns the Broker operation
 that commit, and the current snapshot revision. Async calls receive the
 context in `Begin_*` and return the result from `Finish_*`.
 
-Operations:
+Configuration operations:
 
 | Operation | Purpose |
 | --- | --- |
@@ -51,6 +54,27 @@ Operations:
 | `Save` | Atomically persist a complete configuration for an expected revision |
 | `Reset` | Restore safe defaults after an explicit user request |
 | `PublishSyncDirectory` | Publish only the validated user-dictionary synchronization directory |
+
+Data operations use one `IQiQiDataBroker::Apply` envelope for:
+
+| Data kind | Mutations |
+| --- | --- |
+| `UserDictionary` | add, replace, remove, import, rename/forget import source, merge/replace restore |
+| `PhraseFrequency` | reorder, remove, clear, merge/replace restore |
+| `PrimaryDictionary` | publish the configured shared snapshot or restore a validated managed custom dictionary |
+
+Ordinary primary-dictionary publication is pathless: the Broker resolves and
+reads the configured custom source, validates/compiles it, and publishes the
+managed snapshot. Settings/backup may independently read that source for
+preview or export, but normal AppContainer publication does not proxy the
+original file contents through the client.
+
+The data request is a checksummed binary envelope with a 32 MiB bound, at most
+256 mutations, bounded code/word/count fields, one data kind, and operation-
+specific canonical fields. Clients never send a destination path. The Broker
+resolves the active user/configured paths from its own validated snapshot and
+returns only structured result counts plus the phrase ChangeSync version or the
+managed restored-primary path when applicable.
 
 The wire envelope carries:
 
@@ -83,6 +107,22 @@ Only the broker is allowed to write:
 - the configuration sequence.
 - `ConfigCommitTraceId`, `ConfigCommitActivityId`, and
   `ConfigCommitRevision`.
+
+The Broker also serializes all authoritative writes to the configured user
+dictionary, phrase-frequency file, and managed restored custom-primary file.
+Desktop tools do not retain a second production write path for these stores.
+
+The exceptions are intentionally user-directed:
+
+- an export or ZIP backup file is written to the destination explicitly
+  selected by the user;
+- Dictionary Manager reads an explicitly selected import file locally, then
+  sends parsed semantic entries and source metadata to the Broker;
+- Settings reads a selected backup locally, then restores semantic user data
+  through the Broker;
+- diagnostic files remain owned by `QiQiIMEDiag` and Log Monitor, not Settings;
+- derived `.qdict` caches may be written locally where a full-trust process has
+  permission, but are not authoritative user data.
 
 An AppContainer with `registryRead` but not `lpacCom` reads the root and known
 skin keys through package-specific `KEY_READ` ACEs. Production code selects that
@@ -178,6 +218,17 @@ Broker calls are limited to:
 - one refresh after a committed configuration notification;
 - explicit Save, Reset, or backup restore;
 - opening a Settings/Dictionary Manager view whose cache is not current.
+
+Phrase learning and input-time pin/delete/block update the in-memory
+`DictionaryState` immediately, then enqueue one deferred persistence request.
+The worker uses the Windows module-aware system thread pool, serializes queue
+consumption, combines phrase changes into one ChangeSync publication, retains
+failed batches, and flushes on normal service/store teardown. Tool mutations
+are synchronous because their UI is already reporting completion. Input
+Metrics continue to measure KeyCallback, EditSession, CandidateQuery/Update,
+Commit, and Cleanup; no candidate text, code, or path is added to Metrics.
+Data calls retain the originating trace activity and use the existing
+`DataClient`/`DataBroker` operation spans.
 
 Event bursts are coalesced, with a pending refresh retained if a newer event
 arrives while the current read is in flight. A failed refresh retains the last valid snapshot

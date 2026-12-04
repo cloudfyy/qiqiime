@@ -13,6 +13,7 @@ target_link_libraries(qiqi_broker_test PRIVATE
     qiqi_cfgclient
     qiqi_config
     qiqi_config_broker_store
+    qiqi_data_broker_store
     qiqi_support
 )
 add_test(

@@ -18,6 +18,11 @@ GetDefaultUserDictPath();
 std::filesystem::path
 GetDefaultPhraseFreqPath();
 std::filesystem::path
+GetManagedRestoredPrimaryPath(
+    const std::filesystem::path&
+        user_dict_path,
+    bool binary);
+std::filesystem::path
 GetSyncChannelDirectoryForFile(
     const std::filesystem::path&
         file_path);

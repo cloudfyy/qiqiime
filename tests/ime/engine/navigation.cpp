@@ -228,6 +228,10 @@ void TestNavigationSelectionAndReturnCommit() {
                     gsl::at(cands_repromoted, 3) == L"字");
 
     // Verify dynamic phrase promotions were persisted to temp_freq_path and can be restored into a fresh WubiEngine
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            engine
+                .FlushDataPersistence()));
     QIQI_TEST_CHECK(std::filesystem::exists(temp_freq_path));
     WubiEngine restored_freq_engine;
     restored_freq_engine.AddEntry(L"qrst", L"单");

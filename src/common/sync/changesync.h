@@ -12,6 +12,9 @@
 
 namespace qiqi::sync {
 
+inline constexpr int
+    kMaxPublishAttempts = 16;
+
 enum class DataType : uint32_t { Dictionary = 1, PhraseFrequency = 2 };
 enum class Operation : uint32_t { Add = 1, Modify = 2, Remove = 3, Reorder = 4 };
 
@@ -31,6 +34,11 @@ struct Change {
     uint64_t sequence = 0;
     Operation operation = Operation::Add;
     std::vector<uint8_t> payload;
+};
+
+struct Publication {
+    Operation operation = Operation::Add;
+    std::span<const uint8_t> payload;
 };
 
 enum class SnapshotReason { None, Startup, BaselineMismatch, VersionGap, InterruptedWrite };
@@ -74,6 +82,16 @@ public:
     // It must use atomic replacement for its own file; process death cannot undo partial source writes.
     HRESULT Publish(Version expected, Operation operation, std::span<const uint8_t> payload,
                     const std::function<HRESULT()>& write_source, Version& committed) const noexcept;
+    HRESULT PublishBatch(
+        Version expected,
+        std::span<const Publication> changes,
+        const std::function<HRESULT()>& write_source,
+        Version& committed) const noexcept;
+    HRESULT PublishSnapshot(
+        Version expected,
+        const std::function<HRESULT()>&
+            write_source,
+        Version& committed) const noexcept;
 
     // Call on focus/new-input boundaries. Callbacks must publish local state atomically on success
     // and must not publish back to this channel while the shared read lock is held. Only S_OK advances.

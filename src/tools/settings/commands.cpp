@@ -160,6 +160,8 @@ HRESULT PublishReplacementPrimaryDictionary(
     }
     if (registry_route) return S_OK;
     DictionaryRuntime publisher;
+    publisher.SetDataBrokerEnabled(
+        ShouldUseDataBrokerForAuthoritativeWrites());
     publisher.SetPrimaryDirectoryPublisher(dictionary_publish::PrimarySyncDirectory);
     if (edited.primary_dict == PrimaryDict::Custom) {
         const auto load = publisher.LoadConfiguredPrimaryDictionaries(

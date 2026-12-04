@@ -543,11 +543,15 @@ HRESULT DecodeSyncDirectoryRequest(
 HRESULT AllocateRpcBuffer(
     std::span<const uint8_t> bytes,
     ULONG& output_size,
-    uint8_t*& output) noexcept {
+    uint8_t*& output,
+    size_t maximum_bytes) noexcept {
     output_size = 0;
     output = nullptr;
     if (bytes.size() >
-        kMaxConfigTransportBytes) {
+            maximum_bytes ||
+        bytes.size() >
+            (std::numeric_limits<
+                ULONG>::max)()) {
         return HRESULT_FROM_WIN32(
             ERROR_BUFFER_OVERFLOW);
     }
@@ -578,9 +582,10 @@ HRESULT AllocateRpcBuffer(
 HRESULT ReadRpcBuffer(
     ULONG size,
     const uint8_t* bytes,
-    std::vector<uint8_t>& output) noexcept {
+    std::vector<uint8_t>& output,
+    size_t maximum_bytes) noexcept {
     if (size >
-        kMaxConfigTransportBytes) {
+        maximum_bytes) {
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
     if (size == 0) {

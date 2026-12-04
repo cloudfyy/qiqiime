@@ -187,6 +187,16 @@ void WubiEngine::ApplyDeferredPhrasePromotion(const KeyProcessResult& result, bo
     PromotePhraseForCode(result.promoted_code, result.promoted_word);
 }
 
+trace::Context
+WubiEngine::DataPersistenceTrace()
+    const noexcept {
+    return trace::CreateContext(
+        metric_activity_id_ !=
+                GUID_NULL
+            ? &metric_activity_id_
+            : nullptr);
+}
+
 template <typename Operation>
 KeyProcessResult WubiEngine::ExecuteTransition(Operation operation) {
     bool completed = false;
@@ -765,9 +775,10 @@ WubiEngine::TransitionOutcome WubiEngine::HandlePinDigitCandidate(const KeyInput
         const std::wstring candidate_code =
             OriginalCandidateCodeAt(
                 *offset);
-        if (PinUserEntry(
+        if (dictionary_.PinUserEntryForInput(
                 candidate_code,
-                OriginalCandidateAt(*offset))) {
+                OriginalCandidateAt(*offset),
+                DataPersistenceTrace())) {
             RefreshCandidates();
         }
     }
@@ -791,9 +802,10 @@ WubiEngine::TransitionOutcome WubiEngine::HandleDeleteOrBlockCandidate(const Key
         const std::wstring candidate_code =
             OriginalCandidateCodeAt(
                 *offset);
-        if (DeleteOrBlockUserOrSystemEntry(
+        if (dictionary_.DeleteOrBlockUserOrSystemEntryForInput(
                 candidate_code,
-                OriginalCandidateAt(*offset))) {
+                OriginalCandidateAt(*offset),
+                DataPersistenceTrace())) {
             RefreshCandidates();
         }
     }

@@ -4,6 +4,51 @@
 #include "backupfixture.h"
 
 namespace qiqi::dict_manager::tests::backup {
+namespace {
+
+std::vector<data::Request>*
+    g_broker_requests =
+        nullptr;
+std::filesystem::path*
+    g_broker_primary_path =
+        nullptr;
+
+HRESULT CaptureBrokerRequest(
+    const data::Request& request,
+    data::Result& output) noexcept {
+    try {
+        if (g_broker_requests) {
+            g_broker_requests
+                ->push_back(request);
+        }
+        if (g_broker_primary_path &&
+            !request.mutations.empty() &&
+            request.mutations.front()
+                    .kind ==
+                data::Kind::
+                    PrimaryDictionary) {
+            const auto& mutation =
+                request.mutations
+                    .front();
+            const HRESULT written =
+                WriteFileAtomicallyResult(
+                    *g_broker_primary_path,
+                    mutation.bytes);
+            if (FAILED(written)) {
+                return written;
+            }
+            output
+                .primary_dictionary_path =
+                g_broker_primary_path
+                    ->wstring();
+        }
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    }
+}
+
+} // namespace
 
 void TestBackupConfig(BackupFixture& fixture) {
     auto& model = fixture.model;
@@ -49,6 +94,160 @@ void TestBackupConfig(BackupFixture& fixture) {
         });
         QIQI_TEST_CHECK(restored.user_dict_path.empty());
     }
+}
+
+void TestBrokerRoutedRestore(
+    BackupFixture& fixture) {
+    fixture.Reset();
+    QiQiConfig config =
+        LoadConfig();
+    config.user_dict_path =
+        fixture.user.wstring();
+    QIQI_TEST_CHECK(
+        SaveConfig(config));
+    WriteRestoreBundle(
+        fixture.backup,
+        fixture.full_config,
+        fixture.full_user,
+        fixture.full_phrase);
+    const auto old_user =
+        BackupFixture::ReadFile(
+            fixture.user);
+    const auto old_frequency =
+        BackupFixture::ReadFile(
+            fixture.frequency);
+    std::vector<data::Request>
+        requests;
+    g_broker_requests =
+        &requests;
+    auto broker_primary =
+        GetManagedRestoredPrimaryPath(
+            fixture.user,
+            false);
+    g_broker_primary_path =
+        nullptr;
+    data::SetApplyOverrideForTest(
+        CaptureBrokerRequest);
+    const auto reset_override =
+        gsl::finally(
+            []() noexcept {
+                g_broker_requests =
+                    nullptr;
+                g_broker_primary_path =
+                    nullptr;
+                data::
+                    SetApplyOverrideForTest(
+                        nullptr);
+            });
+    DictManagerModel broker_model;
+    broker_model.InitializePaths(
+        GetModuleFilePath(nullptr)
+            .parent_path(),
+        {},
+        fixture.frequency);
+    const auto result =
+        broker_model.RestoreBackupBundle(
+            fixture.backup,
+            BackupConflictMode::Replace);
+    QIQI_TEST_CHECK(
+        result.status ==
+        BackupRestoreStatus::Success);
+    QIQI_TEST_CHECK(
+        requests.size() == 2);
+    const auto& user =
+        requests.front()
+            .mutations.front();
+    const auto& phrase =
+        requests.back()
+            .mutations.front();
+    QIQI_TEST_CHECK(
+        user.kind ==
+            data::Kind::
+                UserDictionary &&
+        user.operation ==
+            data::Operation::
+                Restore &&
+        user.replace_existing);
+    QIQI_TEST_CHECK(
+        phrase.kind ==
+            data::Kind::
+                PhraseFrequency &&
+        phrase.operation ==
+            data::Operation::
+                Restore &&
+        phrase.replace_existing);
+    QIQI_TEST_CHECK(
+        BackupFixture::ReadFile(
+            fixture.user)
+            ==
+            old_user &&
+        BackupFixture::ReadFile(
+            fixture.frequency)
+            ==
+            old_frequency);
+
+    const auto custom_source =
+        fixture.directory /
+        L"custom-source.txt";
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            custom_source,
+            codec::AsByteSpan(
+                std::string_view(
+                    "abcd Broker主词库\n"))));
+    QIQI_TEST_CHECK(
+        fixture.model
+            .SelectCustomPrimaryDictionary(
+                custom_source));
+    QIQI_TEST_CHECK(
+        fixture.model
+            .CreateBackupBundle(
+                fixture.backup));
+    QiQiConfig builtin =
+        LoadConfig();
+    builtin.primary_dict =
+        PrimaryDict::BuiltinOnly;
+    builtin.user_dict_path =
+        fixture.user.wstring();
+    QIQI_TEST_CHECK(
+        SaveConfig(builtin));
+    requests.clear();
+    g_broker_primary_path =
+        &broker_primary;
+    const auto custom_result =
+        broker_model.RestoreBackupBundle(
+            fixture.backup,
+            BackupConflictMode::Merge);
+    QIQI_TEST_CHECK(
+        custom_result.status ==
+        BackupRestoreStatus::Success);
+    const auto primary =
+        std::ranges::find_if(
+            requests,
+            [](const data::Request&
+                   request) {
+                return !request.mutations
+                            .empty() &&
+                    request.mutations
+                            .front()
+                            .kind ==
+                        data::Kind::
+                            PrimaryDictionary;
+            });
+    QIQI_TEST_CHECK(
+        primary != requests.end() &&
+        primary->mutations.front()
+                .operation ==
+            data::Operation::
+                Restore &&
+        !primary->mutations.front()
+                .bytes.empty());
+    QIQI_TEST_CHECK(
+        LoadConfig()
+                .primary_dict_path ==
+            broker_primary.wstring() &&
+        std::filesystem::exists(
+            broker_primary));
 }
 
 void TestCustomDictionary(BackupFixture& fixture) {

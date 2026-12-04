@@ -18,6 +18,8 @@ void RunBackupRestoreResults() {
     backup::TestZipCompression();
     backup::BackupFixture fixture;
     backup::TestBackupConfig(fixture);
+    backup::TestBrokerRoutedRestore(
+        fixture);
     backup::TestInvalidConfig(fixture);
     backup::TestCustomDictionary(fixture);
     backup::TestRestoreWithBom(fixture);

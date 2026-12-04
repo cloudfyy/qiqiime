@@ -25,7 +25,9 @@ class FullCodeIndex;
 namespace qiqi::dictdetail {
 
 inline constexpr size_t kMaxDeltaWordChars = sync::Channel::kMaxPayloadBytes / sizeof(uint16_t);
-inline constexpr int kMaxSyncPublishAttempts = 16;
+inline constexpr int
+    kMaxSyncPublishAttempts =
+    sync::kMaxPublishAttempts;
 inline constexpr size_t kMaxIncrementalDictDiffOperations = 16;
 
 struct SourceMeta {

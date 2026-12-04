@@ -45,6 +45,34 @@ HRESULT DictionaryStore::ImportUserEntriesResult(
         std::ignore = log::CheckHResult(E_INVALIDARG, "ImportUserEntries input");
         return E_INVALIDARG;
     }
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::Import,
+            .word =
+                std::wstring(file_name),
+            .entries = incoming,
+        };
+        data::Result result;
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                result,
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            summary =
+                result.import_summary;
+            std::ignore =
+                SynchronizeUserDictionary(
+                    sync::InputBoundary::
+                        NewInput);
+        }
+        return applied;
+    }
     std::string fingerprint;
     const HRESULT hashed = dict_import::Fingerprint(dict_import::SerializeEntries(incoming), fingerprint);
     if (FAILED(hashed)) return hashed;
@@ -107,6 +135,32 @@ HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wst
         std::ignore = log::CheckHResult(E_INVALIDARG, "RenameImportSource name");
         return E_INVALIDARG;
     }
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::
+                    RenameImportSource,
+            .word =
+                std::wstring(id),
+            .replacement_word =
+                std::wstring(name),
+        };
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            std::ignore =
+                SynchronizeUserDictionary(
+                    sync::InputBoundary::
+                        NewInput);
+        }
+        return applied;
+    }
     const HRESULT result = MutateUserDictionaryDocument(user_dict_path_, sync::Operation::Add, {}, true,
         [&](dict_import::WordMap&, dict_import::State& imports) -> HRESULT {
             const auto source = std::ranges::find(imports.sources, id, &dict_import::Source::id);
@@ -119,6 +173,30 @@ HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wst
 }
 
 HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::
+                    ForgetImportSource,
+            .word =
+                std::wstring(id),
+        };
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            std::ignore =
+                SynchronizeUserDictionary(
+                    sync::InputBoundary::
+                        NewInput);
+        }
+        return applied;
+    }
     const HRESULT result = MutateUserDictionaryDocument(user_dict_path_, sync::Operation::Remove, {}, true,
         [id](dict_import::WordMap&, dict_import::State& imports) -> HRESULT {
             if (std::ranges::find(imports.sources, id, &dict_import::Source::id) == imports.sources.end()) {
@@ -132,11 +210,53 @@ HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
 }
 
 HRESULT DictionaryStore::RestoreUserDictionaryResult(
-    const dict_import::WordMap& incoming, const dict_import::State& incoming_imports) {
+    const dict_import::WordMap& incoming,
+    const dict_import::State& incoming_imports,
+    bool replace_existing) {
     const HRESULT valid = dict_import::ValidateDictionary(incoming, incoming_imports);
     if (FAILED(valid)) return valid;
+    if (data_broker_enabled_) {
+        std::string metadata;
+        const HRESULT encoded =
+            dict_import::EncodeMetadata(
+                incoming,
+                incoming_imports,
+                metadata);
+        if (FAILED(encoded)) {
+            return encoded;
+        }
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::Restore,
+            .entries = incoming,
+            .metadata =
+                std::move(metadata),
+            .replace_existing =
+                replace_existing,
+        };
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            std::ignore =
+                SynchronizeUserDictionary(
+                    sync::InputBoundary::
+                        NewInput);
+        }
+        return applied;
+    }
     const HRESULT result = MutateUserDictionaryDocument(user_dict_path_, sync::Operation::Add, {}, true,
         [&](dict_import::WordMap& entries, dict_import::State& imports) -> HRESULT {
+            if (replace_existing) {
+                entries = incoming;
+                imports = incoming_imports;
+                return S_OK;
+            }
             if (!imports.present && incoming_imports.present) {
                 imports.present = true;
                 imports.protected_entries = dict_import::LiveEntries(entries);

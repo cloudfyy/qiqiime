@@ -26,6 +26,7 @@ int main(int argc, char** argv) try {
     const std::span args(argv, gsl::narrow_cast<size_t>(argc));
     if (argc == 2 && std::string_view(gsl::at(args, 1)) == "--import-sources-test") {
         TestImportSources();
+        TestBrokerRoutedImports();
         std::cout << "[PASS] QiQi import source tests\n";
         return 0;
     }

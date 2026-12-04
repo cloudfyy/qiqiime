@@ -7,12 +7,142 @@
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"
 #include "common/sync/sharedsnapshot.h"
+#include "common/support/comobj.h"
 
+#include <gsl/gsl>
 #include <algorithm>
+#include <atomic>
+#include <system_error>
 #include <utility>
 #include <limits>
 
 namespace qiqi {
+namespace {
+
+HRESULT RestorePrimaryDictionaryFile(
+    const std::filesystem::path& target,
+    bool binary,
+    std::span<const uint8_t> bytes,
+    std::filesystem::path&
+        restored_path) {
+    try {
+        if (target.empty() ||
+            bytes.empty()) {
+            return E_INVALIDARG;
+        }
+        std::filesystem::path
+            final_path = target;
+        final_path.replace_extension(
+            binary ? L".qdict"
+                   : L".txt");
+        static std::atomic<uint64_t>
+            validation_sequence{};
+        auto validation_path =
+            final_path;
+        validation_path
+            .replace_extension();
+        validation_path +=
+            L"-validate-" +
+            std::to_wstring(
+                ::GetCurrentProcessId()) +
+            L"-" +
+            std::to_wstring(
+                ::GetTickCount64()) +
+            L"-" +
+            std::to_wstring(
+                validation_sequence
+                    .fetch_add(
+                        1,
+                        std::memory_order_relaxed));
+        validation_path +=
+            binary ? L".qdict"
+                   : L".txt";
+        bool cleanup_needed =
+            true;
+        const auto cleanup =
+            gsl::finally(
+                [&]() noexcept {
+                    if (cleanup_needed) {
+                        std::error_code
+                            error;
+                        std::filesystem::
+                            remove(
+                                validation_path,
+                                error);
+                        if (error) {
+                            QIQI_LOG_WARN(
+                                "Primary restore cleanup failed (error={})",
+                                error.value());
+                        }
+                    }
+                });
+        HRESULT written =
+            WriteFileAtomicallyResult(
+                validation_path,
+                bytes);
+        if (FAILED(written)) {
+            return written;
+        }
+        {
+            const auto validation =
+                WubiMappedDict::
+                    ValidateAndLoadPrimaryDictionary(
+                        validation_path);
+            if (!validation ||
+                validation.diagnostics
+                        .invalid_lines !=
+                    0) {
+                return HRESULT_FROM_WIN32(
+                    validation
+                                    .win32_error !=
+                            ERROR_SUCCESS
+                        ? validation
+                              .win32_error
+                        : ERROR_INVALID_DATA);
+            }
+        }
+        written =
+            WriteFileAtomicallyResult(
+                final_path,
+                bytes);
+        if (FAILED(written)) {
+            return written;
+        }
+        std::error_code error;
+        std::filesystem::remove(
+            validation_path,
+            error);
+        if (error) {
+            return HRESULT_FROM_WIN32(
+                gsl::narrow_cast<DWORD>(
+                    error.value()));
+        }
+        cleanup_needed = false;
+        WubiMappedDict::
+            InvalidateProcessCacheForPath(
+                final_path);
+        restored_path =
+            std::move(final_path);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error&
+                 error) {
+        return SystemErrorToHResult(
+            error);
+    } catch (...) {
+        std::ignore =
+            log::CheckHResult(
+                E_UNEXPECTED,
+                "RestorePrimaryDictionaryFile");
+        return E_UNEXPECTED;
+    }
+}
+
+} // namespace
 
 bool DictionaryRuntime::LoadDictionaryFromBinaryBuffer(std::vector<uint8_t> qdict_bytes) {
     auto mapped = WubiMappedDict::LoadFromBinaryBuffer(std::move(qdict_bytes));
@@ -50,6 +180,26 @@ bool DictionaryRuntime::LoadDictionaryFile(const std::filesystem::path& file_pat
 }
 
 HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    PrimaryDictionary,
+            .operation =
+                data::Operation::
+                    Publish,
+        };
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            primary_dict_publication_pending_ =
+                false;
+        }
+        return applied;
+    }
     constexpr SharedDictionaryKind kind =
         SharedDictionaryKind::SystemPrimaryDictionary;
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
@@ -72,7 +222,10 @@ HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
     if (directory.empty()) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
     if (hash != primary_dict_published_hash_) {
         HRESULT published = HRESULT_FROM_WIN32(ERROR_RETRY);
-        for (int attempt = 0; attempt < 4; ++attempt) {
+        for (int attempt = 0;
+             attempt <
+             sync::kMaxPublishAttempts;
+             ++attempt) {
             published = shared_snapshot::PublishBytes(
                 kind, directory, image, primary_dict_sync_version_);
             if (published != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) break;
@@ -90,6 +243,70 @@ HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
     primary_dict_published_hash_ = hash;
     primary_dict_publication_pending_ = false;
     return S_OK;
+}
+
+HRESULT DictionaryStore::
+    RestorePrimaryDictionaryResult(
+        bool binary,
+        std::span<const uint8_t> bytes,
+        const std::filesystem::path&
+            fallback_path,
+        std::filesystem::path&
+            restored_path) {
+    restored_path.clear();
+    if (bytes.empty()) {
+        return E_INVALIDARG;
+    }
+    try {
+        if (data_broker_enabled_) {
+            const data::Mutation
+                mutation{
+                    .kind =
+                        data::Kind::
+                            PrimaryDictionary,
+                    .operation =
+                        data::Operation::
+                            Restore,
+                    .bytes =
+                        {bytes.begin(),
+                         bytes.end()},
+                    .binary = binary,
+                };
+            data::Result result;
+            const HRESULT applied =
+                data::Apply(
+                    std::span(
+                        &mutation, 1),
+                    result,
+                    trace::
+                        CreateContext());
+            if (FAILED(applied)) {
+                return applied;
+            }
+            if (result
+                    .primary_dictionary_path
+                    .empty()) {
+                return E_UNEXPECTED;
+            }
+            restored_path =
+                result
+                    .primary_dictionary_path;
+            return S_OK;
+        }
+        if (IsProcessAppContainer()) {
+            return E_ACCESSDENIED;
+        }
+        return RestorePrimaryDictionaryFile(
+            fallback_path,
+            binary,
+            bytes,
+            restored_path);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
 }
 
 PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(

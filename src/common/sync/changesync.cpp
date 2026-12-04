@@ -222,6 +222,21 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
         if (!directory.is_absolute() || !Valid(source)) return E_INVALIDARG;
         HRESULT hr = DesktopPublisher();
         if (FAILED(hr)) return hr;
+        const auto parent =
+            directory.parent_path();
+        if (parent.empty()) {
+            return E_INVALIDARG;
+        }
+        std::error_code parent_error;
+        std::filesystem::
+            create_directories(
+                parent,
+                parent_error);
+        if (parent_error) {
+            return HRESULT_FROM_WIN32(
+                gsl::narrow_cast<DWORD>(
+                    parent_error.value()));
+        }
         PSECURITY_DESCRIPTOR raw = nullptr;
         if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)(A;OICI;FRFX;;;AC)(A;OICI;FRFX;;;S-1-15-2-2)",
@@ -333,10 +348,36 @@ HRESULT Channel::Read(Version applied, Batch& batch) const noexcept {
 
 HRESULT Channel::Publish(Version expected, Operation operation, std::span<const uint8_t> payload,
                        const std::function<HRESULT()>& write_source, Version& committed) const noexcept {
+    const std::array publications{
+        Publication{operation, payload}};
+    return PublishBatch(
+        expected,
+        publications,
+        write_source,
+        committed);
+}
+
+HRESULT Channel::PublishBatch(
+    Version expected,
+    std::span<const Publication> changes,
+    const std::function<HRESULT()>& write_source,
+    Version& committed) const noexcept {
     const GUID act_id = log::CreateActivityId();
-    return Checked("Publish", [&]() -> HRESULT {
-        if (!directory_.is_absolute() || !Valid(source_) || !Valid(operation) ||
-            payload.size() > kMaxPayloadBytes || !write_source) return E_INVALIDARG;
+    return Checked("PublishBatch", [&]() -> HRESULT {
+        if (!directory_.is_absolute() ||
+            !Valid(source_) ||
+            changes.empty() ||
+            changes.size() > kMaxRecords ||
+            !write_source) {
+            return E_INVALIDARG;
+        }
+        for (const auto& change : changes) {
+            if (!Valid(change.operation) ||
+                change.payload.size() >
+                    kMaxPayloadBytes) {
+                return E_INVALIDARG;
+            }
+        }
         HRESULT hr = DesktopPublisher();
         if (FAILED(hr)) return hr;
         FileLock lock;
@@ -351,20 +392,33 @@ HRESULT Channel::Publish(Version expected, Operation operation, std::span<const 
             if (FAILED(hr)) return hr;
         }
         if (journal.version != expected) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
-        if (journal.version.sequence == std::numeric_limits<uint64_t>::max())
+        if (journal.version.sequence >
+                (std::numeric_limits<uint64_t>::max)() -
+                    changes.size()) {
             return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        }
         QIQI_LOG_ACT_START(
             log::Level::debug,
             log::Keyword::Sync,
             &act_id,
             nullptr,
-            "ChangeSync: publish begin (type={}, op={}, expected_seq={})",
+            "ChangeSync: publish begin (type={}, changes={}, expected_seq={})",
             std::to_underlying(source_.type),
-            std::to_underlying(operation),
+            changes.size(),
             expected.sequence);
         Journal next = journal;
-        ++next.version.sequence;
-        next.changes.push_back(Change{next.version.sequence, operation, {payload.begin(), payload.end()}});
+        for (const auto& change : changes) {
+            ++next.version.sequence;
+            next.changes.push_back(
+                Change{
+                    next.version.sequence,
+                    change.operation,
+                    {
+                        change.payload.begin(),
+                        change.payload.end(),
+                    },
+                });
+        }
         size_t bytes = kHeaderBytes + 8;
         for (const auto& change : next.changes) bytes += 16 + change.payload.size();
         while (next.changes.size() > kMaxRecords || bytes > kMaxJournalBytes) {
@@ -391,13 +445,129 @@ HRESULT Channel::Publish(Version expected, Operation operation, std::span<const 
                 log::Level::debug,
                 log::Keyword::Sync,
                 &act_id,
-                "ChangeSync: publish committed (type={}, op={}, committed_seq={})",
+                "ChangeSync: publish committed (type={}, changes={}, committed_seq={})",
                 std::to_underlying(source_.type),
-                std::to_underlying(operation),
+                changes.size(),
                 committed.sequence);
         }
         return hr;
     }, &act_id);
+}
+
+HRESULT Channel::PublishSnapshot(
+    Version expected,
+    const std::function<HRESULT()>&
+        write_source,
+    Version& committed) const noexcept {
+    const GUID act_id =
+        log::CreateActivityId();
+    return Checked(
+        "PublishSnapshot",
+        [&]() -> HRESULT {
+            if (!directory_.is_absolute() ||
+                !Valid(source_) ||
+                !write_source) {
+                return E_INVALIDARG;
+            }
+            HRESULT hr =
+                DesktopPublisher();
+            if (FAILED(hr)) {
+                return hr;
+            }
+            FileLock lock;
+            hr = lock.Acquire(
+                directory_, true);
+            if (FAILED(hr)) {
+                return hr;
+            }
+            Journal journal;
+            hr = Load(
+                directory_,
+                source_,
+                journal);
+            if (FAILED(hr)) {
+                return hr;
+            }
+            if (journal.pending) {
+                Recover(journal);
+                hr = Save(
+                    directory_,
+                    journal);
+                if (FAILED(hr)) {
+                    return hr;
+                }
+            }
+            if (journal.version !=
+                expected) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_REVISION_MISMATCH);
+            }
+            if (journal.version.sequence ==
+                (std::numeric_limits<
+                    uint64_t>::max)()) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_ARITHMETIC_OVERFLOW);
+            }
+            QIQI_LOG_ACT_START(
+                log::Level::debug,
+                log::Keyword::Sync,
+                &act_id,
+                nullptr,
+                "ChangeSync: publish snapshot begin (type={}, expected_seq={})",
+                std::to_underlying(
+                    source_.type),
+                expected.sequence);
+            GUID recovery = GUID_NULL;
+            hr = ::CoCreateGuid(
+                &recovery);
+            if (FAILED(hr)) {
+                return hr;
+            }
+            journal.pending = true;
+            journal.recovery =
+                recovery;
+            ++journal.version.sequence;
+            journal.changes.clear();
+            hr = Save(
+                directory_,
+                journal);
+            if (FAILED(hr)) {
+                return hr;
+            }
+            hr = Checked(
+                "WriteSource",
+                write_source,
+                &act_id);
+            if (hr != S_OK) {
+                Recover(journal);
+                std::ignore =
+                    Report(
+                        Save(
+                            directory_,
+                            journal),
+                        "InvalidateAfterFailedSnapshot",
+                        &act_id);
+                return hr;
+            }
+            Recover(journal);
+            hr = Save(
+                directory_,
+                journal);
+            if (SUCCEEDED(hr)) {
+                committed =
+                    journal.version;
+                QIQI_LOG_ACT_STOP(
+                    log::Level::debug,
+                    log::Keyword::Sync,
+                    &act_id,
+                    "ChangeSync: publish snapshot committed (type={}, committed_seq={})",
+                    std::to_underlying(
+                        source_.type),
+                    committed.sequence);
+            }
+            return hr;
+        },
+        &act_id);
 }
 
 HRESULT Channel::Synchronize(Version& applied, InputBoundary boundary,

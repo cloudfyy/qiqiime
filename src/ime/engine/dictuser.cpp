@@ -26,6 +26,60 @@ using dictdetail::ReplaceWordInCodeMap;
 using dictdetail::WriteUpdatedUserDictFiles;
 using dictdetail::UpsertUserDictionaryToken;
 
+namespace {
+
+bool IsSystemDictionaryEntry(
+    const DictionaryState& state,
+    const std::filesystem::path&
+        user_dict_path,
+    uint32_t packed_code,
+    std::wstring_view word) {
+    for (const auto& entry :
+         kSortedBuiltinWubi86Dict) {
+        if (entry.packed_code ==
+                packed_code &&
+            entry.word == word) {
+            return true;
+        }
+    }
+    std::error_code error;
+    const std::wstring user_canonical =
+        user_dict_path.empty()
+            ? std::wstring{}
+            : std::filesystem::
+                  weakly_canonical(
+                      user_dict_path,
+                      error)
+                  .wstring();
+    for (const auto& mapped :
+         state.ActiveDictionaries()) {
+        if (!mapped) {
+            continue;
+        }
+        if (!user_canonical.empty() &&
+            !mapped->SourcePath()
+                 .empty() &&
+            std::filesystem::
+                    weakly_canonical(
+                        mapped->SourcePath(),
+                        error)
+                    .wstring() ==
+                user_canonical) {
+            continue;
+        }
+        std::vector<std::wstring> words;
+        mapped->LookupExact(
+            packed_code, words);
+        if (std::ranges::contains(
+                words, word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 HRESULT DictionaryStore::MutateUserDictionaryDocument(
     const std::filesystem::path& target_path, sync::Operation operation, std::span<const uint8_t> payload,
     bool reset_baseline,
@@ -102,6 +156,60 @@ HRESULT DictionaryStore::MutateUserDictionaryEntry(
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !user_dict_path.empty() ? user_dict_path : user_dict_path_;
+    if (data_broker_enabled_) {
+        data::Operation operation =
+            data::Operation::Add;
+        switch (op) {
+        case sync::Operation::Add:
+            operation =
+                data::Operation::Add;
+            break;
+        case sync::Operation::Modify:
+            operation =
+                data::Operation::Modify;
+            break;
+        case sync::Operation::Remove:
+            operation =
+                data::Operation::Remove;
+            break;
+        case sync::Operation::Reorder:
+            return E_INVALIDARG;
+        }
+        const data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation = operation,
+            .packed_code = packed,
+            .replacement_packed_code =
+                operation ==
+                        data::Operation::
+                            Modify
+                    ? (replacement_code ==
+                                   0
+                           ? packed
+                           : replacement_code)
+                    : 0,
+            .word =
+                std::wstring(word),
+            .replacement_word =
+                std::wstring(
+                    operation ==
+                            data::Operation::
+                                Modify
+                        ? new_word
+                        : std::wstring_view{}),
+        };
+        const HRESULT applied =
+            data::Apply(
+                std::span(
+                    &mutation, 1),
+                trace::CreateContext());
+        if (SUCCEEDED(applied)) {
+            mutate_memory();
+        }
+        return applied;
+    }
     const auto contains_original = [packed, word](const auto& entries) {
         const auto found = entries.find(packed);
         return found != entries.end() && std::ranges::contains(found->second, word);
@@ -357,37 +465,151 @@ bool DictionaryStore::DeleteOrBlockUserOrSystemEntry(
     if (packed == 0 || word.empty()) {
         return false;
     }
-    // Check if the word is also present in any system/builtin dictionary for this code.
-    bool in_system = false;
-    for (const auto& entry : kSortedBuiltinWubi86Dict) {
-        if (entry.packed_code == packed && entry.word == word) {
-            in_system = true;
-            break;
-        }
-    }
-    if (!in_system) {
-        const std::filesystem::path target_path = !user_dict_path.empty() ? user_dict_path : user_dict_path_;
-        std::error_code ec;
-        const std::wstring user_canon =
-            target_path.empty() ? std::wstring{} : std::filesystem::weakly_canonical(target_path, ec).wstring();
-        for (const auto& mapped : dictionary_state_.ActiveDictionaries()) {
-            if (!mapped) continue;
-            if (!user_canon.empty() && !mapped->SourcePath().empty() &&
-                std::filesystem::weakly_canonical(mapped->SourcePath(), ec).wstring() == user_canon) {
-                continue;
-            }
-            std::vector<std::wstring> sys_words;
-            mapped->LookupExact(packed, sys_words);
-            if (std::find(sys_words.begin(), sys_words.end(), word) != sys_words.end()) {
-                in_system = true;
-                break;
-            }
-        }
-    }
+    const bool in_system =
+        IsSystemDictionaryEntry(
+            dictionary_state_,
+            !user_dict_path.empty()
+                ? user_dict_path
+                : user_dict_path_,
+            packed,
+            word);
     if (in_system) {
         return BlockSystemEntry(code, word, user_dict_path);
     }
     return RemoveUserEntry(code, word, user_dict_path);
+}
+
+bool DictionaryStore::
+    PinUserEntryForInput(
+        std::wstring_view code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace) {
+    if (!data_broker_enabled_) {
+        try {
+            return PinUserEntry(
+                code, word);
+        } catch (const std::bad_alloc&) {
+            std::ignore =
+                log::CheckHResult(
+                    E_OUTOFMEMORY,
+                    "DictionaryStore::PinUserEntryForInput");
+            return false;
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DictionaryStore::PinUserEntryForInput");
+            return false;
+        }
+    }
+    const uint32_t packed =
+        PackWubiCode(code);
+    if (packed == 0 ||
+        word.empty()) {
+        return false;
+    }
+    PinEntry(code, word);
+    try {
+        data::Mutation mutation{
+            .kind =
+                data::Kind::
+                    UserDictionary,
+            .operation =
+                data::Operation::Add,
+            .packed_code = packed,
+            .word =
+                L"^" +
+                std::wstring(word),
+        };
+        const HRESULT queued =
+            QueueDataMutationForBroker(
+                std::move(mutation),
+                persistence_trace);
+        std::ignore =
+            log::CheckHResult(
+                queued,
+                "DictionaryStore::QueuePinUserEntry");
+    } catch (const std::bad_alloc&) {
+        std::ignore =
+            log::CheckHResult(
+                E_OUTOFMEMORY,
+                "DictionaryStore::QueuePinUserEntry");
+    } catch (...) {
+        std::ignore =
+            log::CheckHResult(
+                E_UNEXPECTED,
+                "DictionaryStore::QueuePinUserEntry");
+    }
+    return true;
+}
+
+bool DictionaryStore::
+    DeleteOrBlockUserOrSystemEntryForInput(
+        std::wstring_view code,
+        std::wstring_view word,
+        const trace::Context&
+            persistence_trace) {
+    if (!data_broker_enabled_) {
+        try {
+            return DeleteOrBlockUserOrSystemEntry(
+                code, word);
+        } catch (const std::bad_alloc&) {
+            std::ignore =
+                log::CheckHResult(
+                    E_OUTOFMEMORY,
+                    "DictionaryStore::DeleteOrBlockForInput");
+            return false;
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DictionaryStore::DeleteOrBlockForInput");
+            return false;
+        }
+    }
+    const uint32_t packed =
+        PackWubiCode(code);
+    if (packed == 0 ||
+        word.empty()) {
+        return false;
+    }
+    const bool in_system =
+        IsSystemDictionaryEntry(
+            dictionary_state_,
+            user_dict_path_,
+            packed,
+            word);
+    data::Mutation mutation{
+        .kind =
+            data::Kind::
+                UserDictionary,
+        .packed_code = packed,
+    };
+    if (in_system) {
+        BlockEntry(code, word);
+        mutation.operation =
+            data::Operation::Add;
+        mutation.word =
+            L"!" +
+            std::wstring(word);
+    } else {
+        std::ignore =
+            RemoveEntry(code, word);
+        mutation.operation =
+            data::Operation::Remove;
+        mutation.word =
+            std::wstring(word);
+    }
+    const HRESULT queued =
+        QueueDataMutationForBroker(
+            std::move(mutation),
+            persistence_trace);
+    std::ignore =
+        log::CheckHResult(
+            queued,
+            "DictionaryStore::QueueDeleteOrBlock");
+    return true;
 }
 
 } // namespace qiqi

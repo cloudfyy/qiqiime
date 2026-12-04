@@ -11,10 +11,10 @@ param(
     [string] $Configuration = 'Release',
     [string] $X64BuildDirectory = (Join-Path `
             $PSScriptRoot `
-            '..\..\..\build\x64'),
+            '..\..\build\x64'),
     [string] $X86BuildDirectory = (Join-Path `
             $PSScriptRoot `
-            '..\..\..\build\x86')
+            '..\..\build\x86')
 )
 
 Set-StrictMode -Version Latest
@@ -30,6 +30,12 @@ $broker = Join-Path $x64Build "$Configuration\QiQiIMEConfigBroker.exe"
 $proxy32 = Join-Path $x86Build "$Configuration\QiQiIMEConfigProxy.dll"
 $probe32 = Join-Path $x86Build "$Configuration\qiqi_broker_probe.exe"
 $subkey = "Software\QiQiIME_CrossArchDcom_$PID"
+$dataDirectory = Join-Path `
+    $env:TEMP `
+    "qiqi-cross-data-$PID"
+$dataPath = Join-Path `
+    $dataDirectory `
+    'user-dict.txt'
 $server = $null
 $client = $null
 $diagnosticLog = Join-Path `
@@ -115,6 +121,9 @@ try {
     $stderr = Join-Path $env:TEMP "qiqi-cross-$PID.err.txt"
     $client = Start-Process `
         -FilePath $probe32 `
+        -ArgumentList @(
+            '--data-mutation'
+            $dataPath) `
         -WindowStyle Hidden `
         -RedirectStandardOutput $stdout `
         -RedirectStandardError $stderr `
@@ -162,6 +171,11 @@ try {
     }
     Remove-Item `
         -LiteralPath "Registry::HKEY_CURRENT_USER\$subkey" `
+        -Recurse `
+        -Force `
+        -ErrorAction SilentlyContinue
+    Remove-Item `
+        -LiteralPath $dataDirectory `
         -Recurse `
         -Force `
         -ErrorAction SilentlyContinue

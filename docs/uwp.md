@@ -140,18 +140,28 @@ input host is not a second metadata writer or authority.
 A replacement system primary dictionary uses the same managed publication
 infrastructure but a separate read-only channel:
 `primary_dict.qdict.sync\snapshot.qdict`. Desktop Settings, Dictionary Manager
-or the active desktop IME validates and compiles the selected source into this
-snapshot, then publishes its absolute directory through the Broker. LPAC `lpacCom`
-receives the path in the configuration snapshot; the `registryRead` route reads
-the same `PrimaryDictSyncDirectory` registry value. A capability-free host keeps
-bundled defaults. UWP/AppContainer readers never open the original external
-source path or write the shared channel. Missing, inaccessible or invalid
+or the active desktop IME may validate/read the selected source for their own
+UI or backup flow, but shared publication is requested through the Broker. The
+Broker then resolves the configured source path, validates and compiles it, and
+publishes the snapshot and absolute directory. The client does not transmit the
+whole source for this ordinary publish operation. LPAC `lpacCom` receives the
+path in the configuration snapshot; the `registryRead` route reads the same
+`PrimaryDictSyncDirectory` registry value. A capability-free host keeps bundled
+defaults. UWP/AppContainer readers never open the original external source path
+or write the shared channel. Missing, inaccessible or invalid
 snapshots retain the current mapping when reloading and otherwise fall back to
 the bundled Jidian dictionary. Uninstalling dictionary data removes only this
 managed snapshot directory, not the original selected file.
 
-The user dictionary file is authoritative. Desktop writers ask the Broker to
-publish the absolute read-only channel address. The Broker updates
+The user dictionary file and phrase-frequency file are authoritative Broker-owned
+stores in normal production. Desktop and `lpacCom` clients submit semantic
+mutations to `IQiQiDataBroker`; input-time learning/pin/delete update memory
+immediately and persist later on the system thread pool. The Broker serializes
+the authoritative file write and its ChangeSync snapshot/journal. It does not
+accept a client destination path.
+
+After the user-data mutation, the Broker publishes the absolute read-only
+channel address. It updates
 `HKCU\Software\QiQiIME\UserDictSyncDirectory` and the configuration sequence in
 its registry transaction, then returns the address in the configuration
 snapshot. AppContainer readers with `lpacCom` obtain that snapshot through DCOM;
@@ -159,6 +169,15 @@ the `registryRead` route reads the published address from the granted schema;
 the no-capability route has no shared dictionary address. Readers still consume
 published increments rather than opening the desktop source file or creating a
 separate local channel.
+
+Self-selected file transfer remains local only at the UI boundary: Settings or
+Dictionary Manager may read an explicitly selected backup/import source and
+write an explicitly selected backup/export destination. It sends the parsed
+semantic mutations to the Broker. Custom-primary dictionary backup validation
+also reads local source bytes; production restoration writes the managed primary
+copy through the Broker. This is different from loading the dictionary: normal
+primary/user dictionary reads use the local desktop file or a Broker-published
+read-only snapshot, not a per-document COM read.
 An explicitly empty address means no shared user dictionary; inaccessible or
 invalid metadata/snapshots must be diagnosed, not silently treated as success.
 An empty token capability list is valid. For the built-in route, synchronization

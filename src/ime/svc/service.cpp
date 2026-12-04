@@ -138,6 +138,10 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     }
     engine_.SetUserDictPath(GetDefaultUserDictPath());
     engine_.SetPhraseFreqPath(GetDefaultPhraseFreqPath());
+    std::ignore = log::CheckHResult(
+        engine_.SetDataBrokerEnabled(
+            ShouldUseDataBrokerForAuthoritativeWrites()),
+        "IME::SetDataBrokerEnabled");
     std::ignore = engine_.LoadPhraseFrequencies(engine_.PhraseFreqPath());
     std::ignore = ApplyDynamicEngineSettings();
     KeyProcessResult conversion_update;
@@ -397,6 +401,12 @@ STDMETHODIMP QiQiTextService::Deactivate() {
         status_bar_->Show(false);
     }
     const bool windows_destroyed = DestroyUIWindows();
+    const HRESULT persistence_flushed =
+        engine_.FlushDataPersistence();
+    std::ignore =
+        log::CheckHResult(
+            persistence_flushed,
+            "QiQiTextService::Deactivate::FlushDataPersistence");
 
     UninitCompartmentSinks();
     UninitLangBarItem();
@@ -418,7 +428,10 @@ STDMETHODIMP QiQiTextService::Deactivate() {
         composition_lifecycle_.Epoch().activation,
         composition_lifecycle_.Epoch().context,
         composition_lifecycle_.Cleanups().TrackedCount());
-    return windows_destroyed ? S_OK : E_FAIL;
+    if (!windows_destroyed) {
+        return E_FAIL;
+    }
+    return persistence_flushed;
 }
 
 bool QiQiTextService::InitThreadMgrEventSink() noexcept {

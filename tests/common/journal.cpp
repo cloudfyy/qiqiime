@@ -180,6 +180,45 @@ void TestJournal() {
     QIQI_TEST_CHECK(channel.Read(applied, batch) == S_OK &&
                     batch.snapshot == SnapshotReason::BaselineMismatch);
     QIQI_TEST_CHECK(channel.Synchronize(applied, InputBoundary::NewInput, snapshot, delta) == S_OK);
+    const Version before_snapshot =
+        applied;
+    bool snapshot_written = false;
+    QIQI_TEST_CHECK(
+        channel.PublishSnapshot(
+            before_snapshot,
+            [&]() {
+                snapshot_written =
+                    true;
+                return S_OK;
+            },
+            committed) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        snapshot_written &&
+        committed.baseline !=
+            before_snapshot
+                .baseline &&
+        committed.sequence ==
+            before_snapshot.sequence +
+                1);
+    QIQI_TEST_CHECK(
+        channel.Read(
+            before_snapshot,
+            batch) ==
+            S_OK &&
+        batch.snapshot ==
+            SnapshotReason::
+                BaselineMismatch &&
+        batch.changes.empty());
+    QIQI_TEST_CHECK(
+        channel.Synchronize(
+            applied,
+            InputBoundary::NewInput,
+            snapshot,
+            delta) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        applied == committed);
     QIQI_TEST_CHECK(channel.Publish(applied, Operation::Add, {}, []() -> HRESULT {
         throw std::runtime_error("unexpected callback failure");
     }, committed) == E_UNEXPECTED);

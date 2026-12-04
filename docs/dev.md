@@ -331,6 +331,15 @@ The engine's phrase-frequency persistence test uses a per-run directory and
 deletes only the source file to leave an orphaned snapshot and journal. The
 next promotion must finish orphan cleanup before creating its journal, then
 publish an order that a fresh engine can reload.
+Input-time persistence regressions pause the module thread-pool worker and
+verify that phrase learning, pin, and delete/block make no Broker call before
+Flush while candidate memory changes immediately. They also cover multi-item
+batching, retained failures/retry, module destruction, committed-version adoption,
+and destructor/deactivate flush. Full-restore tests use `PublishSnapshot` to
+force a ChangeSync baseline rotation instead of relying on an unbounded delta.
+Settings and Dictionary Manager fixtures set the data-client override to verify
+that production-path imports/restores send semantic requests without modifying
+the selected file directly; explicit export destinations remain local.
 ChangeSync assertions are flushed before exception unwinding so cleanup aborts
 cannot hide the original check. Stage, fixture and child-process markers include
 PIDs; cleanup failures report the directory, original error category/code and

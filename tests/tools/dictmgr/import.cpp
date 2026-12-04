@@ -6,6 +6,27 @@
 #include "tools/dictmgr/sources.h"
 
 namespace qiqi::dict_manager::tests {
+namespace {
+
+std::vector<data::Request>*
+    g_import_broker_requests =
+        nullptr;
+
+HRESULT CaptureImportBrokerRequest(
+    const data::Request& request,
+    data::Result&) noexcept {
+    try {
+        if (g_import_broker_requests) {
+            g_import_broker_requests
+                ->push_back(request);
+        }
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    }
+}
+
+} // namespace
 
 void TestImportSources() {
     ConfigRegistryFixture registry;
@@ -229,6 +250,131 @@ void TestImportSources() {
     QIQI_TEST_CHECK(::DeleteFileW(sources_path.c_str()));
     QIQI_TEST_CHECK(model.ReadImportSourcesResult(state) == S_OK &&
         !state.present && state.sources.empty() && model.UserEntryCount() == final_count);
+}
+
+void TestBrokerRoutedImports() {
+    ConfigRegistryFixture registry;
+    const auto directory =
+        std::filesystem::
+            temp_directory_path() /
+        (L"qiqi_import_broker_" +
+         std::to_wstring(
+             ::GetCurrentProcessId()));
+    std::error_code error;
+    std::filesystem::
+        remove_all(directory, error);
+    QIQI_TEST_CHECK(!error);
+    QIQI_TEST_CHECK(
+        std::filesystem::
+            create_directories(
+                directory));
+    const auto cleanup =
+        gsl::finally(
+            [&]() noexcept {
+                std::error_code
+                    cleanup_error;
+                std::filesystem::
+                    remove_all(
+                        directory,
+                        cleanup_error);
+                QIQI_TEST_CHECK_CLEANUP(
+                    !cleanup_error);
+            });
+    const auto user =
+        directory / L"user.txt";
+    const auto frequency =
+        directory /
+        L"phrase.qfreq";
+    const auto source =
+        directory /
+        L"import.txt";
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            user,
+            codec::AsByteSpan(
+                std::string_view(
+                    "abcd 原有词\n"))));
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            source,
+            codec::AsByteSpan(
+                std::string_view(
+                    "qwer 导入词\n"))));
+    QiQiConfig config;
+    config.primary_dict =
+        PrimaryDict::BuiltinOnly;
+    config.user_dict_path =
+        user.wstring();
+    QIQI_TEST_CHECK(
+        SaveFixtureConfig(
+            config,
+            registry.Subkey()));
+    std::vector<data::Request>
+        requests;
+    g_import_broker_requests =
+        &requests;
+    data::SetApplyOverrideForTest(
+        CaptureImportBrokerRequest);
+    const auto reset_override =
+        gsl::finally(
+            []() noexcept {
+                g_import_broker_requests =
+                    nullptr;
+                data::
+                    SetApplyOverrideForTest(
+                        nullptr);
+            });
+    DictManagerModel model;
+    model.InitializePaths(
+        GetModuleFilePath(nullptr)
+            .parent_path(),
+        {},
+        frequency);
+    QIQI_TEST_CHECK(
+        model.ReloadAllResult() ==
+        S_OK);
+    dict_import::ImportSummary
+        summary;
+    QIQI_TEST_CHECK(
+        model
+            .ImportUserEntriesFromFileResult(
+                source, summary) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        model
+            .RenameImportSourceResult(
+                L"source-id",
+                L"来源") ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        model
+            .ForgetImportSourceResult(
+                L"source-id") ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        requests.size() == 3);
+    QIQI_TEST_CHECK(
+        gsl::at(requests, 0)
+                .mutations.front()
+                .operation ==
+            data::Operation::
+                Import &&
+        gsl::at(requests, 1)
+                .mutations.front()
+                .operation ==
+            data::Operation::
+                RenameImportSource &&
+        gsl::at(requests, 2)
+                .mutations.front()
+                .operation ==
+            data::Operation::
+                ForgetImportSource);
+    std::string unchanged;
+    QIQI_TEST_CHECK(
+        ReadFileToUtf8String(
+            user, unchanged) &&
+        unchanged ==
+            "abcd 原有词\n");
 }
 
 } // namespace qiqi::dict_manager::tests

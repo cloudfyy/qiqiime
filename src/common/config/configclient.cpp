@@ -4,6 +4,7 @@
 #include "common/config/configclient.h"
 
 #include "common/platform/appcontainer.h"
+#include "common/storage/datawire.h"
 #include "common/config/cfgreg.h"
 #include "common/support/comobj.h"
 #include "common/config/configrpc.h"
@@ -305,6 +306,21 @@ enum class Operation {
     Reset,
     SyncDirectory,
 };
+
+HRESULT RequireBrokerRoute() noexcept {
+    ConfigReadRoute route =
+        ConfigReadRoute::BuiltinDefaults;
+    const HRESULT result =
+        QueryProcessConfigReadRoute(
+            route);
+    if (FAILED(result)) {
+        return result;
+    }
+    return route ==
+            ConfigReadRoute::Broker
+        ? S_OK
+        : E_ACCESSDENIED;
+}
 
 constexpr bool IsMutation(
     Operation operation) noexcept {
@@ -877,6 +893,7 @@ HRESULT QueryProcessConfigReadRoute(
         default:
             return E_INVALIDARG;
         }
+
     }
     AppContainerCapabilityState
         capabilities{};
@@ -897,6 +914,24 @@ HRESULT QueryProcessConfigReadRoute(
             true,
             capabilities.has_lpac_com,
             capabilities.has_registry_read);
+    return S_OK;
+}
+
+HRESULT QueryProcessCanUseBroker(
+    bool& available) noexcept {
+    available = false;
+    ConfigReadRoute route =
+        ConfigReadRoute::
+            BuiltinDefaults;
+    const HRESULT result =
+        QueryProcessConfigReadRoute(
+            route);
+    if (FAILED(result)) {
+        return result;
+    }
+    available =
+        route ==
+        ConfigReadRoute::Broker;
     return S_OK;
 }
 
@@ -1285,4 +1320,195 @@ HRESULT PublishSyncDirectoryAsync(
     });
 }
 
+HRESULT ApplyDataMutations(
+    const data::Request& request,
+    data::Result& output,
+    const trace::Context& trace)
+    noexcept {
+    trace::Result trace_result;
+    trace::OperationSpan operation(
+        "DataClient",
+        "apply",
+        trace::Endpoint::Client,
+        0,
+        trace,
+        trace_result);
+    if (!operation.Valid()) {
+        return operation.Finish(
+            E_INVALIDARG);
+    }
+    HRESULT result =
+        RequireBrokerRoute();
+    if (FAILED(result)) {
+        return operation.Finish(
+            result);
+    }
+    std::vector<uint8_t> input;
+    result =
+        data::EncodeRequest(
+            request, input);
+    if (FAILED(result)) {
+        return operation.Finish(
+            result);
+    }
+    const ScopedCom com;
+    result = com.Result();
+    if (FAILED(result)) {
+        return operation.Finish(
+            result);
+    }
+    bool handoff_attempted =
+        false;
+    for (;;) {
+        ComPtr<IQiQiDataBroker>
+            broker;
+        result = ::CoCreateInstance(
+            kClsidQiQiConfigBroker,
+            nullptr,
+            CLSCTX_LOCAL_SERVER,
+            IID_PPV_ARGS(&broker));
+        if (SUCCEEDED(result) &&
+            broker) {
+            result =
+                SetProxySecurity(
+                    broker.Get());
+        }
+        if (SUCCEEDED(result)) {
+            ULONG result_size = 0;
+            byte* raw_result = nullptr;
+            result =
+                broker->Apply(
+                    gsl::narrow_cast<ULONG>(
+                        input.size()),
+                    input.data(),
+                    &operation.GetContext(),
+                    &result_size,
+                    &raw_result,
+                    &operation.GetResult());
+            const ScopedCoTaskMem
+                result_memory(
+                    raw_result);
+            if (SUCCEEDED(result)) {
+                std::vector<uint8_t>
+                    result_bytes;
+                result =
+                    ReadRpcBuffer(
+                        result_size,
+                        raw_result,
+                        result_bytes,
+                        data::
+                            kMaxBrokerDataResultBytes);
+                if (SUCCEEDED(
+                        result)) {
+                    result =
+                        data::DecodeResult(
+                            result_bytes,
+                            output);
+                }
+            }
+        }
+        if (SelectBrokerHandoff(
+                true,
+                result,
+                handoff_attempted,
+                IsProcessAppContainer()) ==
+            BrokerHandoffReason::None) {
+            return operation.Finish(
+                result);
+        }
+        ResetComPtrForHandoff(
+            broker);
+        result =
+            HandoffBroker();
+        if (FAILED(result)) {
+            return operation.Finish(
+                result);
+        }
+        handoff_attempted = true;
+    }
+}
+
 } // namespace qiqi::config
+
+namespace qiqi::data {
+
+namespace {
+std::atomic<ApplyOverrideForTest>
+    g_apply_override{
+        nullptr};
+} // namespace
+
+void SetApplyOverrideForTest(
+    ApplyOverrideForTest override)
+    noexcept {
+    g_apply_override.store(
+        override,
+        std::memory_order_release);
+}
+
+HRESULT CanApply(
+    bool& available) noexcept {
+    return config::
+        QueryProcessCanUseBroker(
+            available);
+}
+
+bool HasApplyOverrideForTest()
+    noexcept {
+    return g_apply_override.load(
+               std::memory_order_acquire) !=
+        nullptr;
+}
+
+HRESULT Apply(
+    const Request& request,
+    Result& result,
+    const trace::Context& trace) noexcept {
+    if (const auto override =
+            g_apply_override.load(
+                std::memory_order_acquire)) {
+        return override(
+            request, result);
+    }
+    return config::ApplyDataMutations(
+        request, result, trace);
+}
+
+HRESULT Apply(
+    std::span<const Mutation>
+        mutations,
+    Result& result,
+    const trace::Context& trace) noexcept {
+    try {
+        Request request;
+        request.mutations.assign(
+            mutations.begin(),
+            mutations.end());
+        return Apply(
+            request, result, trace);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
+HRESULT Apply(
+    const Request& request,
+    const trace::Context& trace) noexcept {
+    Result result;
+    return Apply(
+        request, result, trace);
+}
+
+HRESULT Apply(
+    std::span<const Mutation>
+        mutations,
+    const trace::Context& trace) noexcept {
+    Result result;
+    return Apply(
+        mutations, result, trace);
+}
+
+} // namespace qiqi::data

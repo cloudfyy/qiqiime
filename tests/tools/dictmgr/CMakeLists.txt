@@ -28,3 +28,11 @@ target_link_libraries(qiqi_dict_manager_test PRIVATE
     qiqi_dict_manager miniz::miniz version tdh imm32 uiautomationcore)
 add_dependencies(qiqi_dict_manager_test QiQiIMEDictManager)
 add_test(NAME QiQiDictManagerTest COMMAND qiqi_dict_manager_test)
+add_test(
+    NAME QiQiDictManagerImportTest
+    COMMAND qiqi_dict_manager_test
+        --import-sources-test)
+add_test(
+    NAME QiQiDictManagerBackupTest
+    COMMAND qiqi_dict_manager_test
+        --backup-restore-test)
