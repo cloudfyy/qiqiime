@@ -1,3 +1,53 @@
+# QiQiIME 1.4.1 输入链路观测与界面重绘稳定性（2026-12-04）
+
+数字版本：`1.4.1`；发行标签：`v1.4.1`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
+
+## 主要变更
+
+- **输入链路指标与关联**：Metrics v2 覆盖按键、候选查询与更新、edit
+  session、实际文本提交和清理阶段；只在宿主严格确认写入成功后记录提交成功，
+  不采集输入编码、候选正文或用户文本。
+- **可复现性能基准**：新增查询和完整输入链路 benchmark，固定词库及转换数据、
+  输入样本、预热与重复轮数，报告 P50/P95/P99、最大值、截断与失败状态；
+  基准属于隔离测试数据，不进入输入法数据包。
+- **候选回放基线**：为极点与海峰词库建立确定性的全部编码/前缀候选基线，
+  记录原始、提交和显示候选及结果指纹，排序变化须通过严格比较审查。
+- **设置滚动重绘修正**：页面滚动时只重绘内容视口，避免无变化时重复移动
+  Tab 控件或重设项尺寸，输入习惯页的自绘 Tab 头不再被滚动遮挡。
+- **悬浮状态栏稳定性**：把把手与按钮统一到自定义客户区拖拽路径，避免
+  `HTCAPTION` 与 tooltip hover 反复切换；状态栏和 tooltip 不再先擦除背景，
+  同一区域持续 hover 不会重复失效。
+- **UI 回归覆盖**：设置测试检查滚动期间 Tab 的重绘压力；状态栏测试覆盖
+  把手拖拽、按钮边缘点击、背景擦除抑制、连续 hover 及 tooltip 生命周期。
+
+## 工程与验证边界
+
+- 1.4.1 的 benchmark 和候选回放使用随包资源或合成输入，不代表真实宿主、
+  AppContainer 跨进程或慢消费者下的性能保证。
+- 版本升级前，最新功能提交已通过双架构 `CI`，以及 x64/x86 `Nightly Lint`；
+  自动 UI 回归不替代实际安装、重启和真实宿主验收。
+
+## English
+
+Source version `1.4.1`; release tag `v1.4.1`. Release assets are authoritative
+after the tagged release workflow completes.
+
+- Add Metrics v2 coverage for key handling, candidate query/update, edit
+  sessions, confirmed commits, and cleanup without recording entered text,
+  codes, or candidate contents.
+- Add reproducible query and end-to-end input-pipeline benchmarks with fixed
+  data, warmup, sample counts, latency percentiles, and explicit incomplete or
+  truncated states.
+- Add deterministic candidate replay baselines for raw, committed, and visible
+  candidate sequences, with fixed result fingerprints.
+- Limit Settings redraws to the scrolled page viewport and avoid unchanged Tab
+  moves/item-size updates, so tab headers remain visually stable.
+- Keep floating status-bar drag handling in client space, suppress background
+  erasure for the bar and tooltips, and cover repeated hover/drag repaint paths.
+- Dual-architecture CI and Nightly Lint passed before the version-only bump;
+  synthetic benchmarks and automated UI tests do not replace real-host validation.
+
 # QiQiIME 1.4.0 配置启动一致性与皮肤热恢复（2026-12-03）
 
 数字版本：`1.4.0`；发行标签：`v1.4.0`。安装包、运行组件和调试符号
