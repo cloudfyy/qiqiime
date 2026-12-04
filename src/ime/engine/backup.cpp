@@ -18,7 +18,6 @@
 
 #include <gsl/gsl>
 #include <algorithm>
-#include <atomic>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -42,77 +41,6 @@ std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
         }
     }
     return output;
-}
-
-std::filesystem::path ValidationPath(
-    const std::filesystem::path& target, bool binary) {
-    static std::atomic<uint64_t> sequence{};
-    std::filesystem::path path = target;
-    if (!path.has_filename()) {
-        path = std::filesystem::path(L"qiqiime-primary");
-    }
-    path.replace_extension();
-    path += L"-validate-" +
-        std::to_wstring(::GetCurrentProcessId()) + L"-" +
-        std::to_wstring(::GetTickCount64()) + L"-" +
-        std::to_wstring(sequence.fetch_add(1, std::memory_order_relaxed));
-    path += binary ? L".qdict" : L".txt";
-    return path;
-}
-
-HRESULT ValidatePrimaryDictionaryBackup(
-    const BackupCustomPrimaryDictionary& custom,
-    const std::filesystem::path& target) {
-    const auto validation_path = ValidationPath(target, custom.binary);
-    HRESULT result = WriteFileAtomicallyResult(
-        validation_path, codec::AsByteSpan(custom.data));
-    if (FAILED(result)) return result;
-    bool cleanup_needed = true;
-    const auto remove_validation_file =
-        [&validation_path](std::string_view context) noexcept {
-            std::error_code error;
-            std::filesystem::remove(validation_path, error);
-            if (error) {
-                QIQI_LOG_WARN(
-                    "Primary backup validation cleanup {} failed (error={})",
-                    context, error.value());
-            }
-            return error;
-        };
-    const auto cleanup = gsl::finally([&]() noexcept {
-        if (cleanup_needed) {
-            std::ignore = remove_validation_file("on failure");
-        }
-    });
-    try {
-        {
-            const PrimaryDictValidationResult validation =
-                WubiMappedDict::ValidateAndLoadPrimaryDictionary(
-                    validation_path);
-            if (!validation || validation.diagnostics.invalid_lines != 0) {
-                result = HRESULT_FROM_WIN32(
-                    validation.win32_error != ERROR_SUCCESS
-                        ? validation.win32_error
-                        : ERROR_INVALID_DATA);
-            }
-        }
-        const std::error_code remove_error =
-            remove_validation_file("after validation");
-        if (remove_error) {
-            return HRESULT_FROM_WIN32(
-                gsl::narrow_cast<DWORD>(remove_error.value()));
-        }
-        cleanup_needed = false;
-        return result;
-    } catch (const std::bad_alloc&) {
-        QIQI_LOG_ERROR(
-            "Complete backup primary dictionary validation ran out of memory");
-        return E_OUTOFMEMORY;
-    } catch (...) {
-        QIQI_LOG_ERROR(
-            "Complete backup primary dictionary validation failed unexpectedly");
-        return E_UNEXPECTED;
-    }
 }
 
 } // namespace
@@ -262,9 +190,17 @@ HRESULT CompleteBackup::CreateFileResult(
                             active_primary_path_.extension().c_str(),
                             L".qdict") == 0,
                     .data = std::move(custom_dictionary)};
-            const HRESULT validation = ValidatePrimaryDictionaryBackup(
-                *payload.custom_primary_dictionary,
-                active_primary_path_);
+            const HRESULT validation =
+                dictdetail::
+                    ValidatePrimaryDictionaryBytes(
+                        active_primary_path_,
+                        payload
+                            .custom_primary_dictionary
+                            ->binary,
+                        codec::AsByteSpan(
+                            payload
+                                .custom_primary_dictionary
+                                ->data));
             if (FAILED(validation)) return validation;
         }
         return WriteBackupArchiveFileResult(path, payload);
@@ -337,9 +273,17 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     }
     if (plan.custom_primary_dictionary) {
         const HRESULT validation =
-            ValidatePrimaryDictionaryBackup(
-                *plan.custom_primary_dictionary,
-                plan.restored_custom_primary_path);
+            dictdetail::
+                ValidatePrimaryDictionaryBytes(
+                    plan
+                        .restored_custom_primary_path,
+                    plan
+                        .custom_primary_dictionary
+                        ->binary,
+                    codec::AsByteSpan(
+                        plan
+                            .custom_primary_dictionary
+                            ->data));
         if (FAILED(validation)) {
             result.stage = BackupRestoreStage::Validate;
             result.error = validation;

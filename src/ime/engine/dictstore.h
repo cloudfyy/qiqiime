@@ -204,6 +204,11 @@ protected:
         std::wstring_view word,
         const trace::Context&
             persistence_trace) noexcept;
+    HRESULT ApplyPhraseFrequencyBrokerMutation(
+        const std::filesystem::path&
+            target_path,
+        const data::Mutation&
+            mutation) noexcept;
 
     bool IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const;
     void ClearUserDictionaryEntries() noexcept;

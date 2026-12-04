@@ -17,14 +17,12 @@
 #include <limits>
 
 namespace qiqi {
-namespace {
+namespace dictdetail {
 
-HRESULT RestorePrimaryDictionaryFile(
+HRESULT ValidatePrimaryDictionaryBytes(
     const std::filesystem::path& target,
     bool binary,
-    std::span<const uint8_t> bytes,
-    std::filesystem::path&
-        restored_path) {
+    std::span<const uint8_t> bytes) {
     try {
         if (target.empty() ||
             bytes.empty()) {
@@ -71,7 +69,7 @@ HRESULT RestorePrimaryDictionaryFile(
                                 error);
                         if (error) {
                             QIQI_LOG_WARN(
-                                "Primary restore cleanup failed (error={})",
+                                "Primary dictionary validation cleanup failed (error={})",
                                 error.value());
                         }
                     }
@@ -101,13 +99,6 @@ HRESULT RestorePrimaryDictionaryFile(
                         : ERROR_INVALID_DATA);
             }
         }
-        written =
-            WriteFileAtomicallyResult(
-                final_path,
-                bytes);
-        if (FAILED(written)) {
-            return written;
-        }
         std::error_code error;
         std::filesystem::remove(
             validation_path,
@@ -118,6 +109,56 @@ HRESULT RestorePrimaryDictionaryFile(
                     error.value()));
         }
         cleanup_needed = false;
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error&
+                 error) {
+        return SystemErrorToHResult(
+            error);
+    } catch (...) {
+        std::ignore =
+            log::CheckHResult(
+                E_UNEXPECTED,
+                "ValidatePrimaryDictionaryBytes");
+        return E_UNEXPECTED;
+    }
+}
+
+} // namespace qiqi::dictdetail
+
+namespace {
+
+HRESULT RestorePrimaryDictionaryFile(
+    const std::filesystem::path& target,
+    bool binary,
+    std::span<const uint8_t> bytes,
+    std::filesystem::path&
+        restored_path) {
+    try {
+        const HRESULT validated =
+            dictdetail::
+                ValidatePrimaryDictionaryBytes(
+                    target,
+                    binary,
+                    bytes);
+        if (FAILED(validated)) {
+            return validated;
+        }
+        auto final_path = target;
+        final_path.replace_extension(
+            binary ? L".qdict"
+                   : L".txt");
+        const HRESULT written =
+            WriteFileAtomicallyResult(
+                final_path,
+                bytes);
+        if (FAILED(written)) {
+            return written;
+        }
         WubiMappedDict::
             InvalidateProcessCacheForPath(
                 final_path);

@@ -121,6 +121,10 @@ HRESULT ReadUserDictionaryDocumentResult(
     const std::filesystem::path& path,
     dict_import::WordMap& entries,
     dict_import::State& imports);
+HRESULT ValidatePrimaryDictionaryBytes(
+    const std::filesystem::path& target,
+    bool binary,
+    std::span<const uint8_t> bytes);
 
 void UpsertUserDictionaryToken(dict_import::WordMap& entries, uint32_t code, std::wstring_view token);
 

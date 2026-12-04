@@ -164,180 +164,16 @@ HRESULT LoadPhraseFrequencySnapshot(
     return S_OK;
 }
 
-HRESULT PersistPhraseFrequencyBatch(
-    std::span<const
-              PendingDataMutation>
-        batch,
-    sync::Version* committed_output) noexcept {
-    if (batch.empty()) {
-        return S_OK;
-    }
-    try {
-        const auto& path =
-            batch.front().path;
-        Expects(
-            std::ranges::all_of(
-                batch,
-                [&path](
-                    const auto& promotion) {
-                    return promotion.path ==
-                        path;
-                }));
-        const auto channel_directory =
-            GetSyncChannelDirectoryForFile(
-                path);
-        const sync::Source source{
-            sync::DataType::PhraseFrequency,
-            kGuidSyncSourcePhraseFrequency};
-        const sync::Channel channel(
-            channel_directory, source);
-        std::vector<
-            std::vector<uint8_t>>
-            payloads;
-        payloads.reserve(batch.size());
-        for (const auto& promotion :
-             batch) {
-            payloads.push_back(
-                EncodeDictEntryDelta(
-                    promotion.packed_code,
-                    promotion.word));
-        }
-        std::vector<sync::Publication>
-            publications;
-        publications.reserve(
-            batch.size());
-        for (size_t index = 0;
-             index < payloads.size();
-             ++index) {
-            publications.push_back({
-                gsl::at(batch, index)
-                    .operation,
-                gsl::at(
-                    payloads,
-                    index),
-            });
-        }
-
-        HRESULT last_error =
-            HRESULT_FROM_WIN32(
-                ERROR_RETRY);
-        for (int attempt = 0;
-             attempt <
-             kMaxSyncPublishAttempts;
-             ++attempt) {
-            const HRESULT created =
-                sync::Channel::Create(
-                    channel_directory,
-                    source);
-            if (FAILED(created)) {
-                last_error = created;
-                if (created !=
-                        HRESULT_FROM_WIN32(
-                            ERROR_LOCK_VIOLATION) &&
-                    created !=
-                        HRESULT_FROM_WIN32(
-                            ERROR_REVISION_MISMATCH)) {
-                    break;
-                }
-                ::SwitchToThread();
-                continue;
-            }
-            sync::Batch current;
-            const HRESULT read =
-                channel.Read({}, current);
-            if (FAILED(read)) {
-                last_error = read;
-                break;
-            }
-            std::map<
-                uint32_t,
-                std::vector<std::wstring>>
-                staged;
-            const HRESULT loaded =
-                LoadPhraseFrequencySnapshot(
-                    path,
-                    channel_directory,
-                    staged);
-            if (FAILED(loaded)) {
-                last_error = loaded;
-                break;
-            }
-            for (const auto& promotion :
-                 batch) {
-                if (promotion.operation ==
-                    sync::Operation::Remove) {
-                    if (!EraseWordFromCodeMap(
-                            staged,
-                            promotion
-                                .packed_code,
-                            promotion.word)) {
-                        return HRESULT_FROM_WIN32(
-                            ERROR_NOT_FOUND);
-                    }
-                } else {
-                    PromotePhraseInMap(
-                        staged,
-                        promotion
-                            .packed_code,
-                        promotion.word);
-                }
-            }
-            const auto snapshot =
-                EncodePhraseFreqSnapshot(
-                    staged);
-            sync::Version committed;
-            const HRESULT published =
-                channel.PublishBatch(
-                    current.version,
-                    publications,
-                    [&]() -> HRESULT {
-                        const HRESULT
-                            source_written =
-                            WriteFileAtomicallyResult(
-                                path,
-                                snapshot);
-                        if (FAILED(
-                                source_written)) {
-                            return source_written;
-                        }
-                        return WriteFileAtomicallyResult(
-                            channel_directory /
-                                L"snapshot.qfreq",
-                            snapshot);
-                    },
-                    committed);
-            if (published == S_OK) {
-                if (committed_output) {
-                    *committed_output =
-                        committed;
-                }
-                return S_OK;
-            }
-            last_error = published;
-            if (published !=
-                    HRESULT_FROM_WIN32(
-                        ERROR_LOCK_VIOLATION) &&
-                published !=
-                    HRESULT_FROM_WIN32(
-                        ERROR_REVISION_MISMATCH)) {
-                break;
-            }
-            ::SwitchToThread();
-        }
-        return last_error;
-    } catch (const std::bad_alloc&) {
-        return E_OUTOFMEMORY;
-    } catch (...) {
-        return E_UNEXPECTED;
-    }
-}
-
-HRESULT RestorePhraseFrequencySnapshot(
+template <typename Mutate>
+HRESULT PublishPhraseFrequencyUpdate(
     const std::filesystem::path& path,
-    const dict_import::WordMap& incoming,
-    bool replace_existing,
-    sync::Version&
-        committed_output) noexcept {
+    bool load_existing,
+    std::span<
+        const sync::Publication>
+        publications,
+    Mutate mutate,
+    sync::Version* committed_output)
+    noexcept {
     try {
         if (path.empty()) {
             return E_INVALIDARG;
@@ -381,52 +217,63 @@ HRESULT RestorePhraseFrequencySnapshot(
                 last_error = read;
                 break;
             }
-            dict_import::WordMap
-                restored;
-            if (replace_existing) {
-                restored = incoming;
-            } else {
+            dict_import::WordMap staged;
+            if (load_existing) {
                 const HRESULT loaded =
                     LoadPhraseFrequencySnapshot(
                         path,
                         channel_directory,
-                        restored);
+                        staged);
                 if (FAILED(loaded)) {
                     last_error =
                         loaded;
                     break;
                 }
-                RestorePhraseFrequenciesInMap(
-                    restored,
-                    incoming,
-                    false);
+            }
+            const HRESULT mutated =
+                mutate(staged);
+            if (FAILED(mutated)) {
+                last_error = mutated;
+                break;
             }
             const auto snapshot =
                 EncodePhraseFreqSnapshot(
-                    restored);
+                    staged);
+            const auto write_source =
+                [&]() -> HRESULT {
+                    const HRESULT
+                        source_written =
+                        WriteFileAtomicallyResult(
+                            path,
+                            snapshot);
+                    if (FAILED(
+                            source_written)) {
+                        return source_written;
+                    }
+                    return WriteFileAtomicallyResult(
+                        channel_directory /
+                            L"snapshot.qfreq",
+                        snapshot);
+                };
             sync::Version committed;
             const HRESULT published =
-                channel.PublishSnapshot(
-                    current.version,
-                    [&]() -> HRESULT {
-                        const HRESULT
-                            source_written =
-                            WriteFileAtomicallyResult(
-                                path,
-                                snapshot);
-                        if (FAILED(
-                                source_written)) {
-                            return source_written;
-                        }
-                        return WriteFileAtomicallyResult(
-                            channel_directory /
-                                L"snapshot.qfreq",
-                            snapshot);
-                    },
-                    committed);
+                publications.empty()
+                    ? channel
+                          .PublishSnapshot(
+                              current.version,
+                              write_source,
+                              committed)
+                    : channel
+                          .PublishBatch(
+                              current.version,
+                              publications,
+                              write_source,
+                              committed);
             if (published == S_OK) {
-                committed_output =
-                    committed;
+                if (committed_output) {
+                    *committed_output =
+                        committed;
+                }
                 return S_OK;
             }
             last_error = published;
@@ -449,6 +296,112 @@ HRESULT RestorePhraseFrequencySnapshot(
     } catch (...) {
         return E_UNEXPECTED;
     }
+}
+
+HRESULT PersistPhraseFrequencyBatch(
+    std::span<const
+              PendingDataMutation>
+        batch,
+    sync::Version* committed_output) noexcept {
+    if (batch.empty()) {
+        return S_OK;
+    }
+    try {
+        const auto& path =
+            batch.front().path;
+        Expects(
+            std::ranges::all_of(
+                batch,
+                [&path](
+                    const auto& promotion) {
+                    return promotion.path ==
+                        path;
+                }));
+        std::vector<
+            std::vector<uint8_t>>
+            payloads;
+        payloads.reserve(batch.size());
+        for (const auto& promotion :
+             batch) {
+            payloads.push_back(
+                EncodeDictEntryDelta(
+                    promotion.packed_code,
+                    promotion.word));
+        }
+        std::vector<sync::Publication>
+            publications;
+        publications.reserve(
+            batch.size());
+        for (size_t index = 0;
+             index < payloads.size();
+             ++index) {
+            publications.push_back({
+                gsl::at(batch, index)
+                    .operation,
+                gsl::at(
+                    payloads,
+                    index),
+            });
+        }
+        return PublishPhraseFrequencyUpdate(
+            path,
+            true,
+            publications,
+            [&](dict_import::WordMap&
+                    staged) {
+                for (const auto&
+                         promotion :
+                     batch) {
+                    if (promotion
+                            .operation ==
+                        sync::Operation::
+                            Remove) {
+                        if (!EraseWordFromCodeMap(
+                                staged,
+                                promotion
+                                    .packed_code,
+                                promotion
+                                    .word)) {
+                            return HRESULT_FROM_WIN32(
+                                ERROR_NOT_FOUND);
+                        }
+                    } else {
+                        PromotePhraseInMap(
+                            staged,
+                            promotion
+                                .packed_code,
+                            promotion.word);
+                    }
+                }
+                return S_OK;
+            },
+            committed_output);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (...) {
+        return E_UNEXPECTED;
+    }
+}
+
+HRESULT RestorePhraseFrequencySnapshot(
+    const std::filesystem::path& path,
+    const dict_import::WordMap& incoming,
+    bool replace_existing,
+    sync::Version&
+        committed_output) noexcept {
+    return PublishPhraseFrequencyUpdate(
+        path,
+        !replace_existing,
+        {},
+        [&](dict_import::WordMap&
+                staged) {
+            RestorePhraseFrequenciesInMap(
+                staged,
+                incoming,
+                replace_existing);
+            return S_OK;
+        },
+        &committed_output);
 }
 
 } // namespace
@@ -857,6 +810,39 @@ HRESULT DictionaryStore::
 }
 
 HRESULT DictionaryStore::
+    ApplyPhraseFrequencyBrokerMutation(
+        const std::filesystem::path&
+            target_path,
+        const data::Mutation&
+            mutation) noexcept {
+    if (target_path.empty()) {
+        return E_INVALIDARG;
+    }
+    data::Result data_result;
+    const HRESULT applied =
+        data::Apply(
+            std::span(
+                &mutation, 1),
+            data_result,
+            trace::CreateContext());
+    if (FAILED(applied)) {
+        return applied;
+    }
+    SetPhraseFreqPath(
+        target_path);
+    if (const auto version =
+            PhraseFrequencyVersionFromResult(
+                data_result)) {
+        phrase_freq_sync_version_ =
+            *version;
+    } else {
+        phrase_freq_sync_version_ =
+            {};
+    }
+    return S_OK;
+}
+
+HRESULT DictionaryStore::
     FlushDataPersistence(
         DWORD timeout_ms) const noexcept {
     if (!data_persistence_) {
@@ -1081,37 +1067,23 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
+    const data::Mutation mutation{
+        .kind =
+            data::Kind::
+                PhraseFrequency,
+        .operation =
+            data::Operation::
+                Reorder,
+        .packed_code = packed,
+        .word =
+            std::wstring(word),
+    };
     if (data_broker_enabled_) {
-        if (target_path.empty()) {
-            return E_INVALIDARG;
-        }
-        const data::Mutation mutation{
-            .kind =
-                data::Kind::
-                    PhraseFrequency,
-            .operation =
-                data::Operation::
-                    Reorder,
-            .packed_code = packed,
-            .word =
-                std::wstring(word),
-        };
-        data::Result data_result;
         const HRESULT applied =
-            data::Apply(
-            std::span(
-                &mutation, 1),
-            data_result,
-            trace::CreateContext());
+            ApplyPhraseFrequencyBrokerMutation(
+                target_path,
+                mutation);
         if (SUCCEEDED(applied)) {
-            SetPhraseFreqPath(
-                target_path);
-            if (const auto version =
-                    PhraseFrequencyVersionFromResult(
-                        data_result)) {
-                phrase_freq_sync_version_ =
-                    *version;
-            }
             PromotePhraseInMap(
                 dictionary_state_
                     .PromotedPhrases(),
@@ -1128,17 +1100,6 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
         PromotePhraseInMap(dictionary_state_.PromotedPhrases(), packed, word);
         return E_ACCESSDENIED;
     }
-    const data::Mutation mutation{
-        .kind =
-            data::Kind::
-                PhraseFrequency,
-        .operation =
-            data::Operation::
-                Reorder,
-        .packed_code = packed,
-        .word =
-            std::wstring(word),
-    };
     return ApplyPhraseFrequencyMutationsLocal(
         target_path,
         std::span(
@@ -1165,36 +1126,22 @@ HRESULT DictionaryStore::RemovePhraseFrequencyResult(
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
+    const data::Mutation mutation{
+        .kind =
+            data::Kind::
+                PhraseFrequency,
+        .operation =
+            data::Operation::Remove,
+        .packed_code = packed,
+        .word =
+            std::wstring(word),
+    };
     if (data_broker_enabled_) {
-        if (target_path.empty()) {
-            return E_INVALIDARG;
-        }
-        const data::Mutation mutation{
-            .kind =
-                data::Kind::
-                    PhraseFrequency,
-            .operation =
-                data::Operation::Remove,
-            .packed_code = packed,
-            .word =
-                std::wstring(word),
-        };
-        data::Result data_result;
         const HRESULT applied =
-            data::Apply(
-                std::span(
-                    &mutation, 1),
-                data_result,
-                trace::CreateContext());
+            ApplyPhraseFrequencyBrokerMutation(
+                target_path,
+                mutation);
         if (SUCCEEDED(applied)) {
-            SetPhraseFreqPath(
-                target_path);
-            if (const auto version =
-                    PhraseFrequencyVersionFromResult(
-                        data_result)) {
-                phrase_freq_sync_version_ =
-                    *version;
-            }
             std::ignore =
                 EraseWordFromCodeMap(
                     dictionary_state_
@@ -1212,16 +1159,6 @@ HRESULT DictionaryStore::RemovePhraseFrequencyResult(
         std::ignore = log::CheckHResult(E_ACCESSDENIED, "RemovePhraseFrequency");
         return E_ACCESSDENIED;
     }
-    const data::Mutation mutation{
-        .kind =
-            data::Kind::
-                PhraseFrequency,
-        .operation =
-            data::Operation::Remove,
-        .packed_code = packed,
-        .word =
-            std::wstring(word),
-    };
     return ApplyPhraseFrequencyMutationsLocal(
         target_path,
         std::span(
@@ -1243,28 +1180,14 @@ HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::pat
             .operation =
                 data::Operation::Clear,
         };
-        data::Result data_result;
         const HRESULT applied =
-            data::Apply(
-                std::span(
-                    &mutation, 1),
-                data_result,
-                trace::CreateContext());
+            ApplyPhraseFrequencyBrokerMutation(
+                target_path,
+                mutation);
         if (SUCCEEDED(applied)) {
-            SetPhraseFreqPath(
-                target_path);
             dictionary_state_
                 .PromotedPhrases()
                 .clear();
-            if (const auto version =
-                    PhraseFrequencyVersionFromResult(
-                        data_result)) {
-                phrase_freq_sync_version_ =
-                    *version;
-            } else {
-                phrase_freq_sync_version_ =
-                    {};
-            }
         }
         return applied;
     }
@@ -1349,29 +1272,18 @@ HRESULT DictionaryStore::
             .replace_existing =
                 replace_existing,
         };
-        data::Result result;
         const HRESULT applied =
-            data::Apply(
-                std::span(
-                    &mutation, 1),
-                result,
-                trace::CreateContext());
+            ApplyPhraseFrequencyBrokerMutation(
+                target_path,
+                mutation);
         if (FAILED(applied)) {
             return applied;
         }
-        SetPhraseFreqPath(
-            target_path);
         RestorePhraseFrequenciesInMap(
             dictionary_state_
                 .PromotedPhrases(),
             entries,
             replace_existing);
-        if (const auto version =
-                PhraseFrequencyVersionFromResult(
-                    result)) {
-            phrase_freq_sync_version_ =
-                *version;
-        }
         return S_OK;
     }
     if (IsProcessAppContainer()) {
