@@ -6,6 +6,7 @@
 #include "common/config/cfgtypes.h"
 
 #include <gsl/gsl>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -19,6 +20,41 @@ class DictionaryRuntime;
 class FullCodeIndex;
 class PinyinIndex;
 
+inline constexpr uint64_t
+    kCandidateScanBudget = 16'384;
+inline constexpr uint64_t
+    kCandidateTimeBudgetNs = 5'000'000;
+inline constexpr uint64_t
+    kCandidateBudgetCheckInterval = 64;
+inline constexpr size_t
+    kMaxCandidateResults = 50;
+
+using CandidateQueryClock =
+    uint64_t (*)() noexcept;
+
+inline uint64_t
+CandidateQuerySteadyClockNanoseconds()
+    noexcept {
+    return gsl::narrow_cast<uint64_t>(
+        std::chrono::duration_cast<
+            std::chrono::nanoseconds>(
+            std::chrono::steady_clock::
+                    now()
+                .time_since_epoch())
+            .count());
+}
+
+struct CandidateQueryBudgetSettings {
+    uint64_t max_scanned_entries =
+        kCandidateScanBudget;
+    uint64_t max_duration_ns =
+        kCandidateTimeBudgetNs;
+    uint64_t time_check_interval =
+        kCandidateBudgetCheckInterval;
+    CandidateQueryClock clock =
+        &CandidateQuerySteadyClockNanoseconds;
+};
+
 struct CandidateQueryOptions {
     bool single_character_mode = false;
     bool full_code_practice = false;
@@ -26,6 +62,7 @@ struct CandidateQueryOptions {
     OutputConversion output_conversion = OutputConversion::Off;
     const FullCodeIndex* full_code_index = nullptr;
     const ConversionIndex* conversion_index = nullptr;
+    CandidateQueryBudgetSettings budget{};
 };
 
 enum class CandidateQueryKind : uint8_t {
@@ -39,6 +76,8 @@ enum class CandidateQueryKind : uint8_t {
 enum class CandidateTruncationReason : uint8_t {
     None,
     CandidateLimit,
+    ScanBudget,
+    TimeBudget,
 };
 
 enum class CandidateSource : uint8_t {
@@ -109,6 +148,40 @@ struct CandidateQueryStats {
     uint64_t mapped_dictionary_hits = 0;
     CandidateTruncationReason truncation =
         CandidateTruncationReason::None;
+
+    bool Complete() const noexcept {
+        return truncation ==
+            CandidateTruncationReason::None;
+    }
+};
+
+class CandidateQueryBudget final {
+public:
+    CandidateQueryBudget(
+        CandidateQueryBudgetSettings settings,
+        CandidateQueryStats& stats) noexcept;
+
+    bool Checkpoint() noexcept;
+    bool AllowScan() noexcept;
+    bool Complete() const noexcept {
+        return !stopped_;
+    }
+    void MarkCandidateLimit() noexcept;
+    CandidateQueryStats& Stats() noexcept {
+        return stats_;
+    }
+
+private:
+    bool TimeExpired() noexcept;
+    void Mark(
+        CandidateTruncationReason reason)
+        noexcept;
+
+    CandidateQueryBudgetSettings settings_;
+    CandidateQueryStats& stats_;
+    uint64_t started_ns_ = 0;
+    uint64_t checkpoint_count_ = 0;
+    bool stopped_ = false;
 };
 
 struct CandidateSnapshot {
@@ -141,7 +214,9 @@ public:
         std::wstring_view code) const noexcept;
 
     std::vector<std::wstring> LookupExact(std::wstring_view code) const;
-    std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;
+    std::vector<std::wstring> LookupInputExact(
+        uint32_t packed_code,
+        CandidateQueryStats* stats = nullptr) const;
     std::wstring ConvertOutput(std::wstring_view text) const;
 
 private:
@@ -153,9 +228,11 @@ private:
     CandidateSnapshot LookupExactSnapshot(
         uint32_t packed_code,
         const FullCodeIndex* full_codes,
-        CandidateQueryStats* stats) const;
+        CandidateQueryBudget& budget) const;
     CandidateSnapshot ConvertSnapshot(
-        CandidateSnapshot snapshot) const;
+        CandidateSnapshot snapshot,
+        CandidateQueryBudget& budget)
+        const;
 
     const DictionaryRuntime& dictionary_;
     CandidateQueryOptions options_;

@@ -20,7 +20,7 @@ See the [logging guide](log.md#metrics-capture) for operating details.
 
 ## Protocol and instrumentation
 
-The [shared protocol](../src/common/log/metric.h) uses schema version 2 and the existing
+The [shared protocol](../src/common/log/metric.h) uses schema version 3 and the existing
 `QiQiIME.TraceLogging` provider:
 
 | Event or keyword | Purpose |
@@ -44,7 +44,8 @@ Each measurement carries:
 - finite `metric`, `phase`, `outcome`, `mode`, and `source` enums;
 - integer `duration_ns` when applicable;
 - work counters: scanned/indexed work items, submitted candidate count, attached
-  dictionary-view cache hits/misses, and a finite truncation reason;
+  dictionary-view cache hits/misses, and a finite truncation reason
+  (`none`, candidate limit, scan budget, or time budget);
 - explicit `error_domain` and actual `error_code`;
 - PID/TID, event time, and explicit activity/related activity from ETW metadata.
 
@@ -143,7 +144,7 @@ Empty captures and filters with no matches still produce valid empty snapshots.
 | `thresholds_ns` | Configured attention thresholds; unconfigured values are `null` |
 | `instances` | Capture-local aliases, build/architecture, protocol and diagnostics |
 | `dimensions` | Per-dimension counts, coverage, errors, and timing distributions |
-| `dimensions[].counts.work` | Sums of work items, candidate counts, cache hits/misses and candidate-limit truncations |
+| `dimensions[].counts.work` | Sums of work items, candidate counts, cache hits/misses and candidate-limit, scan-budget, and time-budget truncations |
 | `integrity` | Loss, rejection, generation, and source diagnostic information |
 
 Receive ticks are not UTC or exact ETW API start/stop times. The statistics start
@@ -195,11 +196,14 @@ queries at page size 7 with 10 warmups and 120 samples per path, plus process-ca
 dictionary loading. Query durations and P50/P95/P99 are reported both with the
 metrics provider disabled and with a private ETL metrics capture. Candidate
 queries must complete with finite, non-negative work counts; failed/incomplete
-samples are reported, not discarded. The process-cache labels mean only the
+samples and each truncation reason are reported separately, not discarded.
+The process-cache labels mean only the
 in-process mapped-dictionary cache state; they are not an operating-system file
 cache flush or a real-host claim.
 CTest stores the latest report at
-`build\<arch>\tests\ime\query-benchmark.json`. Direct invocation prints the
+`build\<arch>\tests\ime\query-benchmark.json`; report schema version 3 keeps
+`candidate_limit_truncations`, `scan_budget_truncations`, and
+`time_budget_truncations` distinct. Direct invocation prints the
 same JSON after `[BENCH]`; `--report <path>` additionally writes it atomically.
 
 `QiQiPipelineBenchmarkTest` complements that query-layer report with external

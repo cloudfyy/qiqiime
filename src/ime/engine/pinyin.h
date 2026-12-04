@@ -5,10 +5,15 @@
 
 #include "common/platform/fileutil.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace qiqi {
+
+class CandidateQueryBudget;
 
 class PinyinIndex final {
 public:
@@ -19,6 +24,10 @@ public:
     std::vector<std::wstring> Lookup(
         std::wstring_view syllable,
         uint64_t* scanned_entries = nullptr) const;
+    std::vector<std::wstring> LookupWithBudget(
+        std::wstring_view syllable,
+        CandidateQueryBudget& budget,
+        size_t candidate_limit) const;
 
 private:
     ReadOnlyFileMapping mapping_;

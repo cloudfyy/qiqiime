@@ -163,7 +163,30 @@ void TestOutcomesAndWindow() {
     QIQI_TEST_CHECK(aggregator.Consume(failed) == ERROR_SUCCESS);
     for (const auto outcome : {metrics::Outcome::Cancelled, metrics::Outcome::Stale, metrics::Outcome::Exception,
         metrics::Outcome::Unhandled, metrics::Outcome::Rejected, metrics::Outcome::Incomplete}) {
-        QIQI_TEST_CHECK(aggregator.Consume(Sample(1002ULL + std::to_underlying(outcome), 2000, outcome)) == ERROR_SUCCESS);
+        auto sample = Sample(
+            1002ULL +
+                std::to_underlying(outcome),
+            2000,
+            outcome);
+        if (outcome ==
+            metrics::Outcome::Cancelled) {
+            std::get<metrics::Event>(
+                sample.payload)
+                .work.truncation =
+                metrics::TruncationReason::
+                    ScanBudget;
+        } else if (
+            outcome ==
+            metrics::Outcome::Stale) {
+            std::get<metrics::Event>(
+                sample.payload)
+                .work.truncation =
+                metrics::TruncationReason::
+                    TimeBudget;
+        }
+        QIQI_TEST_CHECK(
+            aggregator.Consume(sample) ==
+            ERROR_SUCCESS);
     }
     auto summary = aggregator.Snapshot(key, MetricView::Cumulative);
     QIQI_TEST_CHECK(summary && summary->intents == 1007 && summary->observed_terminals == 1006 && summary->pending == 0);
@@ -179,7 +202,17 @@ void TestOutcomesAndWindow() {
             summary->truncations,
             std::to_underlying(
                 metrics::TruncationReason::
-                    CandidateLimit)) == 1);
+                    CandidateLimit)) == 1 &&
+        gsl::at(
+            summary->truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    ScanBudget)) == 1 &&
+        gsl::at(
+            summary->truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    TimeBudget)) == 1);
     QIQI_TEST_CHECK(summary->FailureRate() && *summary->FailureRate() == 1.0 / 1001.0);
     QIQI_TEST_CHECK(summary->Coverage() && *summary->Coverage() == 1006.0 / 1007.0);
     QIQI_TEST_CHECK(aggregator.Advance(59'999) == ERROR_SUCCESS);

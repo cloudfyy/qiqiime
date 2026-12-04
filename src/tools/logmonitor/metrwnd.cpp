@@ -391,7 +391,7 @@ std::wstring MonitorWindow::Impl::MetricDetails() const {
     MetricSummary summary;
     CheckMetricResult(metrics.Snapshot(*metric_selected, metric_window, summary), "Metric error details snapshot");
     text += std::format(
-        L"\r\n{}: {} | {}: {} | {}: {} | {}: {} | {}: {}\r\n",
+        L"\r\n{}: {} | {}: {} | {}: {} | {}: {} | {}: {} | {}: {} | {}: {}\r\n",
         Text(L"扫描/工作项", L"Work items"),
         summary.work_items,
         Text(L"候选数", L"Candidate count"),
@@ -405,7 +405,19 @@ std::wstring MonitorWindow::Impl::MetricDetails() const {
             summary.truncations,
             std::to_underlying(
                 metrics::TruncationReason::
-                    CandidateLimit)));
+                    CandidateLimit)),
+        Text(L"扫描预算截断", L"Scan-budget truncations"),
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    ScanBudget)),
+        Text(L"时间预算截断", L"Time-budget truncations"),
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    TimeBudget)));
     text += std::format(L"\r\n{}: {}\r\n", Text(L"其它错误(容量溢出)", L"Other errors (capacity overflow)"), summary.other_errors);
     for (const auto& error : std::span(summary.errors).first(summary.error_count)) {
         text += std::format(L"{} 0x{:08X} ({}) : {}\r\n",

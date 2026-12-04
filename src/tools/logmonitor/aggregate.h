@@ -7,6 +7,7 @@
 #include <expected>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace qiqi::monitor {
 
@@ -80,7 +81,11 @@ struct MetricSummary {
     uint64_t candidate_count = 0;
     uint64_t cache_hits = 0;
     uint64_t cache_misses = 0;
-    std::array<uint64_t, 2> truncations{};
+    std::array<
+        uint64_t,
+        std::to_underlying(
+            metrics::TruncationReason::Count)>
+        truncations{};
     bool cumulative = true;
     uint64_t Count(metrics::Outcome outcome) const noexcept;
     // Zero is a valid denominator; overflow is returned as the Win32 error value.

@@ -217,7 +217,7 @@ void TestDecoder() {
     fixture.declared_size = sizeof(TRACE_EVENT_INFO) - 1;
     expect(ERROR_INVALID_DATA);
     MetricFixture();
-    gsl::at(fixture.fields, 0).bytes = {3, 0};
+    gsl::at(fixture.fields, 0).bytes = {2, 0};
     expect(ERROR_REVISION_MISMATCH);
     for (const size_t index : {6u, 7u, 8u, 9u, 11u, 12u, 17u}) {
         MetricFixture();

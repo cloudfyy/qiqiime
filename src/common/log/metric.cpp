@@ -69,7 +69,7 @@ ValidationError Validate(const Event& event) noexcept {
         event.phase > Phase::Complete || event.outcome > Outcome::Rejected ||
         event.error_domain > ErrorDomain::Win32 || event.mode > Mode::MultiFilter ||
         event.source > Source::HostEditSession ||
-        event.work.truncation > TruncationReason::CandidateLimit) return ValidationError::Enumeration;
+        event.work.truncation > TruncationReason::TimeBudget) return ValidationError::Enumeration;
     if (event.phase == Phase::Begin) {
         if (event.duration_ns || event.outcome != Outcome::Unspecified) return ValidationError::Duration;
         if (event.error_domain != ErrorDomain::None || event.error_code != 0) return ValidationError::Error;

@@ -175,7 +175,8 @@ void TestExportEdges() {
     QIQI_TEST_CHECK(
         bytes.contains(
             "\"work\":{\"work_items\":12,\"candidate_count\":9,\"cache_hits\":3,"
-            "\"cache_misses\":0,\"truncations\":{\"candidate_limit\":0}}"));
+            "\"cache_misses\":0,\"truncations\":{\"candidate_limit\":0,"
+            "\"scan_budget\":0,\"time_budget\":0}}"));
     for (uint32_t code = 1; code <= kMetricMaxErrorCodes + 1; ++code) {
         auto sample = ExportSample(gsl::narrow_cast<uint64_t>(code) + 10, 61'000, metrics::Outcome::Failure, 1);
         auto& event = std::get<metrics::Event>(sample.payload);
@@ -192,6 +193,14 @@ void TestExportEdges() {
                         TruncationReason::
                             CandidateLimit,
             };
+        } else if (code == 2) {
+            event.work.truncation =
+                metrics::TruncationReason::
+                    ScanBudget;
+        } else if (code == 3) {
+            event.work.truncation =
+                metrics::TruncationReason::
+                    TimeBudget;
         }
         QIQI_TEST_CHECK(aggregator.Consume(sample) == ERROR_SUCCESS);
     }
@@ -205,7 +214,8 @@ void TestExportEdges() {
     QIQI_TEST_CHECK(
         bytes.contains(
             "\"work\":{\"work_items\":25,\"candidate_count\":7,\"cache_hits\":2,"
-            "\"cache_misses\":1,\"truncations\":{\"candidate_limit\":1}}"));
+            "\"cache_misses\":1,\"truncations\":{\"candidate_limit\":1,"
+            "\"scan_budget\":1,\"time_budget\":1}}"));
     QIQI_TEST_CHECK(bytes.contains("\"error_codes_dropped\":1"));
 }
 void TestExportQuantileGates() {

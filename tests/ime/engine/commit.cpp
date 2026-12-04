@@ -92,6 +92,62 @@ void TestFourCodeUniqueAutoCommit() {
     QIQI_TEST_CHECK(r4.action == KeyActionType::Commit);
     QIQI_TEST_CHECK(r4.committed_text == L"你好");
     QIQI_TEST_CHECK(!engine.IsComposing());
+
+    WubiEngine budgeted;
+    budgeted.AddEntry(
+        L"abcd", L"唯一候选");
+    budgeted.SetCandidateQueryBudgetForTest({
+        .max_scanned_entries = 1,
+        .max_duration_ns = 0,
+        .time_check_interval = 1,
+    });
+    QIQI_TEST_CHECK(
+        budgeted.ProcessKey('A').action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        budgeted.ProcessKey('B').action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        budgeted.ProcessKey('C').action ==
+        KeyActionType::UpdateState);
+    const auto incomplete =
+        budgeted.ProcessKey('D');
+    QIQI_TEST_CHECK(
+        incomplete.action ==
+            KeyActionType::UpdateState &&
+        budgeted.State() ==
+            EngineState::Composing4 &&
+        !budgeted.LastQueryStats().Complete() &&
+        budgeted.LastQueryStats().truncation ==
+            CandidateTruncationReason::
+                ScanBudget);
+
+    WubiEngine incomplete_empty;
+    incomplete_empty
+        .SetCandidateQueryBudgetForTest({
+            .max_scanned_entries = 1,
+            .max_duration_ns = 0,
+            .time_check_interval = 1,
+        });
+    incomplete_empty.ProcessKey('X');
+    incomplete_empty.ProcessKey('Y');
+    incomplete_empty.ProcessKey('X');
+    const auto not_cleared =
+        incomplete_empty.ProcessKey('Y');
+    QIQI_TEST_CHECK(
+        not_cleared.action ==
+            KeyActionType::UpdateState &&
+        incomplete_empty.IsComposing() &&
+        incomplete_empty.State() ==
+            EngineState::Composing4 &&
+        !incomplete_empty
+             .LastQueryStats()
+             .Complete() &&
+        incomplete_empty
+                .LastQueryStats()
+                .truncation ==
+            CandidateTruncationReason::
+                ScanBudget);
 }
 
 void TestFifthKeyPushAutoCommit() {

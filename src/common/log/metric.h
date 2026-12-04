@@ -12,7 +12,7 @@
 
 namespace qiqi::metrics {
 
-inline constexpr uint16_t kSchemaVersion = 2;
+inline constexpr uint16_t kSchemaVersion = 3;
 
 enum class Metric : uint8_t {
     FocusTotal = 1, FocusReload, FocusPosition, KeyCallback, CandidateQuery,
@@ -29,7 +29,11 @@ enum class Source : uint8_t {
     Unspecified, ThreadManager, KeyEvent, CandidateUi, HostEditSession
 };
 enum class TruncationReason : uint8_t {
-    None, CandidateLimit
+    None,
+    CandidateLimit,
+    ScanBudget,
+    TimeBudget,
+    Count
 };
 
 struct Work {

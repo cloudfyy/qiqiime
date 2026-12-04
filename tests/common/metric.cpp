@@ -30,8 +30,18 @@ void TestProtocol() {
     const auto valid = ValidEvent();
     QIQI_TEST_CHECK(Validate(valid) == ValidationError::None);
     auto event = valid;
-    event.schema_version = 3;
+    event.schema_version = 2;
     QIQI_TEST_CHECK(Validate(event) == ValidationError::Version);
+    for (const auto reason :
+         {TruncationReason::CandidateLimit,
+          TruncationReason::ScanBudget,
+          TruncationReason::TimeBudget}) {
+        event = valid;
+        event.work.truncation = reason;
+        QIQI_TEST_CHECK(
+            Validate(event) ==
+            ValidationError::None);
+    }
     for (int field = 0; field < 4; ++field) {
         event = valid;
         if (field == 0) event.instance_id = GUID_NULL;

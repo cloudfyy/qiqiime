@@ -203,6 +203,24 @@ void WriteSummary(JsonWriter& json, const MetricSummary& summary) {
             std::to_underlying(
                 metrics::TruncationReason::
                     CandidateLimit)));
+    json.Append(",");
+    json.String("scan_budget");
+    json.Append(":");
+    json.Number(
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    ScanBudget)));
+    json.Append(",");
+    json.String("time_budget");
+    json.Append(":");
+    json.Number(
+        gsl::at(
+            summary.truncations,
+            std::to_underlying(
+                metrics::TruncationReason::
+                    TimeBudget)));
     json.Append("}");
     json.Append("}");
     json.Append("}");

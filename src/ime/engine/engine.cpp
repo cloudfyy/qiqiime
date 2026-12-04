@@ -33,6 +33,24 @@ constexpr EngineState WubiStateForCodeLength(size_t length) noexcept {
 metrics::Work
 WubiEngine::CandidateMetricWork(
     const CandidateQueryStats& stats) noexcept {
+    metrics::TruncationReason truncation =
+        metrics::TruncationReason::None;
+    switch (stats.truncation) {
+    case CandidateTruncationReason::CandidateLimit:
+        truncation =
+            metrics::TruncationReason::CandidateLimit;
+        break;
+    case CandidateTruncationReason::ScanBudget:
+        truncation =
+            metrics::TruncationReason::ScanBudget;
+        break;
+    case CandidateTruncationReason::TimeBudget:
+        truncation =
+            metrics::TruncationReason::TimeBudget;
+        break;
+    case CandidateTruncationReason::None:
+        break;
+    }
     return {
         .work_items =
             stats.scanned_entries,
@@ -41,14 +59,7 @@ WubiEngine::CandidateMetricWork(
         .cache_hits =
             stats.mapped_dictionary_hits,
         .cache_misses = 0,
-        .truncation =
-            stats.truncation ==
-                    CandidateTruncationReason::
-                        CandidateLimit
-                ? metrics::TruncationReason::
-                      CandidateLimit
-                : metrics::TruncationReason::
-                      None,
+        .truncation = truncation,
     };
 }
 
@@ -218,14 +229,14 @@ void WubiEngine::RefreshCandidates() {
         query.Query(
             session_.RawCode(),
             want_display_hints,
-            metric.Active()
-                ? &stats
-                : nullptr);
+            &stats);
     last_query_stats_ = stats;
     metric.SetWork(
         CandidateMetricWork(stats));
     metric.SetOutcome(
-        metrics::Outcome::Success);
+        stats.Complete()
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Incomplete);
     session_.SetCandidates(
         std::move(snapshot));
 }
@@ -240,6 +251,7 @@ CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
             .output_conversion = session_.OutputMode(),
             .full_code_index = full_code_index_.get(),
             .conversion_index = conversion_index_.get(),
+            .budget = candidate_query_budget_,
         });
 }
 
@@ -293,14 +305,14 @@ std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view c
         query.Query(
             code,
             false,
-            metric.Active()
-                ? &stats
-                : nullptr);
+            &stats);
     last_query_stats_ = stats;
     metric.SetWork(
         CandidateMetricWork(stats));
     metric.SetOutcome(
-        metrics::Outcome::Success);
+        stats.Complete()
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Incomplete);
     return std::move(
         snapshot
             .submitted_candidates);
@@ -475,19 +487,29 @@ WubiEngine::TransitionOutcome WubiEngine::HandleAppend4thCode(const KeyInputCont
     // Standard Wubi 86 4-code auto-commit:
     // When reaching 4 codes without wildcard 'z' and there is a unique exact match, commit immediately!
     if (session_.RawCode().find(L'z') == std::wstring::npos) {
+        CandidateQueryStats exact_stats;
         const auto exact =
-            LookupInputExact(PackWubiCode(session_.RawCode()));
-        if (auto_commit_4code_ && exact.size() == 1) {
+            LookupInputExact(
+                PackWubiCode(
+                    session_.RawCode()),
+                &exact_stats);
+        if (auto_commit_4code_ &&
+            exact_stats.Complete() &&
+            exact.size() == 1) {
             return CommitAndClear(ConvertOutput(exact.front()));
         }
-        if (beep_on_dup_4code_ && exact.size() > 1) {
+        if (beep_on_dup_4code_ &&
+            exact_stats.Complete() &&
+            exact.size() > 1) {
             QIQI_LOG_DEBUG("4-code lookup has {} exact matches: triggering dup-code chime", exact.size());
             KeyProcessResult res = MakeCurrentStateResult(KeyActionType::UpdateState);
             res.dup_4code_warning = true;
             return {EngineState::Composing4, std::move(res)};
         }
     }
-    const bool is_empty_4code = session_.AllCandidates().empty();
+    const bool is_empty_4code =
+        session_.AllCandidates().empty() &&
+        session_.CandidateStats().Complete();
     if (is_empty_4code && clear_on_empty_4code_) {
         QIQI_LOG_DEBUG("4-code lookup empty: auto-clearing composition (beep={})", beep_on_empty_4code_);
         ClearCompositionData();
@@ -536,7 +558,9 @@ WubiEngine::TransitionOutcome WubiEngine::HandleCommitSelected(const KeyInputCon
     if (IsPinyinLookupMode()) {
         return ResolveCandidateCommit(session_.SelectedInPage(), false);
     }
-    if (clear_on_empty_4code_ && session_.AllCandidates().empty()) {
+    if (clear_on_empty_4code_ &&
+        session_.AllCandidates().empty() &&
+        session_.CandidateStats().Complete()) {
         ClearCompositionData();
         return {EngineState::Idle, MakeCurrentStateResult(KeyActionType::Cancel)};
     }

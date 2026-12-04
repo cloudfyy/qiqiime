@@ -68,32 +68,77 @@ std::vector<std::wstring>
 PinyinIndex::Lookup(
     std::wstring_view syllable,
     uint64_t* scanned_entries) const {
+    CandidateQueryStats stats;
+    stats.kind =
+        CandidateQueryKind::
+            ReverseLookup;
+    CandidateQueryBudget budget(
+        {
+            .max_scanned_entries = 0,
+            .max_duration_ns = 0,
+            .time_check_interval = 1,
+            .clock = nullptr,
+        },
+        stats);
+    auto candidates =
+        LookupWithBudget(
+            syllable, budget, 0);
+    if (scanned_entries) {
+        *scanned_entries =
+            stats.scanned_entries;
+    }
+    return candidates;
+}
+
+std::vector<std::wstring>
+PinyinIndex::LookupWithBudget(
+    std::wstring_view syllable,
+    CandidateQueryBudget& budget,
+    size_t candidate_limit) const {
     const auto bytes = mapping_.Bytes();
     const uint32_t key = PackSyllable(syllable);
-    if (bytes.empty() || key == 0) return {};
-    const auto records = bytes.subspan(kHeaderBytes);
-    const size_t size = records.size() / kRecordBytes;
-    const auto read_row = [records](size_t index) noexcept {
-        return codec::BinarySpanReader(records.subspan(index * kRecordBytes, kRecordBytes));
-    };
+    if (bytes.empty() || key == 0) {
+        return {};
+    }
+    const auto records =
+        bytes.subspan(kHeaderBytes);
+    const size_t size =
+        records.size() / kRecordBytes;
+    const auto read_row =
+        [records](size_t index) noexcept {
+            return codec::BinarySpanReader(
+                records.subspan(
+                    index * kRecordBytes,
+                    kRecordBytes));
+        };
     size_t first = 0;
     size_t last = size;
-    while (first < last) {
-        if (scanned_entries) {
-            ++*scanned_entries;
+    while (first < last &&
+           budget.AllowScan()) {
+        const size_t middle =
+            first + (last - first) / 2;
+        if (read_row(middle).ReadLe32() < key) {
+            first = middle + 1;
+        } else {
+            last = middle;
         }
-        const size_t middle = first + (last - first) / 2;
-        if (read_row(middle).ReadLe32() < key) first = middle + 1;
-        else last = middle;
     }
     std::vector<std::wstring> candidates;
-    for (; first < size; ++first) {
-        if (scanned_entries) {
-            ++*scanned_entries;
-        }
+    for (; first < size &&
+           budget.AllowScan();
+         ++first) {
         auto row = read_row(first);
-        if (row.ReadLe32() != key) break;
-        candidates.push_back(ScalarText(row.ReadLe32()));
+        if (row.ReadLe32() != key) {
+            break;
+        }
+        candidates.push_back(
+            ScalarText(row.ReadLe32()));
+        if (candidate_limit != 0 &&
+            candidates.size() >
+                candidate_limit) {
+            budget.MarkCandidateLimit();
+            break;
+        }
     }
     return candidates;
 }
@@ -134,14 +179,14 @@ void WubiEngine::UpdatePinyinCandidates() {
         MakeCandidateQuery().QueryPinyin(
             syllable,
             *pinyin_index_,
-            metric.Active()
-                ? &stats
-                : nullptr);
+            &stats);
     last_query_stats_ = stats;
     metric.SetWork(
         CandidateMetricWork(stats));
     metric.SetOutcome(
-        metrics::Outcome::Success);
+        stats.Complete()
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Incomplete);
     session_.SetCandidates(
         std::move(snapshot));
 }

@@ -307,6 +307,10 @@ public:
     // Returns a new candidate snapshot when the filters change during Wubi composition.
     HRESULT SetCandidateFilters(bool single_character, bool full_code_practice,
                                 KeyProcessResult& update, const std::filesystem::path& index_path = {});
+    void SetCandidateQueryBudgetForTest(
+        CandidateQueryBudgetSettings settings) noexcept {
+        candidate_query_budget_ = settings;
+    }
     KeyProcessResult SetSingleCharacterMode(bool enabled) {
         return RefreshCandidateSettings(
             enabled, session_.FullCodePractice(), session_.OutputMode());
@@ -456,7 +460,9 @@ private:
         const CandidateQueryStats& stats) noexcept;
     KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
     std::wstring ConvertOutput(std::wstring_view text) const;
-    std::vector<std::wstring> LookupInputExact(uint32_t packed_code) const;
+    std::vector<std::wstring> LookupInputExact(
+        uint32_t packed_code,
+        CandidateQueryStats* stats = nullptr) const;
     KeyProcessResult MakeCurrentStateResult(KeyActionType action, std::wstring committed = L"") const;
 
     // Table-driven Command handlers corresponding 1:1 to TransitionOp
@@ -498,6 +504,7 @@ private:
     bool enable_code_completion_ = true;
     std::shared_ptr<const FullCodeIndex> full_code_index_;
     std::shared_ptr<const ConversionIndex> conversion_index_;
+    CandidateQueryBudgetSettings candidate_query_budget_{};
     bool enable_z_temp_english_ = true;
     bool enable_z_pinyin_lookup_ = false;
     std::shared_ptr<const PinyinIndex> pinyin_index_;

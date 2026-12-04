@@ -228,8 +228,11 @@ std::vector<std::wstring> WubiEngine::LookupExact(std::wstring_view code) const 
     return MakeCandidateQuery().LookupExact(code);
 }
 
-std::vector<std::wstring> WubiEngine::LookupInputExact(uint32_t packed) const {
-    return MakeCandidateQuery().LookupInputExact(packed);
+std::vector<std::wstring> WubiEngine::LookupInputExact(
+    uint32_t packed,
+    CandidateQueryStats* stats) const {
+    return MakeCandidateQuery().LookupInputExact(
+        packed, stats);
 }
 
 std::vector<std::wstring> WubiEngine::LookupCandidates(
@@ -253,14 +256,14 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
         query.QueryOriginal(
             code,
             out_display_labels != nullptr,
-            metric.Active()
-                ? &stats
-                : nullptr);
+            &stats);
     last_query_stats_ = stats;
     metric.SetWork(
         CandidateMetricWork(stats));
     metric.SetOutcome(
-        metrics::Outcome::Success);
+        stats.Complete()
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Incomplete);
     if (out_display_labels) {
         *out_display_labels = std::move(snapshot.display_candidates);
     }

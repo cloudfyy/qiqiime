@@ -1182,8 +1182,14 @@ int RunInputMetricsEtwTest() {
                 event.work.cache_hits;
             QIQI_TEST_CHECK(
                 event.outcome ==
-                metrics::Outcome::
-                    Success);
+                    metrics::Outcome::
+                        Success ||
+                (event.outcome ==
+                     metrics::Outcome::
+                         Incomplete &&
+                 event.work.truncation ==
+                     metrics::TruncationReason::
+                         CandidateLimit));
             const auto parent =
                 find_parent(event);
             QIQI_TEST_CHECK(

@@ -176,11 +176,11 @@ public:
     size_t CodeCount() const noexcept { return code_index_.size(); }
     size_t WordCount() const noexcept { return word_slices_.size(); }
 
-    template <typename Visitor>
+    template <typename Checkpoint, typename Visitor>
     bool VisitExact(
         uint32_t packed_code,
-        Visitor&& visitor,
-        uint64_t* scanned_entries = nullptr) const {
+        Checkpoint&& checkpoint,
+        Visitor&& visitor) const {
         if (packed_code == 0 || code_index_.empty()) {
             return true;
         }
@@ -189,17 +189,17 @@ public:
             packed_code,
             0,
             {},
-            std::forward<Visitor>(visitor),
-            scanned_entries);
+            std::forward<Checkpoint>(checkpoint),
+            std::forward<Visitor>(visitor));
     }
 
-    template <typename Visitor>
+    template <typename Checkpoint, typename Visitor>
     bool VisitPrefix(
         uint32_t exact_code,
         uint32_t prefix_lo,
         uint32_t prefix_hi,
-        Visitor&& visitor,
-        uint64_t* scanned_entries = nullptr) const {
+        Checkpoint&& checkpoint,
+        Visitor&& visitor) const {
         if (prefix_lo == 0 ||
             code_index_.empty()) {
             return true;
@@ -209,15 +209,15 @@ public:
             prefix_hi,
             exact_code,
             {},
-            std::forward<Visitor>(visitor),
-            scanned_entries);
+            std::forward<Checkpoint>(checkpoint),
+            std::forward<Visitor>(visitor));
     }
 
-    template <typename Visitor>
+    template <typename Checkpoint, typename Visitor>
     bool VisitWildcard(
         std::wstring_view pattern,
-        Visitor&& visitor,
-        uint64_t* scanned_entries = nullptr) const {
+        Checkpoint&& checkpoint,
+        Visitor&& visitor) const {
         if (pattern.empty() || code_index_.empty()) {
             return true;
         }
@@ -233,8 +233,8 @@ public:
             hi,
             0,
             pattern,
-            std::forward<Visitor>(visitor),
-            scanned_entries);
+            std::forward<Checkpoint>(checkpoint),
+            std::forward<Visitor>(visitor));
     }
 
     // Append exact matches for packed_code into out_words (deduplicated).
@@ -282,14 +282,14 @@ public:
     }
 
 private:
-    template <typename Visitor>
+    template <typename Checkpoint, typename Visitor>
     bool VisitCodeRange(
         uint32_t lo,
         uint32_t hi,
         uint32_t excluded_code,
         std::wstring_view wildcard_pattern,
-        Visitor&& visitor,
-        uint64_t* scanned_entries) const {
+        Checkpoint&& checkpoint,
+        Visitor&& visitor) const {
         auto it = std::lower_bound(
             code_index_.begin(),
             code_index_.end(),
@@ -298,6 +298,9 @@ private:
                 return entry.packed_code < code;
             });
         for (; it != code_index_.end() && it->packed_code <= hi; ++it) {
+            if (!checkpoint()) {
+                return false;
+            }
             if (it->packed_code == excluded_code ||
                 (!wildcard_pattern.empty() &&
                  !MatchesWildcardPattern(
@@ -312,8 +315,8 @@ private:
             for (size_t index = it->first_word_idx;
                  index < end;
                  ++index) {
-                if (scanned_entries) {
-                    ++(*scanned_entries);
+                if (!checkpoint()) {
+                    return false;
                 }
                 const std::wstring_view word =
                     GetWordView(

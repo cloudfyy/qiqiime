@@ -39,7 +39,7 @@ namespace {
 using Json = nlohmann::ordered_json;
 using Clock = std::chrono::steady_clock;
 
-constexpr unsigned int kSchema = 2;
+constexpr unsigned int kSchema = 3;
 constexpr size_t kWarmup = 10;
 constexpr size_t kSamples = 120;
 constexpr size_t kPageSize = 7;
@@ -99,7 +99,10 @@ struct Durations {
     uint64_t candidates = 0;
     uint64_t work_items = 0;
     uint64_t cache_hits = 0;
-    uint64_t truncations = 0;
+    uint64_t candidate_limit_truncations =
+        0;
+    uint64_t scan_budget_truncations = 0;
+    uint64_t time_budget_truncations = 0;
     uint64_t failures = 0;
 };
 
@@ -140,10 +143,23 @@ ObserveStats(
         stats.scanned_entries;
     durations.cache_hits +=
         stats.mapped_dictionary_hits;
-    if (stats.truncation !=
+    if (stats.truncation ==
         qiqi::CandidateTruncationReason::
-            None) {
-        ++durations.truncations;
+            CandidateLimit) {
+        ++durations
+            .candidate_limit_truncations;
+    } else if (
+        stats.truncation ==
+        qiqi::CandidateTruncationReason::
+            ScanBudget) {
+        ++durations
+            .scan_budget_truncations;
+    } else if (
+        stats.truncation ==
+        qiqi::CandidateTruncationReason::
+            TimeBudget) {
+        ++durations
+            .time_budget_truncations;
     }
 }
 
@@ -323,7 +339,19 @@ TimingJson(
          work_captured
              ? Json(
                    durations
-                       .truncations)
+                       .candidate_limit_truncations)
+             : Json(nullptr)},
+        {"scan_budget_truncations",
+         work_captured
+             ? Json(
+                   durations
+                      .scan_budget_truncations)
+             : Json(nullptr)},
+        {"time_budget_truncations",
+         work_captured
+             ? Json(
+                   durations
+                      .time_budget_truncations)
              : Json(nullptr)},
         {"p50_ns", percentile(50)},
         {"p95_ns", percentile(95)},
@@ -420,6 +448,8 @@ struct MetricsRun {
     uint64_t failures = 0;
     uint64_t incomplete = 0;
     uint64_t candidate_limit = 0;
+    uint64_t scan_budget = 0;
+    uint64_t time_budget = 0;
     std::array<uint64_t, 10> modes{};
 };
 
@@ -492,6 +522,18 @@ ObserveMetric(
             CandidateLimit) {
         ++current_metrics_run
             ->candidate_limit;
+    } else if (
+        event->work.truncation ==
+        qiqi::metrics::TruncationReason::
+            ScanBudget) {
+        ++current_metrics_run
+            ->scan_budget;
+    } else if (
+        event->work.truncation ==
+        qiqi::metrics::TruncationReason::
+            TimeBudget) {
+        ++current_metrics_run
+            ->time_budget;
     }
     Require(
         event->phase ==
@@ -584,8 +626,12 @@ Run(
         "Metrics-enabled query benchmark capture failed");
     Require(
         metrics.failures == 0 &&
-            metrics.incomplete == 0,
-        "Metrics-enabled query benchmark contained failed or incomplete samples");
+            metrics.incomplete ==
+                metrics
+                    .candidate_limit &&
+            metrics.scan_budget == 0 &&
+            metrics.time_budget == 0,
+        "Metrics-enabled query benchmark contained failures or unexpected truncations");
     constexpr uint64_t expected_events =
         (kSamples + kWarmup) *
             7;
@@ -730,6 +776,10 @@ Run(
              {"candidate_limit_truncations",
               metrics
                   .candidate_limit},
+             {"scan_budget_truncations",
+              metrics.scan_budget},
+             {"time_budget_truncations",
+              metrics.time_budget},
              {"maximum_p95_ratio",
               p95_delta_ratio},
          }},
