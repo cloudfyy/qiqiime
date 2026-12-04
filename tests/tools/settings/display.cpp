@@ -31,6 +31,27 @@ namespace {
 
 enum class FontMenuChoice { Cancel, FirstFont, More };
 
+struct SettingsTabPaintProbe {
+    size_t paint_count = 0;
+};
+
+LRESULT CALLBACK
+ObserveSettingsTabPaint(
+    HWND hwnd,
+    UINT message,
+    WPARAM wparam,
+    LPARAM lparam,
+    UINT_PTR,
+    DWORD_PTR data) noexcept {
+    auto* probe = reinterpret_cast<SettingsTabPaintProbe*>(data);
+    if (message == WM_PAINT ||
+        message == WM_PRINTCLIENT ||
+        message == WM_ERASEBKGND) {
+        ++probe->paint_count;
+    }
+    return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 struct FontMenuProbe {
     FontMenuChoice choice = FontMenuChoice::Cancel;
     std::wstring_view first_family;
@@ -615,18 +636,6 @@ void TestSettingsAccessibleLayout() {
             QIQI_TEST_CHECK(cancel.top >= context->page_bounds.bottom && cancel.bottom <= client.bottom);
             QIQI_TEST_CHECK(ok.right <= cancel.left);
             QIQI_TEST_CHECK(ok.bottom - ok.top >= ScalePxByDpi(44, dpi));
-            const int before_footer_focus = context->scroll_offset;
-            ::SendDlgItemMessageW(dialog.Get(), kIdBtnRestoreDefaults, WM_SETFOCUS, 0, 0);
-            QIQI_TEST_CHECK(context->scroll_offset == before_footer_focus);
-            QIQI_TEST_CHECK(bounds(kIdBtnRestoreDefaults).top >= context->page_bounds.bottom);
-            ::SendDlgItemMessageW(dialog.Get(), kIdComboEnglishSwitch, WM_SETFOCUS, 0, 0);
-            const RECT focused = bounds(kIdComboEnglishSwitch);
-            QIQI_TEST_CHECK(context->scroll_offset > 0);
-            QIQI_TEST_CHECK(focused.top < context->page_bounds.bottom && focused.bottom > context->page_bounds.top);
-            if (focused.bottom - focused.top <= context->viewport_height - ScalePxByDpi(8, dpi)) {
-                QIQI_TEST_CHECK(focused.top >= context->page_bounds.top && focused.bottom <= context->page_bounds.bottom);
-            }
-            QIQI_TEST_CHECK(bounds(IDOK).top == ok.top);
             const HWND tabs = ::GetDlgItem(dialog.Get(), kIdSettingsTabs);
             const LRESULT selected_tab = ::SendMessageW(
                 tabs, TCM_GETCURSEL, 0, 0);
@@ -642,6 +651,27 @@ void TestSettingsAccessibleLayout() {
             ::MapWindowPoints(tabs, dialog.Get(), &tab_center, 1);
             const HWND wheel_target = ::GetDlgItem(
                 dialog.Get(), kIdComboEnglishSwitch);
+            SettingsTabPaintProbe tab_paint;
+            constexpr UINT_PTR paint_probe_id = 0x5151;
+            QIQI_TEST_CHECK(::SetWindowSubclass(
+                tabs, ObserveSettingsTabPaint, paint_probe_id,
+                reinterpret_cast<DWORD_PTR>(&tab_paint)));
+            const auto remove_paint_probe = gsl::finally([tabs]() noexcept {
+                QIQI_TEST_CHECK_CLEANUP(::RemoveWindowSubclass(
+                    tabs, ObserveSettingsTabPaint, paint_probe_id));
+            });
+            const int before_footer_focus = context->scroll_offset;
+            ::SendDlgItemMessageW(dialog.Get(), kIdBtnRestoreDefaults, WM_SETFOCUS, 0, 0);
+            QIQI_TEST_CHECK(context->scroll_offset == before_footer_focus);
+            QIQI_TEST_CHECK(bounds(kIdBtnRestoreDefaults).top >= context->page_bounds.bottom);
+            ::SendDlgItemMessageW(dialog.Get(), kIdComboEnglishSwitch, WM_SETFOCUS, 0, 0);
+            const RECT focused = bounds(kIdComboEnglishSwitch);
+            QIQI_TEST_CHECK(context->scroll_offset > 0);
+            QIQI_TEST_CHECK(focused.top < context->page_bounds.bottom && focused.bottom > context->page_bounds.top);
+            if (focused.bottom - focused.top <= context->viewport_height - ScalePxByDpi(8, dpi)) {
+                QIQI_TEST_CHECK(focused.top >= context->page_bounds.top && focused.bottom <= context->page_bounds.bottom);
+            }
+            QIQI_TEST_CHECK(bounds(IDOK).top == ok.top);
             ::SendMessageW(wheel_target, WM_MOUSEWHEEL,
                 gsl::narrow_cast<WPARAM>(
                     MAKELONG(
@@ -650,6 +680,8 @@ void TestSettingsAccessibleLayout() {
                             -4 * WHEEL_DELTA))),
                 0);
             QIQI_TEST_CHECK(context->scroll_offset > 0);
+            // One coalesced erase/paint pair is allowed across these scrolls.
+            QIQI_TEST_CHECK(tab_paint.paint_count <= 2);
             RECT pending{};
             QIQI_TEST_CHECK(!::GetUpdateRect(tabs, &pending, FALSE));
             const HWND hit = ::ChildWindowFromPointEx(

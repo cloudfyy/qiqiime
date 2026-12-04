@@ -187,7 +187,7 @@ LRESULT CALLBACK SettingsTabSubclass(
     return ::DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
-void CreateSettingsControls(HWND hwnd, HINSTANCE instance, const DialogContext& ctx) noexcept {
+void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) noexcept {
     const auto S = [&ctx](int px) noexcept { return ctx.d2d.ScalePx(px); };
     const HFONT f = ctx.font.Get();
     const auto& str = GetUiStrings(ctx.baseline_config.ui_language);
@@ -208,6 +208,9 @@ void CreateSettingsControls(HWND hwnd, HINSTANCE instance, const DialogContext& 
     }
     const HWND tabs = create_control(WC_TABCONTROLW, L"", TCS_FIXEDWIDTH | WS_TABSTOP,
                                     RECT{0, 0, 100, 40}, kIdSettingsTabs);
+    ctx.sized_tabs = nullptr;
+    ctx.tab_item_width = 0;
+    ctx.tab_item_height = 0;
     if (tabs && !::SetWindowSubclass(tabs, SettingsTabSubclass, 3, reinterpret_cast<DWORD_PTR>(&ctx))) {
         QIQI_LOG_ERROR("Settings tab subclass installation failed (error={})", ::GetLastError());
     }

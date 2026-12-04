@@ -459,6 +459,9 @@ struct DialogContext {
     SettingsPage active_page = SettingsPage::Input;
     std::array<int, kSettingsPageLabels.size()> page_scroll_offsets{};
     RECT page_bounds{};
+    HWND sized_tabs = nullptr;
+    int tab_item_width = 0;
+    int tab_item_height = 0;
     ScopedGdiHandle<HFONT> font;
     ScopedGdiHandle<HFONT> bold_font;
     ScopedGdiHandle<HFONT> candidate_preview_font;
@@ -486,7 +489,7 @@ void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx);
 void RequestSettingsConfigRefresh(HWND hwnd, DialogContext& ctx);
 void PaintFluentSettingsWindow(HWND hwnd, HDC hdc, const RECT& client_rc, const DialogContext& ctx) noexcept;
 void UpdateExtraDictCheckboxState(HWND hwnd) noexcept;
-void CreateSettingsControls(HWND hwnd, HINSTANCE instance, const DialogContext& ctx) noexcept;
+void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) noexcept;
 void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept;
 using SettingsFontFamilyLookup = bool (*)(std::wstring_view) noexcept;
 bool RefreshSettingsUiAppearance(

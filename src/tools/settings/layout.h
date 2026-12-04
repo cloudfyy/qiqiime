@@ -58,7 +58,16 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
             !::IsWindowEnabled(::GetDlgItem(hwnd, id));
         return gsl::narrow_cast<int>(bounds.bottom) + (unavailable ? font_height + S(4) : 0);
     };
-    const auto move = [](HWND child, int x, int y, int w, int h) noexcept {
+    const auto move = [hwnd](HWND child, int x, int y, int w, int h) noexcept {
+        RECT current{};
+        if (::GetWindowRect(child, &current)) {
+            ::MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&current), 2);
+            if (current.left == x && current.top == y &&
+                current.right - current.left == w &&
+                current.bottom - current.top == h) {
+                return;
+            }
+        }
         if (!::SetWindowPos(child, nullptr, x, y, w, h,
                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW)) {
             QIQI_LOG_WARN("Settings control placement failed (error={})", ::GetLastError());
@@ -183,7 +192,14 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
     tab_width = std::min(tab_width, width);
     const int tab_height = target + S(6);
     move(tabs, inset, gap, width, tab_height);
-    ::SendMessageW(tabs, TCM_SETITEMSIZE, 0, MAKELPARAM(tab_width, target));
+    if (ctx.sized_tabs != tabs ||
+        ctx.tab_item_width != tab_width ||
+        ctx.tab_item_height != target) {
+        ::SendMessageW(tabs, TCM_SETITEMSIZE, 0, MAKELPARAM(tab_width, target));
+        ctx.sized_tabs = tabs;
+        ctx.tab_item_width = tab_width;
+        ctx.tab_item_height = target;
+    }
     ::EnumChildWindows(tabs, [](HWND child, LPARAM data) noexcept -> BOOL {
         std::array<wchar_t, 32> name{};
         ::GetClassNameW(child, name.data(), gsl::narrow_cast<int>(name.size()));
@@ -424,9 +440,9 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         LayoutSettingsControls(hwnd, ctx);
         return;
     }
-    if (!::RedrawWindow(hwnd, nullptr, nullptr,
+    if (!::RedrawWindow(hwnd, &ctx.page_bounds, nullptr,
                         RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)) {
-        QIQI_LOG_WARN("Settings layout redraw failed (error={})", ::GetLastError());
+        QIQI_LOG_WARN("Settings page redraw failed (error={})", ::GetLastError());
     }
 }
 
