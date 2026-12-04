@@ -558,8 +558,9 @@ void TestCandidateQuerySnapshot() {
     test_query_clock_calls = 0;
     test_query_clock_ns = 10;
     test_query_clock_expire_after =
-        conversion_baseline_stats
-            .scanned_entries +
+        gsl::narrow<size_t>(
+            conversion_baseline_stats
+                .scanned_entries) +
         2;
     const CandidateQuery
         conversion_budget_query(
