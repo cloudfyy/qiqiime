@@ -35,6 +35,22 @@ void CloseQuickSettingsMenu() {
     ::SendMessageW(menu, WM_CLOSE, 0, 0);
 }
 
+void CheckEraseBackgroundSuppressed(HWND window) {
+    RECT client{};
+    QIQI_TEST_CHECK(::GetClientRect(window, &client));
+    const ScopedWindowDC screen;
+    const ScopedMemoryDC dc(::CreateCompatibleDC(screen.Get()));
+    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(
+        screen.Get(), client.right, client.bottom));
+    QIQI_TEST_CHECK(screen && dc && bitmap);
+    const ScopedSelectObject selected(dc.Get(), bitmap.Get());
+    constexpr COLORREF sentinel = RGB(255, 0, 255);
+    QIQI_TEST_CHECK(::SetPixelV(dc.Get(), 2, 2, sentinel));
+    QIQI_TEST_CHECK(::SendMessageW(
+        window, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc.Get()), 0) == 1);
+    QIQI_TEST_CHECK(::GetPixel(dc.Get(), 2, 2) == sentinel);
+}
+
 void TestStatusBarUI() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     const auto original_theme = detail::ThemeDarkOverrideStorage();
@@ -101,6 +117,7 @@ void TestStatusBarUI() {
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
     }
+    CheckEraseBackgroundSuppressed(bar.WindowHandle());
 
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEACTIVATE, 0, 0);
 
@@ -136,6 +153,20 @@ void TestStatusBarUI() {
     QIQI_TEST_CHECK(bar.ActiveTooltipText() == kZhCnStrings.tip_grip);
     QIQI_TEST_CHECK(bar.TooltipWindowHandle() != nullptr);
     ::SendMessageW(bar.TooltipWindowHandle(), WM_MOUSEACTIVATE, 0, 0);
+    QIQI_TEST_CHECK(::UpdateWindow(bar.WindowHandle()));
+    QIQI_TEST_CHECK(::UpdateWindow(bar.TooltipWindowHandle()));
+    RECT pending{};
+    QIQI_TEST_CHECK(!::GetUpdateRect(bar.WindowHandle(), &pending, FALSE));
+    QIQI_TEST_CHECK(!::GetUpdateRect(bar.TooltipWindowHandle(), &pending, FALSE));
+    for (int step = 0; step < 8; ++step) {
+        ::SendMessageW(
+            bar.WindowHandle(),
+            WM_MOUSEMOVE,
+            0,
+            MAKELPARAM(10 + step, 18));
+    }
+    QIQI_TEST_CHECK(!::GetUpdateRect(bar.WindowHandle(), &pending, FALSE));
+    QIQI_TEST_CHECK(!::GetUpdateRect(bar.TooltipWindowHandle(), &pending, FALSE));
 
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, 0, MAKELPARAM(35, 18));
     QIQI_TEST_CHECK(bar.HoveredZone() == 1 && bar.ActiveTooltipText() == kZhCnStrings.tip_mode);
@@ -447,6 +478,7 @@ void TestStatusBarTooltipLifecycle() {
 
     show_tooltip();
     QIQI_TEST_CHECK(bar.ActiveTooltipText() == GetUiStrings(UiLanguage::EnUs).tip_mode);
+    CheckEraseBackgroundSuppressed(bar.TooltipWindowHandle());
     state.ui_language = UiLanguage::ZhCn;
     bar.UpdateState(state);
     check_tooltip_hidden();
