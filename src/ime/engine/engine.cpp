@@ -124,6 +124,20 @@ const std::wstring& WubiEngine::OriginalCandidateAt(size_t offset) const noexcep
     return session_.OriginalCandidateAt(offset);
 }
 
+const CandidateIdentity& WubiEngine::CandidateIdentityAt(
+    size_t offset) const noexcept {
+    return session_.CandidateIdentityAt(offset);
+}
+
+std::wstring WubiEngine::OriginalCandidateCodeAt(
+    size_t offset) const {
+    const uint32_t packed_code =
+        CandidateIdentityAt(offset).packed_code;
+    return packed_code != 0
+        ? UnpackWubiCode(packed_code)
+        : session_.RawCode();
+}
+
 const std::wstring* WubiEngine::CurrentSelectedCandidate() const noexcept {
     return session_.CurrentSelectedCandidate();
 }
@@ -435,6 +449,13 @@ void WubiEngine::UpdateTempEnglishCandidates() {
     snapshot.original_candidates = snapshot.submitted_candidates;
     snapshot.display_candidates =
         {has_payload ? payload : L"(英文模式)"};
+    CandidateIdentity identity;
+    identity.order_basis =
+        CandidateOrderBasis::Transient;
+    identity.AddSource(
+        CandidateSource::TemporaryEnglish);
+    snapshot.candidate_identities.push_back(
+        identity);
     session_.SetCandidates(std::move(snapshot));
 }
 
@@ -535,11 +556,17 @@ WubiEngine::TransitionOutcome WubiEngine::CommitCandidateOrRaw(
     if (allow_learn && IsWubiComposingState(session_.State())) {
         const auto& original =
             offset ? OriginalCandidateAt(*offset) : session_.RawCode();
+        const std::wstring candidate_code =
+            offset
+                ? OriginalCandidateCodeAt(
+                      *offset)
+                : session_.RawCode();
         if (defer_phrase_promotion) {
-            promoted_code = session_.RawCode();
+            promoted_code = candidate_code;
             promoted_word = original;
         } else {
-            PromotePhraseForCode(session_.RawCode(), original);
+            PromotePhraseForCode(
+                candidate_code, original);
         }
     }
     return CommitAndClear(std::move(selected), std::move(promoted_code), std::move(promoted_word));
@@ -711,8 +738,12 @@ WubiEngine::TransitionOutcome WubiEngine::HandlePinDigitCandidate(const KeyInput
     }
     const auto idx_opt = ResolveDigitKeyIndex(ctx.vk);
     if (const auto offset = idx_opt ? PageCandidateOffset(*idx_opt) : std::nullopt) {
+        const std::wstring candidate_code =
+            OriginalCandidateCodeAt(
+                *offset);
         if (PinUserEntry(
-                session_.RawCode(), OriginalCandidateAt(*offset))) {
+                candidate_code,
+                OriginalCandidateAt(*offset))) {
             RefreshCandidates();
         }
     }
@@ -733,8 +764,12 @@ WubiEngine::TransitionOutcome WubiEngine::HandleDeleteOrBlockCandidate(const Key
         ? std::optional{session_.SelectedInPage()}
         : ResolveDigitKeyIndex(ctx.vk);
     if (const auto offset = target_idx ? PageCandidateOffset(*target_idx) : std::nullopt) {
+        const std::wstring candidate_code =
+            OriginalCandidateCodeAt(
+                *offset);
         if (DeleteOrBlockUserOrSystemEntry(
-                session_.RawCode(), OriginalCandidateAt(*offset))) {
+                candidate_code,
+                OriginalCandidateAt(*offset))) {
             RefreshCandidates();
         }
     }

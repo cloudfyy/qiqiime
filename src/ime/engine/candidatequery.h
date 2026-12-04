@@ -5,6 +5,8 @@
 
 #include "common/config/cfgtypes.h"
 
+#include <gsl/gsl>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -39,6 +41,66 @@ enum class CandidateTruncationReason : uint8_t {
     CandidateLimit,
 };
 
+enum class CandidateSource : uint8_t {
+    None,
+    Pinned,
+    UserDictionary,
+    PrimaryDictionary,
+    ExtraDictionary,
+    MappedDictionary,
+    BuiltinDictionary,
+    Pinyin,
+    TemporaryEnglish,
+};
+
+enum class CandidateOrderBasis : uint8_t {
+    DictionaryOrder,
+    Pinned,
+    PromotedPhrase,
+    ReverseLookup,
+    Transient,
+};
+
+using CandidateSourceMask = uint16_t;
+
+constexpr CandidateSourceMask CandidateSourceBit(
+    CandidateSource source) noexcept {
+    if (source == CandidateSource::None) {
+        return 0;
+    }
+    const auto bit = static_cast<size_t>(source) - 1;
+    return gsl::narrow_cast<CandidateSourceMask>(
+        CandidateSourceMask{1} << bit);
+}
+
+struct CandidateIdentity {
+    uint32_t packed_code = 0;
+    uint16_t primary_source_index = 0;
+    CandidateSourceMask sources = 0;
+    CandidateSource primary_source = CandidateSource::None;
+    CandidateOrderBasis order_basis =
+        CandidateOrderBasis::DictionaryOrder;
+
+    bool HasSource(CandidateSource source) const noexcept {
+        return (sources & CandidateSourceBit(source)) != 0;
+    }
+
+    void AddSource(
+        CandidateSource source,
+        size_t source_index = 0) noexcept {
+        if (primary_source == CandidateSource::None) {
+            primary_source = source;
+            primary_source_index =
+                gsl::narrow_cast<uint16_t>(source_index);
+        }
+        sources |= CandidateSourceBit(source);
+    }
+};
+
+static_assert(
+    sizeof(CandidateIdentity) <= 12,
+    "Candidate identity must stay a compact per-item value.");
+
 struct CandidateQueryStats {
     CandidateQueryKind kind =
         CandidateQueryKind::Exact;
@@ -53,6 +115,7 @@ struct CandidateSnapshot {
     std::vector<std::wstring> original_candidates;
     std::vector<std::wstring> submitted_candidates;
     std::vector<std::wstring> display_candidates;
+    std::vector<CandidateIdentity> candidate_identities;
     CandidateQueryStats stats;
 };
 
@@ -87,7 +150,7 @@ private:
         bool include_display_hints,
         bool convert_output,
         CandidateQueryStats* stats) const;
-    std::vector<std::wstring> LookupExact(
+    CandidateSnapshot LookupExactSnapshot(
         uint32_t packed_code,
         const FullCodeIndex* full_codes,
         CandidateQueryStats* stats) const;

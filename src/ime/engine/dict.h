@@ -176,6 +176,67 @@ public:
     size_t CodeCount() const noexcept { return code_index_.size(); }
     size_t WordCount() const noexcept { return word_slices_.size(); }
 
+    template <typename Visitor>
+    bool VisitExact(
+        uint32_t packed_code,
+        Visitor&& visitor,
+        uint64_t* scanned_entries = nullptr) const {
+        if (packed_code == 0 || code_index_.empty()) {
+            return true;
+        }
+        return VisitCodeRange(
+            packed_code,
+            packed_code,
+            0,
+            {},
+            std::forward<Visitor>(visitor),
+            scanned_entries);
+    }
+
+    template <typename Visitor>
+    bool VisitPrefix(
+        uint32_t exact_code,
+        uint32_t prefix_lo,
+        uint32_t prefix_hi,
+        Visitor&& visitor,
+        uint64_t* scanned_entries = nullptr) const {
+        if (prefix_lo == 0 ||
+            code_index_.empty()) {
+            return true;
+        }
+        return VisitCodeRange(
+            prefix_lo,
+            prefix_hi,
+            exact_code,
+            {},
+            std::forward<Visitor>(visitor),
+            scanned_entries);
+    }
+
+    template <typename Visitor>
+    bool VisitWildcard(
+        std::wstring_view pattern,
+        Visitor&& visitor,
+        uint64_t* scanned_entries = nullptr) const {
+        if (pattern.empty() || code_index_.empty()) {
+            return true;
+        }
+        uint32_t lo = 0;
+        uint32_t hi = 0xFFFFFFFFu;
+        if (pattern.front() != L'z' && pattern.front() != L'Z') {
+            const std::wstring_view first_char = pattern.substr(0, 1);
+            lo = PackWubiCode(first_char);
+            hi = PackWubiPrefixUpperBound(first_char);
+        }
+        return VisitCodeRange(
+            lo,
+            hi,
+            0,
+            pattern,
+            std::forward<Visitor>(visitor),
+            scanned_entries);
+    }
+
     // Append exact matches for packed_code into out_words (deduplicated).
     void LookupExact(uint32_t packed_code, std::vector<std::wstring>& out_words,
                      bool single_character_only = false,
@@ -221,6 +282,51 @@ public:
     }
 
 private:
+    template <typename Visitor>
+    bool VisitCodeRange(
+        uint32_t lo,
+        uint32_t hi,
+        uint32_t excluded_code,
+        std::wstring_view wildcard_pattern,
+        Visitor&& visitor,
+        uint64_t* scanned_entries) const {
+        auto it = std::lower_bound(
+            code_index_.begin(),
+            code_index_.end(),
+            lo,
+            [](const DictCodeIndex& entry, uint32_t code) noexcept {
+                return entry.packed_code < code;
+            });
+        for (; it != code_index_.end() && it->packed_code <= hi; ++it) {
+            if (it->packed_code == excluded_code ||
+                (!wildcard_pattern.empty() &&
+                 !MatchesWildcardPattern(
+                     it->packed_code,
+                     wildcard_pattern))) {
+                continue;
+            }
+            const size_t end = std::min<size_t>(
+                gsl::narrow_cast<size_t>(it->first_word_idx) +
+                    it->word_count,
+                word_slices_.size());
+            for (size_t index = it->first_word_idx;
+                 index < end;
+                 ++index) {
+                if (scanned_entries) {
+                    ++(*scanned_entries);
+                }
+                const std::wstring_view word =
+                    GetWordView(
+                        gsl::at(word_slices_, index));
+                if (!word.empty() &&
+                    !visitor(it->packed_code, word)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     struct CharacterCode {
         uint32_t scalar;
         uint32_t code;

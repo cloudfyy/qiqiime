@@ -306,6 +306,14 @@ void TestFullWidthMode() {
     QIQI_TEST_CHECK(engine.State() == EngineState::TempEnglish);
     QIQI_TEST_CHECK(engine.IsTempEnglishMode() && engine.IsComposing());
     QIQI_TEST_CHECK(engine.RawCode() == L"z");
+    QIQI_TEST_CHECK(
+        engine.AllCandidateIdentities().size() ==
+            1 &&
+        engine.AllCandidateIdentities()
+                .front()
+                .primary_source ==
+            CandidateSource::
+                TemporaryEnglish);
     QIQI_TEST_CHECK(engine.ShouldEatKey('G', true, false, false));
     QIQI_TEST_CHECK(engine.ShouldEatKey(VK_OEM_PERIOD, false, false, false));
     QIQI_TEST_CHECK(!engine.ShouldEatKey('C', false, true, false)); // Ctrl+C not eaten
@@ -336,6 +344,10 @@ void TestFullWidthMode() {
                     engine.RawCode() == L"z" &&
                     !engine.AllDisplayCandidates().empty() &&
                     engine.AllDisplayCandidates().front() == L"(英文模式)");
+    QIQI_TEST_CHECK(
+        engine.AllCandidateIdentities()
+                .front()
+                .packed_code == 0);
     auto z_back_cancel = engine.ProcessKey(VK_BACK);
     QIQI_TEST_CHECK(z_back_cancel.action == KeyActionType::Cancel && !engine.IsTempEnglishMode());
 

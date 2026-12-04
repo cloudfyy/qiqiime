@@ -360,6 +360,89 @@ void TestOutputConversion() {
     QIQI_TEST_CHECK(engine.ProcessKey('1').committed_text == L"头发");
     QIQI_TEST_CHECK(engine.SetOutputConversion(OutputConversion::Off, update) == S_OK);
     QIQI_TEST_CHECK(engine.LookupOutputCandidates(L"xxyq") == std::vector<std::wstring>{L"頭髮"});
+
+    WubiEngine completion_engine;
+    completion_engine.AddEntry(
+        L"xxyq", L"前缀身份词");
+    const auto type_completion =
+        [&completion_engine](std::string_view keys) {
+            KeyProcessResult result;
+            for (const unsigned char key : keys) {
+                result =
+                    completion_engine.ProcessKey(
+                        key);
+            }
+            return result;
+        };
+    const auto select_completion = [&completion_engine](std::wstring_view word) {
+        const auto found = std::ranges::find(
+            completion_engine.AllCandidates(), word);
+        QIQI_TEST_CHECK(
+            found != completion_engine.AllCandidates().end());
+        const size_t index = gsl::narrow_cast<size_t>(
+            found - completion_engine.AllCandidates().begin());
+        QIQI_TEST_CHECK(
+            completion_engine.SelectCandidate(index).action ==
+            KeyActionType::UpdateState);
+        return index;
+    };
+    type_completion("XXY");
+    const size_t global_index =
+        select_completion(
+            L"前缀身份词");
+    QIQI_TEST_CHECK(
+        completion_engine.AllCandidateIdentities()
+            .at(global_index)
+            .packed_code ==
+        PackWubiCode(L"xxyq"));
+    const auto committed =
+        completion_engine.CommitCandidate(
+            completion_engine.SelectedInPage(),
+            true,
+            true);
+    QIQI_TEST_CHECK(
+        committed.promoted_code ==
+            L"xxyq" &&
+        committed.promoted_word ==
+            L"前缀身份词");
+
+    completion_engine.Reset();
+    type_completion("XXY");
+    std::ignore = select_completion(
+        L"前缀身份词");
+    const uint32_t pin_key =
+        UINT{'1'} +
+        gsl::narrow_cast<uint32_t>(
+            completion_engine.SelectedInPage());
+    QIQI_TEST_CHECK(
+        completion_engine.ProcessKey(
+            pin_key, false, true)
+            .action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        completion_engine
+            .PinnedEntries()
+            .contains(
+                PackWubiCode(L"xxyq")) &&
+        !completion_engine
+            .PinnedEntries()
+            .contains(
+                PackWubiCode(L"xxy")));
+
+    completion_engine.Reset();
+    type_completion("XXY");
+    std::ignore = select_completion(
+        L"前缀身份词");
+    QIQI_TEST_CHECK(
+        completion_engine.ProcessKey(
+            VK_DELETE, false, true)
+            .action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        !std::ranges::contains(
+            completion_engine.LookupExact(
+                L"xxyq"),
+            L"前缀身份词"));
 }
 
 void TestWildcardAndBackspaceAndCancel() {

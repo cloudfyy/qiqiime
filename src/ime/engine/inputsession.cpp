@@ -26,6 +26,9 @@ void ValidateCandidateSnapshot(const CandidateSnapshot& candidates) noexcept {
     Expects(
         candidates.display_candidates.size() ==
         candidates.submitted_candidates.size());
+    Expects(
+        candidates.candidate_identities.size() ==
+        candidates.submitted_candidates.size());
 }
 
 void ValidateCandidatePosition(
@@ -147,6 +150,13 @@ const std::wstring& InputSession::OriginalCandidateAt(size_t offset) const noexc
         candidates_.original_candidates.empty()
             ? candidates_.submitted_candidates
             : candidates_.original_candidates,
+        offset);
+}
+
+const CandidateIdentity& InputSession::CandidateIdentityAt(
+    size_t offset) const noexcept {
+    return gsl::at(
+        candidates_.candidate_identities,
         offset);
 }
 

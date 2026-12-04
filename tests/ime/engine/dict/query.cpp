@@ -13,7 +13,16 @@ namespace qiqi::test::dict_cases {
 
 void TestCandidateQuerySnapshot() {
     DictionaryRuntime runtime;
-    runtime.AddEntry(L"xxyq", L"头发");
+    DictionaryState::Entries mapped_entries;
+    mapped_entries[PackWubiCode(L"xxyq")] = {
+        L"头发"};
+    std::vector<uint8_t> mapped_buffer;
+    WubiMappedDict::CompileEntriesToBinaryBuffer(
+        mapped_entries,
+        mapped_buffer);
+    QIQI_TEST_CHECK(
+        runtime.LoadDictionaryFromBinaryBuffer(
+            std::move(mapped_buffer)));
     runtime.AddEntry(L"xxyq", L"頭髮");
     runtime.AddEntry(L"xxyu", L"发展");
 
@@ -36,6 +45,32 @@ void TestCandidateQuerySnapshot() {
             original.original_candidates &&
         original.display_candidates ==
             original.original_candidates);
+    QIQI_TEST_CHECK(
+        original.candidate_identities.size() ==
+        original.submitted_candidates.size());
+    QIQI_TEST_CHECK(
+        gsl::at(
+            original.candidate_identities,
+            0)
+                .primary_source ==
+            CandidateSource::MappedDictionary &&
+        gsl::at(
+            original.candidate_identities,
+            0)
+                .packed_code ==
+            PackWubiCode(L"xxyq") &&
+        !gsl::at(
+             original.candidate_identities,
+             0)
+             .HasSource(
+                 CandidateSource::
+                     UserDictionary));
+    QIQI_TEST_CHECK(
+        gsl::at(
+            original.candidate_identities,
+            1)
+                .primary_source ==
+        CandidateSource::UserDictionary);
 
     const auto converted = query.Query(L"xxyq", true);
     QIQI_TEST_CHECK(
@@ -45,6 +80,18 @@ void TestCandidateQuerySnapshot() {
             std::vector<std::wstring>{L"頭髮"} &&
         converted.display_candidates ==
             std::vector<std::wstring>{L"頭髮"});
+    QIQI_TEST_CHECK(
+        converted.candidate_identities.size() ==
+        1);
+    QIQI_TEST_CHECK(
+        converted.candidate_identities.front()
+            .HasSource(
+                CandidateSource::
+                    MappedDictionary) &&
+        converted.candidate_identities.front()
+            .HasSource(
+                CandidateSource::
+                    UserDictionary));
 
     const auto completed = query.Query(L"xxy", true);
     const auto traditional =
@@ -62,10 +109,87 @@ void TestCandidateQuerySnapshot() {
         gsl::at(completed.display_candidates, traditional_index) ==
             L"頭髮(~q)");
     QIQI_TEST_CHECK(
+        gsl::at(
+            completed.candidate_identities,
+            traditional_index)
+                .packed_code ==
+        PackWubiCode(L"xxyq"));
+    QIQI_TEST_CHECK(
         completed.original_candidates.size() ==
             completed.submitted_candidates.size() &&
         completed.display_candidates.size() ==
             completed.submitted_candidates.size());
+
+    runtime.SetDynamicPhraseFreq(true);
+    runtime.PromotePhraseForCode(
+        L"xxyq", L"頭髮");
+    const auto promoted =
+        query.QueryOriginal(L"xxyq", false);
+    QIQI_TEST_CHECK(
+        promoted.submitted_candidates.front() ==
+            L"頭髮" &&
+        promoted.candidate_identities.front()
+                .order_basis ==
+            CandidateOrderBasis::
+                PromotedPhrase);
+
+    DictionaryRuntime duplicate_runtime;
+    std::vector<uint8_t> duplicate_buffer;
+    WubiMappedDict::
+        CompileEntriesToBinaryBuffer(
+            mapped_entries,
+            duplicate_buffer);
+    QIQI_TEST_CHECK(
+        duplicate_runtime
+            .LoadDictionaryFromBinaryBuffer(
+                std::move(
+                    duplicate_buffer)));
+    duplicate_runtime.AddEntry(
+        L"xxyq", L"头发");
+    const CandidateQuery
+        duplicate_query(
+            duplicate_runtime);
+    const auto duplicate =
+        duplicate_query.QueryOriginal(
+            L"xxyq");
+    QIQI_TEST_CHECK(
+        duplicate.submitted_candidates ==
+        std::vector<std::wstring>{L"头发"});
+    QIQI_TEST_CHECK(
+        duplicate.candidate_identities
+                .front()
+                .primary_source ==
+            CandidateSource::MappedDictionary &&
+        duplicate.candidate_identities
+            .front()
+            .HasSource(
+                CandidateSource::
+                    UserDictionary));
+
+    DictionaryRuntime pinned_runtime;
+    pinned_runtime.AddEntry(
+        L"xxyq", L"置顶候选");
+    pinned_runtime.PinEntry(
+        L"xxyq", L"置顶候选");
+    const CandidateQuery
+        pinned_query(
+            pinned_runtime);
+    const auto pinned =
+        pinned_query.QueryOriginal(
+            L"xxyq");
+    QIQI_TEST_CHECK(
+        pinned.submitted_candidates.front() ==
+            L"置顶候选" &&
+        pinned.candidate_identities.front()
+                .primary_source ==
+            CandidateSource::Pinned &&
+        pinned.candidate_identities.front()
+            .HasSource(
+                CandidateSource::
+                    UserDictionary) &&
+        pinned.candidate_identities.front()
+                .order_basis ==
+            CandidateOrderBasis::Pinned);
 
     PinyinIndex pinyin;
     QIQI_TEST_CHECK(pinyin.OpenBundled() == S_OK);
@@ -76,6 +200,13 @@ void TestCandidateQuerySnapshot() {
             phonetic.submitted_candidates.size() &&
         phonetic.display_candidates.size() ==
             phonetic.submitted_candidates.size());
+    QIQI_TEST_CHECK(
+        phonetic.candidate_identities.size() ==
+        phonetic.submitted_candidates.size());
+    QIQI_TEST_CHECK(
+        phonetic.candidate_identities.front()
+            .primary_source ==
+        CandidateSource::Pinyin);
 
     QIQI_TEST_CHECK(
         query.Kind(L"xxyq") ==
@@ -152,6 +283,16 @@ void TestCandidateQuerySnapshot() {
         wildcard_stats.candidate_count ==
             wildcard.submitted_candidates
                 .size());
+    QIQI_TEST_CHECK(
+        wildcard.candidate_identities.size() ==
+        wildcard.submitted_candidates.size());
+    QIQI_TEST_CHECK(
+        wildcard.candidate_identities.empty() ||
+        (wildcard.candidate_identities.front()
+                 .packed_code != 0 &&
+         wildcard.candidate_identities.front()
+                 .primary_source !=
+             CandidateSource::None));
 
     FullCodeIndex full_codes;
     QIQI_TEST_CHECK(

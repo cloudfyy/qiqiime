@@ -58,6 +58,10 @@ public:
     const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
         return candidates_.display_candidates;
     }
+    const std::vector<CandidateIdentity>&
+    AllCandidateIdentities() const noexcept {
+        return candidates_.candidate_identities;
+    }
     const CandidateQueryStats&
     CandidateStats() const noexcept {
         return candidates_.stats;
@@ -78,6 +82,8 @@ public:
     std::optional<size_t> PageCandidateOffset(size_t index_in_page) const noexcept;
     const std::wstring& CandidateAt(size_t offset) const;
     const std::wstring& OriginalCandidateAt(size_t offset) const noexcept;
+    const CandidateIdentity& CandidateIdentityAt(
+        size_t offset) const noexcept;
     const std::wstring* CurrentSelectedCandidate() const noexcept;
     std::wstring CurrentSelectedCandidateOrRaw() const;
     std::wstring_view SelectedPhraseCharacter(bool last) const noexcept;

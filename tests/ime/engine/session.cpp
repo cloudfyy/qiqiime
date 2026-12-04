@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/support/wubicode.h"
 #include "ime/engine/inputsession.h"
 
 #include <windows.h>
@@ -21,7 +22,7 @@ void TestInputSessionState() {
     session.SetRawCode(L"abcd");
     session.SetState(EngineState::Composing4);
     session.SetPageSize(2);
-    session.SetCandidates({
+    CandidateSnapshot snapshot{
         .original_candidates = {
             L"original1", L"original2", L"original3",
             L"original4", L"original5"},
@@ -29,7 +30,19 @@ void TestInputSessionState() {
         .display_candidates = {
             L"one(a)", L"two(b)", L"three(c)",
             L"four(d)", L"five(e)"},
-    });
+    };
+    for (size_t index = 0;
+         index < snapshot.submitted_candidates.size();
+         ++index) {
+        CandidateIdentity identity;
+        identity.packed_code =
+            PackWubiCode(L"abcd");
+        identity.AddSource(
+            CandidateSource::UserDictionary);
+        snapshot.candidate_identities.push_back(
+            identity);
+    }
+    session.SetCandidates(std::move(snapshot));
 
     QIQI_TEST_CHECK(session.IsComposing());
     QIQI_TEST_CHECK(session.TotalPages() == 3);
@@ -42,6 +55,9 @@ void TestInputSessionState() {
         session.SelectedInPage() == 0 &&
         *session.CurrentSelectedCandidate() == L"five");
     QIQI_TEST_CHECK(session.OriginalCandidateAt(4) == L"original5");
+    QIQI_TEST_CHECK(
+        session.CandidateIdentityAt(4).packed_code ==
+        PackWubiCode(L"abcd"));
     session.SelectPreviousCandidate();
     QIQI_TEST_CHECK(
         session.CurrentPage() == 1 &&
@@ -83,10 +99,16 @@ void TestInputSessionState() {
         std::move(saved), saved_page, saved_selection);
     QIQI_TEST_CHECK(
         session.AllCandidates().size() == 5 &&
-        session.AllDisplayCandidates().size() == 5);
+        session.AllDisplayCandidates().size() == 5 &&
+        session.AllCandidateIdentities().size() == 5);
     QIQI_TEST_CHECK(
         session.CurrentPage() == saved_page &&
         session.SelectedInPage() == saved_selection);
+    QIQI_TEST_CHECK(
+        session.CandidateIdentityAt(3)
+            .HasSource(
+                CandidateSource::
+                    UserDictionary));
 
     session.Reset();
     QIQI_TEST_CHECK(

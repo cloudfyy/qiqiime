@@ -343,6 +343,10 @@ public:
     const std::vector<std::wstring>& AllDisplayCandidates() const noexcept {
         return session_.AllDisplayCandidates();
     }
+    const std::vector<CandidateIdentity>&
+    AllCandidateIdentities() const noexcept {
+        return session_.AllCandidateIdentities();
+    }
     const CandidateQueryStats&
     LastCandidateStats() const noexcept {
         return session_.CandidateStats();
@@ -425,6 +429,10 @@ private:
     void PromotePhraseForCode(std::wstring_view code, std::wstring_view word);
     std::optional<size_t> PageCandidateOffset(size_t index_in_page) const noexcept;
     const std::wstring& OriginalCandidateAt(size_t offset) const noexcept;
+    const CandidateIdentity& CandidateIdentityAt(
+        size_t offset) const noexcept;
+    std::wstring OriginalCandidateCodeAt(
+        size_t offset) const;
     const std::wstring* CurrentSelectedCandidate() const noexcept;
     std::wstring CurrentSelectedCandidateOrRaw() const;
     std::wstring_view SelectedPhraseCharacter(bool last) const noexcept;
