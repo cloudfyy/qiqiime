@@ -1,3 +1,54 @@
+# QiQiIME 1.4.3 Shell 启动与 COM 稳定性紧急修复（2026-12-05）
+
+数字版本：`1.4.3`；发行标签：`v1.4.3`。这是针对 `1.4.2` 的紧急补丁，
+安装包、运行组件和调试符号以 Release 工作流实际发布的附件为准。
+
+## 修复范围
+
+- **消除启动期 Broker DCOM**：`QiQiTextService` 构造时先从只读注册表快照
+  预热进程缓存；`ActivateEx` 不再为配置读取或主词典发布启动后台 COM 线程。
+- **保持宿主已有 apartment**：缓存不在时的后续配置刷新通过隐藏窗口回到
+  宿主 UI 线程执行，避免新工作线程调用 `CoInitializeEx` 触发 IMM32 初始化
+  spy 的 `CoUninitialize` 重入。
+- **收敛主词典发布**：只在主词典类型、额外词典、主词典路径或已映射主词典
+  文件真正变化时发布；普通服务激活、焦点变化、非主词典配置修改不再发起
+  `PrimaryDictionary::Publish`。
+- **移除冗余进程级 COM 锁**：Broker 调用仍保留 QiQi 私有卸载计数和实际
+  `HMODULE` pin，覆盖 `CoInitializeEx` 返回窗口；不再增加/释放
+  `CoAddRefServerProcess`，避免改变宿主进程的全局 COM class-cache/server-lock 状态。
+
+## 根因与现场验证
+
+- `1.4.2` 日志显示每次 Explorer `ActivateEx` 都执行 1 次 Broker 主词典
+  publication；首次配置缓存缺失时还额外执行异步配置读取与第 2 次 publication。
+- 修复版本在本机启用 QiQi 后，通过 ShellExecuteExW 连续启动 Calculator、
+  Control Panel 和 Event Viewer，Explorer 新建 tab；均未出现
+  `REGDB_E_CLASSNOTREG` 或停止响应。
+- 同次 ETW 会话中 Explorer、ApplicationFrameHost、MMC 和 conhost 的真实激活
+  均为零 `ConfigClient read`、零 `DataClient apply`；后台仅处理明确的数据或
+  配置变更请求。
+- x64/x86 Release 的 Common、Engine、ChangeSync、COM lifetime 和 TSF UI
+  定向回归已通过。完整 Release、CI 与 Nightly Lint 结果以云端为准。
+
+## English
+
+`1.4.3` is an emergency patch for `1.4.2`. Release assets are authoritative
+after the tagged workflow completes.
+
+- Warm the per-process configuration cache from the read-only registry before
+  activation, avoiding worker-thread COM initialization and Broker calls during
+  TSF startup.
+- Marshal later Broker config refreshes through the host's existing UI message
+  window instead of starting COM on a new thread-pool apartment.
+- Publish the primary dictionary only when primary-dictionary configuration or
+  source files actually change, not on each service activation.
+- Replace the process-wide `CoAddRefServerProcess` lock with the private unload
+  counter plus a physical module reference, preserving lifetime without changing
+  the host's global COM server lock.
+- Live ShellExecuteExW checks covered Calculator, Control Panel, Event Viewer,
+  and Explorer tabs. Explorer, ApplicationFrameHost, MMC, and conhost activation
+  produced zero ConfigClient reads and zero DataClient applies.
+
 # QiQiIME 1.4.2 Broker 持久化与 COM 生命周期加固（2026-12-05）
 
 数字版本：`1.4.2`；发行标签：`v1.4.2`。安装包、运行组件和调试符号
