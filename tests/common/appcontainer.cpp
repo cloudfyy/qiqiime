@@ -146,6 +146,14 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
         QIQI_TEST_CHECK(conversion.SetOutputConversion(OutputConversion::Off, update, denied) == S_OK);
         QIQI_TEST_CHECK(conversion.SetOutputConversion(s2t, update, denied) == E_ACCESSDENIED);
         QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"头发"});
+        const ScopedFileHandle writer(::CreateFileW(allowed.c_str(), GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        QIQI_TEST_CHECK(!writer && ::GetLastError() == ERROR_ACCESS_DENIED);
+        QIQI_TEST_CHECK(conversion.SetOutputConversion(s2t, update, allowed) == S_OK);
+        QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"頭髮"});
+        QIQI_TEST_CHECK(conversion.SetOutputConversion(
+            OutputConversion::TraditionalToSimplified, update, denied) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"頭髮"});
     }
     {
         WubiEngine character_set;
@@ -184,11 +192,11 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
             character_set.LookupCandidates(
                 L"xxxx") ==
             std::vector<std::wstring>{L"中"});
-        ScopedKernelHandle writer(
+        const ScopedFileHandle writer(
             ::CreateFileW(
                 allowed.c_str(),
                 GENERIC_WRITE,
-                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
                 nullptr,
                 OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL,
@@ -197,14 +205,6 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
             !writer &&
             ::GetLastError() ==
                 ERROR_ACCESS_DENIED);
-        const ScopedFileHandle writer(::CreateFileW(allowed.c_str(), GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-        QIQI_TEST_CHECK(!writer && ::GetLastError() == ERROR_ACCESS_DENIED);
-        QIQI_TEST_CHECK(conversion.SetOutputConversion(s2t, update, allowed) == S_OK);
-        QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"頭髮"});
-        QIQI_TEST_CHECK(conversion.SetOutputConversion(
-            OutputConversion::TraditionalToSimplified, update, denied) == E_ACCESSDENIED);
-        QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"頭髮"});
     }
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey);
     QIQI_TEST_CHECK(::SetEnvironmentVariableW(L"LOCALAPPDATA", L"C:\\QiQiContainerPrivate"));
