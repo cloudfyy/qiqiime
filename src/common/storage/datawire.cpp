@@ -33,7 +33,7 @@ bool ValidPackedCode(
          shift >= 0;
          shift -= 8) {
         const uint8_t value =
-            static_cast<uint8_t>(
+             gsl::narrow_cast<uint8_t>(
                 code >> shift);
         if (value == 0) {
             padding = true;
@@ -515,7 +515,7 @@ HRESULT DecodeRequest(
             mutation.replacement_word =
                 reader.ReadWString(
                     kMaxBrokerDataWordChars);
-            HRESULT result =
+            const HRESULT result =
                 ReadWordMap(
                     reader,
                     mutation.entries);
@@ -696,7 +696,7 @@ HRESULT DecodeResultChecked(
                 return false;
             }
             output =
-                static_cast<size_t>(
+                gsl::narrow_cast<size_t>(
                     value);
             return true;
         };

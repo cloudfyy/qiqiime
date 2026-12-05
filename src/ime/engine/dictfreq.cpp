@@ -7,6 +7,7 @@
 #include "common/platform/appcontainer.h"
 #include "common/platform/datapath.h"
 #include "common/platform/fileutil.h"
+#include "common/support/comobj.h"
 #include "common/support/threadpool.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"
@@ -14,7 +15,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <limits>
 #include <mutex>
+#include <new>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -466,58 +470,144 @@ public:
     }
 
     HRESULT SetPaused(bool paused) noexcept {
-        {
-            std::lock_guard lock(mutex_);
-            paused_ = paused;
+        try {
+            {
+                std::lock_guard lock(mutex_);
+                paused_ = paused;
+            }
+            return paused
+                ? S_OK
+                : Start(true, false);
+        } catch (
+            const std::system_error&
+                error) {
+            const HRESULT result =
+                SystemErrorToHResult(
+                    error);
+            std::ignore =
+                log::CheckHResult(
+                    result,
+                    "DataPersistenceWorker::SetPaused");
+            return result;
+        } catch (
+            const std::bad_alloc&) {
+            std::ignore =
+                log::CheckHResult(
+                    E_OUTOFMEMORY,
+                    "DataPersistenceWorker::SetPaused");
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DataPersistenceWorker::SetPaused");
+            return E_UNEXPECTED;
         }
-        return paused
-            ? S_OK
-            : Start(true, false);
     }
 
     size_t Pending() const noexcept {
-        std::lock_guard lock(mutex_);
-        return pending_.size();
+        try {
+            std::lock_guard lock(mutex_);
+            return pending_.size();
+        } catch (
+            const std::system_error&
+                error) {
+            std::ignore =
+                log::CheckHResult(
+                    SystemErrorToHResult(
+                        error),
+                    "DataPersistenceWorker::Pending");
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DataPersistenceWorker::Pending");
+        }
+        return (
+            std::numeric_limits<
+                size_t>::max)();
     }
 
     HRESULT Flush(DWORD timeout_ms) noexcept {
-        const HRESULT started =
-            Start(true, true);
-        if (FAILED(started)) {
-            Run();
-        }
+        try {
+            const HRESULT started =
+                Start(true, true);
+            if (FAILED(started)) {
+                Run();
+            }
 
-        std::unique_lock lock(mutex_);
-        const auto complete = [&]() {
-            return !running_;
-        };
-        if (timeout_ms == INFINITE) {
-            completed_.wait(
-                lock, complete);
-        } else if (!completed_.wait_for(
-                       lock,
-                       std::chrono::
-                           milliseconds(
-                               timeout_ms),
-                       complete)) {
-            return HRESULT_FROM_WIN32(
-                ERROR_TIMEOUT);
+            std::unique_lock lock(mutex_);
+            const auto complete = [&]() {
+                return !running_;
+            };
+            if (timeout_ms == INFINITE) {
+                completed_.wait(
+                    lock, complete);
+            } else if (!completed_.wait_for(
+                           lock,
+                           std::chrono::
+                               milliseconds(
+                                   timeout_ms),
+                           complete)) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_TIMEOUT);
+            }
+            if (!running_) {
+                return last_error_;
+            }
+            return last_error_ != S_OK
+                ? last_error_
+                : HRESULT_FROM_WIN32(
+                      ERROR_RETRY);
+        } catch (
+            const std::system_error&
+                error) {
+            const HRESULT result =
+                SystemErrorToHResult(
+                    error);
+            std::ignore =
+                log::CheckHResult(
+                    result,
+                    "DataPersistenceWorker::Flush");
+            return result;
+        } catch (
+            const std::bad_alloc&) {
+            std::ignore =
+                log::CheckHResult(
+                    E_OUTOFMEMORY,
+                    "DataPersistenceWorker::Flush");
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DataPersistenceWorker::Flush");
+            return E_UNEXPECTED;
         }
-        if (!running_) {
-            return last_error_;
-        }
-        return last_error_ != S_OK
-            ? last_error_
-            : HRESULT_FROM_WIN32(
-                  ERROR_RETRY);
     }
 
     std::optional<sync::Version>
     TakeCommittedVersion() noexcept {
-        std::lock_guard lock(mutex_);
-        return std::exchange(
-            committed_version_,
-            std::nullopt);
+        try {
+            std::lock_guard lock(mutex_);
+            return std::exchange(
+                committed_version_,
+                std::nullopt);
+        } catch (
+            const std::system_error&
+                error) {
+            std::ignore =
+                log::CheckHResult(
+                    SystemErrorToHResult(
+                        error),
+                    "DataPersistenceWorker::TakeCommittedVersion");
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DataPersistenceWorker::TakeCommittedVersion");
+        }
+        return std::nullopt;
     }
 
 private:
@@ -525,38 +615,58 @@ private:
         bool ignore_pause,
         bool keep_running_on_submit_failure)
         noexcept {
-        bool submit = false;
-        {
-            std::lock_guard lock(mutex_);
-            if (running_ ||
-                pending_.empty() ||
-                (paused_ &&
-                 !ignore_pause)) {
-                return S_OK;
+        try {
+            bool submit = false;
+            {
+                std::lock_guard lock(mutex_);
+                if (running_ ||
+                    pending_.empty() ||
+                    (paused_ &&
+                     !ignore_pause)) {
+                    return S_OK;
+                }
+                running_ = true;
+                submit = true;
             }
-            running_ = true;
-            submit = true;
-        }
-        Expects(submit);
-        const HRESULT submitted =
-            SubmitModuleCallback(
-                [self = shared_from_this()]()
-                    noexcept {
-                    self->Run();
-                });
-        if (FAILED(submitted)) {
-            std::lock_guard lock(mutex_);
-            last_error_ = submitted;
-            if (!keep_running_on_submit_failure) {
-                running_ = false;
-                completed_.notify_all();
+            Expects(submit);
+            const HRESULT submitted =
+                SubmitModuleCallback(
+                    [self =
+                         shared_from_this()]()
+                        noexcept {
+                        self->Run();
+                    });
+            if (FAILED(submitted)) {
+                std::lock_guard lock(mutex_);
+                last_error_ = submitted;
+                if (!keep_running_on_submit_failure) {
+                    running_ = false;
+                    completed_.notify_all();
+                }
             }
+            std::ignore =
+                log::CheckHResult(
+                    submitted,
+                    "DataPersistenceWorker::Submit");
+            return submitted;
+        } catch (
+            const std::system_error&
+                error) {
+            const HRESULT result =
+                SystemErrorToHResult(
+                    error);
+            FailWorker(result);
+            return result;
+        } catch (
+            const std::bad_alloc&) {
+            FailWorker(
+                E_OUTOFMEMORY);
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            FailWorker(
+                E_UNEXPECTED);
+            return E_UNEXPECTED;
         }
-        std::ignore =
-            log::CheckHResult(
-                submitted,
-                "DataPersistenceWorker::Submit");
-        return submitted;
     }
 
     void Run() noexcept {
@@ -727,10 +837,25 @@ private:
 
     void FailWorker(HRESULT error)
         noexcept {
-        std::lock_guard lock(mutex_);
-        last_error_ = error;
-        running_ = false;
-        completed_.notify_all();
+        try {
+            std::lock_guard lock(mutex_);
+            last_error_ = error;
+            running_ = false;
+            completed_.notify_all();
+        } catch (
+            const std::system_error&
+                lock_error) {
+            std::ignore =
+                log::CheckHResult(
+                    SystemErrorToHResult(
+                        lock_error),
+                    "DataPersistenceWorker::FailWorker");
+        } catch (...) {
+            std::ignore =
+                log::CheckHResult(
+                    E_UNEXPECTED,
+                    "DataPersistenceWorker::FailWorker");
+        }
         std::ignore =
             log::CheckHResult(
                 error,

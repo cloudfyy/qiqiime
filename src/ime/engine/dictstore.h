@@ -197,6 +197,18 @@ public:
 protected:
     DictionaryStore() noexcept = default;
     ~DictionaryStore() noexcept;
+    DictionaryStore(
+        const DictionaryStore&) =
+        delete;
+    DictionaryStore& operator=(
+        const DictionaryStore&) =
+        delete;
+    DictionaryStore(
+        DictionaryStore&&) =
+        default;
+    DictionaryStore& operator=(
+        DictionaryStore&&) =
+        default;
 
     HRESULT QueuePhraseFrequencyPromotion(
         const std::filesystem::path& target_path,

@@ -12,6 +12,7 @@
 #include <gsl/gsl>
 #include <new>
 #include <span>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -20,6 +21,42 @@ namespace {
 
 constexpr uint64_t kIdleTimeoutMs =
     5ull * 60ull * 1000ull;
+
+template <typename Action>
+HRESULT RunMutation(
+    std::mutex& mutex,
+    std::string_view operation,
+    Action&& action) noexcept {
+    try {
+        std::scoped_lock lock(
+            mutex);
+        return std::forward<Action>(
+            action)();
+    } catch (const std::bad_alloc&) {
+        std::ignore =
+            log::CheckHResult(
+                E_OUTOFMEMORY,
+                operation);
+        return E_OUTOFMEMORY;
+    } catch (
+        const std::system_error&
+            error) {
+        const HRESULT result =
+            SystemErrorToHResult(
+                error);
+        std::ignore =
+            log::CheckHResult(
+                result,
+                operation);
+        return result;
+    } catch (...) {
+        std::ignore =
+            log::CheckHResult(
+                E_UNEXPECTED,
+                operation);
+        return E_UNEXPECTED;
+    }
+}
 
 class ImpersonationScope final {
 public:
@@ -393,26 +430,31 @@ HRESULT Runtime::Save(
         return config::
             kBrokerMutationHandoffRequired;
     }
-    std::scoped_lock lock(
-        mutation_mutex_);
-    config::Snapshot snapshot;
-    const HRESULT result = store_.Save(
-        request.expected_revision,
-        request.value,
-        trace,
-        trace_result
-            .broker_activity_id,
-        snapshot);
-    if (FAILED(result)) {
-        return result;
-    }
-    Touch();
-    return PublishSnapshot(
-        snapshot,
-        true,
-        trace,
-        payload,
-        trace_result);
+    return RunMutation(
+        mutation_mutex_,
+        "Runtime::Save",
+        [&]() {
+            config::Snapshot snapshot;
+            const HRESULT result =
+                store_.Save(
+                    request
+                        .expected_revision,
+                    request.value,
+                    trace,
+                    trace_result
+                        .broker_activity_id,
+                    snapshot);
+            if (FAILED(result)) {
+                return result;
+            }
+            Touch();
+            return PublishSnapshot(
+                snapshot,
+                true,
+                trace,
+                payload,
+                trace_result);
+        });
 }
 
 HRESULT Runtime::Reset(
@@ -424,25 +466,29 @@ HRESULT Runtime::Reset(
         return config::
             kBrokerMutationHandoffRequired;
     }
-    std::scoped_lock lock(
-        mutation_mutex_);
-    config::Snapshot snapshot;
-    const HRESULT result = store_.Reset(
-        expected_revision,
-        trace,
-        trace_result
-            .broker_activity_id,
-        snapshot);
-    if (FAILED(result)) {
-        return result;
-    }
-    Touch();
-    return PublishSnapshot(
-        snapshot,
-        true,
-        trace,
-        payload,
-        trace_result);
+    return RunMutation(
+        mutation_mutex_,
+        "Runtime::Reset",
+        [&]() {
+            config::Snapshot snapshot;
+            const HRESULT result =
+                store_.Reset(
+                    expected_revision,
+                    trace,
+                    trace_result
+                        .broker_activity_id,
+                    snapshot);
+            if (FAILED(result)) {
+                return result;
+            }
+            Touch();
+            return PublishSnapshot(
+                snapshot,
+                true,
+                trace,
+                payload,
+                trace_result);
+        });
 }
 
 HRESULT Runtime::PublishSyncDirectory(
@@ -454,29 +500,35 @@ HRESULT Runtime::PublishSyncDirectory(
         return config::
             kBrokerMutationHandoffRequired;
     }
-    std::scoped_lock lock(
-        mutation_mutex_);
-    config::Snapshot snapshot;
-    const HRESULT result =
-        store_.PublishSyncDirectory(
-            request.expected_revision,
-            request.kind,
-            request.directory,
-            trace,
-            trace_result
-                .broker_activity_id,
-            snapshot);
-    if (FAILED(result)) {
-        return result;
-    }
-    Touch();
-    return PublishSnapshot(
-        snapshot,
-        snapshot.revision !=
-            request.expected_revision,
-        trace,
-        payload,
-        trace_result);
+    return RunMutation(
+        mutation_mutex_,
+        "Runtime::PublishSyncDirectory",
+        [&]() {
+            config::Snapshot snapshot;
+            const HRESULT result =
+                store_
+                    .PublishSyncDirectory(
+                        request
+                            .expected_revision,
+                        request.kind,
+                        request.directory,
+                        trace,
+                        trace_result
+                            .broker_activity_id,
+                        snapshot);
+            if (FAILED(result)) {
+                return result;
+            }
+            Touch();
+            return PublishSnapshot(
+                snapshot,
+                snapshot.revision !=
+                    request
+                        .expected_revision,
+                trace,
+                payload,
+                trace_result);
+        });
 }
 
 HRESULT Runtime::ApplyDataMutations(
@@ -488,70 +540,75 @@ HRESULT Runtime::ApplyDataMutations(
         return config::
             kBrokerMutationHandoffRequired;
     }
-    std::scoped_lock lock(
-        mutation_mutex_);
-    config::Snapshot snapshot;
-    HRESULT result =
-        store_.Read(snapshot);
-    if (FAILED(result)) {
-        return result;
-    }
-    std::optional<
-        std::filesystem::path>
-        primary_directory;
-    std::optional<
-        std::filesystem::path>
-        user_directory;
-    result =
-        data_store_.Apply(
-            snapshot,
-            request,
-            data_result,
-            user_directory,
-            primary_directory);
-    if (FAILED(result)) {
-        return result;
-    }
-    if (primary_directory ||
-        user_directory) {
-        config::Snapshot updated;
-        const auto& directory =
-            primary_directory
-                ? *primary_directory
-                : *user_directory;
-        const auto kind =
-            primary_directory
-                ? SharedDictionaryKind::
-                      SystemPrimaryDictionary
-                : SharedDictionaryKind::
-                      UserDictionary;
-        result =
-            store_.PublishSyncDirectory(
-                snapshot.revision,
-                kind,
-                directory,
-                trace,
-                trace_result
-                    .broker_activity_id,
-                updated);
-        if (FAILED(result)) {
-            return result;
-        }
-        std::vector<uint8_t> ignored;
-        result =
-            PublishSnapshot(
-                updated,
-                updated.revision !=
-                    snapshot.revision,
-                trace,
-                ignored,
-                trace_result);
-        if (FAILED(result)) {
-            return result;
-        }
-    }
-    Touch();
-    return S_OK;
+    return RunMutation(
+        mutation_mutex_,
+        "Runtime::ApplyDataMutations",
+        [&]() {
+            config::Snapshot snapshot;
+            HRESULT result =
+                store_.Read(snapshot);
+            if (FAILED(result)) {
+                return result;
+            }
+            std::optional<
+                std::filesystem::path>
+                primary_directory;
+            std::optional<
+                std::filesystem::path>
+                user_directory;
+            result =
+                data_store_.Apply(
+                    snapshot,
+                    request,
+                    data_result,
+                    user_directory,
+                    primary_directory);
+            if (FAILED(result)) {
+                return result;
+            }
+            if (primary_directory ||
+                user_directory) {
+                config::Snapshot updated;
+                const auto& directory =
+                    primary_directory
+                        ? *primary_directory
+                        : *user_directory;
+                const auto kind =
+                    primary_directory
+                        ? SharedDictionaryKind::
+                              SystemPrimaryDictionary
+                        : SharedDictionaryKind::
+                              UserDictionary;
+                result =
+                    store_
+                        .PublishSyncDirectory(
+                            snapshot.revision,
+                            kind,
+                            directory,
+                            trace,
+                            trace_result
+                                .broker_activity_id,
+                            updated);
+                if (FAILED(result)) {
+                    return result;
+                }
+                std::vector<uint8_t>
+                    ignored;
+                result =
+                    PublishSnapshot(
+                        updated,
+                        updated.revision !=
+                            snapshot.revision,
+                        trace,
+                        ignored,
+                        trace_result);
+                if (FAILED(result)) {
+                    return result;
+                }
+            }
+            Touch();
+            return S_OK;
+        });
 }
 
 void Runtime::AddObject() noexcept {

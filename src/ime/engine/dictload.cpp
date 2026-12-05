@@ -74,7 +74,7 @@ HRESULT ValidatePrimaryDictionaryBytes(
                         }
                     }
                 });
-        HRESULT written =
+        const HRESULT written =
             WriteFileAtomicallyResult(
                 validation_path,
                 bytes);

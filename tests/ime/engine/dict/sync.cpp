@@ -62,7 +62,7 @@ HRESULT CaptureDataApply(
     return S_OK;
 }
 
-void ResetCapturedDataApply() {
+void ResetCapturedDataApply() noexcept {
     captured_data_requests = 0;
     captured_data_mutations = 0;
     captured_phrase = false;
