@@ -230,8 +230,7 @@ private:
     bool AllowsExactWord(
         uint32_t packed_code,
         std::wstring_view word,
-        const FullCodeIndex* full_codes)
-        const noexcept;
+        const FullCodeIndex* full_codes) const;
     CandidateSnapshot QueryImpl(
         std::wstring_view code,
         bool include_display_hints,

@@ -74,7 +74,7 @@ inline bool AllowsCandidateWord(
     std::wstring_view word,
     bool single_character_only,
     CharacterSetFilter character_set,
-    const CharacterSetIndex* index) {
+    const CharacterSetIndex* index) noexcept {
     if (!AllowsCandidateWord(
             word, single_character_only)) {
         return false;

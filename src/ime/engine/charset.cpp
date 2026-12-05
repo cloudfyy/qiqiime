@@ -141,20 +141,24 @@ bool CharacterSetIndex::Allows(
     for (size_t index = 0;
          index < text.size();
          ++index) {
-        const wchar_t first = text[index];
+        const wchar_t first =
+            gsl::at(text, index);
         uint32_t scalar =
             gsl::narrow_cast<uint16_t>(
                 first);
         if (IS_HIGH_SURROGATE(first)) {
             if (index + 1 >= text.size() ||
                 !IS_LOW_SURROGATE(
-                    text[index + 1])) {
+                    gsl::at(
+                        text, index + 1))) {
                 return false;
             }
             scalar =
                 0x10000u +
                 ((first - 0xD800u) << 10) +
-                (text[++index] - 0xDC00u);
+                (gsl::at(
+                    text, ++index) -
+                 0xDC00u);
         } else if (
             IS_LOW_SURROGATE(first)) {
             return false;

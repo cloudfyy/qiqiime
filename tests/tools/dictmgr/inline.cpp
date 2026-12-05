@@ -168,27 +168,32 @@ void TestInlineEditing() {
                     ListView_GetItemCount(
                         list),
                     10);
+            const auto get_subitem_rect =
+                [&](int row,
+                    ColumnId column,
+                    RECT& rect) {
+#pragma warning(suppress : 26477) // ListView_GetSubItemRect expands to a null-pointer check.
+                    QIQI_TEST_CHECK(
+                        ListView_GetSubItemRect(
+                            list,
+                            row,
+                            std::to_underlying(
+                                column),
+                            LVIR_BOUNDS,
+                            &rect));
+                };
             for (int row = 0;
                  row < count;
                  ++row) {
                 RECT action{}, rank{};
-#pragma warning(suppress : 26477)
-                QIQI_TEST_CHECK(
-                    ListView_GetSubItemRect(
-                        list,
-                        row,
-                        std::to_underlying(
-                            ColumnId::Action),
-                        LVIR_BOUNDS,
-                        &action));
-                QIQI_TEST_CHECK(
-                    ListView_GetSubItemRect(
-                        list,
-                        row,
-                        std::to_underlying(
-                            ColumnId::Rank),
-                        LVIR_BOUNDS,
-                        &rank));
+                get_subitem_rect(
+                    row,
+                    ColumnId::Action,
+                    action);
+                get_subitem_rect(
+                    row,
+                    ColumnId::Rank,
+                    rank);
                 if (action.top <
                         client.top ||
                     action.bottom >

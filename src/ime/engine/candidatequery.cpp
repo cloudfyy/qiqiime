@@ -273,8 +273,7 @@ bool CandidateQuery::AllowsWord(
 bool CandidateQuery::AllowsExactWord(
     uint32_t packed_code,
     std::wstring_view word,
-    const FullCodeIndex* full_codes)
-    const noexcept {
+    const FullCodeIndex* full_codes) const {
     return dictdetail::AllowsExactCandidate(
         packed_code,
         word,
