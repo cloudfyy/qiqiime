@@ -18,6 +18,7 @@ void RunCommonTests() {
     TestConfigJson();
     TestConfigTransport();
     TestDataTransport();
+    TestDataTransportBoundaries();
     TestDictionaryLoadPlans();
     TestIniConfiguration();
     TestScopedHandleTemplate();

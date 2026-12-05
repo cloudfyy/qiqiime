@@ -23,6 +23,8 @@ int main(int argc, char* argv[]) {
             "--config-transport-test") {
         qiqi::test::common_cases::TestConfigTransport();
         qiqi::test::common_cases::TestDataTransport();
+        qiqi::test::common_cases::
+            TestDataTransportBoundaries();
         std::cout << "[PASS] QiQi config and data transport tests\n";
         return 0;
     }

@@ -4,12 +4,15 @@
 #include "common/storage/datawire.h"
 
 #include "common/support/dictcodec.h"
+#include "common/support/wubicode.h"
 #include "common/log/logger.h"
 
 #include <gsl/gsl>
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace qiqi::data {
@@ -19,31 +22,64 @@ constexpr uint32_t kMagic =
     0x41544151u; // QATA
 constexpr uint32_t kVersion = 2;
 constexpr size_t kHeaderBytes = 16;
-constexpr size_t kChecksumBytes = 8;
+constexpr size_t kResultMinimumPayloadBytes =
+    8 + 32 + 2 + 16 + 8 + 4;
 constexpr uint32_t kResultMagic =
     0x52544151u;
+constexpr size_t kMaximumWordMapEntries =
+    1'000'000;
+constexpr size_t kMaximumWordsPerEntry =
+    1'000'000;
 
-bool ValidPackedCode(
-    uint32_t code) noexcept {
-    if (code == 0) {
+template <typename Operation>
+HRESULT Checked(
+    std::string_view operation,
+    Operation&& invoke) noexcept {
+    HRESULT result = E_UNEXPECTED;
+    try {
+        return invoke();
+    } catch (const std::bad_alloc&) {
+        result = E_OUTOFMEMORY;
+    } catch (
+        const std::length_error&) {
+        result =
+            HRESULT_FROM_WIN32(
+                ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        result = E_UNEXPECTED;
+    }
+    std::ignore =
+        log::CheckHResult(
+            result, operation);
+    return result;
+}
+
+bool ValidWordMap(
+    const dict_import::WordMap&
+        entries) noexcept {
+    if (entries.size() >
+        kMaximumWordMapEntries) {
         return false;
     }
-    bool padding = false;
-    for (int shift = 24;
-         shift >= 0;
-         shift -= 8) {
-        const uint8_t value =
-             gsl::narrow_cast<uint8_t>(
-                code >> shift);
-        if (value == 0) {
-            padding = true;
-        } else if (
-            padding ||
-            value > 26) {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(
+        entries,
+        [](const auto& entry) {
+            const auto& [packed, words] =
+                entry;
+            return IsValidPackedWubiCode(
+                       packed) &&
+                !words.empty() &&
+                words.size() <=
+                    kMaximumWordsPerEntry &&
+                std::ranges::all_of(
+                    words,
+                    [](const std::wstring&
+                           word) {
+                        return !word.empty() &&
+                            word.size() <=
+                                kMaxBrokerDataWordChars;
+                    });
+        });
 }
 
 void AppendWordMap(
@@ -75,7 +111,8 @@ HRESULT ReadWordMap(
     const uint32_t code_count =
         reader.ReadLe32();
     if (!reader.Valid() ||
-        code_count > 1'000'000u) {
+        code_count >
+            kMaximumWordMapEntries) {
         return HRESULT_FROM_WIN32(
             ERROR_INVALID_DATA);
     }
@@ -87,14 +124,24 @@ HRESULT ReadWordMap(
             reader.ReadLe32();
         const uint32_t word_count =
             reader.ReadLe32();
-        if (!ValidPackedCode(packed) ||
+        if (!IsValidPackedWubiCode(
+                packed) ||
             word_count == 0 ||
             word_count >
-                1'000'000u) {
+                kMaximumWordsPerEntry) {
             return HRESULT_FROM_WIN32(
                 ERROR_INVALID_DATA);
         }
-        auto& words = entries[packed];
+        const auto [position,
+                    inserted] =
+            entries.try_emplace(
+                packed);
+        if (!inserted) {
+            return HRESULT_FROM_WIN32(
+                ERROR_INVALID_DATA);
+        }
+        auto& words =
+            position->second;
         words.reserve(word_count);
         for (uint32_t word_index = 0;
              word_index < word_count;
@@ -126,6 +173,11 @@ bool ValidMutation(
         !mutation.metadata.empty();
     const bool has_bytes =
         !mutation.bytes.empty();
+    if (has_entries &&
+        !ValidWordMap(
+            mutation.entries)) {
+        return false;
+    }
     if (mutation.bytes.size() >
         kMaxBrokerDataRequestBytes) {
         return false;
@@ -141,7 +193,7 @@ bool ValidMutation(
     case Operation::Add:
     case Operation::Remove:
     case Operation::Reorder:
-        if (!ValidPackedCode(
+        if (!IsValidPackedWubiCode(
                 mutation.packed_code) ||
             mutation.word.empty() ||
             mutation.word.size() >
@@ -156,9 +208,9 @@ bool ValidMutation(
         }
         break;
     case Operation::Modify:
-        if (!ValidPackedCode(
+        if (!IsValidPackedWubiCode(
                 mutation.packed_code) ||
-            !ValidPackedCode(
+            !IsValidPackedWubiCode(
                 mutation.replacement_packed_code) ||
             mutation.word.empty() ||
             mutation.replacement_word.empty() ||
@@ -277,6 +329,20 @@ bool ValidMutation(
     return false;
 }
 
+bool ValidResult(
+    const Result& result) noexcept {
+    return result
+                   .primary_dictionary_path
+                   .size() <=
+               kMaxBrokerDataWordChars &&
+        (result
+                 .phrase_frequency_baseline ==
+             GUID_NULL) ==
+            (result
+                 .phrase_frequency_sequence ==
+             0);
+}
+
 HRESULT CheckAndEncode(
     const Request& request,
     std::vector<uint8_t>& output) {
@@ -343,14 +409,14 @@ HRESULT CheckAndEncode(
             mutation.bytes.end());
         if (bytes.size() >
             kMaxBrokerDataRequestBytes -
-                kChecksumBytes) {
+                codec::
+                    kFnv1a64ChecksumBytes) {
             return HRESULT_FROM_WIN32(
                 ERROR_BUFFER_OVERFLOW);
         }
     }
-    codec::AppendLe64(
-        bytes,
-        codec::ComputeFnv1a64(bytes));
+    codec::AppendFnv1a64Checksum(
+        bytes);
     output = std::move(bytes);
     return S_OK;
 }
@@ -359,295 +425,263 @@ HRESULT CheckAndEncode(
 
 HRESULT ValidateRequest(
     const Request& request) noexcept {
-    try {
-        if (request.mutations.empty() ||
-            request.mutations.size() >
-                kMaxBrokerDataMutations ||
-            !std::ranges::all_of(
-                request.mutations,
-                ValidMutation)) {
-            return E_INVALIDARG;
-        }
-        const Kind kind =
-            request.mutations.front().kind;
-        if (std::ranges::any_of(
-                request.mutations,
-                [kind](
-                    const Mutation&
-                        mutation) {
-                    return mutation.kind !=
-                        kind;
-                })) {
-            return E_INVALIDARG;
-        }
-        if (kind !=
-            Kind::PhraseFrequency &&
-            request.mutations.size() !=
-                1) {
-            return E_INVALIDARG;
-        }
-        if (kind ==
+    return Checked(
+        "Data transport request validation",
+        [&]() {
+            if (request.mutations.empty() ||
+                request.mutations.size() >
+                    kMaxBrokerDataMutations ||
+                !std::ranges::all_of(
+                    request.mutations,
+                    ValidMutation)) {
+                return E_INVALIDARG;
+            }
+            const Kind kind =
+                request.mutations.front().kind;
+            if (std::ranges::any_of(
+                    request.mutations,
+                    [kind](
+                        const Mutation&
+                            mutation) {
+                        return mutation.kind !=
+                            kind;
+                    })) {
+                return E_INVALIDARG;
+            }
+            if (kind !=
                 Kind::PhraseFrequency &&
-            std::ranges::any_of(
-                request.mutations,
-                [](const Mutation&
-                       mutation) {
-                    return mutation.operation ==
-                               Operation::Clear ||
-                           mutation.operation ==
-                               Operation::Restore;
-                }) &&
-            request.mutations.size() !=
-                1) {
-            return E_INVALIDARG;
-        }
-        return S_OK;
-    } catch (...) {
-        return E_UNEXPECTED;
-    }
+                request.mutations.size() !=
+                    1) {
+                return E_INVALIDARG;
+            }
+            if (kind ==
+                    Kind::PhraseFrequency &&
+                std::ranges::any_of(
+                    request.mutations,
+                    [](const Mutation&
+                           mutation) {
+                        return mutation.operation ==
+                                   Operation::Clear ||
+                               mutation.operation ==
+                                   Operation::Restore;
+                    }) &&
+                request.mutations.size() !=
+                    1) {
+                return E_INVALIDARG;
+            }
+            return S_OK;
+        });
 }
 
 HRESULT EncodeRequest(
     const Request& request,
     std::vector<uint8_t>& bytes) noexcept {
-    try {
-        return CheckAndEncode(
-            request, bytes);
-    } catch (const std::bad_alloc&) {
-        return E_OUTOFMEMORY;
-    } catch (const std::length_error&) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
-    } catch (...) {
-        return E_UNEXPECTED;
-    }
+    return Checked(
+        "Data transport request encode",
+        [&]() {
+            return CheckAndEncode(
+                request, bytes);
+        });
 }
 
 HRESULT DecodeRequest(
     std::span<const uint8_t> bytes,
     Request& request) noexcept {
-    try {
-        if (bytes.size() <
-                kHeaderBytes +
-                    kChecksumBytes ||
-            bytes.size() >
-                kMaxBrokerDataRequestBytes) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-        const auto payload =
-            bytes.first(
-                bytes.size() -
-                kChecksumBytes);
-        codec::BinarySpanReader
-            checksum(bytes.last(
-                kChecksumBytes));
-        if (codec::ComputeFnv1a64(
-                payload) !=
-            checksum.ReadLe64()) {
-            return HRESULT_FROM_WIN32(
-                ERROR_CRC);
-        }
-        codec::BinarySpanReader
-            reader(payload);
-        if (reader.ReadLe32() !=
-                kMagic ||
-            reader.ReadLe32() !=
-                kVersion) {
-            return HRESULT_FROM_WIN32(
-                ERROR_UNKNOWN_REVISION);
-        }
-        const uint32_t count =
-            reader.ReadLe32();
-        if (reader.ReadLe32() != 0 ||
-            count == 0 ||
-            count >
-                kMaxBrokerDataMutations) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-        Request decoded;
-        decoded.mutations.reserve(
-            count);
-        for (uint32_t index = 0;
-             index < count;
-             ++index) {
-            Mutation mutation;
-            const auto kind =
-                reader.ReadLeNumber(1);
-            const auto operation =
-                reader.ReadLeNumber(1);
-            if (kind >
-                    std::to_underlying(
-                        Kind::
-                            PrimaryDictionary) ||
-                operation >
-                    std::to_underlying(
-                        Operation::
-                            Restore)) {
-                return HRESULT_FROM_WIN32(
-                    ERROR_INVALID_DATA);
+    return Checked(
+        "Data transport request decode",
+        [&]() {
+            std::span<const uint8_t>
+                payload;
+            const HRESULT checked =
+                codec::
+                    ValidateFnv1a64Checksum(
+                        bytes,
+                        kHeaderBytes,
+                        kMaxBrokerDataRequestBytes,
+                        payload);
+            if (FAILED(checked)) {
+                return checked;
             }
-            mutation.kind =
-                static_cast<Kind>(
-                    kind);
-            mutation.operation =
-                static_cast<Operation>(
-                    operation);
-            const auto flags =
-                reader.ReadLeNumber(1);
-            if (flags > 3) {
+            codec::BinarySpanReader
+                reader(payload);
+            if (reader.ReadLe32() !=
+                    kMagic ||
+                reader.ReadLe32() !=
+                    kVersion) {
                 return HRESULT_FROM_WIN32(
-                    ERROR_INVALID_DATA);
+                    ERROR_UNKNOWN_REVISION);
             }
-            mutation.replace_existing =
-                (flags & 1) != 0;
-            mutation.binary =
-                (flags & 2) != 0;
-            mutation.packed_code =
+            const uint32_t count =
                 reader.ReadLe32();
-            mutation
-                .replacement_packed_code =
-                reader.ReadLe32();
-            mutation.word =
-                reader.ReadWString(
-                    kMaxBrokerDataWordChars);
-            mutation.replacement_word =
-                reader.ReadWString(
-                    kMaxBrokerDataWordChars);
-            const HRESULT result =
-                ReadWordMap(
-                    reader,
-                    mutation.entries);
-            if (FAILED(result)) {
-                return result;
-            }
-            const uint32_t metadata_size =
-                reader.ReadLe32();
-            if (!reader.Valid() ||
-                metadata_size >
-                    dict_import::
-                        kMaximumMetadataBytes) {
+            if (reader.ReadLe32() != 0 ||
+                count == 0 ||
+                count >
+                    kMaxBrokerDataMutations) {
                 return HRESULT_FROM_WIN32(
                     ERROR_INVALID_DATA);
             }
-            const auto metadata =
-                reader.ReadBytes(
-                    metadata_size);
-            mutation.metadata.assign(
-                metadata.begin(),
-                metadata.end());
-            const uint32_t blob_size =
-                reader.ReadLe32();
-            if (!reader.Valid() ||
-                blob_size >
-                    kMaxBrokerDataRequestBytes) {
+            Request decoded;
+            decoded.mutations.reserve(
+                count);
+            for (uint32_t index = 0;
+                 index < count;
+                 ++index) {
+                Mutation mutation;
+                const auto kind =
+                    reader.ReadLeNumber(1);
+                const auto operation =
+                    reader.ReadLeNumber(1);
+                if (kind >
+                        std::to_underlying(
+                            Kind::
+                                PrimaryDictionary) ||
+                    operation >
+                        std::to_underlying(
+                            Operation::
+                                Restore)) {
+                    return HRESULT_FROM_WIN32(
+                        ERROR_INVALID_DATA);
+                }
+                mutation.kind =
+                    static_cast<Kind>(
+                        kind);
+                mutation.operation =
+                    static_cast<Operation>(
+                        operation);
+                const auto flags =
+                    reader.ReadLeNumber(1);
+                if (flags > 3) {
+                    return HRESULT_FROM_WIN32(
+                        ERROR_INVALID_DATA);
+                }
+                mutation.replace_existing =
+                    (flags & 1) != 0;
+                mutation.binary =
+                    (flags & 2) != 0;
+                mutation.packed_code =
+                    reader.ReadLe32();
+                mutation
+                    .replacement_packed_code =
+                    reader.ReadLe32();
+                mutation.word =
+                    reader.ReadWString(
+                        kMaxBrokerDataWordChars);
+                mutation.replacement_word =
+                    reader.ReadWString(
+                        kMaxBrokerDataWordChars);
+                const HRESULT result =
+                    ReadWordMap(
+                        reader,
+                        mutation.entries);
+                if (FAILED(result)) {
+                    return result;
+                }
+                const uint32_t metadata_size =
+                    reader.ReadLe32();
+                if (!reader.Valid() ||
+                    metadata_size >
+                        dict_import::
+                            kMaximumMetadataBytes) {
+                    return HRESULT_FROM_WIN32(
+                        ERROR_INVALID_DATA);
+                }
+                const auto metadata =
+                    reader.ReadBytes(
+                        metadata_size);
+                mutation.metadata.assign(
+                    metadata.begin(),
+                    metadata.end());
+                const uint32_t blob_size =
+                    reader.ReadLe32();
+                if (!reader.Valid() ||
+                    blob_size >
+                        kMaxBrokerDataRequestBytes) {
+                    return HRESULT_FROM_WIN32(
+                        ERROR_INVALID_DATA);
+                }
+                const auto blob =
+                    reader.ReadBytes(
+                        blob_size);
+                mutation.bytes.assign(
+                    blob.begin(),
+                    blob.end());
+                if (!reader.Valid() ||
+                    !ValidMutation(
+                        mutation)) {
+                    return HRESULT_FROM_WIN32(
+                        ERROR_INVALID_DATA);
+                }
+                decoded.mutations
+                    .push_back(
+                        std::move(mutation));
+            }
+            if (!reader.Empty()) {
                 return HRESULT_FROM_WIN32(
                     ERROR_INVALID_DATA);
             }
-            const auto blob =
-                reader.ReadBytes(
-                    blob_size);
-            mutation.bytes.assign(
-                blob.begin(),
-                blob.end());
-            if (!reader.Valid() ||
-                !ValidMutation(
-                    mutation)) {
-                return HRESULT_FROM_WIN32(
-                    ERROR_INVALID_DATA);
+            const HRESULT valid =
+                ValidateRequest(decoded);
+            if (FAILED(valid)) {
+                return valid;
             }
-            decoded.mutations
-                .push_back(
-                    std::move(mutation));
-        }
-        if (!reader.Empty()) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-        const HRESULT valid =
-            ValidateRequest(decoded);
-        if (FAILED(valid)) {
-            return valid;
-        }
-        request = std::move(decoded);
-        return S_OK;
-    } catch (const std::bad_alloc&) {
-        return E_OUTOFMEMORY;
-    } catch (const std::length_error&) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
-    } catch (...) {
-        return E_UNEXPECTED;
-    }
+            request = std::move(decoded);
+            return S_OK;
+        });
 }
 
 HRESULT EncodeResult(
     const Result& result,
     std::vector<uint8_t>& bytes) noexcept {
-    try {
-        if (result
-                    .primary_dictionary_path
-                    .size() >
-                kMaxBrokerDataWordChars ||
-            ((result
-                      .phrase_frequency_baseline ==
-                  GUID_NULL) !=
-             (result
-                  .phrase_frequency_sequence ==
-              0))) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-        std::vector<uint8_t> output;
-        codec::AppendLe32(
-            output, kResultMagic);
-        codec::AppendLe32(
-            output, kVersion);
-        codec::AppendLe64(
-            output,
-            result.import_summary.added);
-        codec::AppendLe64(
-            output,
-            result.import_summary.associated);
-        codec::AppendLe64(
-            output,
-            result.import_summary.blocked);
-        codec::AppendLe64(
-            output,
-            result.import_summary.invalid_lines);
-        output.push_back(
-            result.import_summary.reused_source
-                ? 1
-                : 0);
-        output.push_back(
-            result.import_summary.effects_possible
-                ? 1
-                : 0);
-        codec::AppendGuid(
-            output,
-            result
-                .phrase_frequency_baseline);
-        codec::AppendLe64(
-            output,
-            result
-                .phrase_frequency_sequence);
-        codec::AppendWString(
-            output,
-            result
-                .primary_dictionary_path);
-        codec::AppendLe64(
-            output,
-            codec::ComputeFnv1a64(
-                output));
-        bytes = std::move(output);
-        return S_OK;
-    } catch (const std::bad_alloc&) {
-        return E_OUTOFMEMORY;
-    } catch (const std::length_error&) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
-    }
+    return Checked(
+        "Data transport result encode",
+        [&]() {
+            if (!ValidResult(result)) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_INVALID_DATA);
+            }
+            std::vector<uint8_t> output;
+            codec::AppendLe32(
+                output, kResultMagic);
+            codec::AppendLe32(
+                output, kVersion);
+            codec::AppendLe64(
+                output,
+                result.import_summary.added);
+            codec::AppendLe64(
+                output,
+                result.import_summary.associated);
+            codec::AppendLe64(
+                output,
+                result.import_summary.blocked);
+            codec::AppendLe64(
+                output,
+                result.import_summary.invalid_lines);
+            output.push_back(
+                result.import_summary.reused_source
+                    ? 1
+                    : 0);
+            output.push_back(
+                result.import_summary.effects_possible
+                    ? 1
+                    : 0);
+            codec::AppendGuid(
+                output,
+                result
+                    .phrase_frequency_baseline);
+            codec::AppendLe64(
+                output,
+                result
+                    .phrase_frequency_sequence);
+            codec::AppendWString(
+                output,
+                result
+                    .primary_dictionary_path);
+            codec::
+                AppendFnv1a64Checksum(
+                    output);
+            bytes = std::move(output);
+            return S_OK;
+        });
 }
 
 namespace {
@@ -655,26 +689,16 @@ namespace {
 HRESULT DecodeResultChecked(
     std::span<const uint8_t> bytes,
     Result& result) {
-    if (bytes.size() <
-        8 + 32 + 2 + 16 + 8 +
-                4 + kChecksumBytes ||
-        bytes.size() >
-            kMaxBrokerDataResultBytes) {
-        return HRESULT_FROM_WIN32(
-            ERROR_INVALID_DATA);
-    }
-    const auto payload =
-        bytes.first(
-            bytes.size() -
-            kChecksumBytes);
-    codec::BinarySpanReader
-        checksum(bytes.last(
-            kChecksumBytes));
-    if (checksum.ReadLe64() !=
-        codec::ComputeFnv1a64(
-            payload)) {
-        return HRESULT_FROM_WIN32(
-            ERROR_CRC);
+    std::span<const uint8_t> payload;
+    const HRESULT checked =
+        codec::
+            ValidateFnv1a64Checksum(
+                bytes,
+                kResultMinimumPayloadBytes,
+                kMaxBrokerDataResultBytes,
+                payload);
+    if (FAILED(checked)) {
+        return checked;
     }
     codec::BinarySpanReader
         reader(payload);
@@ -742,21 +766,7 @@ HRESULT DecodeResultChecked(
         return HRESULT_FROM_WIN32(
             ERROR_INVALID_DATA);
     }
-    if (decoded
-                .phrase_frequency_baseline ==
-            GUID_NULL &&
-        decoded
-                .phrase_frequency_sequence !=
-            0) {
-        return HRESULT_FROM_WIN32(
-            ERROR_INVALID_DATA);
-    }
-    if (decoded
-                .phrase_frequency_baseline !=
-            GUID_NULL &&
-        decoded
-                .phrase_frequency_sequence ==
-            0) {
+    if (!ValidResult(decoded)) {
         return HRESULT_FROM_WIN32(
             ERROR_INVALID_DATA);
     }
@@ -769,17 +779,12 @@ HRESULT DecodeResultChecked(
 HRESULT DecodeResult(
     std::span<const uint8_t> bytes,
     Result& result) noexcept {
-    try {
-        return DecodeResultChecked(
-            bytes, result);
-    } catch (const std::bad_alloc&) {
-        return E_OUTOFMEMORY;
-    } catch (const std::length_error&) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
-    } catch (...) {
-        return E_UNEXPECTED;
-    }
+    return Checked(
+        "Data transport result decode",
+        [&]() {
+            return DecodeResultChecked(
+                bytes, result);
+        });
 }
 
 } // namespace qiqi::data

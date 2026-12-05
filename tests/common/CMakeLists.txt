@@ -7,6 +7,7 @@ set(QIQI_COMMON_TEST_SOURCES
     main.cpp
     core/test.h
     core/config.cpp
+    core/datawire.cpp
     core/files.cpp
     core/logger.cpp
     core/resources.cpp

@@ -163,15 +163,11 @@ bool ValidateBinaryTableViews(
             return false;
         }
 
-        bool padding_started = false;
-        for (size_t i = 0; i < sizeof(entry.packed_code); ++i) {
-            const uint32_t code_byte = (entry.packed_code >> ((3 - i) * 8)) & 0xFFu;
-            if (code_byte == 0) {
-                padding_started = true;
-            } else if (padding_started || code_byte > 26) {
-                QIQI_LOG_WARN("ValidateBinaryTableViews: invalid packed Wubi code");
-                return false;
-            }
+        if (!IsValidPackedWubiCode(
+                entry.packed_code)) {
+            QIQI_LOG_WARN(
+                "ValidateBinaryTableViews: invalid packed Wubi code");
+            return false;
         }
         previous_code = entry.packed_code;
     }

@@ -23,7 +23,6 @@ constexpr uint32_t kSnapshotKind = 1;
 constexpr uint32_t kSaveRequestKind = 2;
 constexpr uint32_t kSyncDirectoryRequestKind = 3;
 constexpr size_t kHeaderBytes = 4 * 5 + 8;
-constexpr size_t kChecksumBytes = 8;
 constexpr uint32_t kFieldCount =
     gsl::narrow_cast<uint32_t>(std::tuple_size_v<std::remove_cvref_t<decltype(kConfigFields)>>);
 
@@ -59,10 +58,12 @@ void AppendHeader(
 
 HRESULT AppendChecksum(std::vector<uint8_t>& output) noexcept {
     try {
-        if (output.size() > kMaxConfigTransportBytes - kChecksumBytes) {
+        if (output.size() >
+            kMaxConfigTransportBytes -
+                codec::kFnv1a64ChecksumBytes) {
             return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
         }
-        codec::AppendLe64(output, codec::ComputeFnv1a64(output));
+        codec::AppendFnv1a64Checksum(output);
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -97,15 +98,11 @@ HRESULT ReadHeader(
 HRESULT ValidateChecksum(
     std::span<const uint8_t> bytes,
     std::span<const uint8_t>& payload) noexcept {
-    if (bytes.size() < kHeaderBytes + kChecksumBytes ||
-        bytes.size() > kMaxConfigTransportBytes) {
-        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    }
-    payload = bytes.first(bytes.size() - kChecksumBytes);
-    codec::BinarySpanReader checksum(bytes.last(kChecksumBytes));
-    return codec::ComputeFnv1a64(payload) == checksum.ReadLe64()
-        ? S_OK
-        : HRESULT_FROM_WIN32(ERROR_CRC);
+    return codec::ValidateFnv1a64Checksum(
+        bytes,
+        kHeaderBytes,
+        kMaxConfigTransportBytes,
+        payload);
 }
 
 HRESULT ValidateConfig(const QiQiConfig& value) noexcept {

@@ -11,6 +11,9 @@
 - **权威数据写入与合并**：设置及词库工具对用户词典、词频和主词典写入
   保留真实 HRESULT、版本基线与 CAS 重试；AppContainer 无 Broker 路由时仍保持
   只读，不以本地临时文件伪造成功。
+- **Broker 数据协议边界加固**：用户/词频/主词典请求统一校验 WordMap
+  代码、词表和重复键，编码器与解码器使用同一套约束，截断、伪造魔数、
+  CRC、非法标志、尾部多余数据及过大计数均拒绝且不覆盖调用方已有结果。
 - **候选查询预算**：查询和输入链路按来源限制扫描量，保留确定性的首屏、
   分页和候选来源顺序；超预算时显式记录截断状态，不改变词库原始数据。
 - **COM 模块寿命修复**：Broker COM 调用同时持有 QiQi 私有卸载计数、COM
@@ -19,6 +22,9 @@
 - **启动期主词典发布异步化**：`QiQiTextService` 构造和 `ActivateEx` 不再
   同步读取/发布主词典 DCOM；激活回调返回后，隐藏窗口消息将发布工作排到
   线程池，后台线程只使用配置快照和模块目录，不访问服务实时引擎。
+- **配置注册表写入串行化**：完整配置、词典同步目录和皮肤目录的 KTM
+  事务共享进程内 SRW 写锁，避免主线程保存设置与异步主词典发布同时提交
+  同一注册表键；并发事务失败保留真实 HRESULT。
 - **PuTTY 启动崩溃闭环**：现场 CDB 符号化确认了
   `qiqiime.dll_unloaded` 的执行冲突路径；修复版在 10 次独立 PuTTY 启动中
   未出现 QiQi 模块卸载、`c0000005` 或访问冲突。
@@ -28,8 +34,11 @@
 - 1.4.2 的输入持久化依赖 Broker 桌面进程及其同步目录；AppContainer
   只提供读取与已批准的诊断能力，不扩展本地写权限。
 - x64 与 x86 Release 已构建，Common、Engine、ChangeSync、模块回调、COM
-  模块寿命和 TSF UI 定向回归已执行；PuTTY 验证针对 Win11 x64 本机启动路径，
-  不外推所有 IMM/TSF 宿主。
+  模块寿命、TSF UI 及数据协议边界回归已执行；隔离 native coverage 中
+  `datawire.cpp` 完全未覆盖行从 13 行降至 1 行资源上限守卫，其余可执行行
+  至少部分覆盖。完整 TSF 结果由标记提交的云端 CI/Release 最终确认。PuTTY
+  验证针对 Win11 x64 本机启动路径，不外推所有
+  IMM/TSF 宿主。
 - Nightly Lint、标记版本后的 CI 与 Release 工作流以 GitHub 云端最终结果为准；
   标签存在不代表安装包已经成功生成。
 
@@ -43,15 +52,22 @@ after the tagged release workflow completes.
   in-memory input behavior.
 - Add candidate query budgets with explicit truncation and deterministic source
   ordering, plus cross-process CAS validation for published data snapshots.
+- Reject inconsistent WordMap requests and malformed request/result frames without
+  mutating caller-owned output, and share checksum framing across config/data/sync
+  protocols.
 - Guard in-process Broker calls with the private unload counter, COM's process
   server lock, and a physical module reference across `CoInitializeEx` re-entry.
 - Defer primary-dictionary Broker publication until after TSF activation yields,
   using captured configuration and a module-pinned worker.
+- Serialize process-local KTM writes to the config, sync-directory, and skin
+  registry state so background publication cannot conflict with foreground saves.
 - Confirm the PuTTY startup use-after-unload path under CDB and verify ten clean
   launches with no QiQi unload or access violation.
 - x64/x86 builds and focused Common, Engine, ChangeSync, COM-lifetime, module
-  callback, and TSF UI tests passed; cloud lint and release results remain the
-  authoritative final gates.
+  callback, TSF UI, and data-boundary tests were exercised. Isolated native
+  coverage reduced fully uncovered `datawire.cpp` executable lines from 13 to
+  one resource-limit guard; tagged CI/Release results remain the authoritative
+  final gates.
 
 # QiQiIME 1.4.1 输入链路观测与界面重绘稳定性（2026-12-04）
 

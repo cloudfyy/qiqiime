@@ -24,6 +24,7 @@ inline constexpr uint32_t kSourceMetaBinaryVer    = 1u;
 
 inline constexpr uint64_t kFnv1a64OffsetBasis = 14695981039346656037ull;
 inline constexpr uint64_t kFnv1a64Prime = 1099511628211ull;
+inline constexpr size_t kFnv1a64ChecksumBytes = 8;
 
 [[gsl::suppress("type.1")]]
 inline std::span<const uint8_t> AsByteSpan(std::string_view sv) noexcept {
@@ -66,6 +67,13 @@ inline void AppendGuid(std::vector<uint8_t>& out, const GUID& id) {
     for (const uint8_t b : id.Data4) {
         out.push_back(b);
     }
+}
+
+inline void AppendFnv1a64Checksum(
+    std::vector<uint8_t>& out) {
+    AppendLe64(
+        out,
+        ComputeFnv1a64(out));
 }
 
 inline void AppendWString(std::vector<uint8_t>& out, std::wstring_view str) {
@@ -149,5 +157,34 @@ private:
     std::span<const uint8_t> bytes_;
     bool valid_ = true;
 };
+
+inline HRESULT ValidateFnv1a64Checksum(
+    std::span<const uint8_t> bytes,
+    size_t minimum_payload_bytes,
+    size_t maximum_total_bytes,
+    std::span<const uint8_t>& payload) noexcept {
+    if (bytes.size() <
+            minimum_payload_bytes +
+                kFnv1a64ChecksumBytes ||
+        bytes.size() >
+            maximum_total_bytes) {
+        return HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA);
+    }
+    const auto candidate =
+        bytes.first(
+            bytes.size() -
+            kFnv1a64ChecksumBytes);
+    BinarySpanReader checksum(
+        bytes.last(
+            kFnv1a64ChecksumBytes));
+    if (checksum.ReadLe64() !=
+        ComputeFnv1a64(candidate)) {
+        return HRESULT_FROM_WIN32(
+            ERROR_CRC);
+    }
+    payload = candidate;
+    return S_OK;
+}
 
 } // namespace qiqi::codec

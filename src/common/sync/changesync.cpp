@@ -92,17 +92,22 @@ std::vector<uint8_t> Encode(const Journal& journal) {
         codec::AppendLe32(bytes, gsl::narrow_cast<uint32_t>(change.payload.size()));
         bytes.insert(bytes.end(), change.payload.begin(), change.payload.end());
     }
-    codec::AppendLe64(bytes, codec::ComputeFnv1a64(bytes));
+    codec::AppendFnv1a64Checksum(bytes);
     return bytes;
 }
 
 HRESULT Decode(std::span<const uint8_t> bytes, Source source, Journal& journal) {
-    if (bytes.size() < kHeaderBytes + 8 || bytes.size() > Channel::kMaxJournalBytes)
-        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    codec::BinarySpanReader checksum(bytes.last(8));
-    if (codec::ComputeFnv1a64(bytes.first(bytes.size() - 8)) != checksum.ReadLe64())
-        return HRESULT_FROM_WIN32(ERROR_CRC);
-    codec::BinarySpanReader input(bytes.first(bytes.size() - 8));
+    std::span<const uint8_t> payload;
+    const HRESULT checked =
+        codec::ValidateFnv1a64Checksum(
+            bytes,
+            kHeaderBytes,
+            Channel::kMaxJournalBytes,
+            payload);
+    if (FAILED(checked)) {
+        return checked;
+    }
+    codec::BinarySpanReader input(payload);
     if (input.ReadLe32() != codec::kSyncJournalBinaryMagic ||
         input.ReadLe32() != codec::kSyncJournalBinaryVer)
         return HRESULT_FROM_WIN32(ERROR_UNKNOWN_REVISION);

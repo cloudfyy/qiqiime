@@ -30,6 +30,32 @@ constexpr uint32_t PackWubiCode(std::wstring_view code) noexcept {
     return packed;
 }
 
+constexpr bool
+IsValidPackedWubiCode(
+    uint32_t packed_code) noexcept {
+    if (packed_code == 0) {
+        return false;
+    }
+    bool padding_started = false;
+    for (int shift = 24;
+         shift >= 0;
+         shift -= 8) {
+        const uint32_t value =
+            (packed_code >>
+             shift) &
+            0xFFu;
+        if (value == 0) {
+            padding_started =
+                true;
+        } else if (
+            padding_started ||
+            value > 26) {
+            return false;
+        }
+    }
+    return true;
+}
+
 inline std::wstring UnpackWubiCode(uint32_t packed_code) {
     std::wstring result;
     result.reserve(4);
