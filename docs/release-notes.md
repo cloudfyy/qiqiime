@@ -1,3 +1,38 @@
+# QiQiIME 1.4.5 发布回归修复（2026-12-05）
+
+数字版本：`1.4.5`；发行标签：`v1.4.5`。本补丁承接 `1.4.4` 的候选
+字集过滤与界面主题修复，并补齐发布测试遗漏。
+
+## 主要变更
+
+- **Settings 合并矩阵随配置字段同步**：字符集字段加入配置模型后，将
+  可编辑字段回归计数由 35 更新为 36，确保脏草稿/外部更新矩阵覆盖新增字段。
+- **保留既有标签**：`v1.4.4` 标签保持不变；其自动打包未因上述回归断言
+  发布附件。`v1.4.5` 是包含同一功能并追加发布阻断修复的新补丁。
+- **复用既有功能范围**：包含 GB2312/GBK 字符集过滤、Settings 页签
+  重绘和 DictManager Action 列原生主题背景修复。
+
+## 验证
+
+- Nightly Lint run `47526813068` 的 CppCoreCheck 与 PowerShell lint 在
+  x64/x86 均通过。
+- 本机完整 Settings 测试会加载已安装旧版 QiQiIME DLL，因此不作为本次
+  发布判据；标记后的 Release workflow 将在干净 runner 上执行完整双架构测试。
+- 安装包、运行组件和调试符号仍以 Release 工作流实际发布的附件为准。
+
+## English
+
+Source version `1.4.5`; release tag `v1.4.5`.
+
+- Update the Settings merge matrix from 35 to 36 editable fields after adding
+  candidate character-set configuration.
+- Preserve the immutable `v1.4.4` tag, whose packaging stopped at that
+  regression assertion; `v1.4.5` includes the same feature work plus the
+  release-blocking test fix.
+- Keep all Unicode, GB2312, GBK filtering plus the Settings tab repaint and
+  Dictionary Manager action-cell theme fixes.
+- Nightly Lint `47526813068` passed for both x64 and x86.
+
 # QiQiIME 1.4.4 候选字集过滤与界面主题修复（2026-12-05）
 
 数字版本：`1.4.4`；发行标签：`v1.4.4`。安装包、运行组件和调试符号
