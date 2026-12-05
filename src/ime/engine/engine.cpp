@@ -3,6 +3,7 @@
 
 #include "ime/engine/engine.h"
 #include "ime/engine/candidatequery.h"
+#include "ime/engine/charset.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/fullcode.h"
 #include "common/log/metric.h"
@@ -95,7 +96,17 @@ HRESULT WubiEngine::ApplyConfig(const QiQiConfig& cfg) {
         session_.IsChinesePunctuation(),
         IsChineseMode());
     KeyProcessResult update;
-    return SetCandidateFilters(cfg.single_character_mode, cfg.full_code_practice, update);
+    const HRESULT filters =
+        SetCandidateFilters(
+            cfg.single_character_mode,
+            cfg.full_code_practice,
+            update);
+    if (FAILED(filters)) {
+        return filters;
+    }
+    return SetCharacterSetFilter(
+        cfg.character_set_filter,
+        update);
 }
 
 void WubiEngine::SetPageSize(size_t page_size) noexcept {
@@ -259,8 +270,12 @@ CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
             .full_code_practice = session_.FullCodePractice(),
             .enable_code_completion = enable_code_completion_,
             .output_conversion = session_.OutputMode(),
+            .character_set_filter =
+                session_.CharacterSet(),
             .full_code_index = full_code_index_.get(),
             .conversion_index = conversion_index_.get(),
+            .character_set_index =
+                character_set_index_.get(),
             .budget = candidate_query_budget_,
         });
 }
@@ -338,9 +353,56 @@ HRESULT WubiEngine::SetCandidateFilters(bool single_character, bool full_code_pr
             full_code_index_ = std::move(index);
         }
         update = RefreshCandidateSettings(
-            single_character, full_code_practice, session_.OutputMode());
+            single_character,
+            full_code_practice,
+            session_.OutputMode(),
+            session_.CharacterSet());
         return S_OK;
     } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    }
+}
+
+HRESULT WubiEngine::SetCharacterSetFilter(
+    CharacterSetFilter filter,
+    KeyProcessResult& update,
+    const std::filesystem::path& index_path) {
+    if (filter >
+        CharacterSetFilter::Gbk) {
+        return E_INVALIDARG;
+    }
+    const auto previous_index =
+        character_set_index_;
+    try {
+        if (filter !=
+                CharacterSetFilter::
+                    AllUnicode &&
+            (!character_set_index_ ||
+             !index_path.empty())) {
+            auto index =
+                std::make_shared<
+                    CharacterSetIndex>();
+            const HRESULT opened =
+                index_path.empty()
+                    ? index->OpenBundled()
+                    : index->Open(index_path);
+            if (FAILED(opened)) {
+                return opened;
+            }
+            character_set_index_ =
+                std::move(index);
+        }
+        update = RefreshCandidateSettings(
+            session_.SingleCharacterMode(),
+            session_.FullCodePractice(),
+            session_.OutputMode(),
+            filter);
+        return S_OK;
+    } catch (
+        const std::bad_alloc&) {
+        character_set_index_ =
+            previous_index;
+        update = {};
         return E_OUTOFMEMORY;
     }
 }
@@ -358,7 +420,8 @@ HRESULT WubiEngine::SetOutputConversion(
         update = RefreshCandidateSettings(
             session_.SingleCharacterMode(),
             session_.FullCodePractice(),
-            mode);
+            mode,
+            session_.CharacterSet());
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -366,15 +429,23 @@ HRESULT WubiEngine::SetOutputConversion(
 }
 
 KeyProcessResult WubiEngine::RefreshCandidateSettings(
-    bool single_character, bool full_code_practice, OutputConversion mode) {
+    bool single_character,
+    bool full_code_practice,
+    OutputConversion mode,
+    CharacterSetFilter character_set) {
     if (single_character == session_.SingleCharacterMode() &&
         full_code_practice == session_.FullCodePractice() &&
-        mode == session_.OutputMode()) {
+        mode == session_.OutputMode() &&
+        character_set ==
+            session_.CharacterSet()) {
         return {};
     }
     if (!IsWubiComposingState(session_.State())) {
         session_.SetCandidateSettings(
-            single_character, full_code_practice, mode);
+            single_character,
+            full_code_practice,
+            mode,
+            character_set);
         return {};
     }
 
@@ -384,15 +455,23 @@ KeyProcessResult WubiEngine::RefreshCandidateSettings(
     const bool old_single_character = session_.SingleCharacterMode();
     const bool old_full_code = session_.FullCodePractice();
     const auto old_conversion = session_.OutputMode();
+    const auto old_character_set =
+        session_.CharacterSet();
     session_.SetCandidateSettings(
-        single_character, full_code_practice, mode);
+        single_character,
+        full_code_practice,
+        mode,
+        character_set);
     bool refreshed = false;
     const auto rollback = gsl::finally([&]() noexcept {
         if (refreshed) return;
         session_.RestoreCandidates(
             std::move(old_candidates), old_page, old_selection);
         session_.SetCandidateSettings(
-            old_single_character, old_full_code, old_conversion);
+            old_single_character,
+            old_full_code,
+            old_conversion,
+            old_character_set);
     });
     RefreshCandidates();
     auto result = MakeCurrentStateResult(KeyActionType::UpdateState);

@@ -132,6 +132,8 @@ void TestSettingsZipBackupFlow() {
     archived.enable_code_completion = false;
     archived.single_character_mode = true;
     archived.full_code_practice = true;
+    archived.character_set_filter =
+        CharacterSetFilter::Gbk;
     archived.phrase_char_selection = true;
     archived.enable_z_pinyin_lookup = true;
     archived.caps_lock_toggle_mode = true;
@@ -197,6 +199,8 @@ void TestSettingsZipBackupFlow() {
     current.enable_code_completion = true;
     current.single_character_mode = false;
     current.full_code_practice = false;
+    current.character_set_filter =
+        CharacterSetFilter::AllUnicode;
     current.phrase_char_selection = false;
     current.enable_z_pinyin_lookup = false;
     current.caps_lock_toggle_mode = false;

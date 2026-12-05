@@ -62,7 +62,8 @@ enum class SettingsMessageKind {
     DraftUnavailable,
     FullCodeUnavailable,
     PinyinUnavailable,
-    ConversionUnavailable
+    ConversionUnavailable,
+    CharacterSetUnavailable
 };
 
 ScopedWindow CreateSettingsMessageWindow(

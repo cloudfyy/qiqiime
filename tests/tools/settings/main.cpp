@@ -16,6 +16,7 @@ void RunSettingsCleanupTests();
 void RunSettingsToggleLabelTests();
 void RunSettingsTransferTests();
 void RunSettingsDisplayTests();
+void RunSettingsDialogEdgeTests();
 }
 
 namespace {
@@ -95,6 +96,8 @@ void TestStandaloneRestoreDefaults() {
         initial.enable_code_completion = false;
         initial.single_character_mode = true;
         initial.full_code_practice = true;
+        initial.character_set_filter =
+            CharacterSetFilter::Gbk;
         initial.phrase_char_selection = true;
         initial.enable_z_pinyin_lookup = true;
         initial.caps_lock_toggle_mode = true;
@@ -159,7 +162,15 @@ int main(int argc, char* argv[]) {
             qiqi::test::RunSettingsDisplayTests();
             return 0;
         }
-        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests]\n";
+        if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--edge-tests") {
+            qiqi::test::RunSettingsDialogEdgeTests();
+            return 0;
+        }
+        if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--transfer-tests") {
+            qiqi::test::RunSettingsTransferTests();
+            return 0;
+        }
+        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--transfer-tests]\n";
         return EXIT_FAILURE;
     }
 

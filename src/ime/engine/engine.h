@@ -23,6 +23,7 @@
 namespace qiqi {
 
 class ConversionIndex;
+class CharacterSetIndex;
 class CandidateQuery;
 class PinyinIndex;
 
@@ -304,6 +305,9 @@ public:
 
     // Mode & configuration management
     HRESULT ApplyConfig(const QiQiConfig& cfg);
+    bool FullCodeIndexAvailable() const noexcept {
+        return full_code_index_ != nullptr;
+    }
     void SetMetricContext(
         uint64_t service_id) noexcept {
         metric_service_id_ = service_id;
@@ -347,13 +351,23 @@ public:
     // Returns a new candidate snapshot when the filters change during Wubi composition.
     HRESULT SetCandidateFilters(bool single_character, bool full_code_practice,
                                 KeyProcessResult& update, const std::filesystem::path& index_path = {});
+    HRESULT SetCharacterSetFilter(
+        CharacterSetFilter filter,
+        KeyProcessResult& update,
+        const std::filesystem::path& index_path = {});
+    bool CharacterSetIndexAvailable() const noexcept {
+        return character_set_index_ != nullptr;
+    }
     void SetCandidateQueryBudgetForTest(
         CandidateQueryBudgetSettings settings) noexcept {
         candidate_query_budget_ = settings;
     }
     KeyProcessResult SetSingleCharacterMode(bool enabled) {
         return RefreshCandidateSettings(
-            enabled, session_.FullCodePractice(), session_.OutputMode());
+            enabled,
+            session_.FullCodePractice(),
+            session_.OutputMode(),
+            session_.CharacterSet());
     }
     HRESULT SetOutputConversion(OutputConversion mode, KeyProcessResult& update,
                                 const std::filesystem::path& index_path = {});
@@ -506,7 +520,11 @@ private:
         CandidateQueryKind kind) noexcept;
     static metrics::Work CandidateMetricWork(
         const CandidateQueryStats& stats) noexcept;
-    KeyProcessResult RefreshCandidateSettings(bool single_character, bool full_code_practice, OutputConversion mode);
+    KeyProcessResult RefreshCandidateSettings(
+        bool single_character,
+        bool full_code_practice,
+        OutputConversion mode,
+        CharacterSetFilter character_set);
     std::wstring ConvertOutput(std::wstring_view text) const;
     std::vector<std::wstring> LookupInputExact(
         uint32_t packed_code,
@@ -552,6 +570,7 @@ private:
     bool enable_code_completion_ = true;
     std::shared_ptr<const FullCodeIndex> full_code_index_;
     std::shared_ptr<const ConversionIndex> conversion_index_;
+    std::shared_ptr<const CharacterSetIndex> character_set_index_;
     CandidateQueryBudgetSettings candidate_query_budget_{};
     bool enable_z_temp_english_ = true;
     bool enable_z_pinyin_lookup_ = false;

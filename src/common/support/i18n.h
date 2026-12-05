@@ -85,6 +85,8 @@ struct UiStrings {
     const wchar_t* dlg_chk_clear_empty4;
     const wchar_t* dlg_chk_key_sound;
     const wchar_t* dlg_lbl_page_size;
+    const wchar_t* dlg_lbl_character_set;
+    std::array<const wchar_t*, 3> dlg_character_sets;
     const wchar_t* dlg_candidate_horizontal;
     const wchar_t* dlg_candidate_vertical;
     const wchar_t* dlg_lbl_ui_lang;
@@ -109,6 +111,7 @@ struct UiStrings {
     const wchar_t* dlg_full_code_unavailable;
     const wchar_t* dlg_pinyin_unavailable;
     const wchar_t* dlg_conversion_unavailable;
+    const wchar_t* dlg_character_set_unavailable;
     const wchar_t* dlg_notify_failed;
     const wchar_t* dlg_primary_dict_publish_failed;
     const wchar_t* dlg_dict_manager_launch_failed;
@@ -207,6 +210,8 @@ inline constexpr UiStrings kZhCnStrings = {
     L"空码时自动清空输入",
     L"启用打字按键音效",
     L"每页候选 / 排列:",
+    L"候选字集:",
+    {L"GB2312 常用汉字", L"GBK 汉字", L"全部已加载字符"},
     L"横排",
     L"竖排",
     L"界面语言 (Language):",
@@ -231,6 +236,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"无法读取或验证全码索引。全码练习未启用，请修复安装或检查读取权限。",
     L"无法读取或验证拼音索引。拼音反查未启用，请修复安装或检查读取权限。",
     L"无法读取或验证繁简转换数据。输出模式未更改，请修复安装或检查读取权限。",
+    L"无法读取或验证字符集索引。候选字集未更改，请修复安装或检查读取权限。",
     L"设置已写入，但正在运行的输入法未收到通知。草稿仍保留在窗口中；点“确定”可重试，取消仅关闭窗口，不撤销已写入设置。",
     L"设置已写入，但主词库快照未能发布。运行中的输入法可能仍使用旧词库；草稿仍保留在窗口中。",
     L"无法启动词库管理器。请确认 QiQiIMEDictManager.exe 已安装，且当前用户有权运行该程序。具体错误码已记录到日志。",
@@ -250,7 +256,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"• QiQi 主程序 (cloudfyy): GPL-3.0-or-later\n"
     L"• 极点五笔 86 固定词库快照 (KyleBing): Apache License 2.0\n"
     L"• rime-wubi86-jidian 上游许可副本 (KyleBing): MIT License\n"
-    L"• 海峰五笔 86 词库及全码数据 (孙海峰): BSD 3-Clause License\n"
+    L"• 海峰五笔 86 词库、全码及字集数据 (孙海峰): BSD 3-Clause License\n"
     L"• Unihan 单字拼音索引 (Unicode, Inc.): Unicode License V3\n"
     L"• OpenCC 繁简转换词表 (BYVoid 及贡献者): Apache License 2.0\n"
     L"• Microsoft GSL (Microsoft): MIT License\n"
@@ -355,6 +361,8 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Auto-clear input when no code matches",
     L"Enable typing key sound effects",
     L"Page size / layout:",
+    L"Candidate character set:",
+    {L"GB2312 Han characters", L"GBK Han characters", L"All loaded characters"},
     L"Horizontal",
     L"Vertical",
     L"UI Language:",
@@ -379,6 +387,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"The full-code index could not be read or verified. Full-code practice was not enabled. Repair the installation or check read permissions.",
     L"The pinyin index could not be read or verified. Pinyin lookup was not enabled. Repair the installation or check read permissions.",
     L"The Chinese conversion data could not be read or verified. The output mode is unchanged. Repair the installation or check read permissions.",
+    L"The character-set index could not be read or verified. The candidate character set is unchanged. Repair the installation or check read permissions.",
     L"Settings were written, but the running IME could not be notified. The draft remains in this window; click OK to retry, or Cancel to close without undoing the saved settings.",
     L"Settings were written, but the primary dictionary snapshot could not be published. The running IME may still use the old dictionary; the draft remains in this window.",
     L"Cannot start Dictionary Manager. Check that QiQiIMEDictManager.exe is installed and the current user can run it. The error code was recorded in the log.",
@@ -398,7 +407,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"• QiQi Core (cloudfyy): GPL-3.0-or-later\n"
     L"• Jidian Wubi 86 fixed dictionary snapshot (KyleBing): Apache License 2.0\n"
     L"• rime-wubi86-jidian upstream license copy (KyleBing): MIT License\n"
-    L"• Haifeng Wubi 86 dictionary and full-code data (SUN Haifeng): BSD 3-Clause License\n"
+    L"• Haifeng Wubi 86 dictionary, full-code and charset data (SUN Haifeng): BSD 3-Clause License\n"
     L"• Unihan single-character pinyin index (Unicode, Inc.): Unicode License V3\n"
     L"• OpenCC Chinese conversion tables (BYVoid and contributors): Apache License 2.0\n"
     L"• Microsoft GSL (Microsoft): MIT License\n"

@@ -16,6 +16,7 @@
 namespace qiqi {
 
 class ConversionIndex;
+class CharacterSetIndex;
 class DictionaryRuntime;
 class FullCodeIndex;
 class PinyinIndex;
@@ -60,8 +61,11 @@ struct CandidateQueryOptions {
     bool full_code_practice = false;
     bool enable_code_completion = true;
     OutputConversion output_conversion = OutputConversion::Off;
+    CharacterSetFilter character_set_filter =
+        CharacterSetFilter::AllUnicode;
     const FullCodeIndex* full_code_index = nullptr;
     const ConversionIndex* conversion_index = nullptr;
+    const CharacterSetIndex* character_set_index = nullptr;
     CandidateQueryBudgetSettings budget{};
 };
 
@@ -220,6 +224,14 @@ public:
     std::wstring ConvertOutput(std::wstring_view text) const;
 
 private:
+    bool AllowsWord(
+        std::wstring_view word)
+        const noexcept;
+    bool AllowsExactWord(
+        uint32_t packed_code,
+        std::wstring_view word,
+        const FullCodeIndex* full_codes)
+        const noexcept;
     CandidateSnapshot QueryImpl(
         std::wstring_view code,
         bool include_display_hints,

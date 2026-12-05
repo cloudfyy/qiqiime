@@ -126,6 +126,15 @@ assets are already available. Per-version changes remain in the
   and raw-code commits are unchanged. The shared `data\full.idx` is mapped only
   when enabling practice. A missing, invalid, or unreadable index prevents
   enabling practice; ordinary input does not depend on it.
+- **Candidate character-set filtering** (`character_set_filter`, under
+  Settings → Candidates) offers GB2312, GBK, or all loaded characters and
+  defaults to no restriction. Exact, completion, wildcard, pinyin, paging,
+  phrase commits, and unique four-code auto-commit all consume the same
+  filtered candidate list. A phrase is hidden if any CJK ideograph is outside
+  the selected set; ASCII, punctuation, digits, and emoji are unaffected.
+  Restricted modes open the shared `data\charset.idx` only when selected.
+  Missing, invalid, or unreadable data retains the previous setting and reports
+  the actual failure; dictionary selection does not imply a character set.
 - **Phrase-character selection** (off by default, under Settings → Input):
   during Wubi composition, `[` commits the first character and `]` the last
   character of the highlighted multi-character phrase. It does not edit already

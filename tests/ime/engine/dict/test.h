@@ -43,6 +43,7 @@ void TestCodeCompletionLookup();
 void TestSingleCharacterLookupBeforeCandidateLimit();
 void TestFullCodePracticeLookupBeforeCandidateLimit();
 void TestFullCodeIndexReadFailure();
+void TestCharacterSetLookup();
 void TestExternalDictFile();
 void TestFallbackCacheSourceIsolation();
 void TestCrossProcessDictAndPhraseFreqSync();

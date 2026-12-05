@@ -60,6 +60,12 @@ enum class OutputConversion : uint8_t {
     TraditionalToSimplified = 2
 };
 
+enum class CharacterSetFilter : uint8_t {
+    AllUnicode = 0,
+    Gb2312 = 1,
+    Gbk = 2
+};
+
 enum class UiTheme {
     System,
     Light,
@@ -291,6 +297,8 @@ struct QiQiConfig {
     bool enable_code_completion = true;
     bool single_character_mode = false;
     bool full_code_practice = false;
+    CharacterSetFilter character_set_filter =
+        CharacterSetFilter::AllUnicode;
     bool phrase_char_selection = false;
     bool enable_z_temp_english = true;
     bool enable_z_pinyin_lookup = false;

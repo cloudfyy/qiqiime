@@ -15,6 +15,7 @@
 #include "ime/engine/fullcode.h"
 #include "ime/engine/pinyin.h"
 #include "ime/engine/conversion.h"
+#include "ime/engine/charset.h"
 
 #include <gsl/gsl>
 #include <algorithm>
@@ -258,6 +259,24 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         if (const HRESULT opened = index.OpenBundled(); FAILED(opened)) {
             std::ignore = log::CheckHResult(opened, "Backup restore::PinyinIndex");
             result.stage = BackupRestoreStage::Validate;
+            result.error = opened;
+            return result;
+        }
+    }
+    if (plan.config_changed &&
+        plan.config.character_set_filter !=
+            CharacterSetFilter::AllUnicode) {
+        CharacterSetIndex index;
+        if (const HRESULT opened =
+                index.OpenBundled();
+            FAILED(opened)) {
+            std::ignore =
+                log::CheckHResult(
+                    opened,
+                    "Backup restore::"
+                    "CharacterSetIndex");
+            result.stage =
+                BackupRestoreStage::Validate;
             result.error = opened;
             return result;
         }

@@ -18,6 +18,7 @@ void RunEngineDictTests() {
     TestSingleCharacterLookupBeforeCandidateLimit();
     TestFullCodePracticeLookupBeforeCandidateLimit();
     TestFullCodeIndexReadFailure();
+    TestCharacterSetLookup();
     TestExternalDictFile();
     TestFallbackCacheSourceIsolation();
     TestCrossProcessDictAndPhraseFreqSync();

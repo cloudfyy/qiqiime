@@ -146,6 +146,57 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
         QIQI_TEST_CHECK(conversion.SetOutputConversion(OutputConversion::Off, update, denied) == S_OK);
         QIQI_TEST_CHECK(conversion.SetOutputConversion(s2t, update, denied) == E_ACCESSDENIED);
         QIQI_TEST_CHECK(conversion.LookupOutputCandidates(L"xxy") == std::vector<std::wstring>{L"头发"});
+    }
+    {
+        WubiEngine character_set;
+        character_set.AddEntry(
+            L"xxxx",
+            L"\U00020000");
+        character_set.AddEntry(
+            L"xxxx",
+            L"中");
+        KeyProcessResult update;
+        const auto denied =
+            directory / L"denied-charset.idx";
+        const auto allowed =
+            directory / L"charset.idx";
+        QIQI_TEST_CHECK(
+            character_set.SetCharacterSetFilter(
+                CharacterSetFilter::AllUnicode,
+                update,
+                denied) == S_OK);
+        QIQI_TEST_CHECK(
+            character_set.SetCharacterSetFilter(
+                CharacterSetFilter::Gb2312,
+                update,
+                denied) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(
+            std::ranges::contains(
+                character_set.LookupCandidates(
+                    L"xxxx"),
+                L"\U00020000"));
+        QIQI_TEST_CHECK(
+            character_set.SetCharacterSetFilter(
+                CharacterSetFilter::Gb2312,
+                update,
+                allowed) == S_OK);
+        QIQI_TEST_CHECK(
+            character_set.LookupCandidates(
+                L"xxxx") ==
+            std::vector<std::wstring>{L"中"});
+        ScopedKernelHandle writer(
+            ::CreateFileW(
+                allowed.c_str(),
+                GENERIC_WRITE,
+                0,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr));
+        QIQI_TEST_CHECK(
+            !writer &&
+            ::GetLastError() ==
+                ERROR_ACCESS_DENIED);
         const ScopedFileHandle writer(::CreateFileW(allowed.c_str(), GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         QIQI_TEST_CHECK(!writer && ::GetLastError() == ERROR_ACCESS_DENIED);
@@ -383,7 +434,8 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     std::string index_bytes;
     for (const auto& names : {std::pair{L"full.idx", L"denied.idx"},
                              std::pair{L"pinyin.idx", L"denied-pinyin.idx"},
-                             std::pair{L"conv.idx", L"denied-conv.idx"}}) {
+                         std::pair{L"conv.idx", L"denied-conv.idx"},
+                         std::pair{L"charset.idx", L"denied-charset.idx"}}) {
         const auto denied = fixture.directory / names.second;
         QIQI_TEST_CHECK(ReadFileToUtf8StringResult(runtime_data / names.first, index_bytes) == S_OK);
         QIQI_TEST_CHECK(WriteFileAtomically(fixture.directory / names.first, codec::AsByteSpan(index_bytes)));

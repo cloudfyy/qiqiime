@@ -63,6 +63,7 @@ const wchar_t* SettingsConfigFieldLabel(std::string_view key, UiLanguage languag
     if (key == "primary_dict")
         return LocalizedUiText(language, L"主词库", L"Primary dictionary");
     if (key == "page_size" || key == "candidate_layout") return str.dlg_lbl_page_size;
+    if (key == "character_set_filter") return str.dlg_lbl_character_set;
     if (key == "ui_language") return str.dlg_lbl_ui_lang;
     if (key == "underline_style") return str.dlg_lbl_underline_style;
     if (key == "ime_skin_id") return LocalizedUiText(language, L"皮肤", L"Skin");
@@ -88,15 +89,16 @@ void UpdateSettingsPageLabels(HWND hwnd, const DialogContext& ctx) noexcept {
         language,
         L"全码练习仅匹配完整五笔编码。开启时，简码、编码补全和 z 拼音反查暂不参与候选查询；这些设置会保留，关闭全码练习后恢复原行为。",
         L"Full-code practice matches complete Wubi codes only. While enabled, abbreviated codes, code completion, and z pinyin lookup are inactive; their saved settings are retained and resume when full-code practice is turned off.");
+    const auto* character_set_explanation =
+        LocalizedUiText(
+            language,
+            L"候选字集仅限制 CJK 表意字；ASCII、标点、数字和 Emoji 保持不变。词组包含一个范围外表意字时会整体隐藏。",
+            L"The character-set filter constrains CJK ideographs only; ASCII, punctuation, digits, and emoji remain unchanged. A phrase is hidden if any ideograph is outside the selected set.");
     ::SetDlgItemTextW(hwnd, kIdLblUiTheme, text.theme);
     ::SetDlgItemTextW(hwnd, kIdLblUiTextScale, text.scale);
     ::SetDlgItemTextW(hwnd, kIdChkEasyReading, text.easy);
     ::SetDlgItemTextW(hwnd, kIdDisplayExplanation, text.explanation);
     ::SetDlgItemTextW(hwnd, kIdCandidatePreview, text.preview);
-    ::SetDlgItemTextW(
-        hwnd,
-        kIdLblFullCodePracticeExplanation,
-        full_code_explanation);
     const auto apply_accessibility = [hwnd](
         int id,
         WindowAccessibilityProperties properties) noexcept {
@@ -113,9 +115,6 @@ void UpdateSettingsPageLabels(HWND hwnd, const DialogContext& ctx) noexcept {
         }
     };
     apply_accessibility(
-        kIdLblFullCodePracticeExplanation,
-        {.name = full_code_explanation});
-    apply_accessibility(
         kIdChkFullCodePractice,
         {
             .name = GetUiStrings(language)
@@ -131,6 +130,22 @@ void UpdateSettingsPageLabels(HWND hwnd, const DialogContext& ctx) noexcept {
                 language,
                 L"保存的编码补全选项不变；全码练习开启时暂不使用。",
                 L"The saved code-completion option is retained but remains inactive while full-code practice is enabled.")
+        });
+    apply_accessibility(
+        kIdLblCharacterSet,
+        {
+            .name =
+                GetUiStrings(language)
+                    .dlg_lbl_character_set
+        });
+    apply_accessibility(
+        kIdComboCharacterSet,
+        {
+            .name =
+                GetUiStrings(language)
+                    .dlg_lbl_character_set,
+            .help =
+                character_set_explanation
         });
     const auto& str = GetUiStrings(language);
     const auto about = GetAboutContent(str);
@@ -221,6 +236,7 @@ HRESULT PopulateSettingsComboItems(HWND hwnd, UiLanguage lang) noexcept {
     for (const auto& combo : std::array{
              ComboItems{kIdComboUiLang, languages}, ComboItems{kIdComboPageSize, page_sizes},
              ComboItems{kIdComboCandidateLayout, candidate_layout}, ComboItems{kIdComboUnderlineStyle, underline},
+             ComboItems{kIdComboCharacterSet, str.dlg_character_sets},
              ComboItems{kIdComboEnglishSwitch, english_switch}, ComboItems{kIdComboSpaceEnter, str.dlg_space_enter_modes},
              ComboItems{kIdComboOutputConversion, str.dlg_output_conversion_modes},
              ComboItems{kIdComboUiTheme, display.themes}, ComboItems{kIdComboUiTextScale, text_scales}}) {
@@ -245,6 +261,7 @@ void RenderSettingsLanguageLabels(HWND hwnd, UiLanguage lang) noexcept {
         ::SetDlgItemTextW(hwnd, binding.control_id, str.*(binding.label_field));
     }
     ::SetDlgItemTextW(hwnd, kIdLblPageSize, str.dlg_lbl_page_size);
+    ::SetDlgItemTextW(hwnd, kIdLblCharacterSet, str.dlg_lbl_character_set);
     ::SetDlgItemTextW(hwnd, kIdLblUiLang, str.dlg_lbl_ui_lang);
     ::SetDlgItemTextW(hwnd, kIdLblUnderlineStyle, str.dlg_lbl_underline_style);
     ::SetDlgItemTextW(hwnd, kIdLblEnglishSwitch, str.dlg_lbl_english_switch);

@@ -100,6 +100,7 @@ try {
                         "CmpFullCodeIndex" { "0108" }
                         "CmpPinyinIndex" { "0109" }
                         "CmpConversionIndex" { "0110" }
+                        "CmpCharacterSetIndex" { "0111" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
@@ -109,6 +110,7 @@ try {
                     "full.idx" = "CmpFullCodeIndex"
                     "pinyin.idx" = "CmpPinyinIndex"
                     "conv.idx" = "CmpConversionIndex"
+                    "charset.idx" = "CmpCharacterSetIndex"
                 }
                 $expectedBaseFileCount = if ($arch -eq "x64") { 29 } else { 22 }
                 $expectedFileCount = $expectedBaseFileCount + $indexComponents.Count + $expectedLicenses.Count

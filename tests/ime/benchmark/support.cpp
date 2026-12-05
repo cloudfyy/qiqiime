@@ -41,6 +41,14 @@ QueryFixture::QueryFixture(
         engine_.ApplyConfig(config_) ==
             S_OK,
         "Could not apply benchmark configuration");
+    KeyProcessResult character_set;
+    Require(
+        engine_.SetCharacterSetFilter(
+            config_.character_set_filter,
+            character_set,
+            data_path_ / L"charset.idx") ==
+            S_OK,
+        "Could not apply benchmark character-set filter");
     qiqi::KeyProcessResult conversion;
     Require(
         engine_.SetOutputConversion(

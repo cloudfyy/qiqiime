@@ -265,6 +265,8 @@ void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) n
         RECT{0, 0, 100, 20},
         kIdLblOperationStatus);
     const RECT initial{0, 0, 100, 40};
+    create_control(L"STATIC", str.dlg_lbl_character_set, 0, initial, kIdLblCharacterSet);
+    create_control(L"COMBOBOX", L"", combo_style, initial, kIdComboCharacterSet);
     create_control(L"STATIC", str.dlg_lbl_space_enter, 0, initial, kIdLblSpaceEnter);
     create_control(L"COMBOBOX", L"", combo_style, initial, kIdComboSpaceEnter);
     create_control(L"STATIC", str.dlg_lbl_output_conversion, 0, initial, kIdLblOutputConversion);
@@ -280,7 +282,6 @@ void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) n
     create_control(L"STATIC", L"", 0, initial, kIdLblImeSkin);
     create_control(L"COMBOBOX", L"", combo_style | WS_VSCROLL, initial, kIdComboImeSkin);
     create_control(L"BUTTON", L"", button_style, initial, kIdBtnCandidateFont);
-    create_control(L"STATIC", L"", 0, initial, kIdLblFullCodePracticeExplanation);
     create_control(L"STATIC", L"", 0, initial, kIdDisplayExplanation);
     create_control(L"STATIC", L"", SS_OWNERDRAW, initial, kIdAboutIcon);
     create_control(L"STATIC", L"", SS_OWNERDRAW, initial, kIdLblAboutTitle);

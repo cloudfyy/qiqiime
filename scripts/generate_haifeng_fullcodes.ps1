@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$UpstreamDirectory,
-    [string]$OutputPath = (Join-Path $PSScriptRoot '..\data\full.idx')
+    [string]$OutputPath = (Join-Path $PSScriptRoot '..\data\full.idx'),
+    [string]$CharsetOutputPath = (Join-Path $PSScriptRoot '..\data\charset.idx')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,6 +26,7 @@ foreach ($name in $hashes.Keys) {
 }
 
 $codes = [Collections.Generic.Dictionary[int, string]]::new()
+$gbkScalars = [Collections.Generic.HashSet[int]]::new()
 foreach ($name in 'GBK.tab', 'CJKa.tab', 'CJKb.tab') {
     $path = Join-Path $UpstreamDirectory $name
     foreach ($line in [IO.File]::ReadLines($path, $utf8) | Select-Object -Skip 1) {
@@ -39,20 +41,37 @@ foreach ($name in 'GBK.tab', 'CJKa.tab', 'CJKb.tab') {
             throw "Invalid full-code row in $name (U+$('{0:X}' -f $scalar))."
         }
         $codes.Add($scalar, $code)
+        if ($name -eq 'GBK.tab') {
+            $null = $gbkScalars.Add($scalar)
+        }
     }
 }
 
 $crossCheckPath = Join-Path $UpstreamDirectory 'GBSimplified.tab'
+$gb2312Scalars = [Collections.Generic.HashSet[int]]::new()
 foreach ($line in [IO.File]::ReadLines($crossCheckPath, $utf8) | Select-Object -Skip 1) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $fields = $line.Split([char]9)
     foreach ($index in 0, 3) {
+        $character = $fields[$index]
+        $scalar = [char]::ConvertToUtf32($character, 0)
+        $null = $gb2312Scalars.Add($scalar)
         $code = $fields[$index + 2]
         if ($code -cnotmatch '^[a-y]{1,4}$') { continue }
-        $scalar = [char]::ConvertToUtf32($fields[$index], 0)
+        if ($character -cne [char]::ConvertFromUtf32($scalar)) {
+            throw "Invalid GB2312 character in GBSimplified.tab (U+$('{0:X}' -f $scalar))."
+        }
         if (!$codes.ContainsKey($scalar) -or $codes[$scalar] -cne $code) {
             throw "The Haifeng primary and shorthand tables disagree for U+$('{0:X}' -f $scalar)."
         }
+    }
+}
+if ($gbkScalars.Count -ne 21004 -or $gb2312Scalars.Count -ne 6763) {
+    throw "Unexpected Haifeng character-set cardinality: GBK=$($gbkScalars.Count), GB2312=$($gb2312Scalars.Count)."
+}
+foreach ($scalar in $gb2312Scalars) {
+    if (!$gbkScalars.Contains($scalar)) {
+        throw "GB2312 character U+$('{0:X}' -f $scalar) is absent from GBK.tab."
     }
 }
 
@@ -84,3 +103,38 @@ try {
     $output.Dispose()
 }
 Write-Output "Generated $($codes.Count) Haifeng Wubi 86 full codes."
+
+$bitmap = [byte[]]::new(16384)
+foreach ($scalar in $gbkScalars) {
+    if ($scalar -lt 0 -or $scalar -gt 0xFFFF) {
+        throw "GBK source unexpectedly contains non-BMP U+$('{0:X}' -f $scalar)."
+    }
+    $offset = [int][math]::Floor($scalar / 4)
+    $shift = [int](($scalar % 4) * 2)
+    $bitmap[$offset] = [byte]($bitmap[$offset] -bor (2 -shl $shift))
+}
+foreach ($scalar in $gb2312Scalars) {
+    $offset = [int][math]::Floor($scalar / 4)
+    $shift = [int](($scalar % 4) * 2)
+    $bitmap[$offset] = [byte]($bitmap[$offset] -bor (1 -shl $shift))
+}
+$charsetOutput = [IO.MemoryStream]::new()
+try {
+    $charsetWriter = [IO.BinaryWriter]::new($charsetOutput)
+    try {
+        $charsetWriter.Write([uint32]0x49534351) # QCSI
+        $charsetWriter.Write([uint32]1)
+        $charsetWriter.Write([uint32]$gb2312Scalars.Count)
+        $charsetWriter.Write([uint32]$gbkScalars.Count)
+        $charsetWriter.Write($bitmap)
+        $charsetWriter.Flush()
+        [IO.File]::WriteAllBytes(
+            [IO.Path]::GetFullPath($CharsetOutputPath),
+            $charsetOutput.ToArray())
+    } finally {
+        $charsetWriter.Dispose()
+    }
+} finally {
+    $charsetOutput.Dispose()
+}
+Write-Output "Generated $($gb2312Scalars.Count) GB2312 and $($gbkScalars.Count) GBK character memberships."

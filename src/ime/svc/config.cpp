@@ -1534,6 +1534,29 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::FullCodeUnavailable);
             }
         }
+        KeyProcessResult character_set_update;
+        const HRESULT character_set =
+            engine_.SetCharacterSetFilter(
+                config_.character_set_filter,
+                character_set_update);
+        if (!log::CheckHResult(
+                character_set,
+                "ReloadConfigIfModified::"
+                "CharacterSetFilter")) {
+            result.Fail(character_set);
+            if (config_.character_set_filter !=
+                CharacterSetFilter::AllUnicode) {
+                ShowSettingsToast(
+                    config_.ui_language,
+                    SettingsToastKind::
+                        CharacterSetUnavailable);
+            }
+        } else if (
+            character_set_update.action ==
+            KeyActionType::UpdateState) {
+            update =
+                std::move(character_set_update);
+        }
         KeyProcessResult conversion_update;
         if (const HRESULT converted = ApplyOutputConversion(conversion_update); FAILED(converted)) {
             result.Fail(converted);

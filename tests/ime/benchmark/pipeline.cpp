@@ -637,7 +637,8 @@ Run(
               L"wubi86_jidian_extra.txt",
               L"conv.idx",
               L"full.idx",
-              L"pinyin.idx"})) {
+              L"pinyin.idx",
+              L"charset.idx"})) {
         std::filesystem::
             copy_file(
                 data_dir /

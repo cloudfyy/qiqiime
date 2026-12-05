@@ -366,6 +366,17 @@ inline constexpr auto kConfigFields =
             1,
             true},
         ConfigField{
+            "character_set_filter",
+            L"CharacterSetFilter",
+            &QiQiConfig::
+                character_set_filter,
+            std::to_underlying(
+                CharacterSetFilter::
+                    AllUnicode),
+            std::to_underlying(
+                CharacterSetFilter::Gbk),
+            true},
+        ConfigField{
             "phrase_char_selection",
             L"PhraseCharSelection",
             &QiQiConfig::

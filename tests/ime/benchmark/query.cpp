@@ -43,7 +43,7 @@ constexpr unsigned int kSchema = 3;
 constexpr size_t kWarmup = 10;
 constexpr size_t kSamples = 120;
 constexpr size_t kPageSize = 7;
-constexpr std::array<std::wstring_view, 6>
+constexpr std::array<std::wstring_view, 7>
     kInputFiles{
         L"wubi86_jidian.txt",
         L"wubi86_jidian_extra.txt",
@@ -51,6 +51,7 @@ constexpr std::array<std::wstring_view, 6>
         L"conv.idx",
         L"full.idx",
         L"pinyin.idx",
+        L"charset.idx",
     };
 
 [[noreturn]] void Fail(

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/dict/test.h"
+#include "ime/engine/candidatequery.h"
+#include "ime/engine/charset.h"
+#include "ime/engine/pinyin.h"
 #include "common/sync/sharedsnapshot.h"
 
 namespace qiqi::test::dict_cases {
@@ -157,6 +160,282 @@ void TestFullCodeIndexReadFailure() {
     QIQI_TEST_CHECK(WriteFileAtomically(index, codec::AsByteSpan(bytes)));
     QIQI_TEST_CHECK(engine.SetCandidateFilters(false, true, changed, index) == S_OK);
     QIQI_TEST_CHECK(engine.LookupCandidates(L"vb").empty());
+}
+
+void TestCharacterSetLookup() {
+    CharacterSetIndex index;
+    QIQI_TEST_CHECK(index.OpenBundled() == S_OK);
+    QIQI_TEST_CHECK(
+        index.Allows(
+            L"中",
+            CharacterSetFilter::Gb2312));
+    QIQI_TEST_CHECK(
+        !index.Allows(
+            L"龘",
+            CharacterSetFilter::Gb2312));
+    QIQI_TEST_CHECK(
+        index.Allows(
+            L"龘",
+            CharacterSetFilter::Gbk));
+    QIQI_TEST_CHECK(
+        !index.Allows(
+            L"\U00020000",
+            CharacterSetFilter::Gbk));
+    QIQI_TEST_CHECK(
+        index.Allows(
+            L"\U00020000",
+            CharacterSetFilter::AllUnicode));
+    QIQI_TEST_CHECK(
+        index.Allows(
+            L"A😀",
+            CharacterSetFilter::Gb2312));
+    QIQI_TEST_CHECK(
+        !index.Allows(
+            L"中\U00020000",
+            CharacterSetFilter::Gb2312));
+
+    WubiEngine engine;
+    std::vector<std::wstring> words;
+    for (int item = 0;
+         item < 60;
+         ++item) {
+        words.push_back(
+            L"\U00020000" +
+            std::to_wstring(item));
+    }
+    words.push_back(L"中");
+    words.push_back(L"龘");
+    words.push_back(L"中\U00020000");
+    words.push_back(L"A😀");
+    std::vector<uint8_t> bytes;
+    WubiMappedDict::CompileEntriesToBinaryBuffer(
+        {{PackWubiCode(L"xxya"),
+          std::move(words)}},
+        bytes);
+    QIQI_TEST_CHECK(
+        engine.LoadDictionaryFromBinaryBuffer(
+            std::move(bytes)));
+    engine.PinEntry(
+        L"xxya",
+        L"置顶\U00020000");
+    engine.AddEntry(
+        L"xxya",
+        L"用户龘");
+    engine.AddEntry(
+        L"xxya",
+        L"用户中");
+    engine.AddEntry(
+        L"xxyb",
+        L"乙");
+
+    const auto all =
+        engine.LookupCandidates(L"xxya");
+    QIQI_TEST_CHECK(
+        all.size() == kMaxCandidateResults &&
+        std::ranges::contains(
+            all, L"置顶\U00020000") &&
+        !std::ranges::contains(
+            all, L"中"));
+    KeyProcessResult update;
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::Gb2312,
+            update) == S_OK);
+    const auto gb2312 =
+        engine.LookupCandidates(
+            L"xxya");
+    QIQI_TEST_CHECK(
+        gb2312 ==
+        (std::vector<std::wstring>{
+            L"中", L"A😀", L"用户中"}));
+    const auto prefix =
+        engine.LookupCandidates(L"xxy");
+    QIQI_TEST_CHECK(
+        prefix ==
+        (std::vector<std::wstring>{
+            L"中", L"A😀", L"用户中", L"乙"}));
+    QIQI_TEST_CHECK(
+        engine.LookupCandidates(
+            L"xxz") ==
+        (std::vector<std::wstring>{
+            L"中", L"A😀", L"用户中", L"乙"}));
+    QIQI_TEST_CHECK(
+        engine.LookupExact(
+            L"xxya") ==
+        gb2312);
+
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::Gbk,
+            update) == S_OK);
+    const auto gbk =
+        engine.LookupCandidates(
+            L"xxya");
+    QIQI_TEST_CHECK(
+        std::ranges::contains(gbk, L"龘") &&
+        std::ranges::contains(gbk, L"用户龘") &&
+        !std::ranges::any_of(
+            gbk,
+            [](const std::wstring& word) {
+                return word.starts_with(
+                    L"\U00020000");
+            }));
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::AllUnicode,
+            update) == S_OK);
+    QIQI_TEST_CHECK(
+        std::ranges::any_of(
+            engine.LookupCandidates(L"xxya"),
+            [](const std::wstring& word) {
+                return word.starts_with(
+                    L"\U00020000");
+            }));
+
+    PinyinIndex pinyin;
+    QIQI_TEST_CHECK(
+        pinyin.OpenBundled() == S_OK);
+    DictionaryRuntime runtime;
+    const CandidateQuery all_pinyin(runtime);
+    QIQI_TEST_CHECK(
+        std::ranges::contains(
+            all_pinyin
+                .QueryPinyin(L"a", pinyin)
+                .submitted_candidates,
+            L"\U00020F1E"));
+    const CandidateQuery restricted_pinyin(
+        runtime,
+        {
+            .character_set_filter =
+                CharacterSetFilter::Gb2312,
+            .character_set_index =
+                &index,
+        });
+    const auto pinyin_candidates =
+        restricted_pinyin
+            .QueryPinyin(L"a", pinyin)
+            .submitted_candidates;
+    QIQI_TEST_CHECK(
+        !pinyin_candidates.empty() &&
+        !std::ranges::contains(
+            pinyin_candidates,
+            L"\U00020F1E") &&
+        std::ranges::all_of(
+            pinyin_candidates,
+            [&index](
+                const std::wstring&
+                    candidate) {
+                return index.Allows(
+                    candidate,
+                    CharacterSetFilter::
+                        Gb2312);
+            }));
+
+    WubiEngine auto_commit;
+    auto_commit.AddEntry(
+        L"xxxx",
+        L"\U00020000");
+    auto_commit.AddEntry(
+        L"xxxx",
+        L"中");
+    QIQI_TEST_CHECK(
+        auto_commit.SetCharacterSetFilter(
+            CharacterSetFilter::Gb2312,
+            update) == S_OK);
+    for (const unsigned char key :
+         std::string_view("XXX")) {
+        QIQI_TEST_CHECK(
+            auto_commit
+                .ProcessKey(key)
+                .action ==
+            KeyActionType::UpdateState);
+    }
+    const auto committed =
+        auto_commit.ProcessKey('X');
+    QIQI_TEST_CHECK(
+        committed.action ==
+            KeyActionType::Commit &&
+        committed.committed_text ==
+            L"中");
+
+    const auto directory =
+        std::filesystem::temp_directory_path() /
+        (L"QiQiCharsetTest_" +
+         std::to_wstring(
+             ::GetCurrentProcessId()));
+    QIQI_TEST_CHECK(
+        std::filesystem::create_directory(
+            directory));
+    const auto cleanup =
+        gsl::finally([&]() noexcept {
+            std::error_code error;
+            std::filesystem::
+                remove_all(
+                    directory,
+                    error);
+            QIQI_TEST_CHECK_CLEANUP(
+                !error);
+        });
+    const auto missing =
+        directory / L"missing.idx";
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::Gb2312,
+            update,
+            missing) ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(
+        engine.CharacterSetIndexAvailable() &&
+        std::ranges::any_of(
+            engine.LookupCandidates(
+                L"xxya"),
+            [](const std::wstring& word) {
+                return word.starts_with(
+                    L"\U00020000");
+            }));
+
+    std::string index_bytes;
+    const auto installed =
+        GetModuleFilePath(nullptr)
+            .parent_path()
+            .parent_path() /
+        L"data" /
+        L"charset.idx";
+    QIQI_TEST_CHECK(
+        ReadFileToUtf8StringResult(
+            installed,
+            index_bytes) == S_OK);
+    const auto corrupt =
+        directory / L"charset.idx";
+    const char original_version =
+        index_bytes.at(4);
+    index_bytes.at(4) = 0x7f;
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            corrupt,
+            codec::AsByteSpan(index_bytes)));
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::Gb2312,
+            update,
+            corrupt) ==
+        HRESULT_FROM_WIN32(
+            ERROR_UNKNOWN_REVISION));
+    index_bytes.at(4) =
+        original_version;
+    index_bytes.back() ^=
+        gsl::narrow_cast<char>(1);
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            corrupt,
+            codec::AsByteSpan(index_bytes)));
+    QIQI_TEST_CHECK(
+        engine.SetCharacterSetFilter(
+            CharacterSetFilter::Gb2312,
+            update,
+            corrupt) ==
+        HRESULT_FROM_WIN32(ERROR_CRC));
 }
 
 void TestAddEntryAndLookupEdgeCases() {

@@ -42,10 +42,14 @@ public:
     bool SingleCharacterMode() const noexcept { return single_character_mode_; }
     bool FullCodePractice() const noexcept { return full_code_practice_; }
     OutputConversion OutputMode() const noexcept { return output_conversion_; }
+    CharacterSetFilter CharacterSet() const noexcept {
+        return character_set_filter_;
+    }
     void SetCandidateSettings(
         bool single_character,
         bool full_code_practice,
-        OutputConversion output_conversion) noexcept;
+        OutputConversion output_conversion,
+        CharacterSetFilter character_set_filter) noexcept;
 
     const std::wstring& RawCode() const noexcept { return raw_code_; }
     void SetRawCode(std::wstring code) noexcept;
@@ -108,6 +112,8 @@ private:
     bool single_character_mode_ = false;
     bool full_code_practice_ = false;
     OutputConversion output_conversion_ = OutputConversion::Off;
+    CharacterSetFilter character_set_filter_ =
+        CharacterSetFilter::AllUnicode;
     bool full_width_mode_ = false;
     bool chinese_punctuation_ = true;
     bool double_quote_open_ = false;

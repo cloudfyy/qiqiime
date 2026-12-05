@@ -331,7 +331,8 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         }
         const bool label = id == kIdLblUiTheme || id == kIdLblUiTextScale || id == kIdLblUiLang ||
             id == kIdLblPageSize || id == kIdLblUnderlineStyle || id == kIdLblEnglishSwitch ||
-            id == kIdLblImeSkin || id == kIdLblSpaceEnter || id == kIdLblOutputConversion;
+            id == kIdLblImeSkin || id == kIdLblSpaceEnter || id == kIdLblOutputConversion ||
+            id == kIdLblCharacterSet;
         if (label && index + 1 < controls.size()) {
             const int combo = gsl::at(controls, ++index);
             const bool space_enter = id == kIdLblSpaceEnter;
@@ -405,7 +406,6 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         const bool preview = id == kIdCandidatePreview;
         const bool static_text =
             id == kIdLblCustomPrimaryPath ||
-            id == kIdLblFullCodePracticeExplanation ||
             id == kIdDisplayExplanation ||
             id == kIdLblAboutLicense ||
             id == kIdLblShortcutsTitle ||

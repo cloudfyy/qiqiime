@@ -73,7 +73,8 @@ BackupFixture::BackupFixture()
       user(directory / L"user.txt"),
       frequency(directory / L"frequency.txt"),
       backup(directory / L"restore.zip"),
-      full_config(ConfigJson(R"("page_size":7)")),
+      full_config(ConfigJson(
+          R"("page_size":7,"character_set_filter":"gbk")")),
       full_user("abcd 新增词条\n"),
       full_phrase("abcd 新增词组\n") {
     SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());

@@ -252,7 +252,37 @@ void ReorderPromotedPhrases(
 CandidateQuery::CandidateQuery(
     const DictionaryRuntime& dictionary,
     CandidateQueryOptions options) noexcept
-    : dictionary_(dictionary), options_(options) {}
+    : dictionary_(dictionary), options_(options) {
+    Expects(
+        options_.character_set_filter ==
+            CharacterSetFilter::AllUnicode ||
+        options_.character_set_index !=
+            nullptr);
+}
+
+bool CandidateQuery::AllowsWord(
+    std::wstring_view word)
+    const noexcept {
+    return dictdetail::AllowsCandidateWord(
+        word,
+        options_.single_character_mode,
+        options_.character_set_filter,
+        options_.character_set_index);
+}
+
+bool CandidateQuery::AllowsExactWord(
+    uint32_t packed_code,
+    std::wstring_view word,
+    const FullCodeIndex* full_codes)
+    const noexcept {
+    return dictdetail::AllowsExactCandidate(
+        packed_code,
+        word,
+        options_.single_character_mode,
+        full_codes,
+        options_.character_set_filter,
+        options_.character_set_index);
+}
 
 CandidateQueryBudget::CandidateQueryBudget(
     CandidateQueryBudgetSettings settings,
@@ -344,7 +374,9 @@ CandidateQuery::Kind(
     std::wstring_view code)
     const noexcept {
     if (options_.single_character_mode ||
-        options_.full_code_practice) {
+        options_.full_code_practice ||
+        options_.character_set_filter !=
+            CharacterSetFilter::AllUnicode) {
         return CandidateQueryKind::
             MultiFilter;
     }
@@ -402,33 +434,38 @@ CandidateSnapshot CandidateQuery::QueryPinyin(
         index.LookupWithBudget(
             syllable,
             budget,
-            kMaxCandidateResults);
-    const bool source_scan_complete =
-        budget.Complete();
-    const size_t candidate_limit =
+            0);
+    snapshot.original_candidates.reserve(
         std::min(
             candidates.size(),
-            kMaxCandidateResults);
-    snapshot.original_candidates.reserve(
-        candidate_limit);
+            kMaxCandidateResults));
     snapshot.submitted_candidates.reserve(
-        candidate_limit);
+        std::min(
+            candidates.size(),
+            kMaxCandidateResults));
     snapshot.display_candidates.reserve(
-        candidate_limit);
+        std::min(
+            candidates.size(),
+            kMaxCandidateResults));
     snapshot.candidate_identities.reserve(
-        candidate_limit);
+        std::min(
+            candidates.size(),
+            kMaxCandidateResults));
     for (size_t candidate_index = 0;
-         candidate_index <
-             candidate_limit;
+         candidate_index < candidates.size();
          ++candidate_index) {
-        if (source_scan_complete &&
-            !budget.Checkpoint()) {
-            break;
-        }
         const auto& candidate =
             gsl::at(
                 candidates,
                 candidate_index);
+        if (!AllowsWord(candidate)) {
+            continue;
+        }
+        if (snapshot.submitted_candidates.size() >=
+            kMaxCandidateResults) {
+            budget.MarkCandidateLimit();
+            break;
+        }
         const auto code = dictionary_.LookupCharacterCode(candidate);
         CandidateIdentity identity;
         identity.packed_code = PackWubiCode(code);
@@ -447,10 +484,6 @@ CandidateSnapshot CandidateQuery::QueryPinyin(
             L")");
         snapshot.candidate_identities.push_back(
             identity);
-    }
-    if (candidates.size() >
-        kMaxCandidateResults) {
-        budget.MarkCandidateLimit();
     }
     local.candidate_count =
         snapshot
@@ -527,8 +560,10 @@ CandidateSnapshot CandidateQuery::LookupExactSnapshot(
         size_t source_index = 0,
         CandidateOrderBasis order_basis =
             CandidateOrderBasis::DictionaryOrder) {
-        if (dictdetail::AllowsExactCandidate(
-                packed_code, word, options_.single_character_mode, full_codes) &&
+        if (AllowsExactWord(
+                packed_code,
+                word,
+                full_codes) &&
             !state.IsEntryRemoved(packed_code, word)) {
             AppendCandidate(
                 snapshot,
@@ -569,10 +604,9 @@ CandidateSnapshot CandidateQuery::LookupExactSnapshot(
                 return budget.AllowScan();
             },
             [&](uint32_t, std::wstring_view word) {
-                if (dictdetail::AllowsExactCandidate(
+                if (AllowsExactWord(
                         packed_code,
                         word,
-                        options_.single_character_mode,
                         full_codes) &&
                     !state.IsEntryRemoved(
                         packed_code, word)) {
@@ -691,8 +725,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
             if (!budget.AllowScan()) {
                 return false;
             }
-            if (!dictdetail::AllowsCandidateWord(
-                    word, options_.single_character_mode)) {
+            if (!AllowsWord(word)) {
                 return true;
             }
             const std::wstring display =
@@ -727,9 +760,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     return budget.AllowScan();
                 },
                 [&](uint32_t packed_code, std::wstring_view word) {
-                    if (!dictdetail::AllowsCandidateWord(
-                            word,
-                            options_.single_character_mode)) {
+                    if (!AllowsWord(word)) {
                         return true;
                     }
                     const std::wstring display =
@@ -791,9 +822,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                 }
                 if (MatchesWildcardPattern(
                         entry.packed_code, code) &&
-                    dictdetail::AllowsCandidateWord(
-                        entry.word,
-                        options_.single_character_mode)) {
+                    AllowsWord(entry.word)) {
                     AppendCandidate(
                         snapshot,
                         entry.packed_code,
@@ -840,8 +869,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     return false;
                 }
                 if (removed ||
-                    !dictdetail::AllowsCandidateWord(
-                        word, options_.single_character_mode)) {
+                    !AllowsWord(word)) {
                     return true;
                 }
                 const std::wstring display =
@@ -879,9 +907,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                         return budget.AllowScan();
                     },
                     [&](uint32_t packed_code, std::wstring_view word) {
-                        if (!dictdetail::AllowsCandidateWord(
-                                word,
-                                options_.single_character_mode)) {
+                        if (!AllowsWord(word)) {
                             return true;
                         }
                         AppendCandidate(
@@ -950,9 +976,7 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     }
                     if (state.IsEntryRemoved(
                             entry.packed_code, entry.word) ||
-                        !dictdetail::AllowsCandidateWord(
-                            entry.word,
-                            options_.single_character_mode)) {
+                        !AllowsWord(entry.word)) {
                         continue;
                     }
                     AppendCandidate(

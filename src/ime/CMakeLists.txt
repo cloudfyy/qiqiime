@@ -6,6 +6,8 @@ set(QIQI_ENGINE_SOURCES
     engine/backup.h
     engine/candidatequery.cpp
     engine/candidatequery.h
+    engine/charset.cpp
+    engine/charset.h
     engine/conversion.cpp
     engine/conversion.h
     engine/dict.cpp
@@ -62,6 +64,7 @@ qiqi_forbid_link(qiqi_engine qiqi_ui)
 configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/full.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data/pinyin.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/conv.idx" "${CMAKE_BINARY_DIR}/data/conv.idx" COPYONLY)
+configure_file("${PROJECT_SOURCE_DIR}/data/charset.idx" "${CMAKE_BINARY_DIR}/data/charset.idx" COPYONLY)
 
 set(QIQIIME_SOURCES
     tsf/dllmain.cpp

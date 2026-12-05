@@ -138,8 +138,22 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
         }
     }
     const HRESULT configured = engine_.ApplyConfig(config_);
-    if (!log::CheckHResult(configured, "IME::ApplyCandidateFilters") && config_.full_code_practice) {
-        ShowSettingsToast(config_.ui_language, SettingsToastKind::FullCodeUnavailable);
+    if (!log::CheckHResult(configured, "IME::ApplyCandidateFilters")) {
+        if (config_.full_code_practice &&
+            !engine_.FullCodeIndexAvailable()) {
+            ShowSettingsToast(
+                config_.ui_language,
+                SettingsToastKind::
+                    FullCodeUnavailable);
+        } else if (
+            config_.character_set_filter !=
+                CharacterSetFilter::AllUnicode &&
+            !engine_.CharacterSetIndexAvailable()) {
+            ShowSettingsToast(
+                config_.ui_language,
+                SettingsToastKind::
+                    CharacterSetUnavailable);
+        }
     }
     engine_.SetUserDictPath(GetDefaultUserDictPath());
     engine_.SetPhraseFreqPath(GetDefaultPhraseFreqPath());

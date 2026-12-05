@@ -220,6 +220,14 @@ If the index cannot be read or verified, the host reports the error and keeps
 the previous leading-`z` behavior. The AppContainer fixture also verifies this
 fallback, read-only lookup, and denied writes for the pinyin index.
 
+Candidate character-set filtering uses the shared `data\charset.idx`. The IME
+opens and maps this 16 KiB bitmap only after selecting GB2312 or GBK, validates
+its pinned payload, and never writes it. Missing or denied access retains the
+previous effective setting and reports the original result. CJK membership is
+applied before candidate limits and paging; non-CJK characters remain unchanged.
+The AppContainer fixture covers readable and denied access without granting a
+new capability.
+
 Wubi output supports Simplified Chinese (the default) and Traditional Chinese,
 using the same shared read-only layout for `data\conv.idx`. The IME does not
 write the index, grant new access, or modify dictionary files. If loading fails,

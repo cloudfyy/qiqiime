@@ -598,6 +598,8 @@ void TestCandidateFilterConfigReload(bool practice) {
     config.space_enter_mode = WubiSpaceEnterMode::SpaceSelectEnterCode;
     config.single_character_mode = false;
     config.full_code_practice = false;
+    config.character_set_filter =
+        CharacterSetFilter::AllUnicode;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     std::array<BYTE, 256> keyboard{};
     QIQI_TEST_CHECK(::GetKeyboardState(keyboard.data()));
@@ -632,6 +634,26 @@ void TestCandidateFilterConfigReload(bool practice) {
     QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     QIQI_TEST_CHECK(context->last_composition_.Get() == composition.Get() &&
                     context->range_->text_ == L"wq" && !composition->ended_);
+    for (const auto filter :
+         {CharacterSetFilter::Gb2312,
+          CharacterSetFilter::Gbk,
+          CharacterSetFilter::AllUnicode}) {
+        config.character_set_filter = filter;
+        QIQI_TEST_CHECK(
+            SaveConfigToRegistry(config));
+        QIQI_TEST_CHECK(
+            service->OnChange(
+                kGuidCompartmentConfigVersion) ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            context
+                    ->last_composition_
+                    .Get() ==
+                composition.Get() &&
+            context->range_->text_ ==
+                L"wq" &&
+            !composition->ended_);
+    }
     const ScopedBstr query(::SysAllocString(L"wq"));
     QIQI_TEST_CHECK(query);
     ComPtr<ITfCandidateList> search_results;

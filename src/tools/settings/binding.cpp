@@ -22,6 +22,10 @@ namespace {
 
 constexpr std::array kOutputConversionModes{
     OutputConversion::TraditionalToSimplified, OutputConversion::SimplifiedToTraditional};
+constexpr std::array kCharacterSetFilters{
+    CharacterSetFilter::Gb2312,
+    CharacterSetFilter::Gbk,
+    CharacterSetFilter::AllUnicode};
 
 std::optional<UiLanguage> ReadSettingsLanguageSelection(HWND hwnd) noexcept {
     const LRESULT index = ::SendDlgItemMessageW(hwnd, kIdComboUiLang, CB_GETCURSEL, 0, 0);
@@ -43,7 +47,8 @@ void EnableDraftEditing(HWND hwnd, bool enabled) noexcept {
     };
     for (const auto& radio : kSettingsDictRadios) enable(radio.control_id);
     for (const auto& checkbox : kSettingsCheckboxes) enable(checkbox.control_id);
-    for (const int id : {kIdComboPageSize, kIdComboCandidateLayout, kIdComboUiLang, kIdComboUnderlineStyle,
+    for (const int id : {kIdComboPageSize, kIdComboCandidateLayout, kIdComboCharacterSet,
+                         kIdComboUiLang, kIdComboUnderlineStyle,
                          kIdComboEnglishSwitch, kIdComboSpaceEnter, kIdComboOutputConversion, kIdComboUiTheme,
                          kIdComboUiTextScale,
                          kIdComboImeSkin, kIdChkEasyReading, kIdBtnBrowsePrimaryDict, kIdBtnCandidateFont,
@@ -300,6 +305,16 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
             std::to_underlying(config.output_conversion));
         return E_INVALIDARG;
     }
+    const auto character_set = std::ranges::find(
+        kCharacterSetFilters,
+        config.character_set_filter);
+    if (character_set == kCharacterSetFilters.end()) {
+        QIQI_LOG_WARN(
+            "Settings character-set filter is invalid (value={})",
+            std::to_underlying(
+                config.character_set_filter));
+        return E_INVALIDARG;
+    }
     // An earlier failed replacement may have left a list incomplete.
     if (const HRESULT result = PopulateSettingsComboItems(hwnd, language); FAILED(result)) return result;
 
@@ -309,6 +324,8 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
     for (const auto& [id, index] : std::array{
              ComboSelection{kIdComboPageSize, std::clamp<size_t>(config.page_size, 1, 9) - 1},
              ComboSelection{kIdComboCandidateLayout, config.candidate_layout == CandidateLayout::Vertical ? 1u : 0u},
+             ComboSelection{kIdComboCharacterSet, gsl::narrow_cast<WPARAM>(
+                 character_set - kCharacterSetFilters.begin())},
              ComboSelection{kIdComboUiLang, language_index},
              ComboSelection{kIdComboUnderlineStyle, gsl::narrow_cast<WPARAM>(underline)},
              ComboSelection{kIdComboEnglishSwitch, config.commit_on_english_switch ? 0u : 1u},
@@ -470,6 +487,30 @@ HRESULT settings_detail::ReadSettingsDraft(HWND hwnd, QiQiConfig& config) noexce
     if (layout_sel == 0 || layout_sel == 1) {
         config.candidate_layout = CandidateLayout{gsl::narrow_cast<int>(layout_sel)};
     }
+    const HWND character_set = ::GetDlgItem(
+        hwnd, kIdComboCharacterSet);
+    const LRESULT character_set_index =
+        character_set
+            ? ::SendMessageW(
+                  character_set,
+                  CB_GETCURSEL,
+                  0,
+                  0)
+            : CB_ERR;
+    if (character_set_index < 0 ||
+        !std::cmp_less(
+            character_set_index,
+            kCharacterSetFilters.size())) {
+        QIQI_LOG_WARN(
+            "Settings character-set selection unavailable (result={})",
+            character_set_index);
+        return E_FAIL;
+    }
+    config.character_set_filter =
+        gsl::at(
+            kCharacterSetFilters,
+            gsl::narrow_cast<size_t>(
+                character_set_index));
 
     if (const auto language = ReadSettingsLanguageSelection(hwnd)) config.ui_language = *language;
 

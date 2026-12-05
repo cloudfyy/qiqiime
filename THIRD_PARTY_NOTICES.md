@@ -131,10 +131,20 @@ in a local directory and run:
 
 The [generator](scripts/generate_haifeng_fullcodes.ps1) verifies all five
 source hashes, validates character identities and codes, and cross-checks
-the complete-code columns in `GBSimplified.tab`. The output SHA-256 is
+the complete-code columns in `GBSimplified.tab`. The `full.idx` output SHA-256 is
 `c99b1e4cfa20b5132279508d7c697d9806dbe9b939f61c7fb5efb0adeaa7df07`.
-The binary ships once beside the dictionaries; normal builds neither need the
-raw source files nor access the network.
+
+The same pinned `GBK.tab` and `GBSimplified.tab` rows also produce
+[data/charset.idx](data/charset.idx), a 16,400-byte derivative containing a
+2-bit membership bitmap for 65,536 BMP scalar values. It records 21,004 GBK and
+6,763 GB2312 CJK ideographs, with each GB2312 scalar also marked as GBK. The
+generator rejects unexpected source cardinality, non-BMP GBK rows, and GB2312
+rows absent from GBK; the runtime independently pins the payload FNV-1a hash.
+The output SHA-256 is
+`894043d61d19bc51ba6464fdf61019ec95eb608c518ca315f463e41f7418434d`.
+Both binaries ship once beside the dictionaries and remain under the Haifeng
+BSD-3-Clause attribution. Normal builds need neither raw source files nor
+network access.
 
 ## Unicode Unihan pinyin index
 

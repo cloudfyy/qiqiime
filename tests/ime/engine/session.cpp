@@ -76,14 +76,17 @@ void TestInputSessionState() {
     session.SetCandidateSettings(
         true,
         true,
-        OutputConversion::SimplifiedToTraditional);
+        OutputConversion::SimplifiedToTraditional,
+        CharacterSetFilter::Gbk);
     session.SetFullWidthMode(true);
     session.SetChinesePunctuation(false);
     QIQI_TEST_CHECK(
         session.SingleCharacterMode() &&
         session.FullCodePractice() &&
         session.OutputMode() ==
-            OutputConversion::SimplifiedToTraditional);
+            OutputConversion::SimplifiedToTraditional &&
+        session.CharacterSet() ==
+            CharacterSetFilter::Gbk);
     QIQI_TEST_CHECK(
         session.IsFullWidthMode() &&
         !session.IsChinesePunctuation());

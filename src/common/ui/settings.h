@@ -16,6 +16,7 @@ enum class SettingsToastKind {
     FullCodeUnavailable,
     PinyinUnavailable,
     ConversionUnavailable,
+    CharacterSetUnavailable,
 };
 
 using SettingsLauncherForTest =

@@ -65,10 +65,13 @@ void InputSession::SetChineseMode(bool enabled) noexcept {
 void InputSession::SetCandidateSettings(
     bool single_character,
     bool full_code_practice,
-    OutputConversion output_conversion) noexcept {
+    OutputConversion output_conversion,
+    CharacterSetFilter character_set_filter) noexcept {
     single_character_mode_ = single_character;
     full_code_practice_ = full_code_practice;
     output_conversion_ = output_conversion;
+    character_set_filter_ =
+        character_set_filter;
 }
 
 void InputSession::SetRawCode(std::wstring code) noexcept {

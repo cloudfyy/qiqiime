@@ -186,6 +186,9 @@
       <Component Id="CmpConversionIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0110">
         <File Id="FileConversionIndex" Source="$(var.StageDir)\data\conv.idx" KeyPath="yes" />
       </Component>
+      <Component Id="CmpCharacterSetIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0111">
+        <File Id="FileCharacterSetIndex" Source="$(var.StageDir)\data\charset.idx" KeyPath="yes" />
+      </Component>
 
       <!-- Management scripts -->
       <Component Id="CmpScripts" Directory="DirScripts" Guid="$(var.ComponentGuidPrefix)0104">

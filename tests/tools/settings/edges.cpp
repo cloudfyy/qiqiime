@@ -75,6 +75,47 @@ void TestSettingsBindingBoundaries() {
         ReadSettingsFromWindowControls(hwnd.Get(), read_layout);
         QIQI_TEST_CHECK(read_layout.candidate_layout == layout);
     }
+    QIQI_TEST_CHECK(
+        ::SendDlgItemMessageW(
+            hwnd.Get(),
+            kIdComboCharacterSet,
+            CB_GETCOUNT,
+            0,
+            0) == 3);
+    constexpr std::array character_sets{
+        L"GB2312 常用汉字",
+        L"GBK 汉字",
+        L"全部已加载字符"};
+    for (size_t option = 0;
+         option < character_sets.size();
+         ++option) {
+        std::array<wchar_t, 32> text{};
+        QIQI_TEST_CHECK(
+            ::SendDlgItemMessageW(
+                hwnd.Get(),
+                kIdComboCharacterSet,
+                CB_GETLBTEXT,
+                option,
+                reinterpret_cast<LPARAM>(
+                    text.data())) != CB_ERR);
+        QIQI_TEST_CHECK(
+            std::wstring_view(text.data()) ==
+            gsl::at(character_sets, option));
+    }
+    for (const auto filter :
+         {CharacterSetFilter::Gb2312,
+          CharacterSetFilter::Gbk,
+          CharacterSetFilter::AllUnicode}) {
+        cfg.character_set_filter = filter;
+        WriteSettingsToWindowControls(
+            hwnd.Get(), cfg);
+        QiQiConfig read_filter;
+        ReadSettingsFromWindowControls(
+            hwnd.Get(), read_filter);
+        QIQI_TEST_CHECK(
+            read_filter.character_set_filter ==
+            filter);
+    }
     QIQI_TEST_CHECK(::SendDlgItemMessageW(hwnd.Get(), kIdComboOutputConversion, CB_GETCOUNT, 0, 0) == 2);
     QIQI_TEST_CHECK(::SendDlgItemMessageW(hwnd.Get(), kIdComboOutputConversion, CB_GETCURSEL, 0, 0) == 0);
     constexpr std::array output_choices{L"简体中文", L"繁体中文"};
@@ -381,6 +422,24 @@ void TestSettingsDirtyTitle() {
                 select_combo(combo, gsl::narrow_cast<WPARAM>(initial));
                 check_title(language, false);
             }
+            const auto charset_initial =
+                ::SendDlgItemMessageW(
+                    window.Get(),
+                    kIdComboCharacterSet,
+                    CB_GETCURSEL,
+                    0,
+                    0);
+            select_combo(
+                kIdComboCharacterSet,
+                charset_initial == 0
+                    ? 1u
+                    : 0u);
+            check_title(language, true);
+            select_combo(
+                kIdComboCharacterSet,
+                gsl::narrow_cast<WPARAM>(
+                    charset_initial));
+            check_title(language, false);
             const auto other_language = language == UiLanguage::ZhCn ? UiLanguage::EnUs : UiLanguage::ZhCn;
             select_combo(kIdComboUiLang, other_language == UiLanguage::ZhCn ? 1u : 2u);
             check_title(other_language, true);

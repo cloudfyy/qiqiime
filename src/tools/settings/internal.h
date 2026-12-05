@@ -49,6 +49,7 @@ enum class SettingsSaveValidationStage : uint8_t {
     FullCodeIndex,
     PinyinIndex,
     ConversionIndex,
+    CharacterSetIndex,
     Skin,
 };
 
@@ -230,7 +231,8 @@ constexpr int kIdLblShortcutsTitle = 158;
 constexpr int kIdLblShortcutsSubtitle = 159;
 constexpr int kIdLblShortcutsBody = 160;
 constexpr int kIdLblOperationStatus = 170;
-constexpr int kIdLblFullCodePracticeExplanation = 171;
+constexpr int kIdLblCharacterSet = 172;
+constexpr int kIdComboCharacterSet = 173;
 constexpr int kIdLblSpaceEnter = 161;
 constexpr int kIdComboSpaceEnter = 162;
 constexpr int kIdChkSingleCharacter = 163;
@@ -278,8 +280,9 @@ constexpr bool IsSettingsFooterControl(int id) noexcept {
     return false;
 }
 inline constexpr std::array kSettingsCandidateControls{
-    kIdLblPageSize, kIdComboPageSize, kIdComboCandidateLayout, kIdChkCodeCompletion, kIdChkFullCodePractice,
-    kIdLblFullCodePracticeExplanation,
+    kIdLblPageSize, kIdComboPageSize, kIdComboCandidateLayout,
+    kIdLblCharacterSet, kIdComboCharacterSet,
+    kIdChkCodeCompletion, kIdChkFullCodePractice,
     kIdChkSingleCharacter, kIdChkCodeHint,
     kIdChkUpDownPageTurn, kIdLblUnderlineStyle, kIdComboUnderlineStyle, kIdChkBoldUnderline,
     kIdLblImeSkin, kIdComboImeSkin, kIdBtnCandidateFont, kIdCandidatePreview};

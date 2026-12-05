@@ -46,7 +46,7 @@ Windows 系统高对比度仍优先。任务栏“中/英”模式图标继续�
 
 - **确定**：保存并经现有配置通知更新输入法自绘候选窗。
 - **取消**或关闭：丢弃尚未保存的显示修改。
-- **恢复默认设置**：统一恢复显示、词库、输入习惯等设置，包括关闭全码练习与单字模式、重新开启编码补全。仍须确定保存。
+- **恢复默认设置**：统一恢复显示、词库、输入习惯等设置，包括关闭全码练习与单字模式、重置为“全部已加载字符”、重新开启编码补全。仍须确定保存。
 - 保存失败会明确提示并保留当前编辑，可重试。
 - 若配置在别处更新，设置会刷新并保留本地已编辑的字段；有保存冲突时不会覆盖新版本，需再次确认。
 - 如果刷新只更新了部分控件，设置会尝试恢复先前的草稿。恢复也失败时，先前完整的编辑仍保留，但暂时不能编辑或保存；点“确定”会重试刷新，不会保存。刷新成功后请核对，再点“确定”保存。
@@ -67,8 +67,11 @@ Tab 栏的背景、文字、选中态、焦点及横向翻页箭头使用所选�
 词典管理器、Log Monitor 默认跟随已保存的输入法界面语言，也可在各自的“语言”菜单中临时覆盖。
 输入习惯页的“未完成输入”和“空格/回车”标签与开关文字左对齐；空间足够时，下拉框与标签同排。
 候选窗口页的“皮肤”“编码下划线样式”标签和候选预览的左边框也与开关文字左对齐。
-候选窗口页会说明“全码练习”只匹配完整五笔编码；开启时简码、编码补全和
+“全码练习”开关通过无障碍帮助说明其完整编码限制；开启时简码、编码补全和
 `z` 拼音反查暂不参与查询，但已保存的选项保持不变，关闭全码练习后立即恢复。
+“候选字集”独立于主词库提供 GB2312、GBK 和全部已加载字符；只限制 CJK
+表意字，ASCII、标点、数字和 Emoji 保留。候选过滤在数量截断、分页和唯一
+四码上屏前执行，词组含一个范围外表意字就整体隐藏。
 显示页的“文字大小”和“界面语言”标签也与开关文字左对齐。
 快捷键页复用现有操作指南；关于页在左侧显示应用图标，右侧上下排列名称和版本，
 开源许可和 GitHub 链接位于下方。设置页与独立关于窗口共用内容和绘制逻辑，
@@ -146,6 +149,7 @@ Settings 与词库管理器复用同一套备份执行器和同一恢复语义�
 | --- | --- |
 | `primary_dict` | `jidian`, `haifeng`, `builtin`, `custom` |
 | `candidate_layout` | `horizontal`, `vertical` |
+| `character_set_filter` | `all-unicode`, `gb2312`, `gbk` |
 | `space_enter_mode` | `space-select-enter-code`, `space-select-enter-clear`, `enter-select-space-clear` |
 | `output_conversion` | `traditional-to-simplified`（简体中文）, `simplified-to-traditional`（繁体中文） |
 | `ui_language` | `auto`, `zh-CN`, `en-US` |
@@ -163,6 +167,9 @@ Settings 与词库管理器复用同一套备份执行器和同一恢复语义�
 `full_code_practice` 是 JSON 布尔值；ZIP 只携带开关，不携带随程序安装的
 [全码索引](../data/full.idx)。还原需要写入开启全码练习的配置时，先验证
 本机索引；缺失、损坏或不可读时，在修改配置或词库前拒绝恢复。
+`character_set_filter` 默认 `all-unicode`；ZIP 只保存选择，不携带
+[字符集索引](../data/charset.idx)。恢复为 `gb2312` 或 `gbk` 时先验证本机
+索引，失败保留现有配置和词库。
 `phrase_char_selection` 是以词定字的 JSON 布尔开关（默认关闭）；旧备份没有此字段时，
 恢复会保留本机当前值。设置的“恢复默认设置”会将草稿中的此开关关闭。
 `enable_z_pinyin_lookup` 同样是默认关闭的 JSON 布尔开关。ZIP 不携带拼音数据；
@@ -378,6 +385,10 @@ text to 150%, enlarges targets and spacing, and uses a single column. While enab
 without reverting the current size. Click the switch, not its label, to toggle;
 keyboard operation remains available. Shortcuts and About are the rightmost
 tabs; the footer only retains Restore defaults, OK, and Cancel.
+Candidates offers an independent GB2312, GBK, or all-loaded character-set
+choice. The filter constrains CJK ideographs only and leaves ASCII, punctuation,
+digits, and emoji unchanged; mixed phrases are rejected as a whole. Filtering
+precedes candidate limits, paging, and unique four-code auto-commit.
 Display scaling and monitor DPI are applied separately.
 
 Changes preview only in Settings and its local candidate-style sample until

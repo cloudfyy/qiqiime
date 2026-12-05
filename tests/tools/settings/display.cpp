@@ -35,6 +35,7 @@ struct SettingsTabPaintProbe {
     size_t paint_count = 0;
     HDC painted_dc = nullptr;
     HRGN update_region = nullptr;
+    bool capture_failed = false;
 };
 
 LRESULT CALLBACK
@@ -52,11 +53,20 @@ ObserveSettingsTabPaint(
         ++probe->paint_count;
     }
     if (message == WM_PAINT && probe->painted_dc) {
-        QIQI_TEST_CHECK(::GetUpdateRgn(hwnd, probe->update_region, FALSE) != ERROR);
+        if (::GetUpdateRgn(hwnd, probe->update_region, FALSE) == ERROR) {
+            probe->capture_failed = true;
+            return ::DefSubclassProc(hwnd, message, wparam, lparam);
+        }
         const ScopedSaveDC saved(probe->painted_dc);
-        QIQI_TEST_CHECK(saved);
+        if (!saved) {
+            probe->capture_failed = true;
+            return ::DefSubclassProc(hwnd, message, wparam, lparam);
+        }
         // Capture only pixels covered by the actual WM_PAINT, including synchronous paints.
-        QIQI_TEST_CHECK(::SelectClipRgn(probe->painted_dc, probe->update_region) != ERROR);
+        if (::SelectClipRgn(probe->painted_dc, probe->update_region) == ERROR) {
+            probe->capture_failed = true;
+            return ::DefSubclassProc(hwnd, message, wparam, lparam);
+        }
         ::SendMessageW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(probe->painted_dc), PRF_CLIENT);
     }
     return ::DefSubclassProc(hwnd, message, wparam, lparam);
@@ -373,7 +383,9 @@ void TestSettingsTabSelectionRepaint() {
             QIQI_TEST_CHECK(context.active_page == page);
             QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETCURSEL, 0, 0) == std::to_underlying(page));
             ::UpdateWindow(tabs);
+            QIQI_TEST_CHECK(!probe.capture_failed);
             for (int index = 0; index < std::to_underlying(SettingsPage::Count); ++index) {
+#pragma warning(suppress : 26496)
                 RECT item{};
                 QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(index),
                                                reinterpret_cast<LPARAM>(&item)));
@@ -396,6 +408,7 @@ void TestSettingsTabSelectionRepaint() {
             }
         };
         for (int index = 0; index < std::to_underlying(SettingsPage::Count); ++index) {
+#pragma warning(suppress : 26496)
             RECT item{};
             QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(index),
                                            reinterpret_cast<LPARAM>(&item)));
@@ -869,23 +882,16 @@ void TestSettingsAccessibleLayout() {
                 GWL_STYLE) & WS_VISIBLE) != 0);
             QIQI_TEST_CHECK((::GetWindowLongPtrW(::GetDlgItem(dialog.Get(), kIdCandidatePreview),
                 GWL_STYLE) & WS_VISIBLE) != 0);
-            const HWND explanation = ::GetDlgItem(
-                dialog.Get(),
-                kIdLblFullCodePracticeExplanation);
             const HWND full_code = ::GetDlgItem(
                 dialog.Get(),
                 kIdChkFullCodePractice);
             const HWND completion = ::GetDlgItem(
                 dialog.Get(),
                 kIdChkCodeCompletion);
-            const auto explanation_text =
-                ControlText(explanation);
-            QIQI_TEST_CHECK(
-                explanation_text.contains(
-                    LocalizedUiText(
-                        language,
-                        L"完整五笔编码",
-                        L"complete Wubi codes")));
+            const HWND character_set =
+                ::GetDlgItem(
+                    dialog.Get(),
+                    kIdComboCharacterSet);
             for (const bool high_contrast :
                  {false, true}) {
                 SetHighContrastOverrideForTest(
@@ -895,11 +901,6 @@ void TestSettingsAccessibleLayout() {
                     WM_SYSCOLORCHANGE,
                     0,
                     0);
-                QIQI_TEST_CHECK(
-                    UiaStringProperty(
-                        explanation,
-                        UIA_NamePropertyId) ==
-                    explanation_text);
                 QIQI_TEST_CHECK(
                     UiaStringProperty(
                         full_code,
@@ -916,6 +917,17 @@ void TestSettingsAccessibleLayout() {
                             language,
                             L"编码补全",
                             L"code completion")));
+                QIQI_TEST_CHECK(
+                    UiaStringProperty(
+                            character_set,
+                            UIA_NamePropertyId) ==
+                    GetUiStrings(language)
+                            .dlg_lbl_character_set);
+                QIQI_TEST_CHECK(
+                    UiaStringProperty(
+                            character_set,
+                            UIA_HelpTextPropertyId)
+                            .contains(L"CJK"));
                 const auto completion_help =
                     UiaStringProperty(
                         completion,

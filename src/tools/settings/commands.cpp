@@ -13,6 +13,7 @@
 #include "common/log/logger.h"
 #include "common/ui/theme.h"
 #include "ime/engine/conversion.h"
+#include "ime/engine/charset.h"
 #include "ime/engine/dict.h"
 #include "ime/engine/dictruntime.h"
 #include "ime/engine/dictpublish.h"
@@ -263,6 +264,22 @@ SettingsSaveValidationCompletion ValidateSettingsSaveWork(
                         "Settings::ConversionIndex");
                 completion.stage =
                     SettingsSaveValidationStage::ConversionIndex;
+                return completion;
+            }
+        }
+        if (edited.character_set_filter !=
+            CharacterSetFilter::AllUnicode) {
+            CharacterSetIndex index;
+            completion.result =
+                index.OpenBundled();
+            if (FAILED(completion.result)) {
+                std::ignore =
+                    log::CheckHResult(
+                        completion.result,
+                        "Settings::CharacterSetIndex");
+                completion.stage =
+                    SettingsSaveValidationStage::
+                        CharacterSetIndex;
                 return completion;
             }
         }
@@ -577,6 +594,14 @@ void settings_detail::HandleSettingsSaveValidationCompletion(
                 fail(
                     SettingsMessageKind::
                         ConversionUnavailable,
+                    "validation",
+                    completion.result);
+                return;
+            case SettingsSaveValidationStage::
+                CharacterSetIndex:
+                fail(
+                    SettingsMessageKind::
+                        CharacterSetUnavailable,
                     "validation",
                     completion.result);
                 return;

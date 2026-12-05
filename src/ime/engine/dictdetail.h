@@ -8,6 +8,7 @@
 
 #include "common/sync/changesync.h"
 #include "common/storage/dictimports.h"
+#include "ime/engine/charset.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -69,12 +70,45 @@ constexpr bool AllowsCandidateWord(
     return !single_character_only || IsSingleUtf16Codepoint(word);
 }
 
+inline bool AllowsCandidateWord(
+    std::wstring_view word,
+    bool single_character_only,
+    CharacterSetFilter character_set,
+    const CharacterSetIndex* index) {
+    if (!AllowsCandidateWord(
+            word, single_character_only)) {
+        return false;
+    }
+    if (character_set ==
+        CharacterSetFilter::AllUnicode) {
+        return true;
+    }
+    Expects(index != nullptr);
+    return index->Allows(word, character_set);
+}
+
 inline bool AllowsExactCandidate(
     uint32_t packed_code,
     std::wstring_view word,
     bool single_character_only,
     const FullCodeIndex* full_codes) {
     return AllowsCandidateWord(word, single_character_only) &&
+        (!full_codes || MatchesFullWubiCode(
+            *full_codes, packed_code, word));
+}
+
+inline bool AllowsExactCandidate(
+    uint32_t packed_code,
+    std::wstring_view word,
+    bool single_character_only,
+    const FullCodeIndex* full_codes,
+    CharacterSetFilter character_set,
+    const CharacterSetIndex* character_set_index) {
+    return AllowsCandidateWord(
+               word,
+               single_character_only,
+               character_set,
+               character_set_index) &&
         (!full_codes || MatchesFullWubiCode(
             *full_codes, packed_code, word));
 }
