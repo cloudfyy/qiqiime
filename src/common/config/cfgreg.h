@@ -19,8 +19,7 @@ namespace detail {
 
 // Config, dictionary sync-directory, and skin writers share one transacted registry key.
 inline SRWLOCK
-    g_config_registry_write_lock =
-        SRWLOCK_INIT;
+    g_config_registry_write_lock{};
 
 class ScopedConfigRegistryWrite final {
 public:

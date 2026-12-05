@@ -179,14 +179,21 @@ LocateSingleRequest(
     const uint32_t metadata_size =
         ReadLe32At(
             bytes, cursor);
-    cursor += 4 +
-        metadata_size;
+    cursor +=
+        size_t{4} +
+        gsl::narrow_cast<
+            size_t>(
+            metadata_size);
     layout.blob_size =
         cursor;
     const uint32_t blob_size =
         ReadLe32At(
             bytes, cursor);
-    cursor += 4 + blob_size;
+    cursor +=
+        size_t{4} +
+        gsl::narrow_cast<
+            size_t>(
+            blob_size);
     QIQI_TEST_CHECK(
         cursor ==
         bytes.size() -
@@ -198,7 +205,7 @@ LocateSingleRequest(
 
 bool SameMutation(
     const data::Mutation& left,
-    const data::Mutation& right) noexcept {
+    const data::Mutation& right) {
     return left.kind == right.kind &&
         left.operation ==
             right.operation &&
@@ -510,7 +517,7 @@ TestDataTransportBoundaries() {
     largest.mutations.assign(
         data::
             kMaxBrokerDataMutations,
-        valid[7]);
+        gsl::at(valid, 7));
     QIQI_TEST_CHECK(
         data::ValidateRequest(
             largest) == S_OK);
@@ -527,7 +534,7 @@ TestDataTransportBoundaries() {
         data::
             kMaxBrokerDataMutations);
     largest.mutations.push_back(
-        valid[7]);
+        gsl::at(valid, 7));
     QIQI_TEST_CHECK(
         FAILED(
             data::ValidateRequest(
@@ -546,7 +553,7 @@ TestDataTransportBoundaries() {
                 multiple_user)));
     data::Request mixed{
         .mutations = {
-            valid[7],
+            gsl::at(valid, 7),
             add}};
     QIQI_TEST_CHECK(
         FAILED(
@@ -554,16 +561,16 @@ TestDataTransportBoundaries() {
                 mixed)));
     data::Request clear_batch{
         .mutations = {
-            valid[9],
-            valid[7]}};
+            gsl::at(valid, 9),
+            gsl::at(valid, 7)}};
     QIQI_TEST_CHECK(
         FAILED(
             data::ValidateRequest(
                 clear_batch)));
     data::Request restore_batch{
         .mutations = {
-            valid[10],
-            valid[7]}};
+            gsl::at(valid, 10),
+            gsl::at(valid, 7)}};
     QIQI_TEST_CHECK(
         FAILED(
             data::ValidateRequest(
@@ -607,26 +614,28 @@ TestDataTransportBoundaries() {
         true;
     CheckRequestInvalid(invalid);
 
-    invalid = valid[3];
+    invalid = gsl::at(valid, 3);
     invalid.entries.clear();
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[0] = {L"bad"};
+    invalid = gsl::at(valid, 3);
+    invalid.entries.emplace(
+        0, std::vector<std::wstring>{
+               L"bad"});
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[
-        PackWubiCode(L"abcd")]
+    invalid = gsl::at(valid, 3);
+    invalid.entries.at(
+        PackWubiCode(L"abcd"))
         .clear();
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[
-        PackWubiCode(L"abcd")]
+    invalid = gsl::at(valid, 3);
+    invalid.entries.at(
+        PackWubiCode(L"abcd"))
         .front()
         .clear();
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[
-        PackWubiCode(L"abcd")]
+    invalid = gsl::at(valid, 3);
+    invalid.entries.at(
+        PackWubiCode(L"abcd"))
         .front()
         .assign(
             data::
@@ -634,61 +643,63 @@ TestDataTransportBoundaries() {
                 1,
             L'x');
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[
-        0x01000100] = {
-        L"padding"};
+    invalid = gsl::at(valid, 3);
+    invalid.entries.emplace(
+        0x01000100,
+        std::vector<std::wstring>{
+            L"padding"});
     CheckRequestInvalid(invalid);
-    invalid = valid[3];
-    invalid.entries[
-        0x1B000000] = {
-        L"range"};
+    invalid = gsl::at(valid, 3);
+    invalid.entries.emplace(
+        0x1B000000,
+        std::vector<std::wstring>{
+            L"range"});
     CheckRequestInvalid(invalid);
 
-    invalid = valid[1];
+    invalid = gsl::at(valid, 1);
     invalid
         .replacement_packed_code =
         0;
     CheckRequestInvalid(invalid);
-    invalid = valid[4];
+    invalid = gsl::at(valid, 4);
     invalid.replacement_word
         .clear();
     CheckRequestInvalid(invalid);
-    invalid = valid[5];
+    invalid = gsl::at(valid, 5);
     invalid.replacement_word =
         L"unexpected";
     CheckRequestInvalid(invalid);
-    invalid = valid[6];
+    invalid = gsl::at(valid, 6);
     invalid.binary = true;
     CheckRequestInvalid(invalid);
-    invalid = valid[6];
+    invalid = gsl::at(valid, 6);
     invalid.bytes = {1};
     CheckRequestInvalid(invalid);
-    invalid = valid[10];
+    invalid = gsl::at(valid, 10);
     invalid.metadata = "{}";
     CheckRequestInvalid(invalid);
-    invalid = valid[10];
+    invalid = gsl::at(valid, 10);
     invalid.binary = true;
     CheckRequestInvalid(invalid);
-    invalid = valid[10];
+    invalid = gsl::at(valid, 10);
     invalid.bytes = {1};
     CheckRequestInvalid(invalid);
-    invalid = valid[11];
+    invalid = gsl::at(valid, 11);
     invalid.kind =
         data::Kind::
             UserDictionary;
     CheckRequestInvalid(invalid);
-    invalid = valid[12];
+    invalid = gsl::at(valid, 12);
     invalid.bytes.clear();
     CheckRequestInvalid(invalid);
-    invalid = valid[12];
+    invalid = gsl::at(valid, 12);
     invalid.replace_existing =
         true;
     CheckRequestInvalid(invalid);
-    invalid = valid[12];
+    invalid = gsl::at(valid, 12);
     invalid.entries = entries;
     CheckRequestInvalid(invalid);
-    invalid = valid[12];
+    invalid = gsl::at(valid, 12);
     invalid.metadata = "{}";
     CheckRequestInvalid(invalid);
     invalid = add;
@@ -726,7 +737,8 @@ TestDataTransportBoundaries() {
         data::
             kMaxBrokerDataRequestBytes);
     data::Request over_limit_frame{
-        .mutations = {valid[12]}};
+        .mutations = {
+            gsl::at(valid, 12)}};
     over_limit_frame
         .mutations.front()
         .bytes =
@@ -885,7 +897,7 @@ TestDataTransportBoundaries() {
 
     data::Request import_request{
         .mutations = {
-            valid[3]}};
+            gsl::at(valid, 3)}};
     QIQI_TEST_CHECK(
         data::EncodeRequest(
             import_request,
