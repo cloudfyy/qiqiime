@@ -174,6 +174,14 @@ void DictManagerWindow::Impl::UpdateTheme() noexcept {
         Child(SearchEdit),
         Child(EditWordInput), Child(EditCodeInput)};
     std::ignore = ApplyToolWindowListAndControlsTheme(hwnd, Child(List), theme, controls);
+    const auto* list_theme_class =
+        theme.appearance.palette.is_dark
+            ? L"DarkMode_Explorer::ListView"
+            : L"Explorer::ListView";
+    list_item_theme.Reset(
+        ::OpenThemeData(
+            Child(List),
+            list_theme_class));
     command_ui.ApplyTheme(hwnd, theme);
 }
 

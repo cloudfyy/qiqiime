@@ -118,6 +118,113 @@ void TestInlineEditing() {
         [&keys]() noexcept {
             ::SetKeyboardState(keys.data());
         });
+    begin();
+    const auto check_action_backgrounds =
+        [&]() {
+            RECT client{};
+            QIQI_TEST_CHECK(
+                ::GetClientRect(
+                    list, &client));
+            const ScopedWindowDC list_dc(
+                list);
+            const ScopedMemoryDC capture(
+                ::CreateCompatibleDC(
+                    list_dc.Get()));
+            const ScopedGdiHandle<HBITMAP>
+                bitmap(
+                    ::CreateCompatibleBitmap(
+                        list_dc.Get(),
+                        client.right,
+                        client.bottom));
+            QIQI_TEST_CHECK(
+                list_dc &&
+                capture &&
+                bitmap);
+            const ScopedSelectObject selected(
+                capture.Get(),
+                bitmap.Get());
+            QIQI_TEST_CHECK(selected);
+            QIQI_TEST_CHECK(
+                ::RedrawWindow(
+                    list,
+                    nullptr,
+                    nullptr,
+                    RDW_INVALIDATE |
+                    RDW_ERASE |
+                    RDW_UPDATENOW));
+            QIQI_TEST_CHECK(
+                ::BitBlt(
+                    capture.Get(),
+                    0,
+                    0,
+                    client.right,
+                    client.bottom,
+                    list_dc.Get(),
+                    0,
+                    0,
+                    SRCCOPY));
+            const int count =
+                std::min(
+                    ListView_GetItemCount(
+                        list),
+                    10);
+            for (int row = 0;
+                 row < count;
+                 ++row) {
+                RECT action{}, rank{};
+#pragma warning(suppress : 26477)
+                QIQI_TEST_CHECK(
+                    ListView_GetSubItemRect(
+                        list,
+                        row,
+                        std::to_underlying(
+                            ColumnId::Action),
+                        LVIR_BOUNDS,
+                        &action));
+                QIQI_TEST_CHECK(
+                    ListView_GetSubItemRect(
+                        list,
+                        row,
+                        std::to_underlying(
+                            ColumnId::Rank),
+                        LVIR_BOUNDS,
+                        &rank));
+                if (action.top <
+                        client.top ||
+                    action.bottom >
+                        client.bottom ||
+                    action.left <
+                        client.left ||
+                    action.right >
+                        client.right) {
+                    continue;
+                }
+                const COLORREF actual =
+                    ::GetPixel(
+                        capture.Get(),
+                        action.left + 2,
+                        action.top + 2);
+                const COLORREF expected =
+                    ::GetPixel(
+                        capture.Get(),
+                        rank.left + 2,
+                        rank.top + 2);
+                if (actual !=
+                    expected) {
+                    std::cerr
+                        << "[FAIL] action background row="
+                        << row
+                        << ", actual="
+                        << actual
+                        << ", expected="
+                        << expected
+                        << std::endl;
+                }
+                QIQI_TEST_CHECK(
+                    actual == expected);
+            }
+        };
+    check_action_backgrounds();
     ListView_SetItemState(
         list,
         0,

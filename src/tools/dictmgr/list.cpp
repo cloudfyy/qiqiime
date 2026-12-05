@@ -8,6 +8,7 @@
 #include <format>
 #include <unordered_map>
 #include <utility>
+#include <vsstyle.h>
 
 namespace qiqi::dict_manager {
 using enum ControlId;
@@ -721,23 +722,85 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
         if (draw.iSubItem == std::to_underlying(ColumnId::Action)) {
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
                 const bool selected =
-                    (draw.nmcd.uItemState &
-                     CDIS_SELECTED) != 0;
-                const COLORREF background =
-                    IsHighContrastEnabled()
-                    ? ::GetSysColor(
-                        selected
-                        ? COLOR_HIGHLIGHT
-                        : COLOR_WINDOW)
-                    : selected
-                    ? theme.appearance.palette
-                        .selection_bg
-                    : theme.appearance.palette
-                        .input_bg;
-                draw.clrText = background;
-                draw.clrTextBk = background;
+                    (ListView_GetItemState(
+                         Child(List),
+                         gsl::narrow_cast<int>(
+                             draw.nmcd.dwItemSpec),
+                         LVIS_SELECTED) &
+                     LVIS_SELECTED) != 0;
+                const bool list_active =
+                    ::GetFocus() ==
+                        Child(List) &&
+                    ::GetForegroundWindow() ==
+                        hwnd;
+                const int state =
+                    !selected
+                        ? LISS_NORMAL
+                        : list_active
+                            ? LISS_SELECTED
+                            : LISS_SELECTEDNOTFOCUS;
+                HRESULT painted =
+                    E_NOTIMPL;
+                if (!theme.appearance
+                         .system_high_contrast &&
+                    list_item_theme) {
+                    painted =
+                        ::DrawThemeBackground(
+                            list_item_theme.Get(),
+                            draw.nmcd.hdc,
+                            LVP_LISTITEM,
+                            state,
+                            &draw.nmcd.rc,
+                            nullptr);
+                }
+                if (FAILED(painted)) {
+                    const COLORREF background =
+                        IsHighContrastEnabled()
+                            ? ::GetSysColor(
+                                selected
+                                    ? COLOR_HIGHLIGHT
+                                    : COLOR_WINDOW)
+                            : selected
+                                ? (list_active
+                                       ? theme
+                                             .appearance
+                                             .palette
+                                             .hover_bg
+                                       : theme
+                                                 .appearance
+                                                 .palette
+                                                 .is_dark
+                                           ? theme
+                                                 .appearance
+                                                 .palette
+                                                 .surface_bg
+                                           : RGB(
+                                                 217,
+                                                 217,
+                                                 217))
+                                : theme
+                                      .appearance
+                                      .palette
+                                      .input_bg;
+                    const ScopedGdiHandle<
+                        HBRUSH>
+                        brush(
+                            ::CreateSolidBrush(
+                                background));
+                    if (!brush ||
+                        !::FillRect(
+                            draw.nmcd.hdc,
+                            &draw.nmcd.rc,
+                            brush.Get())) {
+                        ReportCommandError(
+                            this,
+                            "FillRect(action background)",
+                            ::GetLastError());
+                        return CDRF_DODEFAULT;
+                    }
+                }
                 return CDRF_NOTIFYPOSTPAINT |
-                    CDRF_NEWFONT;
+                    CDRF_SKIPDEFAULT;
             }
             if (draw.nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
                 RECT cell{};
@@ -770,17 +833,17 @@ LRESULT DictManagerWindow::Impl::Notify(NMHDR& header) {
                     gsl::narrow_cast<int>(buttons.front().bottom - buttons.front().top)}));
                 const int stroke = std::max(1, theme.ScalePx(layout::kEditIconStrokeWidth));
                 const bool selected =
-                    (draw.nmcd.uItemState &
-                     CDIS_SELECTED) != 0;
+                    (ListView_GetItemState(
+                         list,
+                         row,
+                         LVIS_SELECTED) &
+                     LVIS_SELECTED) != 0;
                 const COLORREF foreground =
                     IsHighContrastEnabled()
                     ? ::GetSysColor(
                         selected
                         ? COLOR_HIGHLIGHTTEXT
                         : COLOR_WINDOWTEXT)
-                    : selected
-                    ? theme.appearance.palette
-                        .selection_text
                     : theme.appearance.palette
                         .text_primary;
                 if (!(editor.Active() && row == editing_row)) {

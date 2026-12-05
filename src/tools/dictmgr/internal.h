@@ -17,8 +17,27 @@
 #include <commctrl.h>
 #include <array>
 #include <optional>
+#include <uxtheme.h>
 
 namespace qiqi::dict_manager {
+
+struct DictListThemeTraits {
+    using HandleType = HTHEME;
+    static constexpr HandleType Invalid() noexcept {
+        return nullptr;
+    }
+    static constexpr bool IsValid(
+        const HandleType& theme) noexcept {
+        return theme != nullptr;
+    }
+    static void Close(HandleType theme) noexcept {
+        std::ignore =
+            ::CloseThemeData(theme);
+    }
+};
+
+using ScopedDictListTheme =
+    ScopedHandle<DictListThemeTraits>;
 
 inline constexpr UINT_PTR kRefreshTimerId = 1;
 inline constexpr UINT_PTR kSearchFilterTimerId = 2;
@@ -101,6 +120,7 @@ struct DictManagerWindow::Impl {
     FluentD2DThemeContext theme;
     ScopedGdiHandle<HFONT> font;
     ScopedImageList row_images;
+    ScopedDictListTheme list_item_theme;
     FluentToolWindowViewport viewport;
     ScopedIcon small_icon;
     ScopedIcon big_icon;

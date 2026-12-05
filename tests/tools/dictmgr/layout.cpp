@@ -220,6 +220,11 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
         dc.Get(), &canvas, row_background.Get()));
     QIQI_TEST_CHECK(::SetTextColor(
         dc.Get(), ListView_GetTextColor(list)) != CLR_INVALID);
+    FluentD2DThemeContext expected_theme;
+    expected_theme.appearance = ResolveDisplayAppearance(
+        NormalizeDisplayPreferences(
+            GetDisplayPreferences(
+                LoadConfig())));
     NMLVCUSTOMDRAW row_draw{};
     row_draw.nmcd.hdr.hwndFrom = list;
     row_draw.nmcd.hdr.idFrom =
@@ -241,10 +246,39 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
         std::to_underlying(List),
         reinterpret_cast<LPARAM>(&row_draw)) ==
             (CDRF_NOTIFYPOSTPAINT |
-             CDRF_NEWFONT));
+             CDRF_SKIPDEFAULT));
+    const COLORREF action_background =
+        expected_theme.appearance.palette.input_bg;
     QIQI_TEST_CHECK(
-        row_draw.clrText ==
-        row_draw.clrTextBk);
+        ::GetPixel(
+            dc.Get(),
+            action_cell.left + 1,
+            action_cell.top + 1) ==
+        action_background);
+    const UINT original_state =
+        ListView_GetItemState(
+            list,
+            0,
+            LVIS_SELECTED);
+    ListView_SetItemState(
+        list,
+        0,
+        LVIS_SELECTED,
+        LVIS_SELECTED);
+    QIQI_TEST_CHECK(
+        ::SendMessageW(
+            window.Handle(),
+            WM_NOTIFY,
+            std::to_underlying(List),
+            reinterpret_cast<LPARAM>(
+                &row_draw)) ==
+        (CDRF_NOTIFYPOSTPAINT |
+         CDRF_SKIPDEFAULT));
+    ListView_SetItemState(
+        list,
+        0,
+        original_state,
+        LVIS_SELECTED);
     row_draw.nmcd.dwDrawStage =
         CDDS_ITEMPOSTPAINT | CDDS_SUBITEM;
     QIQI_TEST_CHECK(::SendMessageW(
@@ -294,9 +328,6 @@ void CheckCommandAppearance(const DictManagerWindow& window, UINT dpi, bool dark
         QIQI_TEST_CHECK(ink > 10);
     }
     const auto& palette = GetThemePalette(dark);
-    FluentD2DThemeContext expected_theme;
-    expected_theme.appearance = ResolveDisplayAppearance(
-        NormalizeDisplayPreferences(GetDisplayPreferences(LoadConfig())));
     NMTBCUSTOMDRAW toolbar{};
     toolbar.nmcd.hdr.hwndFrom = Child(window, Toolbar);
     toolbar.nmcd.hdr.idFrom = std::to_underlying(Toolbar);
