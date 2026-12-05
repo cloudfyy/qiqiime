@@ -448,13 +448,22 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
 
 void SelectSettingsPage(HWND hwnd, DialogContext& ctx, SettingsPage page) noexcept {
     if (page < SettingsPage::Input || page >= SettingsPage::Count) return;
+    const HWND tabs = ::GetDlgItem(hwnd, kIdSettingsTabs);
+    if (!tabs) {
+        QIQI_LOG_WARN("Settings tab control unavailable for page selection");
+        return;
+    }
     gsl::at(ctx.page_scroll_offsets, gsl::narrow_cast<size_t>(std::to_underlying(ctx.active_page))) = ctx.scroll_offset;
     ctx.active_page = page;
     ctx.scroll_offset = gsl::at(ctx.page_scroll_offsets, gsl::narrow_cast<size_t>(std::to_underlying(page)));
-    ::SendDlgItemMessageW(hwnd, kIdSettingsTabs, TCM_SETCURSEL,
+    ::SendMessageW(tabs, TCM_SETCURSEL,
         gsl::narrow_cast<WPARAM>(std::to_underlying(page)), 0);
     LayoutSettingsControls(hwnd, ctx);
-    ::SetFocus(::GetDlgItem(hwnd, kIdSettingsTabs));
+    // Selection must repaint even when the tab strip already owns focus.
+    if (!::InvalidateRect(tabs, nullptr, FALSE)) {
+        QIQI_LOG_WARN("Settings tab selection redraw failed (error={})", ::GetLastError());
+    }
+    ::SetFocus(tabs);
 }
 
 void EnsureSettingsControlVisible(HWND hwnd, HWND child, DialogContext& ctx) noexcept {

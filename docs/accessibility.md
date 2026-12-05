@@ -54,6 +54,7 @@ Windows 系统高对比度仍优先。任务栏“中/英”模式图标继续�
 设置按“输入习惯、词库、候选窗口、显示与易读、声音与反馈、快捷键、关于”
 七个 Tab 分类；快捷键与关于位于 Tab 栏最右侧。
 Tab 栏的背景、文字、选中态、焦点及横向翻页箭头使用所选主题；
+切换后仅当前页签高亮，即使焦点一直留在 Tab 栏也会清除旧高亮。
 字号放大后空间不足时，使用箭头或 Ctrl+Tab / Ctrl+Shift+Tab 切换。
 只有当前页显示并滚动；切换页保留未保存的修改和各页滚动位置。
 页面中的标签和控件在空间不足时上下排列。
@@ -417,7 +418,8 @@ and the [responsiveness baseline](todo.md#tools-responsiveness-measurement) is p
 
 Settings has seven themed tabs: Input, Dictionary, Candidates, Display,
 Feedback, Shortcuts, and About. The tab strip, selection, focus, and overflow arrows follow the selected
-theme, with Windows high contrast taking precedence. Use the arrows or
+theme, with Windows high contrast taking precedence. Switching highlights only the active
+tab and clears the old highlight even when focus stays on the tab strip. Use the arrows or
 Ctrl+Tab / Ctrl+Shift+Tab when enlarged labels do not fit. Only the active page
 scrolls; switching preserves unsaved edits and each page's scroll position.
 About places the app icon to the left of the name and version, with licenses and

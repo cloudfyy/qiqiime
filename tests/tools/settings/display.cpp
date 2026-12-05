@@ -33,6 +33,8 @@ enum class FontMenuChoice { Cancel, FirstFont, More };
 
 struct SettingsTabPaintProbe {
     size_t paint_count = 0;
+    HDC painted_dc = nullptr;
+    HRGN update_region = nullptr;
 };
 
 LRESULT CALLBACK
@@ -48,6 +50,14 @@ ObserveSettingsTabPaint(
         message == WM_PRINTCLIENT ||
         message == WM_ERASEBKGND) {
         ++probe->paint_count;
+    }
+    if (message == WM_PAINT && probe->painted_dc) {
+        QIQI_TEST_CHECK(::GetUpdateRgn(hwnd, probe->update_region, FALSE) != ERROR);
+        const ScopedSaveDC saved(probe->painted_dc);
+        QIQI_TEST_CHECK(saved);
+        // Capture only pixels covered by the actual WM_PAINT, including synchronous paints.
+        QIQI_TEST_CHECK(::SelectClipRgn(probe->painted_dc, probe->update_region) != ERROR);
+        ::SendMessageW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(probe->painted_dc), PRF_CLIENT);
     }
     return ::DefSubclassProc(hwnd, message, wparam, lparam);
 }
@@ -312,6 +322,97 @@ void TestSettingsCandidateFontDialogPlacement() {
         probe.observed = false;
         QIQI_TEST_CHECK(!PromptSettingsCandidateFont(owner.Get(), *context, ChooseFontAndCheckPlacement));
         QIQI_TEST_CHECK(probe.observed && context->preview_candidate_font.family.empty());
+    }
+}
+
+void TestSettingsTabSelectionRepaint() {
+    using namespace settings_detail;
+    auto original_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(), std::nullopt);
+    const auto restore_overrides = gsl::finally([&]() noexcept {
+        SetMonitorMetricsOverrideForTest(std::move(original_monitor));
+        SetHighContrastOverrideForTest(std::nullopt);
+    });
+    SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 3840, 2160}, 96});
+    SetHighContrastOverrideForTest(false);
+    for (const auto theme : {UiTheme::Light, UiTheme::Dark, UiTheme::HighContrast}) {
+        QiQiConfig config;
+        config.ui_language = UiLanguage::EnUs;
+        config.ui_theme = theme;
+        const ScopedWindow dialog(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &config));
+        QIQI_TEST_CHECK(dialog);
+        auto& context = GetSettingsDialogContext(dialog.Get());
+        const HWND tabs = ::GetDlgItem(dialog.Get(), kIdSettingsTabs);
+        QIQI_TEST_CHECK(tabs);
+        RECT client{};
+        QIQI_TEST_CHECK(::GetClientRect(tabs, &client));
+        const ScopedWindowDC tab_dc(tabs);
+        const ScopedMemoryDC painted(::CreateCompatibleDC(tab_dc.Get()));
+        const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(tab_dc.Get(), client.right, client.bottom));
+        const ScopedGdiHandle<HRGN> update(::CreateRectRgn(0, 0, 0, 0));
+        QIQI_TEST_CHECK(tab_dc && painted && bitmap && update);
+        const ScopedSelectObject selected_bitmap(painted.Get(), bitmap.Get());
+        QIQI_TEST_CHECK(selected_bitmap);
+        ::ShowWindow(dialog.Get(), SW_SHOWNOACTIVATE);
+        QIQI_TEST_CHECK(::IsWindowVisible(dialog.Get()));
+        QIQI_TEST_CHECK(::RedrawWindow(dialog.Get(), nullptr, nullptr,
+                                       RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW));
+        ::SetFocus(tabs);
+        QIQI_TEST_CHECK(::GetFocus() == tabs);
+        ::SendMessageW(tabs, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(painted.Get()), PRF_CLIENT);
+        QIQI_TEST_CHECK(::ValidateRect(tabs, nullptr));
+#pragma warning(suppress : 26496) // The window subclass updates this through DWORD_PTR.
+        SettingsTabPaintProbe probe{.painted_dc = painted.Get(), .update_region = update.Get()};
+        constexpr UINT_PTR paint_probe_id = 0x5151;
+        QIQI_TEST_CHECK(::SetWindowSubclass(
+            tabs, ObserveSettingsTabPaint, paint_probe_id, reinterpret_cast<DWORD_PTR>(&probe)));
+        const auto remove_paint_probe = gsl::finally([tabs]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::RemoveWindowSubclass(tabs, ObserveSettingsTabPaint, paint_probe_id));
+        });
+
+        const auto check_repaint = [&](SettingsPage page) {
+            QIQI_TEST_CHECK(context.active_page == page);
+            QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETCURSEL, 0, 0) == std::to_underlying(page));
+            ::UpdateWindow(tabs);
+            for (int index = 0; index < std::to_underlying(SettingsPage::Count); ++index) {
+                RECT item{};
+                QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(index),
+                                               reinterpret_cast<LPARAM>(&item)));
+                const auto& palette = context.d2d.appearance.palette;
+                const COLORREF expected = index == std::to_underlying(page) ? palette.selection_bg : palette.window_bg;
+                const COLORREF actual = ::GetPixel(painted.Get(), item.left + 5, item.top + 5);
+                if (actual != expected) {
+                    RECT dirty{};
+                    QIQI_TEST_CHECK(::GetRgnBox(update.Get(), &dirty) != ERROR);
+                    std::cerr << "[FAIL] Tab repaint: theme=" << std::to_underlying(theme)
+                              << ", selected=" << std::to_underlying(page) << ", item=" << index
+                              << ", actual=" << actual << ", expected=" << expected
+                              << ", point=(" << item.left + 5 << "," << item.top + 5 << ")"
+                              << ", client=(" << client.right << "," << client.bottom << ")"
+                              << ", update=(" << dirty.left << "," << dirty.top << ","
+                              << dirty.right << "," << dirty.bottom << ")"
+                              << ", paints=" << probe.paint_count << std::endl;
+                }
+                QIQI_TEST_CHECK(actual == expected);
+            }
+        };
+        for (int index = 0; index < std::to_underlying(SettingsPage::Count); ++index) {
+            RECT item{};
+            QIQI_TEST_CHECK(::SendMessageW(tabs, TCM_GETITEMRECT, gsl::narrow_cast<WPARAM>(index),
+                                           reinterpret_cast<LPARAM>(&item)));
+            const LPARAM point = MAKELPARAM((item.left + item.right) / 2, (item.top + item.bottom) / 2);
+            ::SendMessageW(tabs, WM_LBUTTONDOWN, MK_LBUTTON, point);
+            ::SendMessageW(tabs, WM_LBUTTONUP, 0, point);
+            check_repaint(SettingsPage{index});
+        }
+        ::SendMessageW(tabs, WM_KEYDOWN, VK_LEFT, 0);
+        ::SendMessageW(tabs, WM_KEYUP, VK_LEFT, 0);
+        check_repaint(SettingsPage::Shortcuts);
+        ::SendMessageW(tabs, TCM_SETCURSEL, static_cast<WPARAM>(SettingsPage::About), 0);
+        check_repaint(SettingsPage::About);
+        ::SendMessageW(dialog.Get(), kSettingsCyclePage, 0, 0);
+        check_repaint(SettingsPage::Input);
+        ::SendMessageW(dialog.Get(), kSettingsCyclePage, 1, 0);
+        check_repaint(SettingsPage::About);
     }
 }
 
@@ -889,6 +990,7 @@ void TestSettingsAccessibleLayout() {
 void RunSettingsDisplayTests() {
     TestSettingsCandidateFontMenu();
     TestSettingsCandidateFontDialogPlacement();
+    TestSettingsTabSelectionRepaint();
     TestSettingsDisplayPreview();
     TestSettingsAccessibleLayout();
     RunSettingsToggleLabelTests();
