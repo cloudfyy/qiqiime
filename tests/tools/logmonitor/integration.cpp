@@ -34,6 +34,11 @@ void CheckSession(const std::wstring& name, ULONG expected) {
     QIQI_TEST_CHECK(error == expected);
 }
 
+void CheckMetricsCaptureState(const MonitorWindow& window, std::wstring_view expected) {
+    QIQI_TEST_CHECK(ControlText(Child(window, MetricSummaryStatus)).starts_with(expected));
+    QIQI_TEST_CHECK(ControlText(Child(window, Status)).starts_with(expected));
+}
+
 void TestCaptureFailureUnwind(EventQueue& queue, Diagnostics& diagnostics) {
     Collector independent(queue, diagnostics);
     QIQI_TEST_CHECK(independent.Start());
@@ -185,7 +190,12 @@ int Integration(const wchar_t* peer) try {
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs)");
         Click(window, MetricsView);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs)");
+        CheckMetricsCaptureState(window, L"Metrics capture disabled (Logs only)");
         QIQI_TEST_CHECK(ControlText(Child(window, MetricSummaryStatus)).contains(L"Capturing Logs only"));
+        QIQI_TEST_CHECK(ListView_GetItemCount(Child(window, MetricList)) == 0);
+        SelectLanguage(window, UiLanguage::ZhCn);
+        CheckMetricsCaptureState(window, L"未启用指标采集 (仅 Logs)");
+        SelectLanguage(window, UiLanguage::EnUs);
         Click(window, Source);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs)");
         GUID gui_activity{};
@@ -311,12 +321,15 @@ int Integration(const wchar_t* peer) try {
         QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == std::to_wstring(::GetCurrentProcessId()));
         Click(window, MetricsView);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Start capture (Logs + Metrics)");
+        CheckMetricsCaptureState(window, L"No metrics capture yet");
         Click(window, Start);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs + Metrics)");
+        CheckMetricsCaptureState(window, L"Metrics capturing");
         QIQI_TEST_CHECK((::SendMessageW(Child(window, Toolbar), TB_GETSTATE, std::to_underlying(Start), 0) & TBSTATE_CHECKED) != 0);
         Click(window, Source);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs + Metrics)");
         Click(window, MetricsView);
+        CheckMetricsCaptureState(window, L"Metrics capturing");
         {
             metrics::Scope metric(metrics::Metric::FocusTotal, 1);
             QIQI_TEST_CHECK(metric.Active());
@@ -335,7 +348,15 @@ int Integration(const wchar_t* peer) try {
         Click(window, Start);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Start capture (Logs + Metrics)");
         QIQI_TEST_CHECK((::SendMessageW(Child(window, Toolbar), TB_GETSTATE, std::to_underlying(Start), 0) & TBSTATE_CHECKED) == 0);
-        QIQI_TEST_CHECK(ControlText(Child(window, MetricSummaryStatus)).contains(L"Metrics frozen"));
+        CheckMetricsCaptureState(window, L"Metrics frozen");
+        Click(window, Source);
+        Click(window, Start);
+        Click(window, MetricsView);
+        QIQI_TEST_CHECK(CommandName(window, Start) == L"Stop capture (Logs)");
+        CheckMetricsCaptureState(window, L"Metrics capture disabled (Logs only)");
+        QIQI_TEST_CHECK(ListView_GetItemCount(metric_list) == 1);
+        Click(window, Start);
+        CheckMetricsCaptureState(window, L"Metrics frozen");
     }
 
     QIQI_TEST_CHECK(collector.Start());

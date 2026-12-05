@@ -140,6 +140,10 @@ Starting from IME events or Diagnostics selects **Logs** only. Changing views
 during capture does not change the active subscription; stop and restart to
 change modes. After an administrator restart, select Metrics again if needed.
 
+During Logs-only capture, the Metrics summary and footer explicitly show
+**Metrics capture disabled (Logs only)**. A successful Logs capture startup does
+not mean Metrics are enabled; switching views retains any existing statistics.
+
 Metrics have independent instance/metric/outcome/mode filters and cumulative or
 recent-60-second windows. Clearing metrics resets statistics, not log records or
 capture loss counts; stopping freezes statistics. JSON export contains metrics,

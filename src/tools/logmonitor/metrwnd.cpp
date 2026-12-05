@@ -427,6 +427,11 @@ std::wstring MonitorWindow::Impl::MetricDetails() const {
 }
 void MonitorWindow::Impl::UpdateMetricStatus() {
     const auto status = metrics.Status();
+    const wchar_t* capture_state = collector.Running() && !collector.CollectingMetrics() ?
+        Text(L"未启用指标采集 (仅 Logs)", L"Metrics capture disabled (Logs only)") :
+        status.active ? Text(L"指标采集中", L"Metrics capturing") :
+        status.capture_generation == 0 ? Text(L"尚未采集指标", L"No metrics capture yet") :
+        Text(L"指标已冻结", L"Metrics frozen");
     uint64_t samples = 0;
     for (const auto& row : metric_rows) {
         CheckMetricResult(row.samples > (std::numeric_limits<uint64_t>::max)() - samples ?
@@ -435,8 +440,7 @@ void MonitorWindow::Impl::UpdateMetricStatus() {
     }
     auto text = std::format(L"{} | {}: {} | {} | {}: {} | {}: {}/{} | {}: {}\r\n"
         L"{} | {}: {} | {}: {}/{} | {}: {} | {}: {}/{}\r\n{}",
-        status.active ? Text(L"指标采集中", L"Metrics capturing") :
-            status.capture_generation == 0 ? Text(L"尚未采集指标", L"No metrics capture yet") : Text(L"指标已冻结", L"Metrics frozen"),
+        capture_state,
         Text(L"代次", L"Generation"), status.capture_generation,
         metric_window == MetricView::Cumulative ? Text(L"累计", L"Cumulative") : Text(L"最近 60 秒", L"Recent 60 seconds"),
         Text(L"耗时结果", L"Timing outcome"), metric_outcome_filter ? OutcomeName(*metric_outcome_filter) : Text(L"成功+失败", L"Success+Failure"),
@@ -484,6 +488,7 @@ void MonitorWindow::Impl::UpdateMetricStatus() {
                     footer;
             }
         }
+        footer = std::format(L"{} | {}", capture_state, footer);
         SetControlTextIfChanged(
             Status, std::move(footer), status_text,
             L"Update metric footer text");
