@@ -1,3 +1,58 @@
+# QiQiIME 1.4.2 Broker 持久化与 COM 生命周期加固（2026-12-05）
+
+数字版本：`1.4.2`；发行标签：`v1.4.2`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
+
+## 主要变更
+
+- **输入热路径异步持久化**：用户词典、动态词频、置顶/删除状态通过
+  Config Broker 统一写入；输入逻辑先更新内存并立即返回，磁盘与跨进程发布
+  由线程池队列批处理，避免 DCOM 往返阻塞按键及提交链路。
+- **权威数据写入与合并**：设置及词库工具对用户词典、词频和主词典写入
+  保留真实 HRESULT、版本基线与 CAS 重试；AppContainer 无 Broker 路由时仍保持
+  只读，不以本地临时文件伪造成功。
+- **候选查询预算**：查询和输入链路按来源限制扫描量，保留确定性的首屏、
+  分页和候选来源顺序；超预算时显式记录截断状态，不改变词库原始数据。
+- **COM 模块寿命修复**：Broker COM 调用同时持有 QiQi 私有卸载计数、COM
+  进程服务器锁和模块 `HMODULE` 引用，覆盖 `CoInitializeEx` 被 IMM32
+  初始化回调重入、宿主触发 `CoUninitialize` 的窗口。
+- **启动期主词典发布异步化**：`QiQiTextService` 构造和 `ActivateEx` 不再
+  同步读取/发布主词典 DCOM；激活回调返回后，隐藏窗口消息将发布工作排到
+  线程池，后台线程只使用配置快照和模块目录，不访问服务实时引擎。
+- **PuTTY 启动崩溃闭环**：现场 CDB 符号化确认了
+  `qiqiime.dll_unloaded` 的执行冲突路径；修复版在 10 次独立 PuTTY 启动中
+  未出现 QiQi 模块卸载、`c0000005` 或访问冲突。
+
+## 工程与验证边界
+
+- 1.4.2 的输入持久化依赖 Broker 桌面进程及其同步目录；AppContainer
+  只提供读取与已批准的诊断能力，不扩展本地写权限。
+- x64 与 x86 Release 已构建，Common、Engine、ChangeSync、模块回调、COM
+  模块寿命和 TSF UI 定向回归已执行；PuTTY 验证针对 Win11 x64 本机启动路径，
+  不外推所有 IMM/TSF 宿主。
+- Nightly Lint、标记版本后的 CI 与 Release 工作流以 GitHub 云端最终结果为准；
+  标签存在不代表安装包已经成功生成。
+
+## English
+
+Source version `1.4.2`; release tag `v1.4.2`. Release assets are authoritative
+after the tagged release workflow completes.
+
+- Move authoritative dictionary and phrase-frequency persistence off the input
+  hot path into Broker-backed, batched thread-pool work while preserving immediate
+  in-memory input behavior.
+- Add candidate query budgets with explicit truncation and deterministic source
+  ordering, plus cross-process CAS validation for published data snapshots.
+- Guard in-process Broker calls with the private unload counter, COM's process
+  server lock, and a physical module reference across `CoInitializeEx` re-entry.
+- Defer primary-dictionary Broker publication until after TSF activation yields,
+  using captured configuration and a module-pinned worker.
+- Confirm the PuTTY startup use-after-unload path under CDB and verify ten clean
+  launches with no QiQi unload or access violation.
+- x64/x86 builds and focused Common, Engine, ChangeSync, COM-lifetime, module
+  callback, and TSF UI tests passed; cloud lint and release results remain the
+  authoritative final gates.
+
 # QiQiIME 1.4.1 输入链路观测与界面重绘稳定性（2026-12-04）
 
 数字版本：`1.4.1`；发行标签：`v1.4.1`。安装包、运行组件和调试符号
