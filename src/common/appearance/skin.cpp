@@ -468,6 +468,9 @@ HRESULT PublishCatalog(const ImeSkinCatalog& catalog, const wchar_t* subkey, boo
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     HRESULT result = ValidateImeSkinCatalog(catalog);
     if (FAILED(result)) return result;
+    const detail::
+        ScopedConfigRegistryWrite
+        registry_write;
     ScopedKernelTransaction transaction;
     if (!transaction) return HRESULT_FROM_WIN32(transaction.Error());
     ScopedRegKey root;

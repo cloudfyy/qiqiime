@@ -660,6 +660,9 @@ HRESULT SaveConfigToRegistryResult(
     const GUID* commit_trace_id,
     const GUID* commit_activity_id) noexcept {
     try {
+        const detail::
+            ScopedConfigRegistryWrite
+            registry_write;
         ScopedKernelTransaction txn;
         if (!txn) {
             QIQI_LOG_ERROR(

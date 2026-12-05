@@ -29,6 +29,9 @@ SaveSharedDictionarySyncDirectoryToRegistry(
             kind)) {
         return E_INVALIDARG;
     }
+    const detail::
+        ScopedConfigRegistryWrite
+        registry_write;
     if (changed) {
         *changed = false;
     }

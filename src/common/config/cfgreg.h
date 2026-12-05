@@ -15,6 +15,41 @@
 
 namespace qiqi {
 
+namespace detail {
+
+// Config, dictionary sync-directory, and skin writers share one transacted registry key.
+inline SRWLOCK
+    g_config_registry_write_lock =
+        SRWLOCK_INIT;
+
+class ScopedConfigRegistryWrite final {
+public:
+    ScopedConfigRegistryWrite()
+        noexcept {
+        ::AcquireSRWLockExclusive(
+            &g_config_registry_write_lock);
+    }
+    ~ScopedConfigRegistryWrite()
+        noexcept {
+        ::ReleaseSRWLockExclusive(
+            &g_config_registry_write_lock);
+    }
+    ScopedConfigRegistryWrite(
+        const ScopedConfigRegistryWrite&) =
+        delete;
+    ScopedConfigRegistryWrite& operator=(
+        const ScopedConfigRegistryWrite&) =
+        delete;
+    ScopedConfigRegistryWrite(
+        ScopedConfigRegistryWrite&&) =
+        delete;
+    ScopedConfigRegistryWrite& operator=(
+        ScopedConfigRegistryWrite&&) =
+        delete;
+};
+
+} // namespace detail
+
 inline constexpr const wchar_t*
     kDefaultConfigRegSubKey =
         L"Software\\QiQiIME";

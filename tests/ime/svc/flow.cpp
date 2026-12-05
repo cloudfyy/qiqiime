@@ -843,7 +843,16 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
     haifeng_cfg.enable_jidian_extra = true;
     haifeng_cfg.up_down_page_turn = true;
     haifeng_cfg.user_dict_path = L"wubi86_jidian_extra.txt";
-    QIQI_TEST_CHECK(SaveConfig(haifeng_cfg));
+    const HRESULT initial_haifeng_save =
+        SaveConfigResult(haifeng_cfg);
+    std::ignore =
+        log::CheckHResult(
+            initial_haifeng_save,
+            "TestQiQiTextServiceLifecycleAndKeyFlow::"
+            "SaveInitialHaifengConfig");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            initial_haifeng_save));
 
     auto service_haifeng = MakeComObject<QiQiTextService>(g_dll_instance);
     ComPtr<ITfThreadMgrEventSink> hf_tm_sink;
@@ -984,7 +993,16 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
     haifeng_cfg.enable_key_sound = true;
     haifeng_cfg.beep_on_dup_4code = true;
     haifeng_cfg.clear_on_empty_4code = true;
-    QIQI_TEST_CHECK(SaveConfig(haifeng_cfg));
+    const HRESULT updated_haifeng_save =
+        SaveConfigResult(haifeng_cfg);
+    std::ignore =
+        log::CheckHResult(
+            updated_haifeng_save,
+            "TestQiQiTextServiceLifecycleAndKeyFlow::"
+            "SaveUpdatedHaifengConfig");
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            updated_haifeng_save));
     ComPtr<ITfCompartmentEventSink> comp_event_sink;
     QIQI_TEST_CHECK(SUCCEEDED(service_haifeng->QueryInterface(IID_PPV_ARGS(&comp_event_sink))) && comp_event_sink);
     QIQI_TEST_CHECK(SUCCEEDED(comp_event_sink->OnChange(GUID_NULL)));

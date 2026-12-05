@@ -5,9 +5,12 @@
 #include "common/config/cfgjson.h"
 #include "common/config/configclient.h"
 #include "common/config/configwire.h"
+#include "common/config/cfgsync.h"
 #include "common/storage/datawire.h"
 #include "common/support/dictcodec.h"
 #include "common/support/wubicode.h"
+
+#include <atomic>
 
 namespace qiqi::test::common_cases {
 
@@ -460,6 +463,109 @@ void TestConfigTransport() {
             reinterpret_cast<const byte*>(
                 1),
             round_trip_bytes)));
+
+    const std::wstring
+        concurrent_subkey =
+            L"Software\\QiQiIME_"
+            L"ConfigWriteTest_" +
+            std::to_wstring(
+                ::GetCurrentProcessId()) +
+            L"_" +
+            std::to_wstring(
+                ::GetTickCount64());
+    const auto cleanup_registry =
+        gsl::finally(
+            [&]() noexcept {
+                std::ignore =
+                    ::RegDeleteTreeW(
+                        HKEY_CURRENT_USER,
+                        concurrent_subkey
+                            .c_str());
+            });
+    QiQiConfig concurrent_config{};
+    QIQI_TEST_CHECK(
+        SaveConfigToRegistryResult(
+            concurrent_config,
+            concurrent_subkey.c_str()) ==
+        S_OK);
+    const auto concurrent_directory =
+        std::filesystem::
+            temp_directory_path() /
+        (L"qiqiime-config-write-" +
+         std::to_wstring(
+             ::GetCurrentProcessId()));
+    std::atomic<bool> begin{
+        false};
+    std::atomic<HRESULT>
+        config_result{S_OK};
+    std::atomic<HRESULT>
+        sync_result{S_OK};
+    std::thread config_writer(
+        [&]() {
+            while (!begin.load(
+                       std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            for (size_t iteration = 0;
+                 iteration < 64;
+                 ++iteration) {
+                QiQiConfig update =
+                    concurrent_config;
+                update.page_size =
+                    5 +
+                    iteration % 5;
+                const HRESULT result =
+                    SaveConfigToRegistryResult(
+                        update,
+                        concurrent_subkey
+                            .c_str());
+                if (FAILED(result)) {
+                    config_result.store(
+                        result,
+                        std::memory_order_release);
+                    return;
+                }
+            }
+        });
+    std::thread sync_writer(
+        [&]() {
+            while (!begin.load(
+                       std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            for (size_t iteration = 0;
+                 iteration < 64;
+                 ++iteration) {
+                const HRESULT result =
+                    SaveSharedDictionarySyncDirectoryToRegistry(
+                        SharedDictionaryKind::
+                            SystemPrimaryDictionary,
+                        concurrent_directory /
+                            std::to_wstring(
+                                iteration),
+                        concurrent_subkey
+                            .c_str());
+                if (FAILED(result)) {
+                    sync_result.store(
+                        result,
+                        std::memory_order_release);
+                    return;
+                }
+            }
+        });
+    begin.store(
+        true,
+        std::memory_order_release);
+    config_writer.join();
+    sync_writer.join();
+    QIQI_TEST_CHECK(
+        config_result.load(
+            std::memory_order_acquire) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        sync_result.load(
+            std::memory_order_acquire) ==
+        S_OK);
 }
 
 void TestDataTransport() {
