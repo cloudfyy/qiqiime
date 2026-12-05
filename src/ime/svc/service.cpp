@@ -101,12 +101,17 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
                         unsigned long>(
                             route_result));
             }
-            if (route !=
-                config::ConfigReadRoute::
-                    Broker) {
+            if (SUCCEEDED(
+                    route_result)) {
                 read =
-                    config::ReadSnapshot(
-                        initial);
+                    route ==
+                            config::ConfigReadRoute::
+                                Broker
+                        ? config::
+                            ReadSnapshotFromRegistry(
+                                initial)
+                        : config::ReadSnapshot(
+                              initial);
                 QIQI_LOG_CAT_INFO(
                     log::Keyword::Config,
                     "IME local config startup "
@@ -330,7 +335,6 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
     if (activation_cancelled_) return cancel_activation();
     ObserveFocusedPasswordContext();
     if (activation_cancelled_) return cancel_activation();
-    ScheduleAsyncPrimaryDictionaryPublish();
     QIQI_LOG_ACT_STOP(
         log::Level::debug,
         log::Keyword::Lifecycle,

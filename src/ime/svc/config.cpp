@@ -107,10 +107,6 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
                       PrimaryDictToString(config_.primary_dict),
                       primary_summary.used_fallback);
     }
-    if (composition_lifecycle_.IsActive() &&
-        !activating_) {
-        ScheduleAsyncPrimaryDictionaryPublish();
-    }
     return result;
 }
 
@@ -120,7 +116,11 @@ void QiQiTextService::InitCompartmentSinks() {
     }
     InitConfigAsyncWindow();
     if (!HasConfigRegistrySubKeyOverride()) {
-        RequestAsyncConfigRefresh();
+        config::Snapshot cached;
+        if (config::CopyCachedSnapshot(
+                cached) != S_OK) {
+            RequestAsyncConfigRefresh();
+        }
     }
     ITfCompartmentEventSink* const sink = this;
 
@@ -199,15 +199,24 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
         }
         if (self) {
             if (message ==
-                kConfigAsyncResultMessage) {
+                kConfigAsyncRefreshRequestMessage) {
+                config::Snapshot snapshot;
+                const HRESULT result =
+                    config::ReadSnapshot(
+                        snapshot);
+                self
+                    ->config_refresh_inflight_
+                    .store(
+                        false,
+                        std::memory_order_release);
                 try {
-                    self->HandleAsyncConfigResult(
-                        config::DecodeAsyncResult(
-                            wparam));
+                    self
+                        ->HandleAsyncConfigResult(
+                            result);
                 } catch (
                     const std::exception&) {
                     QIQI_LOG_ERROR(
-                        "Config async completion "
+                        "Config refresh "
                         "handler failed");
                 }
                 return 0;
@@ -310,6 +319,12 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
                 "failed (error={})",
                 ::GetLastError());
         }
+        config_refresh_requested_.store(
+            false,
+            std::memory_order_release);
+        config_refresh_inflight_.store(
+            false,
+            std::memory_order_release);
     }
 
     void QiQiTextService::RequestAsyncConfigRefresh() noexcept {
@@ -327,53 +342,26 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
         config_refresh_requested_.store(
             false,
             std::memory_order_release);
-        const ComPtr<QiQiTextService> self(this);
-        HRESULT submit_result =
-            E_UNEXPECTED;
-        try {
-            submit_result =
-                config::ReadSnapshotAsync(
-                    [self](HRESULT result,
-                           const config::Snapshot&) {
-                        self
-                            ->config_refresh_inflight_
-                            .store(
-                                false,
-                                std::memory_order_release);
-                        const HWND window =
-                            self->config_async_window_
-                                .load(
-                                    std::memory_order_acquire);
-                        if (window &&
-                            !::PostMessageW(
-                                window,
-                                kConfigAsyncResultMessage,
-                                config::EncodeAsyncResult(
-                                    result),
-                                0)) {
-                            QIQI_LOG_WARN(
-                                "Config async completion "
-                                "post failed (error={})",
-                                ::GetLastError());
-                        }
-                    });
-        } catch (const std::bad_alloc&) {
-            submit_result =
-                E_OUTOFMEMORY;
-            QIQI_LOG_ERROR(
-                "Config async completion "
-                "allocation failed");
-        }
-        if (FAILED(submit_result)) {
+        const HWND window =
+            config_async_window_.load(
+                std::memory_order_acquire);
+        if (!window ||
+            !::PostMessageW(
+                window,
+                kConfigAsyncRefreshRequestMessage,
+                0,
+                0)) {
+            const DWORD error =
+                window
+                    ? ::GetLastError()
+                    : ERROR_NOT_READY;
             config_refresh_inflight_.store(
                 false,
                 std::memory_order_release);
             QIQI_LOG_ERROR(
                 "Config async refresh could "
-                "not be queued "
-                "(hr=0x{:08X})",
-                gsl::narrow_cast<unsigned long>(
-                    submit_result));
+                "not be queued (error={})",
+                error);
         }
     }
 
@@ -1197,7 +1185,13 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
 
 void QiQiTextService::SyncSavedConfigChange(bool reload_dicts) {
     if (reload_dicts) {
-        LoadExternalDictionaryNextToDll();
+        const auto reloaded =
+            LoadExternalDictionaryNextToDll();
+        if (reloaded.succeeded &&
+            composition_lifecycle_
+                .IsActive()) {
+            ScheduleAsyncPrimaryDictionaryPublish();
+        }
     }
     config_registry_sequence_ =
         HasConfigRegistrySubKeyOverride()
@@ -1306,6 +1300,11 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
     ReloadResult result;
     const bool trace = log::ShouldLog(log::Level::debug, log::Keyword::Config);
     const bool dictionary_modified = engine_.HasModifiedMappedDictionary();
+    const bool primary_dictionary_modified =
+        engine_
+            .HasModifiedPrimaryDictionary();
+    bool primary_publish_scheduled =
+        false;
     unsigned int dictionary_reload_calls = 0;
     std::string_view config_status = "not-checked";
     std::string_view phrase_frequency_status = "not-requested";
@@ -1337,6 +1336,14 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             "Detected modified dictionary file on disk; hot-reloading external dictionaries");
         ++dictionary_reload_calls;
         result = LoadExternalDictionaryNextToDll();
+        if (result.succeeded &&
+            primary_dictionary_modified &&
+            composition_lifecycle_
+                .IsActive()) {
+            ScheduleAsyncPrimaryDictionaryPublish();
+            primary_publish_scheduled =
+                true;
+        }
     } else {
         result.Observe(engine_.SynchronizeUserDictionary());
     }
@@ -1484,6 +1491,13 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
         return result;
     }
 
+    const bool primary_configuration_changed =
+        snapshot.value.primary_dict !=
+            config_.primary_dict ||
+        snapshot.value.enable_jidian_extra !=
+            config_.enable_jidian_extra ||
+        snapshot.value.primary_dict_path !=
+            config_.primary_dict_path;
     QiQiConfig updated =
         std::move(snapshot.value);
     config_status =
@@ -1505,6 +1519,13 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
         ++dictionary_reload_calls;
         const auto dictionaries = LoadExternalDictionaryNextToDll();
         if (!dictionaries.succeeded) result.Fail(dictionaries.error);
+        if (primary_configuration_changed &&
+            !primary_publish_scheduled &&
+            dictionaries.succeeded &&
+            composition_lifecycle_
+                .IsActive()) {
+            ScheduleAsyncPrimaryDictionaryPublish();
+        }
         KeyProcessResult update;
         const HRESULT filters = engine_.SetCandidateFilters(config_.single_character_mode, config_.full_code_practice, update);
         if (!log::CheckHResult(filters, "ReloadConfigIfModified::CandidateFilters")) {

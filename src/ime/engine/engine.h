@@ -442,6 +442,11 @@ public:
         return dictionary_.MappedDictionaries();
     }
     bool HasSharedPrimaryDictionary() const noexcept { return dictionary_.HasSharedPrimaryDictionary(); }
+    bool HasModifiedPrimaryDictionary()
+        const noexcept {
+        return dictionary_
+            .HasModifiedPrimaryDictionary();
+    }
     size_t MappedDictionaryCount() const noexcept {
         return dictionary_.MappedDictionaryCount();
     }

@@ -27,7 +27,7 @@ inline std::atomic<long> active_com_module_calls{0};
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 }
 
-// Keep COM's server-process lock and DllCanUnloadNow state active together.
+// Keep both DllCanUnloadNow state and the physical module mapping active.
 // CoInitializeEx can run initialization spies that re-enter CoUninitialize
 // before returning to in-proc server code.
 class ScopedComModuleCall final {
@@ -44,13 +44,8 @@ public:
                     ::GetLastError());
             return;
         }
-        ::CoAddRefServerProcess();
-        server_process_locked_ = true;
     }
     ~ScopedComModuleCall() noexcept {
-        if (server_process_locked_) {
-            ::CoReleaseServerProcess();
-        }
         detail::active_com_module_calls.fetch_sub(1, std::memory_order_release);
     }
     ScopedComModuleCall(const ScopedComModuleCall&) = delete;
@@ -64,7 +59,6 @@ public:
 private:
     ScopedModule module_;
     HRESULT result_ = S_OK;
-    bool server_process_locked_ = false;
 };
 
 inline bool HasActiveComModuleCalls() noexcept {

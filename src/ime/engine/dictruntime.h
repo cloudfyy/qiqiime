@@ -60,6 +60,8 @@ public:
     bool HasSharedPrimaryDictionary() const noexcept {
         return !primary_dict_sync_directory_.empty();
     }
+    bool HasModifiedPrimaryDictionary()
+        const noexcept;
     bool HasModifiedMappedDictionary() const noexcept;
 
     void SetDynamicPhraseFreq(bool enabled) noexcept { dynamic_phrase_freq_ = enabled; }

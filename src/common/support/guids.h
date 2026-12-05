@@ -24,13 +24,14 @@ inline constexpr const wchar_t* kSettingsToastWndClass = L"QiQiIMESettingsToastC
 inline constexpr const wchar_t* kConfigAsyncWndClass = L"QiQiIMEConfigAsyncClass";
 inline constexpr UINT kSettingsLanguageChangedMessage = WM_APP + 0x100;
 inline constexpr UINT kSettingsExternalConfigChangedMessage = WM_APP + 0x101;
-inline constexpr UINT kConfigAsyncResultMessage = WM_APP + 0x102;
 inline constexpr UINT kSettingsConfigLoadedMessage = WM_APP + 0x103;
 inline constexpr UINT kToolAsyncOperationMessage = WM_APP + 0x104;
 inline constexpr UINT kPrimaryDictionaryPublishRequestMessage =
     WM_APP + 0x105;
 inline constexpr UINT kPrimaryDictionaryPublishResultMessage =
     WM_APP + 0x106;
+inline constexpr UINT kConfigAsyncRefreshRequestMessage =
+    WM_APP + 0x102;
 inline constexpr const wchar_t* kSettingsSingleInstanceMutexName = L"Local\\QiQiIMESettingsSingleInstanceMutex";
 inline constexpr const wchar_t* kMenuWndClass = L"QiQiIMEQuickSettingsMenuClass";
 inline constexpr const wchar_t* kGitHubRepoUrl = L"https://github.com/cloudfyy/qiqiime";

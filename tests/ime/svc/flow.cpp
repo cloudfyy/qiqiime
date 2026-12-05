@@ -69,7 +69,7 @@ void PumpThreadMessages() noexcept {
 } // namespace
 
 void
-TestAsyncPrimaryDictionaryPublishAfterActivation() {
+TestAsyncPrimaryDictionaryPublishAfterConfigChange() {
     const qiqi::test::TsfTestCaseTrace
         test_case_trace(__func__);
     const ServiceFlowTestFixture fixture;
@@ -112,6 +112,72 @@ TestAsyncPrimaryDictionaryPublishAfterActivation() {
             std::memory_order_acquire) ==
         0);
 
+    const auto settle =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(100);
+    while (
+        std::chrono::steady_clock::now() <
+        settle) {
+        PumpThreadMessages();
+        ::Sleep(1);
+    }
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+    QIQI_TEST_CHECK(
+        unexpected_data_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+
+    QiQiConfig updated =
+        LoadConfig();
+    updated.page_size =
+        updated.page_size == 5
+            ? 6
+            : 5;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            SaveConfigResult(
+                updated)));
+    ComPtr<ITfCompartmentEventSink>
+        compartment_sink;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            service->QueryInterface(
+                IID_PPV_ARGS(
+                    &compartment_sink))));
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            compartment_sink->OnChange(
+                kGuidCompartmentConfigVersion)));
+    for (int iteration = 0;
+         iteration < 100 &&
+         primary_publish_apply_calls.load(
+             std::memory_order_acquire) ==
+             0;
+         ++iteration) {
+        PumpThreadMessages();
+        ::Sleep(1);
+    }
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+
+    updated.primary_dict =
+        updated.primary_dict ==
+                PrimaryDict::Jidian
+            ? PrimaryDict::Haifeng
+            : PrimaryDict::Jidian;
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            SaveConfigResult(
+                updated)));
+    QIQI_TEST_CHECK(
+        SUCCEEDED(
+            compartment_sink->OnChange(
+                kGuidCompartmentConfigVersion)));
     const auto deadline =
         std::chrono::steady_clock::now() +
         std::chrono::seconds(5);
@@ -146,6 +212,7 @@ TestAsyncPrimaryDictionaryPublishAfterActivation() {
         primary_publish_apply_calls.load(
             std::memory_order_acquire) ==
         1);
+    compartment_sink.Reset();
     QIQI_TEST_CHECK(
         service->Deactivate() == S_OK);
 }

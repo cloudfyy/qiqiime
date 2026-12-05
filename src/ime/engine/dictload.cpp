@@ -522,6 +522,17 @@ PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
     return summary;
 }
 
+bool DictionaryRuntime::
+    HasModifiedPrimaryDictionary()
+        const noexcept {
+    const auto& primary =
+        dictionary_state_
+            .PrimaryDictionary();
+    return primary &&
+        primary
+            ->IsSourceModified();
+}
+
 bool DictionaryRuntime::HasModifiedMappedDictionary() const noexcept {
     for (const auto& dict : dictionary_state_.ActiveDictionaries()) {
         if (dict && dict->IsSourceModified()) {
