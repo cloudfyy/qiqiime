@@ -38,6 +38,7 @@ void TestCapsLockModeSwitch();
 void TestInputMethodSwitchCompositionPolicy();
 void TestFocusChangeCompositionPolicy();
 void TestCodeCompletionConfigReload();
+void TestAsyncPrimaryDictionaryPublishAfterActivation();
 void TestSkinConfigReloadPreservesInput();
 void TestFocusPerformanceLogs();
 void TestProcessDictCacheLifetime();

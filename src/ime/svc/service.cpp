@@ -330,6 +330,7 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
     if (activation_cancelled_) return cancel_activation();
     ObserveFocusedPasswordContext();
     if (activation_cancelled_) return cancel_activation();
+    ScheduleAsyncPrimaryDictionaryPublish();
     QIQI_LOG_ACT_STOP(
         log::Level::debug,
         log::Keyword::Lifecycle,

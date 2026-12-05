@@ -9,6 +9,9 @@ void RunTsfServiceTests() {
     using namespace service_cases;
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     RunTsfTestStage("service.shift", TestShiftTapTracking);
+    RunTsfTestStage(
+        "service.async-primary-publish",
+        TestAsyncPrimaryDictionaryPublishAfterActivation);
     RunTsfTestStage("service.key-flow", TestQiQiTextServiceLifecycleAndKeyFlow);
     RunTsfTestStage("service.focus-performance", TestFocusPerformanceLogs);
     RunTsfTestStage("service.focus-performance-repeat", TestFocusPerformanceLogs);

@@ -5,12 +5,19 @@
 #include "ime/svc/flowfixture.h"
 #include "common/clipboard.h"
 #include "common/log/logger.h"
+#include "common/storage/datawire.h"
 #include "common/ui/settings.h"
+
+#include <atomic>
 
 namespace qiqi::test::service_cases {
 namespace {
 
 thread_local size_t settings_launch_count = 0;
+std::atomic<size_t>
+    primary_publish_apply_calls{0};
+std::atomic<size_t>
+    unexpected_data_apply_calls{0};
 
 HRESULT LaunchSettingsForTest(
     HINSTANCE, HWND) noexcept {
@@ -24,7 +31,124 @@ HRESULT FailSettingsLaunchForTest(
     return E_ACCESSDENIED;
 }
 
+HRESULT CapturePrimaryPublishForTest(
+    const data::Request& request,
+    data::Result&) noexcept {
+    if (request.mutations.size() ==
+            1 &&
+        request.mutations.front().kind ==
+            data::Kind::PrimaryDictionary &&
+        request.mutations.front().operation ==
+            data::Operation::Publish) {
+        primary_publish_apply_calls.fetch_add(
+            1,
+            std::memory_order_release);
+        return S_OK;
+    }
+    unexpected_data_apply_calls.fetch_add(
+        1,
+        std::memory_order_release);
+    return E_UNEXPECTED;
+}
+
+void PumpThreadMessages() noexcept {
+    MSG message{};
+    while (::PeekMessageW(
+        &message,
+        nullptr,
+        0,
+        0,
+        PM_REMOVE)) {
+        ::TranslateMessage(
+            &message);
+        ::DispatchMessageW(
+            &message);
+    }
+}
+
 } // namespace
+
+void
+TestAsyncPrimaryDictionaryPublishAfterActivation() {
+    const qiqi::test::TsfTestCaseTrace
+        test_case_trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    primary_publish_apply_calls.store(
+        0,
+        std::memory_order_release);
+    unexpected_data_apply_calls.store(
+        0,
+        std::memory_order_release);
+    data::SetApplyOverrideForTest(
+        &CapturePrimaryPublishForTest);
+    const auto reset_data_apply =
+        gsl::finally(
+            []() noexcept {
+                data::
+                    SetApplyOverrideForTest(
+                        nullptr);
+            });
+
+    auto service =
+        MakeComObject<QiQiTextService>(
+            g_dll_instance);
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+    const auto manager =
+        MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(
+        service->ActivateEx(
+            manager.Get(),
+            1,
+            0) == S_OK);
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+    QIQI_TEST_CHECK(
+        unexpected_data_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::seconds(5);
+    while (
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+            0 &&
+        std::chrono::steady_clock::now() <
+            deadline) {
+        PumpThreadMessages();
+        std::this_thread::yield();
+    }
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        1);
+    QIQI_TEST_CHECK(
+        unexpected_data_apply_calls.load(
+            std::memory_order_acquire) ==
+        0);
+
+    const auto completion_deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(100);
+    while (
+        std::chrono::steady_clock::now() <
+        completion_deadline) {
+        PumpThreadMessages();
+        ::Sleep(1);
+    }
+    QIQI_TEST_CHECK(
+        primary_publish_apply_calls.load(
+            std::memory_order_acquire) ==
+        1);
+    QIQI_TEST_CHECK(
+        service->Deactivate() == S_OK);
+}
 
 void TestQiQiTextServiceLifecycleAndKeyFlow() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);

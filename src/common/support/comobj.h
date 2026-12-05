@@ -24,21 +24,47 @@ namespace qiqi {
 
 namespace detail {
 inline std::atomic<long> active_com_module_calls{0};
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 }
 
-// Keep DllCanUnloadNow false across synchronous COM initialization and broker activation.
+// Keep COM's server-process lock and DllCanUnloadNow state active together.
+// CoInitializeEx can run initialization spies that re-enter CoUninitialize
+// before returning to in-proc server code.
 class ScopedComModuleCall final {
 public:
     ScopedComModuleCall() noexcept {
         detail::active_com_module_calls.fetch_add(1, std::memory_order_acq_rel);
+        if (!::GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                reinterpret_cast<LPCWSTR>(
+                    &detail::__ImageBase),
+                module_.Put())) {
+            result_ =
+                HRESULT_FROM_WIN32(
+                    ::GetLastError());
+            return;
+        }
+        ::CoAddRefServerProcess();
+        server_process_locked_ = true;
     }
     ~ScopedComModuleCall() noexcept {
+        if (server_process_locked_) {
+            ::CoReleaseServerProcess();
+        }
         detail::active_com_module_calls.fetch_sub(1, std::memory_order_release);
     }
     ScopedComModuleCall(const ScopedComModuleCall&) = delete;
     ScopedComModuleCall& operator=(const ScopedComModuleCall&) = delete;
     ScopedComModuleCall(ScopedComModuleCall&&) = delete;
     ScopedComModuleCall& operator=(ScopedComModuleCall&&) = delete;
+    HRESULT Result() const noexcept {
+        return result_;
+    }
+
+private:
+    ScopedModule module_;
+    HRESULT result_ = S_OK;
+    bool server_process_locked_ = false;
 };
 
 inline bool HasActiveComModuleCalls() noexcept {

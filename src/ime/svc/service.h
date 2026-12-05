@@ -175,6 +175,12 @@ private:
     void UninitConfigAsyncWindow() noexcept;
     void RequestAsyncConfigRefresh() noexcept;
     void HandleAsyncConfigResult(HRESULT result);
+    void ScheduleAsyncPrimaryDictionaryPublish()
+        noexcept;
+    void RequestAsyncPrimaryDictionaryPublish()
+        noexcept;
+    void HandleAsyncPrimaryDictionaryPublishResult(
+        HRESULT result) noexcept;
     static LRESULT CALLBACK ConfigAsyncWndProc(
         HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) noexcept;
     bool NotifyGlobalConfigChanged() noexcept;
@@ -330,6 +336,12 @@ private:
     std::atomic<HWND> config_async_window_{};
     std::atomic<bool> config_refresh_requested_{false};
     std::atomic<bool> config_refresh_inflight_{false};
+    std::atomic<bool>
+        primary_dictionary_publish_requested_{
+            false};
+    std::atomic<bool>
+        primary_dictionary_publish_inflight_{
+            false};
     unsigned int config_refresh_attempts_ = 0;
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;

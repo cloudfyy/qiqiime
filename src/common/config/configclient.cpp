@@ -714,17 +714,10 @@ HRESULT ExecuteAsync(
     }
 }
 
-void RunRequest(Request& queued) noexcept {
-    const ScopedCom com;
-    // Drop callback captures before COM is uninitialized on this worker.
-    const Request request(std::move(queued));
-    HRESULT result = com.Result();
-    Snapshot snapshot;
-    if (SUCCEEDED(result)) {
-        result = ExecuteAsync(
-            request,
-            snapshot);
-    }
+void CompleteRequest(
+    const Request& request,
+    HRESULT result,
+    const Snapshot& snapshot) noexcept {
     if (result == S_FALSE) {
         result = S_OK;
     }
@@ -738,6 +731,34 @@ void RunRequest(Request& queued) noexcept {
             "ConfigClient async "
             "completion failed");
     }
+}
+
+void RunRequest(Request& queued) noexcept {
+    const ScopedComModuleCall module_call;
+    // Drop callback captures before COM is uninitialized on this worker.
+    const Request request(std::move(queued));
+    HRESULT result =
+        module_call.Result();
+    Snapshot snapshot;
+    if (FAILED(result)) {
+        CompleteRequest(
+            request,
+            result,
+            snapshot);
+        return;
+    }
+    const ScopedCom com;
+    result = com.Result();
+    if (SUCCEEDED(result)) {
+        result =
+            ExecuteAsync(
+                request,
+                snapshot);
+    }
+    CompleteRequest(
+        request,
+        result,
+        snapshot);
 }
 
 HRESULT SubmitAsync(
@@ -767,6 +788,10 @@ HRESULT ExecuteSync(
     if (!operation.Valid()) {
         return operation.Finish(
             E_INVALIDARG);
+    }
+    if (FAILED(module_call.Result())) {
+        return operation.Finish(
+            module_call.Result());
     }
     bool local_route_handled = false;
     HRESULT result =
@@ -1325,6 +1350,8 @@ HRESULT ApplyDataMutations(
     data::Result& output,
     const trace::Context& trace)
     noexcept {
+    const ScopedComModuleCall
+        module_call;
     trace::Result trace_result;
     trace::OperationSpan operation(
         "DataClient",
@@ -1336,6 +1363,10 @@ HRESULT ApplyDataMutations(
     if (!operation.Valid()) {
         return operation.Finish(
             E_INVALIDARG);
+    }
+    if (FAILED(module_call.Result())) {
+        return operation.Finish(
+            module_call.Result());
     }
     HRESULT result =
         RequireBrokerRoute();

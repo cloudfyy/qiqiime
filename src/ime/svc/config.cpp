@@ -10,6 +10,8 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "common/ui/settings.h"
+#include "common/support/threadpool.h"
+#include "ime/engine/dictpublish.h"
 
 #include <oleauto.h>
 #include <exception>
@@ -71,9 +73,6 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
         engine_.LoadConfiguredPrimaryDictionaries(
             config_, dll_dir, true, shared_primary_sync_directory);
     result.Observe(primary_summary.hr);
-    if (!IsProcessAppContainer()) {
-        result.Observe(engine_.PublishPrimaryDictionarySnapshotResult());
-    }
     bool loaded_any = (primary_summary.loaded_count > 0);
     const bool has_custom_user_path = !config_.user_dict_path.empty();
     const std::filesystem::path user_path = has_custom_user_path
@@ -107,6 +106,10 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
                       engine_.MappedDictionaryCount(),
                       PrimaryDictToString(config_.primary_dict),
                       primary_summary.used_fallback);
+    }
+    if (composition_lifecycle_.IsActive() &&
+        !activating_) {
+        ScheduleAsyncPrimaryDictionaryPublish();
     }
     return result;
 }
@@ -207,6 +210,18 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
                         "Config async completion "
                         "handler failed");
                 }
+                return 0;
+            }
+            if (message ==
+                kPrimaryDictionaryPublishRequestMessage) {
+                self->RequestAsyncPrimaryDictionaryPublish();
+                return 0;
+            }
+            if (message ==
+                kPrimaryDictionaryPublishResultMessage) {
+                self->HandleAsyncPrimaryDictionaryPublishResult(
+                    config::DecodeAsyncResult(
+                        wparam));
                 return 0;
             }
             if (message == WM_TIMER &&
@@ -361,6 +376,156 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
                     submit_result));
         }
     }
+
+void QiQiTextService::
+    ScheduleAsyncPrimaryDictionaryPublish()
+        noexcept {
+    const HWND window =
+        config_async_window_.load(
+            std::memory_order_acquire);
+    if (!window) {
+        QIQI_LOG_WARN(
+            "Primary dictionary publish deferred "
+            "without an async window");
+        return;
+    }
+    if (!::PostMessageW(
+            window,
+            kPrimaryDictionaryPublishRequestMessage,
+            0,
+            0)) {
+        QIQI_LOG_WARN(
+            "Primary dictionary publish request "
+            "post failed (error={})",
+            ::GetLastError());
+    }
+}
+
+void QiQiTextService::
+    RequestAsyncPrimaryDictionaryPublish()
+        noexcept {
+    primary_dictionary_publish_requested_
+        .store(
+            true,
+            std::memory_order_relaxed);
+    if (IsProcessAppContainer() ||
+        !composition_lifecycle_.IsActive()) {
+        return;
+    }
+    bool expected = false;
+    if (!primary_dictionary_publish_inflight_
+             .compare_exchange_strong(
+                 expected,
+                 true,
+                 std::memory_order_acq_rel)) {
+        return;
+    }
+    primary_dictionary_publish_requested_
+        .store(
+            false,
+            std::memory_order_release);
+    try {
+        struct PrimaryDictionaryPublishWork {
+            QiQiConfig config;
+            std::filesystem::path
+                module_directory;
+        };
+        auto work =
+            std::make_shared<
+                const PrimaryDictionaryPublishWork>(
+                    config_,
+                    GetModuleFilePath(
+                        g_dll_instance)
+                        .parent_path());
+        const ComPtr<QiQiTextService>
+            self(this);
+        const HRESULT submitted =
+            SubmitModuleCallback(
+                [self,
+                 work]() noexcept {
+                    const HRESULT result =
+                        dictionary_publish::
+                            PublishConfiguredPrimaryDictionary(
+                                work->config,
+                                work
+                                    ->module_directory);
+                    self
+                        ->primary_dictionary_publish_inflight_
+                        .store(
+                            false,
+                            std::memory_order_release);
+                    const HWND window =
+                        self
+                            ->config_async_window_
+                            .load(
+                                std::memory_order_acquire);
+                    if (window &&
+                        !::PostMessageW(
+                            window,
+                            kPrimaryDictionaryPublishResultMessage,
+                            config::EncodeAsyncResult(
+                                result),
+                            0)) {
+                        std::ignore =
+                            log::CheckHResult(
+                                result,
+                                "Primary dictionary async publish");
+                        QIQI_LOG_WARN(
+                            "Primary dictionary publish "
+                            "completion post failed "
+                            "(error={})",
+                            ::GetLastError());
+                    } else if (!window) {
+                        std::ignore =
+                            log::CheckHResult(
+                                result,
+                                "Primary dictionary async publish");
+                    }
+                });
+        if (FAILED(submitted)) {
+            primary_dictionary_publish_inflight_
+                .store(
+                    false,
+                    std::memory_order_release);
+            std::ignore =
+                log::CheckHResult(
+                    submitted,
+                    "RequestAsyncPrimaryDictionaryPublish");
+        }
+    } catch (const std::bad_alloc&) {
+        primary_dictionary_publish_inflight_
+            .store(
+                false,
+                std::memory_order_release);
+        std::ignore =
+            log::CheckHResult(
+                E_OUTOFMEMORY,
+                "RequestAsyncPrimaryDictionaryPublish");
+    } catch (...) {
+        primary_dictionary_publish_inflight_
+            .store(
+                false,
+                std::memory_order_release);
+        std::ignore =
+            log::CheckHResult(
+                E_UNEXPECTED,
+                "RequestAsyncPrimaryDictionaryPublish");
+    }
+}
+
+void QiQiTextService::
+    HandleAsyncPrimaryDictionaryPublishResult(
+        HRESULT result) noexcept {
+    std::ignore =
+        log::CheckHResult(
+            result,
+            "Primary dictionary async publish");
+    if (primary_dictionary_publish_requested_
+            .load(
+                std::memory_order_acquire)) {
+        RequestAsyncPrimaryDictionaryPublish();
+    }
+}
 
 void QiQiTextService::HandleAsyncConfigResult(
         HRESULT result) {
