@@ -1,3 +1,47 @@
+# QiQiIME 1.4.4 候选字集过滤与界面主题修复（2026-12-05）
+
+数字版本：`1.4.4`；发行标签：`v1.4.4`。安装包、运行组件和调试符号
+以 Release 工作流实际发布的附件为准。
+
+## 主要变更
+
+- **候选字符集过滤**：设置可选择保留全部 Unicode、GB2312 或 GBK
+  字集；过滤在候选排序、截断、分页和自动上屏前统一执行。
+- **独立字符集索引**：运行时使用 `charset.idx` 读取 GB2312/GBK
+  成员关系，不修改现有五笔、拼音和繁简索引，也不在输入热路径调用
+  Windows 编码转换 API。
+- **完整配置与部署链路**：字符集选项已接入注册表、JSON/ZIP 备份、
+  Config Broker、双架构跨进程协议、AppContainer 只读数据和安装清单。
+- **设置页签重绘修复**：点击页签时立即重绘页签条，避免旧页签保持
+  选中或多个页签同时显示选中态。
+- **词库 Action 列主题一致性**：行操作列使用 Explorer ListView 的原生
+  浅色/深色状态背景，并正确区分窗口聚焦、失焦和系统高对比度。
+
+## 验证
+
+- x64/x86 Common、Engine、ChangeSync、Config Broker、Settings、Installer、
+  DictManager 和字符集热更新回归已通过。
+- DictManager Action 列增加真实窗口像素比较，确保选中/未选中、聚焦/
+  失焦及明暗主题下与相邻列背景一致。
+- Nightly Lint run `47519599099` 的 CppCoreCheck 与 PowerShell lint 在
+  x64/x86 均通过；完整 Release、标记版本 CI 与安装包结果仍以云端
+  工作流为准。
+
+## English
+
+Source version `1.4.4`; release tag `v1.4.4`.
+
+- Add All Unicode, GB2312, and GBK candidate filters, applied before paging,
+  truncation, and automatic commit.
+- Load character membership from the independent `charset.idx`; existing
+  Wubi, pinyin, and conversion indexes remain unchanged.
+- Wire the option through registry, backup ZIP, Broker, AppContainer, and
+  x64/x86 packaging paths.
+- Fix Settings tab selection repaint and make Dictionary Manager action-cell
+  selection backgrounds match native light, dark, focused, unfocused, and
+  high-contrast Explorer themes.
+- Nightly Lint `47519599099` passed for both x64 and x86.
+
 # QiQiIME 1.4.3 Shell 启动与 COM 稳定性紧急修复（2026-12-05）
 
 数字版本：`1.4.3`；发行标签：`v1.4.3`。这是针对 `1.4.2` 的紧急补丁，
