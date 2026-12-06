@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/support/dictcodec.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/pinyin.h"
@@ -249,8 +250,178 @@ void TestPhraseCharacterSelection() {
 void TestZPinyinLookup() {
     PinyinIndex index;
     QIQI_TEST_CHECK(index.OpenBundled() == S_OK &&
+        index.SupportsToneMarkedReadings() &&
         std::ranges::contains(index.Lookup(L"A"), L"\U00020F1E"));
     QIQI_TEST_CHECK(index.Lookup(L"").empty() && index.Lookup(L"nǐ").empty());
+    QIQI_TEST_CHECK(
+        (index.Readings(L"中") ==
+         std::vector<std::wstring>{
+             L"zhōng", L"zhòng"}));
+    QIQI_TEST_CHECK(
+        (index.Readings(L"行") ==
+         std::vector<std::wstring>{
+             L"xíng", L"háng"}));
+    QIQI_TEST_CHECK(
+        (index.Readings(L"\U00020F1E") ==
+         std::vector<std::wstring>{L"ā"}));
+    QIQI_TEST_CHECK(
+        index.Readings(L"中心").empty());
+    QIQI_TEST_CHECK(
+        index.Readings(L"A").empty() &&
+        index.Readings(
+            L"\U0010FFFF")
+            .empty());
+
+    std::filesystem::path bundled_path;
+    QIQI_TEST_CHECK(
+        ResolveSharedRuntimeDataPath(
+            L"pinyin.idx",
+            bundled_path) == S_OK);
+    std::string bundled_bytes;
+    QIQI_TEST_CHECK(
+        ReadFileToUtf8StringResult(
+            bundled_path,
+            bundled_bytes,
+            2u * 1024u * 1024u) ==
+        S_OK);
+    auto v2_bytes =
+        codec::AsByteSpan(bundled_bytes);
+    codec::BinarySpanReader v2_header(
+        v2_bytes.first(24));
+    v2_header.ReadLe32();
+    v2_header.ReadLe32();
+    const uint32_t forward_count =
+        v2_header.ReadLe32();
+    std::vector<uint8_t> v1_bytes;
+    codec::AppendLe32(v1_bytes, 0x49595051u);
+    codec::AppendLe32(v1_bytes, 1);
+    codec::AppendLe32(
+        v1_bytes, forward_count);
+    codec::AppendLe32(v1_bytes, 0);
+    v1_bytes.insert(
+        v1_bytes.end(),
+        v2_bytes.begin() + 24,
+        v2_bytes.begin() + 24 +
+            gsl::narrow_cast<size_t>(
+                forward_count) * 8);
+    const auto v1_path =
+        std::filesystem::temp_directory_path() /
+        (L"qiqiime-pinyin-v1-" +
+         std::to_wstring(
+             ::GetCurrentProcessId()) +
+         L".idx");
+    const auto invalid_path =
+        std::filesystem::temp_directory_path() /
+        (L"qiqiime-pinyin-invalid-" +
+         std::to_wstring(
+             ::GetCurrentProcessId()) +
+         L".idx");
+    const auto cleanup =
+        gsl::finally([&v1_path, &invalid_path]() noexcept {
+            std::error_code error;
+            std::filesystem::remove(
+                v1_path, error);
+            std::filesystem::remove(
+                invalid_path, error);
+        });
+    QIQI_TEST_CHECK(
+        WriteFileAtomically(
+            v1_path, v1_bytes));
+    PinyinIndex legacy;
+    QIQI_TEST_CHECK(
+        legacy.Open(v1_path) == S_OK &&
+        !legacy.SupportsToneMarkedReadings() &&
+        std::ranges::contains(
+            legacy.Lookup(L"zhong"),
+            L"中") &&
+        legacy.Readings(L"中").empty());
+    WubiEngine legacy_engine;
+    QIQI_TEST_CHECK(
+        legacy_engine.SetZPinyinLookup(
+            true, v1_path) == S_OK);
+    QIQI_TEST_CHECK(
+        legacy_engine.SetShowPinyinHint(
+            true) ==
+        HRESULT_FROM_WIN32(
+            ERROR_NOT_SUPPORTED));
+    const auto reject_index =
+        [&](std::vector<uint8_t> bytes,
+            HRESULT expected) {
+            QIQI_TEST_CHECK(
+                WriteFileAtomically(
+                    invalid_path, bytes));
+            PinyinIndex invalid;
+            QIQI_TEST_CHECK(
+                invalid.Open(
+                    invalid_path) ==
+                expected);
+        };
+    auto invalid = std::vector<uint8_t>(
+        v2_bytes.begin(),
+        v2_bytes.end());
+    invalid.at(0) ^= 1;
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+    invalid.assign(
+        v2_bytes.begin(),
+        v2_bytes.end());
+    invalid.at(4) = 3;
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_UNKNOWN_REVISION));
+    invalid.assign(
+        v2_bytes.begin(),
+        v2_bytes.end());
+    invalid.at(20) = 1;
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+    invalid.assign(
+        v2_bytes.begin(),
+        v2_bytes.end());
+    invalid.at(
+        24 +
+        gsl::narrow_cast<size_t>(
+            forward_count) *
+            8 +
+        4) = 1;
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+    invalid.assign(
+        v2_bytes.begin(),
+        v2_bytes.end());
+    invalid.back() ^= 1;
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_CRC));
+    invalid.assign(
+        v2_bytes.begin(),
+        v2_bytes.begin() + 23);
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+    invalid.clear();
+    codec::AppendLe32(
+        invalid, 0x49595051u);
+    codec::AppendLe32(invalid, 2);
+    codec::AppendLe32(invalid, 0);
+    codec::AppendLe32(invalid, 0);
+    codec::AppendLe32(invalid, 1);
+    codec::AppendLe32(invalid, 0);
+    invalid.push_back(0);
+    reject_index(
+        std::move(invalid),
+        HRESULT_FROM_WIN32(
+            ERROR_INVALID_DATA));
+
     WubiEngine engine;
     QIQI_TEST_CHECK(engine.ProcessKey('Z').action == KeyActionType::UpdateState && engine.IsTempEnglishMode());
     QIQI_TEST_CHECK(engine.ProcessKey(VK_ESCAPE).action == KeyActionType::Cancel);
@@ -258,10 +429,21 @@ void TestZPinyinLookup() {
     std::vector<uint8_t> binary;
     WubiMappedDict::CompileEntriesToBinaryBuffer({
         {PackWubiCode(L"a"), {L"你"}},
+        {PackWubiCode(L"ab"), {L"行"}},
         {PackWubiCode(L"abcd"), {L"你"}},
         {PackWubiCode(L"abce"), {L"你"}}
     }, binary);
     QIQI_TEST_CHECK(engine.LoadDictionaryFromBinaryBuffer(std::move(binary)));
+    QIQI_TEST_CHECK(
+        engine.SetShowPinyinHint(
+            true, v1_path) ==
+        HRESULT_FROM_WIN32(
+            ERROR_NOT_SUPPORTED));
+    QIQI_TEST_CHECK(
+        engine.SetShowPinyinHint(true) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        engine.ShowPinyinHint());
     QIQI_TEST_CHECK(engine.SetZPinyinLookup(true) == S_OK);
     KeyProcessResult update;
     QIQI_TEST_CHECK(engine.SetOutputConversion(OutputConversion::SimplifiedToTraditional, update) == S_OK);
@@ -276,9 +458,85 @@ void TestZPinyinLookup() {
     type("ZNI");
     QIQI_TEST_CHECK(engine.IsPinyinLookupMode() && engine.RawCode() == L"zni");
     QIQI_TEST_CHECK(!engine.AllCandidates().empty() && engine.AllCandidates().front() == L"你");
-    QIQI_TEST_CHECK(!engine.AllDisplayCandidates().empty() && engine.AllDisplayCandidates().front() == L"你(abcd)");
+    QIQI_TEST_CHECK(!engine.AllDisplayCandidates().empty() &&
+        engine.AllDisplayCandidates().front() ==
+            L"你(abcd)〔nǐ〕");
     QIQI_TEST_CHECK(engine.ProcessKey(VK_SPACE).committed_text == L"你");
     QIQI_TEST_CHECK(engine.State() == EngineState::Idle && engine.PromotedPhrases().empty());
+
+    engine.SetPageSize(1);
+    type("A");
+    QIQI_TEST_CHECK(
+        std::ranges::contains(
+            engine.AllCandidates(), L"行"));
+    QIQI_TEST_CHECK(
+        std::ranges::contains(
+            engine.AllDisplayCandidates(),
+            L"行(~b)〔xíng / háng〕"));
+    QIQI_TEST_CHECK(
+        std::ranges::all_of(
+            engine.AllCandidates(),
+            [](const std::wstring& candidate) {
+                return candidate.find(L"〔") ==
+                    std::wstring::npos;
+            }));
+    QIQI_TEST_CHECK(
+        engine.ProcessKey(VK_NEXT)
+            .current_page == 1);
+    KeyProcessResult refreshed;
+    QIQI_TEST_CHECK(
+        engine.RefreshCandidateDisplay(
+            refreshed) == S_OK &&
+        refreshed.current_page == 1 &&
+        refreshed.selected_index == 0 &&
+        std::ranges::contains(
+            refreshed.all_display_candidates,
+            L"行(~b)〔xíng / háng〕"));
+    QIQI_TEST_CHECK(
+        engine.SetShowPinyinHint(
+            false) == S_OK);
+    KeyProcessResult plain;
+    QIQI_TEST_CHECK(
+        engine.RefreshCandidateDisplay(
+            plain) == S_OK &&
+        plain.current_page == 1 &&
+        plain.selected_index == 0 &&
+        std::ranges::none_of(
+            plain.all_display_candidates,
+            [](const std::wstring&
+                   candidate) {
+                return candidate.find(
+                           L"〔") !=
+                    std::wstring::npos;
+            }));
+    QIQI_TEST_CHECK(
+        engine.SetShowPinyinHint(
+            true) == S_OK);
+    KeyProcessResult annotated;
+    QIQI_TEST_CHECK(
+        engine.RefreshCandidateDisplay(
+            annotated) == S_OK &&
+        annotated.current_page == 1 &&
+        std::ranges::contains(
+            annotated
+                .all_display_candidates,
+            L"行(~b)〔xíng / háng〕"));
+    engine.SetEnableCodeCompletion(
+        false);
+    engine.BlockEntry(L"a", L"工");
+    KeyProcessResult clamped;
+    QIQI_TEST_CHECK(
+        engine.RefreshCandidateDisplay(
+            clamped) == S_OK &&
+        clamped.current_page == 0 &&
+        clamped.selected_index == 0);
+    engine.SetEnableCodeCompletion(
+        true);
+    engine.UnblockEntry(L"a", L"工");
+    QIQI_TEST_CHECK(
+        engine.ProcessKey(VK_ESCAPE).action ==
+        KeyActionType::Cancel);
+    engine.SetPageSize(2);
 
     type("ZHAO");
     QIQI_TEST_CHECK(engine.AllCandidates().size() > 2);
@@ -360,6 +618,31 @@ void TestOutputConversion() {
     QIQI_TEST_CHECK(engine.ProcessKey('1').committed_text == L"头发");
     QIQI_TEST_CHECK(engine.SetOutputConversion(OutputConversion::Off, update) == S_OK);
     QIQI_TEST_CHECK(engine.LookupOutputCandidates(L"xxyq") == std::vector<std::wstring>{L"頭髮"});
+
+    WubiEngine converted_pinyin;
+    converted_pinyin.AddEntry(L"b", L"干");
+    QIQI_TEST_CHECK(
+        converted_pinyin
+            .SetShowPinyinHint(true) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        converted_pinyin.SetOutputConversion(
+            s2t, update) == S_OK);
+    QIQI_TEST_CHECK(
+        converted_pinyin
+            .ProcessKey('B')
+            .action ==
+        KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(
+        std::ranges::contains(
+            converted_pinyin
+                .AllCandidates(),
+            L"幹"));
+    QIQI_TEST_CHECK(
+        std::ranges::contains(
+            converted_pinyin
+                .AllDisplayCandidates(),
+            L"幹〔gàn〕"));
 
     WubiEngine completion_engine;
     completion_engine.AddEntry(

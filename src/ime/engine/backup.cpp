@@ -254,9 +254,15 @@ BackupRestoreResult CompleteBackup::RestoreFile(
             return result;
         }
     }
-    if (plan.config_changed && plan.config.enable_z_pinyin_lookup) {
+    if (plan.config_changed &&
+        (plan.config.enable_z_pinyin_lookup ||
+         plan.config.show_pinyin_hint)) {
         PinyinIndex index;
-        if (const HRESULT opened = index.OpenBundled(); FAILED(opened)) {
+        const HRESULT opened =
+            index.OpenBundled(
+                plan.config
+                    .show_pinyin_hint);
+        if (FAILED(opened)) {
             std::ignore = log::CheckHResult(opened, "Backup restore::PinyinIndex");
             result.stage = BackupRestoreStage::Validate;
             result.error = opened;

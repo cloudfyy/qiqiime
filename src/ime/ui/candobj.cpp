@@ -4,11 +4,42 @@
 #include "ime/ui/candobj.h"
 #include "common/support/guids.h"
 #include "common/ui/skinui.h"
+#include "ime/engine/candidatequery.h"
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 
 namespace qiqi {
-std::wstring_view StripCodeAnnotation(std::wstring_view text) noexcept {
+std::wstring_view PinyinAnnotation(
+    std::wstring_view text,
+    std::wstring_view raw_candidate) noexcept {
+    if (text.size() < 3 ||
+        text.back() !=
+            kPinyinAnnotationClose) {
+        return {};
+    }
+    const size_t open =
+        text.rfind(kPinyinAnnotationOpen);
+    const size_t minimum_open =
+        raw_candidate.empty()
+            ? 1
+            : raw_candidate.size();
+    if (!raw_candidate.empty() &&
+        (!text.starts_with(raw_candidate) ||
+         text.size() <= raw_candidate.size())) {
+        return {};
+    }
+    if (open == std::wstring_view::npos ||
+        open < minimum_open ||
+        open == text.size() - 2) {
+        return {};
+    }
+    return text.substr(
+        open + 1,
+        text.size() - open - 2);
+}
+
+std::wstring_view StripCodeAnnotation(
+    std::wstring_view text) noexcept {
     if (text.size() < 3 || text.back() != L')') return text;
     const size_t open = text.rfind(L'(');
     if (open == std::wstring_view::npos || open == 0) return text;
@@ -22,6 +53,51 @@ std::wstring_view StripCodeAnnotation(std::wstring_view text) noexcept {
     }
     return text.substr(0, open);
 }
+
+namespace {
+
+std::wstring AccessibleCandidateText(
+    std::wstring_view raw_candidate,
+    std::wstring_view display) {
+    std::wstring text(raw_candidate);
+    const std::wstring_view pinyin =
+        PinyinAnnotation(
+            display,
+            raw_candidate);
+    if (pinyin.empty()) {
+        return text;
+    }
+    text += L", ";
+    size_t reading_start = 0;
+    while (reading_start < pinyin.size()) {
+        const size_t separator =
+            pinyin.find(
+                kPinyinAnnotationSeparator,
+                reading_start);
+        const size_t reading_end =
+            separator ==
+                    std::wstring_view::npos
+                ? pinyin.size()
+                : separator;
+        text.append(
+            pinyin.substr(
+                reading_start,
+                reading_end -
+                    reading_start));
+        if (separator ==
+            std::wstring_view::npos) {
+            break;
+        }
+        text += L", ";
+        reading_start =
+            separator +
+            kPinyinAnnotationSeparator
+                .size();
+    }
+    return text;
+}
+
+} // namespace
 
 CandidateUI::CandidateUI(HINSTANCE instance) noexcept : instance_(instance) {
     RefreshAppearance();
@@ -92,8 +168,8 @@ STDMETHODIMP CandidateUI::GetString(UINT uIndex, BSTR* pstr) noexcept {
     }
     *pstr = nullptr;
     const auto& candidates =
-        searchbox_integration_ &&
-                integrated_candidates_.size() == all_candidates_.size()
+        integrated_candidates_.size() ==
+            all_candidates_.size()
         ? integrated_candidates_
         : all_candidates_;
     if (uIndex >= candidates.size()) {
@@ -162,6 +238,21 @@ void CandidateUI::SetCandidates(std::wstring code,
                 StripCodeAnnotation(candidate));
         }
     }
+    std::vector<std::wstring> accessible_candidates;
+    accessible_candidates.reserve(
+        all_candidates.size());
+    for (size_t index = 0;
+         index < all_candidates.size();
+         ++index) {
+        accessible_candidates.push_back(
+            AccessibleCandidateText(
+                gsl::at(
+                    integrated_candidates,
+                    index),
+                gsl::at(
+                    all_candidates,
+                    index)));
+    }
     const bool integrated_strings_changed =
         integrated_candidates_ != integrated_candidates;
     const bool candidate_tree_changed =
@@ -172,7 +263,7 @@ void CandidateUI::SetCandidates(std::wstring code,
         ui_element_lifecycle_.DocumentManager() != document_manager;
     const bool count_changed = all_candidates_.size() != all_candidates.size();
     const bool strings_changed =
-        all_candidates_ != all_candidates || integrated_strings_changed;
+        integrated_strings_changed;
     const bool page_index_changed =
         page_size_ != effective_page_size || old_page_count != new_page_count;
     const bool page_changed = current_page_ != current_page;
@@ -186,6 +277,8 @@ void CandidateUI::SetCandidates(std::wstring code,
     raw_code_ = std::move(code);
     all_candidates_ = std::move(all_candidates);
     integrated_candidates_ = std::move(integrated_candidates);
+    accessible_candidates_ =
+        std::move(accessible_candidates);
     page_size_ = effective_page_size;
     current_page_ = current_page;
     selected_in_page_ = selected_in_page;

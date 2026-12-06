@@ -37,6 +37,9 @@ using Microsoft::WRL::ComPtr;
 void TestCandidateAccessibility() {
     const TsfTestCaseTrace trace(__func__);
     auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
+    QIQI_TEST_CHECK(
+        PinyinAnnotation(L"中").empty() &&
+        PinyinAnnotation(L"中〔〕").empty());
     ui->SetCandidates(L"ab", {L"一(~ab)", L"二(cd)"}, 5, 0, 0);
     ui->MoveWindowTo(RECT{100, 100, 102, 124});
     std::vector<EVENTID> events;
@@ -162,7 +165,15 @@ void TestCandidateAccessibility() {
 
     events.clear();
     structure_changes = 0;
-    ui->SetCandidates(L"ab", {L"甲(~ab)", L"二(cd)"}, 5, 0, 1);
+    const std::vector<std::wstring>
+        annotated_raw{L"甲", L"二"};
+    ui->SetCandidates(
+        L"ab",
+        {L"甲(~ab)〔jiǎ / jià〕",
+         L"二(cd)"},
+        5, 0, 1,
+        nullptr,
+        &annotated_raw);
     QIQI_TEST_CHECK(events.size() == 1 &&
                     events.front() == UIA_SelectionItem_ElementSelectedEventId);
     QIQI_TEST_CHECK(structure_changes == 1);
@@ -178,6 +189,43 @@ void TestCandidateAccessibility() {
                         first.GetAddressOf()) == S_OK &&
                     first);
     QIQI_TEST_CHECK(first.As(&first_simple) == S_OK && first_simple);
+    QIQI_TEST_CHECK(
+        first_simple->GetPropertyValue(
+            UIA_NamePropertyId, &value) ==
+            S_OK &&
+        value.vt == VT_BSTR &&
+        std::wstring(value.bstrVal) ==
+            L"甲, jiǎ, jià");
+    std::ignore = ::VariantClear(&value);
+    const std::vector<std::wstring>
+        literal_raw{L"测试〔nǐ〕"};
+    ui->SetCandidates(
+        L"ab",
+        {L"测试〔nǐ〕"},
+        5, 0, 0,
+        nullptr,
+        &literal_raw);
+    first.Reset();
+    first_simple.Reset();
+    QIQI_TEST_CHECK(
+        root->Navigate(
+            NavigateDirection_FirstChild,
+            first.GetAddressOf()) ==
+            S_OK &&
+        first);
+    QIQI_TEST_CHECK(
+        first.As(&first_simple) ==
+            S_OK &&
+        first_simple);
+    QIQI_TEST_CHECK(
+        first_simple->GetPropertyValue(
+            UIA_NamePropertyId,
+            &value) ==
+            S_OK &&
+        value.vt == VT_BSTR &&
+        std::wstring(value.bstrVal) ==
+            L"测试〔nǐ〕");
+    std::ignore = ::VariantClear(&value);
 
     SAFEARRAY* runtime_id = nullptr;
     QIQI_TEST_CHECK(first->GetRuntimeId(&runtime_id) == S_OK && runtime_id);

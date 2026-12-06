@@ -1133,8 +1133,10 @@ HRESULT QiQiTextService::ApplyDynamicEngineSettings() noexcept {
     engine_.SetEnableKeySound(config_.enable_key_sound);
     engine_.SetUpDownPageTurn(config_.up_down_page_turn);
     engine_.SetSpaceEnterMode(config_.space_enter_mode);
-    const HRESULT pinyin = engine_.SetZPinyinLookup(config_.enable_z_pinyin_lookup);
-    if (!log::CheckHResult(pinyin, "IME::SetZPinyinLookup")) {
+    const HRESULT pinyin = engine_.SetPinyinFeatures(
+        config_.enable_z_pinyin_lookup,
+        config_.show_pinyin_hint);
+    if (!log::CheckHResult(pinyin, "IME::SetPinyinFeatures")) {
         ShowSettingsToast(config_.ui_language, SettingsToastKind::PinyinUnavailable);
     }
     return FAILED(skin_result)
@@ -1498,6 +1500,9 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             config_.enable_jidian_extra ||
         snapshot.value.primary_dict_path !=
             config_.primary_dict_path;
+    const bool pinyin_hint_changed =
+        snapshot.value.show_pinyin_hint !=
+        config_.show_pinyin_hint;
     QiQiConfig updated =
         std::move(snapshot.value);
     config_status =
@@ -1510,7 +1515,11 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
         config_status = "loaded";
         config_ = std::move(updated);
         UpdateSettingsToastLanguage(config_.ui_language);
-        if (const HRESULT applied = ApplyDynamicEngineSettings(); FAILED(applied)) result.Fail(applied);
+        const HRESULT applied =
+            ApplyDynamicEngineSettings();
+        if (FAILED(applied)) {
+            result.Fail(applied);
+        }
         if (config_.dynamic_phrase_freq && !engine_.PhraseFreqPath().empty()) {
             const bool loaded = engine_.LoadPhraseFrequencies(engine_.PhraseFreqPath());
             phrase_frequency_status = loaded ? "loaded" : "load-failed";
@@ -1527,12 +1536,32 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             ScheduleAsyncPrimaryDictionaryPublish();
         }
         KeyProcessResult update;
-        const HRESULT filters = engine_.SetCandidateFilters(config_.single_character_mode, config_.full_code_practice, update);
+        if (pinyin_hint_changed &&
+            engine_.ShowPinyinHint() ==
+                config_.show_pinyin_hint) {
+            const HRESULT refreshed =
+                engine_
+                    .RefreshCandidateDisplay(
+                        update);
+            if (!log::CheckHResult(
+                    refreshed,
+                    "ReloadConfigIfModified::"
+                    "PinyinHints")) {
+                result.Fail(refreshed);
+            }
+        }
+        KeyProcessResult filter_update;
+        const HRESULT filters = engine_.SetCandidateFilters(config_.single_character_mode, config_.full_code_practice, filter_update);
         if (!log::CheckHResult(filters, "ReloadConfigIfModified::CandidateFilters")) {
             result.Fail(filters);
             if (config_.full_code_practice) {
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::FullCodeUnavailable);
             }
+        } else if (
+            filter_update.action ==
+                KeyActionType::UpdateState) {
+            update =
+                std::move(filter_update);
         }
         KeyProcessResult character_set_update;
         const HRESULT character_set =

@@ -346,6 +346,9 @@ public:
     void SetPhraseCharSelection(bool enabled) noexcept { phrase_char_selection_ = enabled; }
     bool ShowCodeHint() const noexcept { return show_code_hint_; }
     void SetShowCodeHint(bool enabled) noexcept { show_code_hint_ = enabled; }
+    bool ShowPinyinHint() const noexcept { return show_pinyin_hint_; }
+    HRESULT RefreshCandidateDisplay(
+        KeyProcessResult& update) noexcept;
     bool EnableCodeCompletion() const noexcept { return enable_code_completion_; }
     void SetEnableCodeCompletion(bool enabled) noexcept { enable_code_completion_ = enabled; }
     // Returns a new candidate snapshot when the filters change during Wubi composition.
@@ -374,7 +377,16 @@ public:
     bool EnableZTempEnglish() const noexcept { return enable_z_temp_english_; }
     void SetEnableZTempEnglish(bool enabled) noexcept { enable_z_temp_english_ = enabled; }
     // Applied by the text service; non-input tools do not need to load the index.
-    HRESULT SetZPinyinLookup(bool enabled, const std::filesystem::path& index_path = {}) noexcept;
+    HRESULT SetPinyinFeatures(
+        bool enable_z_lookup,
+        bool show_pinyin_hint,
+        const std::filesystem::path& index_path = {}) noexcept;
+    HRESULT SetZPinyinLookup(
+        bool enabled,
+        const std::filesystem::path& index_path = {}) noexcept;
+    HRESULT SetShowPinyinHint(
+        bool enabled,
+        const std::filesystem::path& index_path = {}) noexcept;
     bool DynamicPhraseFreq() const noexcept { return dictionary_.DynamicPhraseFreq(); }
     void SetDynamicPhraseFreq(bool enabled) noexcept { dictionary_.SetDynamicPhraseFreq(enabled); }
     bool IsTempEnglishMode() const noexcept { return session_.IsTempEnglishMode(); }
@@ -567,6 +579,7 @@ private:
     bool semicolon_quote_quick_select_ = true;
     bool phrase_char_selection_ = false;
     bool show_code_hint_ = true;
+    bool show_pinyin_hint_ = false;
     bool enable_code_completion_ = true;
     std::shared_ptr<const FullCodeIndex> full_code_index_;
     std::shared_ptr<const ConversionIndex> conversion_index_;

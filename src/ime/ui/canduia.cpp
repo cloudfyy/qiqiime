@@ -692,8 +692,13 @@ std::wstring_view CandidateUI::AccessibleCandidateName(
     size_t page_index) const noexcept {
     const size_t global_index =
         current_page_ * page_size_ + page_index;
-    if (global_index >= all_candidates_.size()) return {};
-    return StripCodeAnnotation(gsl::at(all_candidates_, global_index));
+    if (global_index >=
+        accessible_candidates_.size()) {
+        return {};
+    }
+    return gsl::at(
+        accessible_candidates_,
+        global_index);
 }
 
 std::wstring_view CandidateUI::AccessiblePageButtonName(

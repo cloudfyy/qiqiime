@@ -29,6 +29,12 @@ inline constexpr uint64_t
     kCandidateBudgetCheckInterval = 64;
 inline constexpr size_t
     kMaxCandidateResults = 50;
+inline constexpr wchar_t
+    kPinyinAnnotationOpen = L'〔';
+inline constexpr wchar_t
+    kPinyinAnnotationClose = L'〕';
+inline constexpr std::wstring_view
+    kPinyinAnnotationSeparator = L" / ";
 
 using CandidateQueryClock =
     uint64_t (*)() noexcept;
@@ -66,6 +72,8 @@ struct CandidateQueryOptions {
     const FullCodeIndex* full_code_index = nullptr;
     const ConversionIndex* conversion_index = nullptr;
     const CharacterSetIndex* character_set_index = nullptr;
+    const PinyinIndex* pinyin_index = nullptr;
+    bool show_pinyin_hint = false;
     CandidateQueryBudgetSettings budget{};
 };
 
@@ -244,6 +252,9 @@ private:
         CandidateSnapshot snapshot,
         CandidateQueryBudget& budget)
         const;
+    CandidateSnapshot AnnotatePinyinSnapshot(
+        CandidateSnapshot snapshot,
+        const PinyinIndex& pinyin_index) const;
 
     const DictionaryRuntime& dictionary_;
     CandidateQueryOptions options_;

@@ -262,6 +262,69 @@ void WubiEngine::RefreshCandidates() {
         std::move(snapshot));
 }
 
+HRESULT WubiEngine::RefreshCandidateDisplay(
+    KeyProcessResult& update) noexcept {
+    update = {};
+    if (!IsWubiComposingState(
+            session_.State())) {
+        return S_OK;
+    }
+    const size_t current_page =
+        session_.CurrentPage();
+    const size_t selected_in_page =
+        session_.SelectedInPage();
+    auto previous =
+        session_.TakeCandidates();
+    try {
+        RefreshCandidates();
+        auto refreshed =
+            session_.TakeCandidates();
+        size_t restored_page = 0;
+        size_t restored_selection = 0;
+        if (!refreshed
+                 .submitted_candidates
+                 .empty()) {
+            const size_t page_count =
+                ComputeTotalPages(
+                    refreshed
+                        .submitted_candidates
+                        .size(),
+                    session_.PageSize());
+            restored_page =
+                std::min(
+                    current_page,
+                    page_count - 1);
+            const auto [start, end] =
+                ComputePageRange(
+                    refreshed
+                        .submitted_candidates
+                        .size(),
+                    session_.PageSize(),
+                    restored_page);
+            restored_selection =
+                std::min(
+                    selected_in_page,
+                    end - start - 1);
+        }
+        session_.RestoreCandidates(
+            std::move(refreshed),
+            restored_page,
+            restored_selection);
+        update = MakeCurrentStateResult(
+            KeyActionType::UpdateState);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        update = {};
+        std::ignore =
+            session_.TakeCandidates();
+        session_.RestoreCandidates(
+            std::move(previous),
+            current_page,
+            selected_in_page);
+        return E_OUTOFMEMORY;
+    }
+}
+
 CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
     return CandidateQuery(
         dictionary_,
@@ -276,6 +339,8 @@ CandidateQuery WubiEngine::MakeCandidateQuery() const noexcept {
             .conversion_index = conversion_index_.get(),
             .character_set_index =
                 character_set_index_.get(),
+            .pinyin_index = pinyin_index_.get(),
+            .show_pinyin_hint = show_pinyin_hint_,
             .budget = candidate_query_budget_,
         });
 }

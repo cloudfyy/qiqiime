@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <uiautomationcore.h>
 
 namespace qiqi::test {
 namespace {
@@ -749,6 +750,116 @@ void TestZPinyinFromSettings() {
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     BOOL eaten = FALSE;
+    for (const UINT key : {'W', 'Q'}) {
+        QIQI_TEST_CHECK(
+            service->OnKeyDown(
+                context.Get(),
+                key, 0, &eaten) ==
+                S_OK &&
+            eaten);
+    }
+    ComPtr<ITfCandidateListUIElement>
+        displayed_candidates;
+    QIQI_TEST_CHECK(
+        manager->last_ui_element_.As(
+            &displayed_candidates) ==
+            S_OK &&
+        displayed_candidates);
+    ScopedBstr displayed_first;
+    QIQI_TEST_CHECK(
+        displayed_candidates->GetString(
+            0, displayed_first.Put()) ==
+            S_OK &&
+        displayed_first &&
+        std::wstring_view(
+            displayed_first.Get()) ==
+            L"你");
+    const auto accessible_first =
+        [&] {
+            ComPtr<IRawElementProviderFragment>
+                root;
+            QIQI_TEST_CHECK(
+                manager
+                    ->last_ui_element_
+                    .As(&root) ==
+                    S_OK &&
+                root);
+            ComPtr<IRawElementProviderFragment>
+                first;
+            QIQI_TEST_CHECK(
+                root->Navigate(
+                    NavigateDirection_FirstChild,
+                    first.GetAddressOf()) ==
+                    S_OK &&
+                first);
+            ComPtr<IRawElementProviderSimple>
+                simple;
+            QIQI_TEST_CHECK(
+                first.As(&simple) ==
+                    S_OK &&
+                simple);
+            VARIANT name;
+            ::VariantInit(&name);
+            QIQI_TEST_CHECK(
+                simple->GetPropertyValue(
+                    UIA_NamePropertyId,
+                    &name) ==
+                    S_OK &&
+                name.vt == VT_BSTR);
+            std::wstring result(
+                name.bstrVal);
+            std::ignore =
+                ::VariantClear(&name);
+            return result;
+        };
+    QIQI_TEST_CHECK(
+        accessible_first() == L"你");
+    config.show_pinyin_hint = true;
+    QIQI_TEST_CHECK(
+        SaveConfigToRegistry(config));
+    QIQI_TEST_CHECK(
+        service->OnChange(
+            kGuidCompartmentConfigVersion) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        displayed_candidates->GetString(
+            0, displayed_first.Put()) ==
+            S_OK &&
+        displayed_first &&
+        std::wstring_view(
+            displayed_first.Get()) ==
+            L"你");
+    QIQI_TEST_CHECK(
+        accessible_first() ==
+        L"你, nǐ");
+    const ScopedBstr raw_query(
+        ::SysAllocString(L"wq"));
+    ComPtr<ITfCandidateList> raw_candidates;
+    QIQI_TEST_CHECK(
+        raw_query &&
+        service->GetSearchCandidates(
+            raw_query.Get(),
+            nullptr,
+            &raw_candidates) ==
+            S_OK &&
+        raw_candidates);
+    ComPtr<ITfCandidateString>
+        raw_first;
+    QIQI_TEST_CHECK(
+        raw_candidates->GetCandidate(
+            0, &raw_first) ==
+            S_OK &&
+        ReadCandidateString(
+            raw_first.Get()) ==
+            L"你");
+    QIQI_TEST_CHECK(
+        service->OnKeyDown(
+            context.Get(),
+            VK_ESCAPE,
+            0, &eaten) ==
+            S_OK &&
+        eaten);
+
     for (const UINT key : {'Z', 'N', 'I'}) {
         QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);

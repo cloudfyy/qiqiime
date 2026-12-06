@@ -233,6 +233,7 @@ constexpr int kIdLblShortcutsBody = 160;
 constexpr int kIdLblOperationStatus = 170;
 constexpr int kIdLblCharacterSet = 172;
 constexpr int kIdComboCharacterSet = 173;
+constexpr int kIdChkPinyinHint = 174;
 constexpr int kIdLblSpaceEnter = 161;
 constexpr int kIdComboSpaceEnter = 162;
 constexpr int kIdChkSingleCharacter = 163;
@@ -283,7 +284,7 @@ inline constexpr std::array kSettingsCandidateControls{
     kIdLblPageSize, kIdComboPageSize, kIdComboCandidateLayout,
     kIdLblCharacterSet, kIdComboCharacterSet,
     kIdChkCodeCompletion, kIdChkFullCodePractice,
-    kIdChkSingleCharacter, kIdChkCodeHint,
+    kIdChkSingleCharacter, kIdChkCodeHint, kIdChkPinyinHint,
     kIdChkUpDownPageTurn, kIdLblUnderlineStyle, kIdComboUnderlineStyle, kIdChkBoldUnderline,
     kIdLblImeSkin, kIdComboImeSkin, kIdBtnCandidateFont, kIdCandidatePreview};
 inline constexpr std::array kSettingsDisplayControls{

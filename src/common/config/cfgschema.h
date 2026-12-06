@@ -163,6 +163,13 @@ inline constexpr auto kConfigFields =
             1,
             true},
         ConfigField{
+            "show_pinyin_hint",
+            L"ShowPinyinHint",
+            &QiQiConfig::show_pinyin_hint,
+            0,
+            1,
+            true},
+        ConfigField{
             "enable_z_temp_english",
             L"EnableZTempEnglish",
             &QiQiConfig::

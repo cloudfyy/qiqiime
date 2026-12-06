@@ -886,6 +886,7 @@ void TestConfigJson() {
     baseline.space_enter_mode = WubiSpaceEnterMode::SpaceSelectEnterClear;
     baseline.full_code_practice = true;
     baseline.phrase_char_selection = true;
+    baseline.show_pinyin_hint = true;
     baseline.enable_z_pinyin_lookup = true;
     baseline.caps_lock_toggle_mode = true;
     baseline.character_set_filter =
@@ -911,6 +912,7 @@ void TestConfigJson() {
     QIQI_TEST_CHECK(json.find("\"single_character_mode\": true") != std::string::npos);
     QIQI_TEST_CHECK(json.find("\"full_code_practice\": true") != std::string::npos);
     QIQI_TEST_CHECK(json.find("\"phrase_char_selection\": true") != std::string::npos);
+    QIQI_TEST_CHECK(json.find("\"show_pinyin_hint\": true") != std::string::npos);
     QIQI_TEST_CHECK(json.find("\"enable_z_pinyin_lookup\": true") != std::string::npos);
     QIQI_TEST_CHECK(json.find("\"caps_lock_toggle_mode\": true") != std::string::npos);
     QIQI_TEST_CHECK(json.find("\"character_set_filter\": \"gbk\"") != std::string::npos);
@@ -1026,12 +1028,13 @@ void TestConfigJson() {
 }
 
 void TestConfigFieldProjections() {
-    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 40> expected_keys{{
+    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 41> expected_keys{{
         {"primary_dict", L"PrimaryDict"}, {"enable_jidian_extra", L"EnableJidianExtra"},
         {"page_size", L"PageSize"}, {"candidate_layout", L"CandidateLayout"},
         {"auto_commit_4code", L"AutoCommit4Code"},
         {"push_commit_5th", L"PushCommit5th"}, {"semicolon_quote_quick_select", L"SemicolonQuoteQuickSelect"},
-        {"show_code_hint", L"ShowCodeHint"}, {"enable_z_temp_english", L"EnableZTempEnglish"},
+        {"show_code_hint", L"ShowCodeHint"}, {"show_pinyin_hint", L"ShowPinyinHint"},
+        {"enable_z_temp_english", L"EnableZTempEnglish"},
         {"dynamic_phrase_freq", L"DynamicPhraseFreq"}, {"default_chinese_mode", L"DefaultChineseMode"},
         {"default_full_width", L"DefaultFullWidth"}, {"default_chinese_punct", L"DefaultChinesePunct"},
         {"shift_toggle_mode", L"ShiftToggleMode"}, {"commit_on_english_switch", L"CommitOnEnglishSwitch"},
@@ -1050,9 +1053,9 @@ void TestConfigFieldProjections() {
         {"phrase_char_selection", L"PhraseCharSelection"}, {"enable_z_pinyin_lookup", L"EnableZPinyinLookup"},
         {"caps_lock_toggle_mode", L"CapsLockToggleMode"}, {"output_conversion", L"OutputConversion"}
     }};
-    constexpr std::array<std::string_view, 36> editable_keys{
+    constexpr std::array<std::string_view, 37> editable_keys{
         "primary_dict", "enable_jidian_extra", "page_size", "candidate_layout", "auto_commit_4code",
-        "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "dynamic_phrase_freq",
+        "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "show_pinyin_hint", "dynamic_phrase_freq",
         "shift_toggle_mode", "commit_on_english_switch", "show_status_bar", "beep_on_empty_4code",
         "beep_on_dup_4code", "clear_on_empty_4code", "enable_key_sound", "up_down_page_turn",
         "ui_language", "underline_style", "bold_underline", "ui_theme", "ui_text_scale", "easy_reading",
@@ -1300,6 +1303,7 @@ void TestIniConfiguration() {
     custom_reg_cfg.push_commit_5th = false;
     custom_reg_cfg.semicolon_quote_quick_select = false;
     custom_reg_cfg.show_code_hint = false;
+    custom_reg_cfg.show_pinyin_hint = true;
     custom_reg_cfg.enable_z_temp_english = false;
     custom_reg_cfg.dynamic_phrase_freq = true;
     custom_reg_cfg.default_chinese_mode = false;
@@ -1329,6 +1333,7 @@ void TestIniConfiguration() {
     QIQI_TEST_CHECK(!reg_out.push_commit_5th);
     QIQI_TEST_CHECK(!reg_out.semicolon_quote_quick_select);
     QIQI_TEST_CHECK(!reg_out.show_code_hint);
+    QIQI_TEST_CHECK(reg_out.show_pinyin_hint);
     QIQI_TEST_CHECK(!reg_out.enable_z_temp_english);
     QIQI_TEST_CHECK(reg_out.dynamic_phrase_freq);
     QIQI_TEST_CHECK(!reg_out.default_chinese_mode);

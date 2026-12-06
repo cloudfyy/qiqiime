@@ -125,6 +125,10 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
         const auto allowed = directory / L"pinyin.idx";
         QIQI_TEST_CHECK(pinyin.SetZPinyinLookup(false, denied) == S_OK);
         QIQI_TEST_CHECK(pinyin.SetZPinyinLookup(true, denied) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(
+            pinyin.SetShowPinyinHint(
+                true, denied) ==
+            E_ACCESSDENIED);
         QIQI_TEST_CHECK(pinyin.ProcessKey('Z').action == KeyActionType::UpdateState && pinyin.IsTempEnglishMode());
         pinyin.Reset();
         const ScopedFileHandle writer(::CreateFileW(allowed.c_str(), GENERIC_WRITE,
@@ -135,6 +139,19 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
             QIQI_TEST_CHECK(pinyin.ProcessKey(key).action == KeyActionType::UpdateState);
         }
         QIQI_TEST_CHECK(pinyin.ProcessKey(VK_SPACE).committed_text == L"你");
+        QIQI_TEST_CHECK(
+            pinyin.SetShowPinyinHint(
+                true, allowed) ==
+            S_OK);
+        pinyin.AddEntry(L"a", L"中");
+        pinyin.Reset();
+        QIQI_TEST_CHECK(
+            pinyin.ProcessKey('A').action ==
+            KeyActionType::UpdateState);
+        QIQI_TEST_CHECK(
+            std::ranges::contains(
+                pinyin.AllDisplayCandidates(),
+                L"中〔zhōng / zhòng〕"));
     }
     {
         WubiEngine conversion;

@@ -20,7 +20,15 @@ public:
     static constexpr size_t kMaxSyllableLength = 6;
 
     HRESULT Open(const std::filesystem::path& path) noexcept;
+    HRESULT Open(
+        const std::filesystem::path& path,
+        bool require_tone_marked_readings) noexcept;
     HRESULT OpenBundled() noexcept;
+    HRESULT OpenBundled(
+        bool require_tone_marked_readings) noexcept;
+    bool SupportsToneMarkedReadings() const noexcept {
+        return version_ == 2;
+    }
     std::vector<std::wstring> Lookup(
         std::wstring_view syllable,
         uint64_t* scanned_entries = nullptr) const;
@@ -28,9 +36,15 @@ public:
         std::wstring_view syllable,
         CandidateQueryBudget& budget,
         size_t candidate_limit) const;
+    std::vector<std::wstring> Readings(
+        std::wstring_view character) const;
 
 private:
     ReadOnlyFileMapping mapping_;
+    uint32_t version_ = 0;
+    uint32_t forward_count_ = 0;
+    uint32_t reading_count_ = 0;
+    uint32_t reading_bytes_ = 0;
 };
 
 } // namespace qiqi

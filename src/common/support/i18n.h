@@ -65,6 +65,7 @@ struct UiStrings {
     const wchar_t* dlg_chk_phrase_char_selection;
     const wchar_t* dlg_chk_z_pinyin_lookup;
     const wchar_t* dlg_chk_code_hint;
+    const wchar_t* dlg_chk_pinyin_hint;
     const wchar_t* dlg_chk_code_completion;
     const wchar_t* dlg_chk_single_character;
     const wchar_t* dlg_chk_full_code_practice;
@@ -190,6 +191,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"以词定字（[ 取首字，] 取末字）",
     L"首码 z 用于拼音查五笔（默认临时英文）",
     L"显示后续编码提示 (~code)",
+    L"显示单字拼音提示（带声调）",
     L"编码补全",
     L"单字模式（仅显示单字候选）",
     L"全码练习（不使用简码、补全或通配）",
@@ -234,7 +236,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"设置版本已变化或尚未同步。你的修改仍保留，请在设置刷新后再次点“确定”。",
     L"设置未能完整刷新，本次未保存。已保留之前的编辑。请等待刷新，确认各项设置后再点“确定”。",
     L"无法读取或验证全码索引。全码练习未启用，请修复安装或检查读取权限。",
-    L"无法读取或验证拼音索引。拼音反查未启用，请修复安装或检查读取权限。",
+    L"无法读取或验证拼音索引。拼音反查或拼音提示未启用，请修复安装或检查读取权限。",
     L"无法读取或验证繁简转换数据。输出模式未更改，请修复安装或检查读取权限。",
     L"无法读取或验证字符集索引。候选字集未更改，请修复安装或检查读取权限。",
     L"设置已写入，但正在运行的输入法未收到通知。草稿仍保留在窗口中；点“确定”可重试，取消仅关闭窗口，不撤销已写入设置。",
@@ -341,6 +343,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Select first / last character with [ / ]",
     L"Use leading z to look up Wubi codes by pinyin",
     L"Show progressive code hints (~code)",
+    L"Show tone-marked pinyin for single-character candidates",
     L"Code completion",
     L"Single-character mode (hide multi-character candidates)",
     L"Full-code practice (no shortcuts, completion or wildcards)",
@@ -385,7 +388,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"The settings version changed or has not loaded yet. Your edits are kept. Wait for Settings to refresh, then click OK again.",
     L"Settings could not finish refreshing. Nothing was saved. Your previous edits are kept. Wait for the refresh, review the values, then click OK again.",
     L"The full-code index could not be read or verified. Full-code practice was not enabled. Repair the installation or check read permissions.",
-    L"The pinyin index could not be read or verified. Pinyin lookup was not enabled. Repair the installation or check read permissions.",
+    L"The pinyin index could not be read or verified. Pinyin lookup or candidate hints were not enabled. Repair the installation or check read permissions.",
     L"The Chinese conversion data could not be read or verified. The output mode is unchanged. Repair the installation or check read permissions.",
     L"The character-set index could not be read or verified. The candidate character set is unchanged. Repair the installation or check read permissions.",
     L"Settings were written, but the running IME could not be notified. The draft remains in this window; click OK to retry, or Cancel to close without undoing the saved settings.",

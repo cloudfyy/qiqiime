@@ -150,15 +150,21 @@ network access.
 
 - Source: Unicode 17.0.0 [`Unihan.zip`](https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip),
   `Unihan_Readings.txt` properties `kMandarin`, `kHanyuPinyin` and `kHanyuPinlu`.
-- Distributed conversion: [data/pinyin.idx](data/pinyin.idx), 52,714 unique
-  syllable/scalar pairs across 425 syllables. No phrase dictionary is included.
+- Distributed conversion: [data/pinyin.idx](data/pinyin.idx) version 2,
+  containing 52,714 unique syllable/scalar pairs across 425 syllables and
+  45,026 NFC tone-marked readings for 44,350 characters. No phrase dictionary
+  is included. The forward section remains byte-identical to version 1, so
+  newer builds can still read an old forward-only index for `z` lookup.
 - Attribution and license: Unicode, Inc., [Unicode License V3](licenses/Unicode-3.0.txt),
   as specified by the [Unicode Data Files terms](https://www.unicode.org/copyright.html).
-- The generator removes tone marks, preserves `ü` as `v`, and deduplicates each
-  syllable/character pair. Within a syllable it orders by `kHanyuPinlu` count,
-  then preferred `kMandarin` reading, then Unicode scalar.
+- The forward index removes tone marks, preserves `ü` as `v`, and deduplicates
+  each syllable/character pair. Within a syllable it orders by `kHanyuPinlu`
+  count, then preferred `kMandarin` reading, then Unicode scalar.
+- The reverse index preserves Pinyin tone letters as NFC UTF-8. It orders
+  `kHanyuPinlu` readings by frequency, includes `kMandarin`, and falls back to
+  `kHanyuPinyin` only for characters absent from both modern sources.
 - Archive SHA-256: `f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e`.
-  Index SHA-256: `0a34b038fb2c00f16a810e6370144a4abd90e6608d32f4fadfd990906af6554a`.
+  Index SHA-256: `27f4c93ecd1496395dc274faf8df294e61ed69adab5ec3e7dcf24f84563d25fe`.
 
 Regenerate from the pinned archive without a runtime Python or network dependency:
 

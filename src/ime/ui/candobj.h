@@ -63,6 +63,9 @@ enum class CandidateUiAction : uint8_t {
 };
 
 std::wstring_view StripCodeAnnotation(std::wstring_view text) noexcept;
+std::wstring_view PinyinAnnotation(
+    std::wstring_view text,
+    std::wstring_view raw_candidate = {}) noexcept;
 
 // Implements ITfCandidateListUIElement so both regular desktop apps (popup window)
 // and fullscreen games in UILess mode (ITfUIElementSink) can render candidates.
@@ -331,6 +334,7 @@ private:
     std::wstring raw_code_;
     std::vector<std::wstring> all_candidates_;
     std::vector<std::wstring> integrated_candidates_;
+    std::vector<std::wstring> accessible_candidates_;
     std::vector<RECT> candidate_hit_rects_;
     std::vector<std::wstring> candidate_labels_;
     std::wstring header_label_;

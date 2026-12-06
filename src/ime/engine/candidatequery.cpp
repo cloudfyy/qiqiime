@@ -258,6 +258,9 @@ CandidateQuery::CandidateQuery(
             CharacterSetFilter::AllUnicode ||
         options_.character_set_index !=
             nullptr);
+    Expects(
+        !options_.show_pinyin_hint ||
+        options_.pinyin_index != nullptr);
 }
 
 bool CandidateQuery::AllowsWord(
@@ -484,6 +487,15 @@ CandidateSnapshot CandidateQuery::QueryPinyin(
         snapshot.candidate_identities.push_back(
             identity);
     }
+    if (options_.show_pinyin_hint) {
+        Expects(
+            options_.pinyin_index !=
+            nullptr);
+        snapshot =
+            AnnotatePinyinSnapshot(
+                std::move(snapshot),
+                index);
+    }
     local.candidate_count =
         snapshot
             .submitted_candidates
@@ -695,6 +707,13 @@ CandidateSnapshot CandidateQuery::QueryImpl(
                     ConvertSnapshot(
                         std::move(result),
                         budget);
+            }
+            if (options_.show_pinyin_hint) {
+                result =
+                    AnnotatePinyinSnapshot(
+                        std::move(result),
+                        *options_
+                             .pinyin_index);
             }
             result.stats = local;
             result.stats.candidate_count =
@@ -1059,6 +1078,51 @@ CandidateSnapshot CandidateQuery::ConvertSnapshot(
             .submitted_candidates
             .size();
     return converted;
+}
+
+CandidateSnapshot CandidateQuery::AnnotatePinyinSnapshot(
+    CandidateSnapshot snapshot,
+    const PinyinIndex& pinyin_index) const {
+    Expects(
+        snapshot.submitted_candidates.size() ==
+        snapshot.display_candidates.size());
+    for (size_t index = 0;
+         index < snapshot.submitted_candidates.size();
+         ++index) {
+        const auto& candidate =
+            gsl::at(
+                snapshot.submitted_candidates,
+                index);
+        if (!dictdetail::IsSingleUtf16Codepoint(
+                candidate)) {
+            continue;
+        }
+        const auto readings =
+            pinyin_index.Readings(
+                candidate);
+        if (readings.empty()) {
+            continue;
+        }
+        auto& display =
+            gsl::at(
+                snapshot.display_candidates,
+                index);
+        display.push_back(
+            kPinyinAnnotationOpen);
+        for (size_t reading_index = 0;
+             reading_index < readings.size();
+             ++reading_index) {
+            if (reading_index != 0) {
+                display +=
+                    kPinyinAnnotationSeparator;
+            }
+            display += gsl::at(
+                readings, reading_index);
+        }
+        display.push_back(
+            kPinyinAnnotationClose);
+    }
+    return snapshot;
 }
 
 } // namespace qiqi

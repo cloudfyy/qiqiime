@@ -93,17 +93,28 @@ void TestCandidateUilessContract() {
                     (flags & TF_CLUIE_SELECTION) != 0);
     const std::vector<std::wstring> raw_candidates{L"原始候选"};
     ui->SetCandidates(
-        L"wq", {L"显示候选(~a)"}, 5, 0, 0,
+        L"wq", {L"显示候选(~a)〔zhōng / zhòng〕"}, 5, 0, 0,
         replacement_document.Get(), &raw_candidates);
     ScopedBstr integrated_string;
     QIQI_TEST_CHECK(ui->GetString(
                         0, integrated_string.Put()) == S_OK &&
                     std::wstring(integrated_string.Get()) ==
-                    L"显示候选(~a)");
+                    L"原始候选");
+    acknowledge();
+    ui->SetCandidates(
+        L"wq",
+        {L"显示候选"},
+        5, 0, 0,
+        replacement_document.Get(),
+        &raw_candidates);
+    QIQI_TEST_CHECK(
+        ui->GetUpdatedFlags(&flags) ==
+            S_OK &&
+        flags == 0);
     acknowledge();
     const std::vector<std::wstring> replacement_raw_candidates{L"更新原始候选"};
     ui->SetCandidates(
-        L"wq", {L"显示候选(~a)"}, 5, 0, 0,
+        L"wq", {L"显示候选(~a)〔zhōng / zhòng〕"}, 5, 0, 0,
         replacement_document.Get(), &replacement_raw_candidates);
     QIQI_TEST_CHECK(ui->GetUpdatedFlags(&flags) == S_OK &&
                     flags == TF_CLUIE_STRING);
@@ -119,7 +130,24 @@ void TestCandidateUilessContract() {
     QIQI_TEST_CHECK(ui->GetString(
                         0, integrated_string.Put()) == S_OK &&
                     std::wstring(integrated_string.Get()) ==
-                    L"显示候选(~a)");
+                    L"更新原始候选");
+    ui->SetCandidates(
+        L"wq",
+        {L"原字(~a)"},
+        5, 0, 0,
+        replacement_document.Get());
+    QIQI_TEST_CHECK(
+        integration->SetIntegrationStyle(
+            kGuidIntegrationStyleSearchbox) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        ui->GetString(
+            0,
+            integrated_string.Put()) ==
+            S_OK &&
+        std::wstring(
+            integrated_string.Get()) ==
+            L"原字");
 }
 
 } // namespace qiqi::test::candidate_cases

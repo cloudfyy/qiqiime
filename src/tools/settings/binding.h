@@ -49,7 +49,7 @@ struct SettingsCheckboxBinding {
     int width_px;
 };
 
-constexpr std::array<SettingsCheckboxBinding, 20> kSettingsCheckboxes = {{
+constexpr std::array<SettingsCheckboxBinding, 21> kSettingsCheckboxes = {{
     {kIdChkExtraDict, &QiQiConfig::enable_jidian_extra, &UiStrings::dlg_chk_extra,
      layout::kLeftColumn, layout::kDictionaryFirstRow + layout::kDictionaryRowStep, layout::kOptionWidth},
     {kIdChkAutoCommit4, &QiQiConfig::auto_commit_4code, &UiStrings::dlg_chk_auto_commit4,
@@ -64,6 +64,8 @@ constexpr std::array<SettingsCheckboxBinding, 20> kSettingsCheckboxes = {{
      layout::kLeftColumn, layout::kInputFirstRow + 11 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkCodeHint, &QiQiConfig::show_code_hint, &UiStrings::dlg_chk_code_hint,
      layout::kLeftColumn, layout::kInputFirstRow + 3 * layout::kInputRowStep, layout::kOptionWidth},
+    {kIdChkPinyinHint, &QiQiConfig::show_pinyin_hint, &UiStrings::dlg_chk_pinyin_hint,
+     layout::kLeftColumn, layout::kInputFirstRow + 4 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkCodeCompletion, &QiQiConfig::enable_code_completion, &UiStrings::dlg_chk_code_completion,
      layout::kLeftColumn, layout::kInputFirstRow + 7 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkSingleCharacter, &QiQiConfig::single_character_mode, &UiStrings::dlg_chk_single_character,

@@ -240,9 +240,12 @@ SettingsSaveValidationCompletion ValidateSettingsSaveWork(
                 return completion;
             }
         }
-        if (edited.enable_z_pinyin_lookup) {
+        if (edited.enable_z_pinyin_lookup ||
+            edited.show_pinyin_hint) {
             PinyinIndex index;
-            completion.result = index.OpenBundled();
+            completion.result =
+                index.OpenBundled(
+                    edited.show_pinyin_hint);
             if (FAILED(completion.result)) {
                 std::ignore =
                     log::CheckHResult(
