@@ -109,8 +109,8 @@ namespace qiqi::test {
 
 class ScopedKeyboardState final {
 public:
-    ScopedKeyboardState() {
-        QIQI_TEST_CHECK(
+    ScopedKeyboardState() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(
             ::GetKeyboardState(
                 original_.data()));
     }

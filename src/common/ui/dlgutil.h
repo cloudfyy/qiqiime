@@ -58,7 +58,7 @@ class ScopedFileDialogApiOverrideForTest
     final {
 public:
     explicit ScopedFileDialogApiOverrideForTest(
-        FileDialogApi api)
+        FileDialogApi api) noexcept
         : previous_(
               detail::
                   file_dialog_api_override) {

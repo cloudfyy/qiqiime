@@ -53,7 +53,7 @@ void SelectFile(
         ERROR_SUCCESS;
 }
 
-void CancelFileDialog() {
+void CancelFileDialog() noexcept {
     selected_dialog_path
         .clear();
     dialog_extended_error =
