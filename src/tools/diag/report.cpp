@@ -128,8 +128,7 @@ HRESULT BuildReport(const Selection& selection, bool compact, std::string& outpu
     } catch (const Json::exception&) {
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     } catch (const std::system_error& error) {
-        const int code = error.code().value();
-        return code != 0 ? HRESULT_FROM_WIN32(gsl::narrow_cast<DWORD>(code)) : E_FAIL;
+        return SystemErrorToHResult(error);
     }
 }
 
@@ -212,9 +211,9 @@ HRESULT WriteReportSet(const std::filesystem::path& directory, std::string_view 
     } catch (const std::length_error&) {
         return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
     } catch (const std::filesystem::filesystem_error& error) {
-        return HRESULT_FROM_WIN32(gsl::narrow_cast<DWORD>(error.code().value()));
+        return SystemErrorToHResult(error);
     } catch (const std::system_error& error) {
-        return HRESULT_FROM_WIN32(gsl::narrow_cast<DWORD>(error.code().value()));
+        return SystemErrorToHResult(error);
     }
 }
 

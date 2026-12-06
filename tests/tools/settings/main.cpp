@@ -170,7 +170,15 @@ int main(int argc, char* argv[]) {
             qiqi::test::RunSettingsTransferTests();
             return 0;
         }
-        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--transfer-tests]\n";
+        if (args.size() == 2 &&
+            std::string_view(
+                gsl::at(args, 1)) ==
+                "--save-tests") {
+            qiqi::test::
+                RunSettingsSaveTests();
+            return 0;
+        }
+        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--transfer-tests|--save-tests]\n";
         return EXIT_FAILURE;
     }
 

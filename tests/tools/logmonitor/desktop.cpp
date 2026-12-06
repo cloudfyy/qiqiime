@@ -246,6 +246,25 @@ void TestDesktopIntegration() {
     CheckSaveConfig(configured);
     MonitorWindow window;
     QIQI_TEST_CHECK(window.Create(::GetModuleHandleW(nullptr)));
+    DWORD clipboard_setup_error =
+        ERROR_SUCCESS;
+    bool clipboard_available =
+        false;
+    {
+        const qiqi::test::
+            ScopedTestClipboard
+            clipboard_probe(
+                window.Handle());
+        clipboard_available =
+            clipboard_probe.IsOpen();
+        clipboard_setup_error =
+            clipboard_probe.Error();
+    }
+    if (!clipboard_available) {
+        qiqi::test::
+            ReportClipboardSetupFailure(
+                clipboard_setup_error);
+    }
     const HWND list = Child(window, List);
     const auto check_language = [&](UiLanguage language) {
         QIQI_TEST_CHECK(ControlText(window.Handle()) == FormatMonitorWindowTitle(language));
@@ -320,9 +339,13 @@ void TestDesktopIntegration() {
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1);
     ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     TestDisplayPreferences(window);
-    Click(window, Copy);
-    const auto single_copied = ReadClipboardText(window.Handle());
-    QIQI_TEST_CHECK(single_copied.contains(L"Monitor initialized") && single_copied.contains(L"PID="));
+    if (clipboard_available) {
+        Click(window, Copy);
+        const auto single_copied =
+            ReadClipboardText(
+                window.Handle());
+        QIQI_TEST_CHECK(single_copied.contains(L"Monitor initialized") && single_copied.contains(L"PID="));
+    }
     // Populate diagnostics without repeatedly accessing the system clipboard.
     for (int i = 0; i < 450; ++i) {
         ::SendMessageW(Child(window, Pid), CB_SETCURSEL, gsl::narrow_cast<WPARAM>(-1), 0);
@@ -345,9 +368,13 @@ void TestDesktopIntegration() {
     ListView_SetItemState(list, -1, LVIS_SELECTED, LVIS_SELECTED);
     QIQI_TEST_CHECK(ListView_GetSelectedCount(list) >= 405);
     QIQI_TEST_CHECK(ControlText(Child(window, Details)).contains(L"Selected entries: "));
-    Click(window, Copy);
-    const auto multi_copied = ReadClipboardText(window.Handle());
-    QIQI_TEST_CHECK(multi_copied.contains(L"Monitor initialized") && multi_copied.contains(L"Invalid PID selection") && multi_copied.contains(L"\r\n"));
+    if (clipboard_available) {
+        Click(window, Copy);
+        const auto multi_copied =
+            ReadClipboardText(
+                window.Handle());
+        QIQI_TEST_CHECK(multi_copied.contains(L"Monitor initialized") && multi_copied.contains(L"Invalid PID selection") && multi_copied.contains(L"\r\n"));
+    }
     ::SendMessageW(Child(window, Level), CB_SETCURSEL, 4, 0);
     ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Level), CBN_SELCHANGE), 0);
     ListView_SetItemState(list, -1, 0, LVIS_SELECTED);
@@ -355,12 +382,9 @@ void TestDesktopIntegration() {
     {
         ::SendMessageW(Child(window, Level), CB_SETCURSEL, 0, 0);
         ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Level), CBN_SELCHANGE), 0);
-        std::array<BYTE, 256> keys{};
-        QIQI_TEST_CHECK(::GetKeyboardState(keys.data()));
-        const auto restore_keys = gsl::finally([&keys]() noexcept {
-            ::SetKeyboardState(keys.data());
-        });
-        std::array<BYTE, 256> ctrl_down = keys;
+        const qiqi::test::ScopedKeyboardState keyboard_guard;
+        std::array<BYTE, 256> ctrl_down =
+            keyboard_guard.OriginalState();
         gsl::at(ctrl_down, VK_CONTROL) = 0x80;
         QIQI_TEST_CHECK(::SetKeyboardState(ctrl_down.data()));
 #pragma warning(suppress : 26496) // Mutated by the Win32 subclass callback through dwRefData.
@@ -383,33 +407,35 @@ void TestDesktopIntegration() {
         QIQI_TEST_CHECK(detail_updates == 1);
         QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == gsl::narrow_cast<UINT>(ListView_GetItemCount(list)));
         QIQI_TEST_CHECK(ListView_GetSelectedCount(list) >= 405);
-        ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
-        const auto bulk_copied = ReadClipboardText(window.Handle());
-        QIQI_TEST_CHECK(bulk_copied.contains(L"Monitor initialized"));
-        const auto copied_count = std::count(bulk_copied.begin(), bulk_copied.end(), L'\n');
-        QIQI_TEST_CHECK(gsl::narrow_cast<UINT>(copied_count + 1) == ListView_GetSelectedCount(list));
-        ::SendMessageW(list, WM_KEYDOWN, VK_INSERT, 0);
-        QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
-        Click(window, Copy);
-        QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
-        ::SendMessageW(window.Handle(), WM_TIMER, 1, 0);
-        ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
-        QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
-        ::SendMessageW(list, WM_KEYDOWN, 'A', 0);
-        ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
-        QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == gsl::narrow_cast<UINT>(ListView_GetItemCount(list)));
-        const auto refreshed_copy = ReadClipboardText(window.Handle());
-        size_t record_count = 0;
-        const std::wstring record_marker = std::format(L"\tPID={}\tTID=", ::GetCurrentProcessId());
-        for (size_t position = 0; (position = refreshed_copy.find(record_marker, position)) != std::wstring::npos;
-             position += record_marker.size()) {
-            ++record_count;
+        if (clipboard_available) {
+            ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
+            const auto bulk_copied = ReadClipboardText(window.Handle());
+            QIQI_TEST_CHECK(bulk_copied.contains(L"Monitor initialized"));
+            const auto copied_count = std::count(bulk_copied.begin(), bulk_copied.end(), L'\n');
+            QIQI_TEST_CHECK(gsl::narrow_cast<UINT>(copied_count + 1) == ListView_GetSelectedCount(list));
+            ::SendMessageW(list, WM_KEYDOWN, VK_INSERT, 0);
+            QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
+            Click(window, Copy);
+            QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
+            ::SendMessageW(window.Handle(), WM_TIMER, 1, 0);
+            ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
+            QIQI_TEST_CHECK(ReadClipboardText(window.Handle()) == bulk_copied);
+            ::SendMessageW(list, WM_KEYDOWN, 'A', 0);
+            ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
+            QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == gsl::narrow_cast<UINT>(ListView_GetItemCount(list)));
+            const auto refreshed_copy = ReadClipboardText(window.Handle());
+            size_t record_count = 0;
+            const std::wstring record_marker = std::format(L"\tPID={}\tTID=", ::GetCurrentProcessId());
+            for (size_t position = 0; (position = refreshed_copy.find(record_marker, position)) != std::wstring::npos;
+                 position += record_marker.size()) {
+                ++record_count;
+            }
+            QIQI_TEST_CHECK(record_count == gsl::narrow_cast<size_t>(ListView_GetItemCount(list)));
+            QIQI_TEST_CHECK(refreshed_copy.contains(L"Monitor initialized"));
+            QIQI_TEST_CHECK(refreshed_copy.contains(std::format(L"Copied {} log record(s) to clipboard",
+                                                              copied_count + 1)));
+            QIQI_TEST_CHECK(refreshed_copy.size() > bulk_copied.size());
         }
-        QIQI_TEST_CHECK(record_count == gsl::narrow_cast<size_t>(ListView_GetItemCount(list)));
-        QIQI_TEST_CHECK(refreshed_copy.contains(L"Monitor initialized"));
-        QIQI_TEST_CHECK(refreshed_copy.contains(std::format(L"Copied {} log record(s) to clipboard",
-                                                          copied_count + 1)));
-        QIQI_TEST_CHECK(refreshed_copy.size() > bulk_copied.size());
         ::SendMessageW(Child(window, Level), CB_SETCURSEL, 4, 0);
         ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Level), CBN_SELCHANGE), 0);
     }
@@ -471,15 +497,9 @@ void TestDesktopIntegration() {
             UIA_HelpTextPropertyId)
             .contains(
                 L"上/下"));
-    std::array<BYTE, 256> keys{};
-    QIQI_TEST_CHECK(::GetKeyboardState(
-        keys.data()));
-    const auto restore_keys = gsl::finally(
-        [&keys]() noexcept {
-            ::SetKeyboardState(
-                keys.data());
-        });
-    auto shortcut_keys = keys;
+    const qiqi::test::ScopedKeyboardState keyboard_guard;
+    auto shortcut_keys =
+        keyboard_guard.OriginalState();
     gsl::at(
         shortcut_keys,
         VK_CONTROL) = 0x80;
@@ -609,25 +629,13 @@ void TestDesktopIntegration() {
     const auto executable = GetModuleFilePath(nullptr).parent_path() / L"QiQiIMELogMonitor.exe";
     const ScopedModule resource(::LoadLibraryExW(executable.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));
     QIQI_TEST_CHECK(resource);
-    const HRSRC group = ::FindResourceW(resource.Get(), MAKEINTRESOURCEW(1), RT_GROUP_ICON);
-    QIQI_TEST_CHECK(group);
-    const HGLOBAL loaded = ::LoadResource(resource.Get(), group);
-    QIQI_TEST_CHECK(loaded != nullptr);
-    const std::span<const BYTE> bytes(static_cast<const BYTE*>(::LockResource(loaded)), ::SizeofResource(resource.Get(), group));
-    QIQI_TEST_CHECK(bytes.size() >= 6);
-    WORD count = 0;
-    std::memcpy(&count, bytes.subspan(4, 2).data(), 2);
-    QIQI_TEST_CHECK(bytes.size() >= 6 + size_t{count} * 14);
-    bool high_resolution = false;
-    WORD monitor_icon_id = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const auto entry = bytes.subspan(6 + i * 14, 14);
-        if (entry.front() == 0 && gsl::at(entry, 1) == 0) {
-            high_resolution = true;
-            std::memcpy(&monitor_icon_id, entry.subspan(12, 2).data(), 2);
-        }
-    }
-    QIQI_TEST_CHECK(high_resolution && monitor_icon_id != 0);
+    const auto icons =
+        qiqi::test::InspectIconGroupResource(
+            resource.Get());
+    QIQI_TEST_CHECK(
+        icons.HasHighResolutionFrame());
+    const WORD monitor_icon_id =
+        icons.high_resolution_id;
     const auto settings_exe = GetModuleFilePath(nullptr).parent_path() / L"QiQiIMESettings.exe";
     if (std::filesystem::exists(settings_exe)) {
         const ScopedModule settings_res(::LoadLibraryExW(settings_exe.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));

@@ -363,7 +363,7 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
             ResolveDictionaryPathDisplayText(custom_path, GetUiStrings(language).dlg_lbl_custom_dict_none))) {
         const DWORD error = ::GetLastError();
         QIQI_LOG_WARN("Settings custom dictionary path label update failed (error={})", error);
-        return error != ERROR_SUCCESS ? HRESULT_FROM_WIN32(error) : E_FAIL;
+        return Win32ErrorToHResult(error);
     }
 
     ctx.custom_primary_dict_path = std::move(custom_path);

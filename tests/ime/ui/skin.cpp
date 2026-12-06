@@ -10,6 +10,7 @@
 #include "ime/comp/presentation.h"
 #include "ime/tsf/mocks.h"
 #include "ime/ui/candobj.h"
+#include "ime/ui/paint.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -35,16 +36,6 @@ namespace qiqi::test::candidate_cases {
 using Microsoft::WRL::ComPtr;
 
 namespace {
-
-COLORREF PaintCandidatePixel(const CandidateUI& ui, POINT point) {
-    const ScopedWindowDC screen(nullptr);
-    const ScopedMemoryDC dc(::CreateCompatibleDC(screen.Get()));
-    const ScopedGdiHandle<HBITMAP> bitmap(::CreateCompatibleBitmap(screen.Get(), ui.CurrentWidth(), ui.CurrentHeight()));
-    QIQI_TEST_CHECK(screen && dc && bitmap);
-    const ScopedSelectObject select_bitmap(dc.Get(), bitmap.Get());
-    ::SendMessageW(ui.WindowHandle(), WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc.Get()), PRF_CLIENT);
-    return ::GetPixel(dc.Get(), point.x, point.y);
-}
 
 bool CandidateFrameContainsColor(const CandidateUI& ui, const RECT& requested, COLORREF expected) {
     const ScopedWindowDC screen(nullptr);

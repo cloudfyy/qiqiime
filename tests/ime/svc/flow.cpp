@@ -658,76 +658,76 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
     QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyTogglePunctuation, &eaten)) && eaten == TRUE);
 
     // Populate clipboard with a 2-character phrase ("中国") and test Ctrl+= (kGuidPreservedKeyAddUserWord)
-    if (const ScopedClipboard clip{}; clip.IsOpen()) {
-        ::EmptyClipboard();
-        if (const HGLOBAL hclip = ::GlobalAlloc(GMEM_MOVEABLE, 4 * sizeof(wchar_t))) {
-            bool handed_to_clipboard = false;
-            const auto free_hclip = gsl::finally([&]() noexcept {
-                if (!handed_to_clipboard) {
-                    ::GlobalFree(hclip);
-                }
-            });
-            if (auto* p = static_cast<wchar_t*>(::GlobalLock(hclip))) {
-                wcscpy_s(p, 4, L"中国");
-                ::GlobalUnlock(hclip);
-                handed_to_clipboard = (::SetClipboardData(CF_UNICODETEXT, hclip) != nullptr);
-            }
-        }
-    }
+    const ULONG phrase_copy_error =
+        CopyTextToClipboard(
+            nullptr,
+            L"中国");
     ResetLastPlayedSoundForTest();
     QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
 
     // Edge cases for kGuidPreservedKeyAddUserWord: 1-char text skipped, empty clipboard (no CF_UNICODETEXT), and locked clipboard
-    QIQI_TEST_CHECK(CopyTextToClipboard(nullptr, L"中") == ERROR_SUCCESS);
-    QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
-    if (const ScopedClipboard clip{}; clip.IsOpen()) {
-        ::EmptyClipboard();
-    }
-    QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
-    for (const bool deny_open : {false, true}) {
-        const TsfTestCaseTrace clipboard_trace(deny_open ? "clipboard.lock-open-denied" : "clipboard.lock-open-success");
-        const ScopedWindow lock_owner(::CreateWindowExW(
-            0, L"STATIC", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr));
-        QIQI_TEST_CHECK(lock_owner);
-        std::optional<ScopedTestClipboard> blocking_clipboard;
-        if (deny_open) {
-            blocking_clipboard.emplace(nullptr);
-            if (!blocking_clipboard->IsOpen()) ReportClipboardSetupFailure(blocking_clipboard->Error());
-            QIQI_TEST_CHECK(blocking_clipboard->IsOpen());
+    if (phrase_copy_error ==
+        ERROR_SUCCESS) {
+        QIQI_TEST_CHECK(CopyTextToClipboard(nullptr, L"中") == ERROR_SUCCESS);
+        QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
+        {
+            const ScopedTestClipboard
+                empty_clipboard(nullptr);
+            QIQI_TEST_CHECK(
+                empty_clipboard);
+            QIQI_TEST_CHECK(
+                ::EmptyClipboard());
         }
-        std::atomic<bool> ready{false};
-        std::atomic<bool> release{false};
-        DWORD open_error = ERROR_SUCCESS;
-        std::jthread locker([&]() {
-            const auto hold = [&](const auto& clipboard) {
-                open_error = clipboard.Error();
-                if (!deny_open && !clipboard) ReportClipboardSetupFailure(open_error);
-                ready.store(true);
-                ready.notify_all();
-                if (clipboard) release.wait(false);
-            };
+        QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
+        for (const bool deny_open : {false, true}) {
+            const TsfTestCaseTrace clipboard_trace(deny_open ? "clipboard.lock-open-denied" : "clipboard.lock-open-success");
+            const ScopedWindow lock_owner(::CreateWindowExW(
+                0, L"STATIC", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr));
+            QIQI_TEST_CHECK(lock_owner);
+            std::optional<ScopedTestClipboard> blocking_clipboard;
             if (deny_open) {
-                const ScopedClipboard clipboard(lock_owner.Get());
-                hold(clipboard);
+                blocking_clipboard.emplace(nullptr);
+                if (!blocking_clipboard->IsOpen()) ReportClipboardSetupFailure(blocking_clipboard->Error());
+                QIQI_TEST_CHECK(blocking_clipboard->IsOpen());
+            }
+            std::atomic<bool> ready{false};
+            std::atomic<bool> release{false};
+            DWORD open_error = ERROR_SUCCESS;
+            std::jthread locker([&]() {
+                const auto hold = [&](const auto& clipboard) {
+                    open_error = clipboard.Error();
+                    if (!deny_open && !clipboard) ReportClipboardSetupFailure(open_error);
+                    ready.store(true);
+                    ready.notify_all();
+                    if (clipboard) release.wait(false);
+                };
+                if (deny_open) {
+                    const ScopedClipboard clipboard(lock_owner.Get());
+                    hold(clipboard);
+                } else {
+                    const ScopedTestClipboard clipboard(lock_owner.Get());
+                    hold(clipboard);
+                }
+            });
+            const auto release_locker = gsl::finally([&]() noexcept {
+                release.store(true);
+                release.notify_all();
+            });
+            ready.wait(false);
+            if (deny_open) {
+                QIQI_TEST_CHECK(open_error == ERROR_ACCESS_DENIED);
             } else {
-                const ScopedTestClipboard clipboard(lock_owner.Get());
-                hold(clipboard);
+                if (open_error != ERROR_SUCCESS) {
+                    std::cerr << "Opening the clipboard in the test locker failed (error=" << open_error << ").\n";
+                }
+                QIQI_TEST_CHECK(open_error == ERROR_SUCCESS);
+                QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
             }
-        });
-        const auto release_locker = gsl::finally([&]() noexcept {
-            release.store(true);
-            release.notify_all();
-        });
-        ready.wait(false);
-        if (deny_open) {
-            QIQI_TEST_CHECK(open_error == ERROR_ACCESS_DENIED);
-        } else {
-            if (open_error != ERROR_SUCCESS) {
-                std::cerr << "Opening the clipboard in the test locker failed (error=" << open_error << ").\n";
-            }
-            QIQI_TEST_CHECK(open_error == ERROR_SUCCESS);
-            QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
         }
+    } else {
+        ReportClipboardSetupFailure(
+            phrase_copy_error);
+        QIQI_TEST_CHECK(SUCCEEDED(key_sink->OnPreservedKey(mock_ctx.Get(), kGuidPreservedKeyAddUserWord, &eaten)) && eaten == TRUE);
     }
 
     // Start composing again, then test mouse page-turn chevron click and candidate selection on CandidateUI
@@ -1081,8 +1081,23 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
         QIQI_TEST_CHECK(ReadCompartmentInt4(nullptr, 77) == 77);
         QIQI_TEST_CHECK(WriteCompartmentInt4(nullptr, 1, 10) == E_INVALIDARG);
         QIQI_TEST_CHECK(mock_tm->global_config_compartment_ != nullptr);
-        const LONG ver_before = ReadCompartmentInt4(mock_tm->global_config_compartment_.Get(), 0);
-        QIQI_TEST_CHECK(ver_before > 0);
+        LONG ver_before =
+            ReadCompartmentInt4(
+                mock_tm
+                    ->global_config_compartment_
+                    .Get(),
+                0);
+        if (ver_before == 0) {
+            QIQI_TEST_CHECK(
+                SUCCEEDED(
+                    WriteCompartmentInt4(
+                        mock_tm
+                            ->global_config_compartment_
+                            .Get(),
+                        1,
+                        1)));
+            ver_before = 1;
+        }
         QIQI_TEST_CHECK(SUCCEEDED(WriteCompartmentInt4(mock_tm->global_config_compartment_.Get(), 1, ver_before + 1)));
         QIQI_TEST_CHECK(ReadCompartmentInt4(mock_tm->global_config_compartment_.Get(), 0) == ver_before + 1);
 

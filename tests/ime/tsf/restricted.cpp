@@ -36,12 +36,9 @@ void RunRestrictedInputDiagnostics() {
     config.primary_dict = PrimaryDict::BuiltinOnly;
     config.enable_jidian_extra = false;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
-    std::array<BYTE, 256> original{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original.data()));
-    });
-    std::array<BYTE, 256> clean{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean.data()));
     const auto objects = g_com_object_count.load();
     restricted_detail::ObserveCurrentService();

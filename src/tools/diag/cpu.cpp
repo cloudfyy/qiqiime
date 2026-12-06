@@ -22,7 +22,7 @@ HRESULT VisitProcessorTopology(LOGICAL_PROCESSOR_RELATIONSHIP relation, Visitor&
     }
     const DWORD initial_error = ::GetLastError();
     if (initial_error != ERROR_INSUFFICIENT_BUFFER) {
-        return HRESULT_FROM_WIN32(initial_error);
+        return Win32ErrorToHResult(initial_error);
     }
     HLOCAL raw = ::LocalAlloc(LMEM_FIXED, length);
     if (!raw) {
@@ -31,7 +31,7 @@ HRESULT VisitProcessorTopology(LOGICAL_PROCESSOR_RELATIONSHIP relation, Visitor&
     const ScopedLocalAlloc buffer(raw);
     if (::GetLogicalProcessorInformationEx(
             relation, std::bit_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(raw), &length) == FALSE) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
 
     const std::span<const uint8_t> bytes(std::bit_cast<const uint8_t*>(raw),

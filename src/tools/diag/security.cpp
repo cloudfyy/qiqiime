@@ -85,7 +85,7 @@ HRESULT InspectSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor, Json& output)
     SECURITY_DESCRIPTOR_CONTROL control = 0;
     DWORD revision = 0;
     if (!::GetSecurityDescriptorControl(descriptor, &control, &revision)) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     output["revision"] = revision;
     output["dacl_protected"] = (control & SE_DACL_PROTECTED) != 0;
@@ -105,7 +105,7 @@ HRESULT InspectSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor, Json& output)
     PACL dacl = nullptr;
     BOOL dacl_defaulted = FALSE;
     if (!::GetSecurityDescriptorDacl(descriptor, &dacl_present, &dacl, &dacl_defaulted)) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     output["dacl_present"] = dacl_present != FALSE;
     output["dacl_defaulted"] = dacl_defaulted != FALSE;
@@ -116,13 +116,13 @@ HRESULT InspectSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor, Json& output)
 
     ACL_SIZE_INFORMATION information{};
     if (!::GetAclInformation(dacl, &information, sizeof(information), AclSizeInformation)) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     Json aces = Json::array();
     for (DWORD index = 0; index < information.AceCount; ++index) {
         LPVOID raw = nullptr;
         if (!::GetAce(dacl, index, &raw)) {
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         }
         const auto* header = std::bit_cast<ACE_HEADER*>(raw);
         Json ace{
@@ -201,7 +201,7 @@ Json InspectPath(const std::filesystem::path& path, bool include_acl, ACCESS_MAS
     };
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (!::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
-        output["inspection"] = CheckResult("file", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+        output["inspection"] = CheckResult("file", LastErrorToHResult(), "warning");
         return output;
     }
     output["exists"] = true;

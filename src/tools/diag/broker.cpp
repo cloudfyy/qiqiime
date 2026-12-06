@@ -206,7 +206,7 @@ Json ObjectState(std::wstring_view kind, std::wstring_view name) {
     if (kind == L"mutex") {
         ScopedKernelHandle handle(::OpenMutexW(SYNCHRONIZE, FALSE, name.data()));
         if (!handle) {
-            const HRESULT result = HRESULT_FROM_WIN32(::GetLastError());
+            const HRESULT result = LastErrorToHResult();
             output["exists"] = false;
             output["inspection"] = CheckResult(
                 "open", result, result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? "not_present" : "error");
@@ -219,7 +219,7 @@ Json ObjectState(std::wstring_view kind, std::wstring_view name) {
 
     ScopedKernelHandle handle(::OpenEventW(SYNCHRONIZE, FALSE, name.data()));
     if (!handle) {
-        const HRESULT result = HRESULT_FROM_WIN32(::GetLastError());
+        const HRESULT result = LastErrorToHResult();
         output["exists"] = false;
         output["inspection"] = CheckResult(
             "open", result, result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? "not_present" : "error");
@@ -237,13 +237,13 @@ Json CollectBrokerRuntime() {
     };
     ScopedKernelHandle snapshot(::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     if (!snapshot) {
-        output["process_snapshot"] = CheckResult("process_snapshot", HRESULT_FROM_WIN32(::GetLastError()));
+        output["process_snapshot"] = CheckResult("process_snapshot", LastErrorToHResult());
         return output;
     }
     PROCESSENTRY32W process{};
     process.dwSize = sizeof(process);
     if (::Process32FirstW(snapshot.Get(), &process) == FALSE) {
-        output["process_snapshot"] = CheckResult("process_snapshot", HRESULT_FROM_WIN32(::GetLastError()));
+        output["process_snapshot"] = CheckResult("process_snapshot", LastErrorToHResult());
         return output;
     }
     do {
@@ -254,7 +254,7 @@ Json CollectBrokerRuntime() {
     const DWORD enumeration_error = ::GetLastError();
     output["process_snapshot"] =
         CheckResult("process_snapshot",
-                    enumeration_error == ERROR_NO_MORE_FILES ? S_OK : HRESULT_FROM_WIN32(enumeration_error));
+                    enumeration_error == ERROR_NO_MORE_FILES ? S_OK : Win32ErrorToHResult(enumeration_error));
     if (output["processes"].empty()) {
         output["running"] = false;
         output["state"] =

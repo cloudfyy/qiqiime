@@ -292,11 +292,7 @@ void TestFocusPerformanceLogs() {
 } // namespace service_cases
 
 void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
-    std::array<BYTE, 256> previous_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(previous_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(previous_keyboard.data()));
-    });
+    const ScopedKeyboardState keyboard_guard;
     const auto suffix = std::format(
         L"{}_{}",
         ::GetCurrentProcessId(),

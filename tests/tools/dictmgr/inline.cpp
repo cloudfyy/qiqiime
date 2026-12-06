@@ -108,16 +108,12 @@ void TestInlineEditing() {
     ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(SourceCombo), CBN_SELCHANGE), 0);
     search(L"");
     ::ShowWindow(window.Handle(), SW_SHOWNOACTIVATE);
-    std::array<BYTE, 256> keys{};
-    QIQI_TEST_CHECK(::GetKeyboardState(keys.data()));
-    auto clean_keys = keys;
+    const qiqi::test::ScopedKeyboardState keyboard_guard;
+    auto clean_keys =
+        keyboard_guard.OriginalState();
     gsl::at(clean_keys, VK_CONTROL) = 0;
     gsl::at(clean_keys, VK_SHIFT) = 0;
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keys.data()));
-    const auto restore_keys = gsl::finally(
-        [&keys]() noexcept {
-            ::SetKeyboardState(keys.data());
-        });
     begin();
     const auto check_action_backgrounds =
         [&]() {

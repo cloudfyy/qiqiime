@@ -144,8 +144,19 @@ void CheckSkinComboDropdown(HWND settings) {
         QIQI_TEST_CHECK(::SendMessageW(combo, CB_GETCURSEL, 0, 0) == selection);
     }
     // Require scrolling regardless of the test desktop's resolution.
-    const int tall_item = std::max(gsl::narrow_cast<int>(item_height),
-        gsl::narrow_cast<int>(work.bottom - work.top) / 3);
+    constexpr int
+        kMaxComboBoxItemHeight =
+            255;
+    const int tall_item =
+        std::min(
+            std::max(
+                gsl::narrow_cast<int>(
+                    item_height),
+                gsl::narrow_cast<int>(
+                    work.bottom -
+                    work.top) /
+                    3),
+            kMaxComboBoxItemHeight);
     QIQI_TEST_CHECK(::SendMessageW(combo, CB_SETITEMHEIGHT, 0, tall_item) != CB_ERR);
     const auto restore_height = gsl::finally([combo, item_height]() noexcept {
         ::SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);

@@ -57,8 +57,7 @@ HRESULT OpenCurrentProcessToken(
             ::GetCurrentProcess(),
             TOKEN_QUERY,
             token.Put())) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     return S_OK;
 }
@@ -79,7 +78,7 @@ HRESULT BrokerTestStoreSubkey(
         return error ==
                 ERROR_ENVVAR_NOT_FOUND
             ? S_OK
-            : HRESULT_FROM_WIN32(error);
+            : Win32ErrorToHResult(error);
     }
     if (length >= buffer.size()) {
         return HRESULT_FROM_WIN32(
@@ -119,7 +118,7 @@ HRESULT WaitForBrokerExit(
             return error ==
                     ERROR_FILE_NOT_FOUND
                 ? S_OK
-                : HRESULT_FROM_WIN32(error);
+                : Win32ErrorToHResult(error);
         }
         const ULONGLONG now =
             ::GetTickCount64();
@@ -155,8 +154,7 @@ HRESULT EnsureMediumIntegrity(
         if (!::ConvertStringSidToSidW(
                 L"S-1-16-8192",
                 &medium_sid)) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         const ScopedLocalAlloc
             medium_owner(medium_sid);
@@ -174,8 +172,7 @@ HRESULT EnsureMediumIntegrity(
                 sizeof(label) +
                     ::GetLengthSid(
                         medium_sid))) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
     }
     result =
@@ -204,8 +201,7 @@ HRESULT PrepareBrokerProcessToken(
                 TOKEN_ADJUST_GROUPS |
                 TOKEN_ADJUST_PRIVILEGES,
             token.Put())) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     failure_stage = "integrity";
     const HRESULT result =
@@ -224,8 +220,7 @@ HRESULT PrepareBrokerProcessToken(
             0,
             nullptr,
             nullptr)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     failure_stage = "lookup-traverse";
     LUID change_notify{};
@@ -233,8 +228,7 @@ HRESULT PrepareBrokerProcessToken(
             nullptr,
             SE_CHANGE_NOTIFY_NAME,
             &change_notify)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     failure_stage = "enable-traverse";
     ::SetLastError(ERROR_SUCCESS);
@@ -251,8 +245,7 @@ HRESULT PrepareBrokerProcessToken(
             0,
             nullptr,
             nullptr)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     const DWORD privilege_error =
         ::GetLastError();
@@ -359,8 +352,7 @@ HRESULT StartReplacementBroker(
             &process);
     if (!created) {
         const HRESULT create_result =
-            HRESULT_FROM_WIN32(
-                ::GetLastError());
+            LastErrorToHResult();
         QIQI_LOG_CAT_ERROR(
             log::Keyword::Config,
             "Replacement Broker process "
@@ -405,8 +397,7 @@ HRESULT StartReplacementBroker(
             thread.Get()) ==
         (std::numeric_limits<DWORD>::max)()) {
         prepare_result =
-            HRESULT_FROM_WIN32(
-                ::GetLastError());
+            LastErrorToHResult();
         QIQI_LOG_CAT_ERROR(
             log::Keyword::Config,
             "Replacement Broker resume "
@@ -439,14 +430,12 @@ HRESULT StartReplacementBroker(
                 return S_OK;
             }
             if (wait == WAIT_FAILED) {
-                return HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                return LastErrorToHResult();
             }
         } else if (
             ::GetLastError() !=
             ERROR_FILE_NOT_FOUND) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         const DWORD child_wait =
             ::WaitForSingleObject(
@@ -457,8 +446,7 @@ HRESULT StartReplacementBroker(
             if (!::GetExitCodeProcess(
                     child.Get(),
                     &exit_code)) {
-                return HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                return LastErrorToHResult();
             }
             if (exit_code != 0) {
                 QIQI_LOG_CAT_ERROR(
@@ -478,8 +466,7 @@ HRESULT StartReplacementBroker(
             continue;
         }
         if (child_wait == WAIT_FAILED) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         const ULONGLONG now =
             ::GetTickCount64();
@@ -563,8 +550,7 @@ HRESULT TokenIntegrityRid(
                 buffer.data(),
                 length,
                 &length)) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         const auto* label =
             reinterpret_cast<
@@ -633,8 +619,7 @@ HRESULT RequestBrokerHandoff() noexcept {
                 FALSE,
                 handoff_name.c_str()));
         if (!handoff) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         const DWORD handoff_wait =
             ::WaitForSingleObject(
@@ -673,14 +658,12 @@ HRESULT RequestBrokerHandoff() noexcept {
             }
             if (writable_wait ==
                 WAIT_FAILED) {
-                return HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                return LastErrorToHResult();
             }
         } else if (
             ::GetLastError() !=
             ERROR_FILE_NOT_FOUND) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         writable.Reset();
         const std::wstring stop_name =
@@ -713,12 +696,10 @@ HRESULT RequestBrokerHandoff() noexcept {
                 FALSE,
                 stop_name.c_str()));
         if (!stop) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         if (!::SetEvent(stop.Get())) {
-            return HRESULT_FROM_WIN32(
-                ::GetLastError());
+            return LastErrorToHResult();
         }
         stop.Reset();
         mutex.Reset();

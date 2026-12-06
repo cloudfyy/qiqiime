@@ -440,12 +440,9 @@ void TestIntegratedServiceRouting() {
     const auto restore = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK(SaveConfigToRegistry(saved));
     });
-    std::array<BYTE, 256> keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
 
     for (const auto action : {
              Action::Key, Action::SelectFinalize,
@@ -601,12 +598,9 @@ void TestCandidateFilterConfigReload(bool practice) {
     config.character_set_filter =
         CharacterSetFilter::AllUnicode;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
-    std::array<BYTE, 256> keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
 
     const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
@@ -738,12 +732,9 @@ void TestZPinyinFromSettings() {
     QiQiConfig config;
     config.primary_dict = PrimaryDict::BuiltinOnly;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
-    std::array<BYTE, 256> keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK_CLEANUP(::SetKeyboardState(keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
     const auto manager = MakeComObject<MockTfThreadMgr>();

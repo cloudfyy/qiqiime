@@ -20,12 +20,9 @@ void TestCodeCompletionConfigReload() {
     config.default_full_width = false;
     config.show_status_bar = false;
     QIQI_TEST_CHECK(SaveConfig(config));
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     auto service = MakeComObject<QiQiTextService>(g_dll_instance);
     auto manager = MakeComObject<MockTfThreadMgr>();
@@ -157,12 +154,9 @@ void TestModeSwitchCompositionPolicy(
     config.candidate_layout = CandidateLayout::Horizontal;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     const ScopedWindow popup_owner(::CreateWindowExW(
         0, L"STATIC", L"", WS_POPUP, 100, 100, 600, 400,
@@ -284,12 +278,9 @@ void TestInputMethodSwitchCompositionPolicy() {
     const auto restore_config = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK(SaveConfigToRegistry(original));
     });
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     enum class SwitchExit { Deactivation, OwnProfile, OtherProfile, KeyboardLayout };
     for (const bool commit : {false, true}) {

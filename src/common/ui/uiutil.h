@@ -90,7 +90,7 @@ inline HRESULT InsertListViewColumns(
     std::array<wchar_t, 64> name{};
     if (!::GetClassNameW(list, name.data(), gsl::narrow_cast<int>(name.size()))) {
         const DWORD error = ::GetLastError();
-        return error != ERROR_SUCCESS ? HRESULT_FROM_WIN32(error) : E_FAIL;
+        return Win32ErrorToHResult(error);
     }
     if (std::wcscmp(name.data(), WC_LISTVIEWW) != 0) return E_INVALIDARG;
     if (labels.size() != widths.size() ||
@@ -162,7 +162,9 @@ inline ULONG CopyTextToClipboard(HWND owner, std::wstring_view text) noexcept {
         dst.back() = L'\0';
     }
     ULONG last_open_error = ERROR_ACCESS_DENIED;
-    for (int attempt = 0; attempt < 25; ++attempt) {
+    for (int attempt = 0;
+         attempt < kClipboardOpenAttempts;
+         ++attempt) {
         const ScopedClipboard clip(owner);
         if (!clip) {
             last_open_error = clip.Error();
@@ -172,7 +174,8 @@ inline ULONG CopyTextToClipboard(HWND owner, std::wstring_view text) noexcept {
             if (last_open_error != ERROR_ACCESS_DENIED || holder_tid == ::GetCurrentThreadId()) {
                 return last_open_error;
             }
-            ::Sleep(2);
+            ::Sleep(
+                kClipboardRetryDelayMs);
             continue;
         }
         if (!::EmptyClipboard()) {

@@ -301,12 +301,9 @@ void TestDeactivationWindowLifecycle() {
     TestLangBarRegistrationLifetime();
     RunTsfCompositionEditTests();
     RunTsfCompositionCleanupTests();
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     const ScopedWindow popup_owner(::CreateWindowExW(
         0, L"STATIC", L"", WS_POPUP, 100, 100, 600, 400,

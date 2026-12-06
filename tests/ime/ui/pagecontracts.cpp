@@ -10,6 +10,7 @@
 #include "ime/comp/presentation.h"
 #include "ime/tsf/mocks.h"
 #include "ime/ui/candobj.h"
+#include "ime/ui/automation.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -35,64 +36,6 @@ namespace qiqi::test::candidate_cases {
 using Microsoft::WRL::ComPtr;
 
 namespace {
-
-std::wstring ReadAutomationString(
-    gsl::not_null<IRawElementProviderSimple*> provider, PROPERTYID property_id) {
-    VARIANT value;
-    ::VariantInit(&value);
-    const auto clear = gsl::finally([&]() noexcept {
-        std::ignore = ::VariantClear(&value);
-    });
-    QIQI_TEST_CHECK(provider->GetPropertyValue(property_id, &value) == S_OK);
-    QIQI_TEST_CHECK(value.vt == VT_BSTR && value.bstrVal);
-    return std::wstring(value.bstrVal);
-}
-
-bool ReadAutomationBool(
-    gsl::not_null<IRawElementProviderSimple*> provider, PROPERTYID property_id) {
-    VARIANT value;
-    ::VariantInit(&value);
-    const auto clear = gsl::finally([&]() noexcept {
-        std::ignore = ::VariantClear(&value);
-    });
-    QIQI_TEST_CHECK(provider->GetPropertyValue(property_id, &value) == S_OK);
-    QIQI_TEST_CHECK(value.vt == VT_BOOL);
-    return value.boolVal == VARIANT_TRUE;
-}
-
-ComPtr<IRawElementProviderSimple> AsAutomationSimple(
-    gsl::not_null<IRawElementProviderFragment*> fragment) {
-    ComPtr<IRawElementProviderSimple> simple;
-    QIQI_TEST_CHECK(fragment->QueryInterface(IID_PPV_ARGS(&simple)) == S_OK &&
-                    simple);
-    return simple;
-}
-
-std::wstring ReadAutomationId(gsl::not_null<IRawElementProviderFragment*> fragment) {
-    return ReadAutomationString(
-        AsAutomationSimple(fragment).Get(), UIA_AutomationIdPropertyId);
-}
-
-std::wstring ReadAutomationName(gsl::not_null<IRawElementProviderFragment*> fragment) {
-    return ReadAutomationString(
-        AsAutomationSimple(fragment).Get(), UIA_NamePropertyId);
-}
-
-long ReadAutomationRuntimeChild(gsl::not_null<IRawElementProviderFragment*> fragment) {
-    SAFEARRAY* runtime_id = nullptr;
-    QIQI_TEST_CHECK(fragment->GetRuntimeId(&runtime_id) == S_OK && runtime_id);
-    const auto destroy_runtime_id = gsl::finally([&]() noexcept {
-        if (runtime_id) {
-            QIQI_TEST_CHECK_CLEANUP(::SafeArrayDestroy(runtime_id) == S_OK);
-            runtime_id = nullptr;
-        }
-    });
-    LONG index = 2;
-    long child_id = 0;
-    QIQI_TEST_CHECK(::SafeArrayGetElement(
-                        runtime_id, &index, &child_id) == S_OK);
-    return child_id;
-}
 
 void TestSafeArrayPopulationFailure() {
     const auto objects_before = g_com_object_count.load();

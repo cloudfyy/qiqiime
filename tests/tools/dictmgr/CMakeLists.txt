@@ -11,6 +11,7 @@ add_executable(qiqi_dict_manager_test
     backuprestore.cpp
     backupzip.cpp
     commands.cpp
+    dialogs.cpp
     editor.cpp
     helpers.cpp
     inline.cpp
@@ -28,6 +29,10 @@ target_link_libraries(qiqi_dict_manager_test PRIVATE
     qiqi_dict_manager miniz::miniz version tdh imm32 uiautomationcore)
 add_dependencies(qiqi_dict_manager_test QiQiIMEDictManager)
 add_test(NAME QiQiDictManagerTest COMMAND qiqi_dict_manager_test)
+add_test(
+    NAME QiQiDictManagerDialogTest
+    COMMAND qiqi_dict_manager_test
+        --dialog-tests)
 add_test(
     NAME QiQiDictManagerImportTest
     COMMAND qiqi_dict_manager_test

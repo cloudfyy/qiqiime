@@ -55,6 +55,15 @@ int main(int argc, char** argv) try {
         std::cout << "[PASS] QiQi dictionary list context tests\n";
         return 0;
     }
+    if (argc == 2 &&
+        std::string_view(
+            gsl::at(args, 1)) ==
+            "--dialog-tests") {
+        TestFileDialogCommands();
+        std::cout
+            << "[PASS] QiQi dictionary dialog tests\n";
+        return 0;
+    }
     TestVersionResource();
     TestSmartSearch();
     TestDictionarySourceSelection();
@@ -69,6 +78,7 @@ int main(int argc, char** argv) try {
     TestInlineEditing();
     TestRowSelectionAndActions();
     TestListContextPreservation();
+    TestFileDialogCommands();
     std::cout << "[PASS] QiQiDictManagerTest\n";
     return 0;
 } catch (const std::exception& error) {

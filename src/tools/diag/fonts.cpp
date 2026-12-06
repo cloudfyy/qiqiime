@@ -70,7 +70,7 @@ void CollectFontInformation(Json& stage) {
         fonts["system_message_font"] = LogFontJson(metrics.lfMessageFont, dpi);
         AddCheck(stage, CheckResult("system_font_metrics", S_OK));
     } else {
-        AddCheck(stage, CheckResult("system_font_metrics", HRESULT_FROM_WIN32(::GetLastError()), "warning"));
+        AddCheck(stage, CheckResult("system_font_metrics", LastErrorToHResult(), "warning"));
     }
 
     const HFONT gui_font = std::bit_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
@@ -83,7 +83,7 @@ void CollectFontInformation(Json& stage) {
 
     ScopedMemoryDC display_dc(::CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr));
     if (!display_dc) {
-        AddCheck(stage, CheckResult("chinese_font_enumeration", HRESULT_FROM_WIN32(::GetLastError())));
+        AddCheck(stage, CheckResult("chinese_font_enumeration", LastErrorToHResult()));
         stage["fonts"] = std::move(fonts);
         return;
     }

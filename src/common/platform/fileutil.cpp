@@ -119,7 +119,7 @@ HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::pa
     static constexpr wchar_t module_anchor[] = L"QiQiIME shared data";
     HMODULE module = nullptr;
     if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            std::data(module_anchor), &module)) return HRESULT_FROM_WIN32(::GetLastError());
+            std::data(module_anchor), &module)) return LastErrorToHResult();
     const auto binary = GetModuleFilePath(module);
     if (binary.empty()) return E_FAIL;
     try {
@@ -171,16 +171,16 @@ HRESULT ReadOnlyFileMapping::Open(
     // Disallow in-place writes and pipe impersonation, but allow atomic file replacement.
     ScopedFileHandle file(::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
-    if (!file) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!file) return LastErrorToHResult();
     if (::GetFileType(file.Get()) != FILE_TYPE_DISK) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     LARGE_INTEGER size{};
-    if (!::GetFileSizeEx(file.Get(), &size)) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!::GetFileSizeEx(file.Get(), &size)) return LastErrorToHResult();
     if (!std::cmp_greater_equal(size.QuadPart, minimum_size) || std::cmp_greater(size.QuadPart, maximum_size))
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     const ScopedKernelHandle mapping(::CreateFileMappingW(file.Get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
-    if (!mapping) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!mapping) return LastErrorToHResult();
     ScopedMappedView view(::MapViewOfFile(mapping.Get(), FILE_MAP_READ, 0, 0, 0));
-    if (!view) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!view) return LastErrorToHResult();
     Reset();
     file_ = std::move(file);
     view_ = std::move(view);
@@ -213,7 +213,7 @@ HRESULT ReadFileToUtf8StringResult(
     if (!file.IsValid()) {
         const DWORD error = ::GetLastError();
         QIQI_LOG_DEBUG("ReadFileToUtf8String::CreateFileW failed (error={})", error);
-        return HRESULT_FROM_WIN32(error);
+        return Win32ErrorToHResult(error);
     }
     if (::GetFileType(file.Get()) != FILE_TYPE_DISK) {
         QIQI_LOG_WARN("ReadFileToUtf8String: target is not a disk file");
@@ -225,7 +225,7 @@ HRESULT ReadFileToUtf8StringResult(
     if (!::GetFileSizeEx(file.Get(), &file_size)) {
         const DWORD error = ::GetLastError();
         QIQI_LOG_WARN("ReadFileToUtf8String::GetFileSizeEx failed (error={})", error);
-        return HRESULT_FROM_WIN32(error);
+        return Win32ErrorToHResult(error);
     }
     if (file_size.QuadPart < 0 ||
         file_size.QuadPart > kMaxAllowedReadBytes ||
@@ -248,7 +248,7 @@ HRESULT ReadFileToUtf8StringResult(
         QIQI_LOG_WARN("ReadFileToUtf8String::ReadFile incomplete (expected={}, read={}, error={})",
                       to_read, total_read, read_error);
         out_content.clear();
-        return read_ok ? HRESULT_FROM_WIN32(ERROR_HANDLE_EOF) : HRESULT_FROM_WIN32(read_error);
+        return read_ok ? HRESULT_FROM_WIN32(ERROR_HANDLE_EOF) : Win32ErrorToHResult(read_error);
     }
     return S_OK;
 }
@@ -262,10 +262,10 @@ HRESULT OpenDataItemNoReparse(const std::filesystem::path& path, bool directory,
     if (!opened) {
         const DWORD error = ::GetLastError();
         return (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
-            ? S_FALSE : HRESULT_FROM_WIN32(error);
+            ? S_FALSE : Win32ErrorToHResult(error);
     }
     BY_HANDLE_FILE_INFORMATION info{};
-    if (!::GetFileInformationByHandle(opened.Get(), &info)) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!::GetFileInformationByHandle(opened.Get(), &info)) return LastErrorToHResult();
     if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
         ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory) {
         return E_ACCESSDENIED;
@@ -280,7 +280,7 @@ HRESULT RemoveFileNoReparse(const std::filesystem::path& path) noexcept {
     if (opened != S_OK) return opened;
     FILE_DISPOSITION_INFO disposition{TRUE};
     return ::SetFileInformationByHandle(file.Get(), FileDispositionInfo, &disposition, sizeof(disposition))
-        ? S_OK : HRESULT_FROM_WIN32(::GetLastError());
+        ? S_OK : LastErrorToHResult();
 }
 
 bool WriteFileAtomically(const std::filesystem::path& target_path, std::span<const uint8_t> bytes) {
@@ -329,7 +329,7 @@ HRESULT WriteFileAtomicallyResult(const std::filesystem::path& target_path, std:
             if (!file.IsValid()) {
                 const DWORD error = ::GetLastError();
                 QIQI_LOG_WARN("WriteFileAtomically::CreateFileW failed (error={})", error);
-                return HRESULT_FROM_WIN32(error);
+                return Win32ErrorToHResult(error);
             }
             if (::GetFileType(file.Get()) != FILE_TYPE_DISK) {
                 QIQI_LOG_WARN("WriteFileAtomically: target is not a disk file");
@@ -344,7 +344,7 @@ HRESULT WriteFileAtomicallyResult(const std::filesystem::path& target_path, std:
                 if (!write_ok || written != to_write) {
                     QIQI_LOG_ERROR("WriteFileAtomically::WriteFile incomplete (expected={}, written={}, error={})",
                                    to_write, written, error);
-                    return write_ok ? E_FAIL : HRESULT_FROM_WIN32(error);
+                    return write_ok ? E_FAIL : Win32ErrorToHResult(error);
                 }
             }
         }
@@ -378,7 +378,7 @@ HRESULT WriteFileAtomicallyResult(const std::filesystem::path& target_path, std:
             QIQI_LOG_WARN(
                 "WriteFileAtomically::MoveFileExW failed (error={})",
                 move_error);
-            return HRESULT_FROM_WIN32(move_error);
+            return Win32ErrorToHResult(move_error);
         }
         return S_OK;
     } catch (const std::bad_alloc&) {

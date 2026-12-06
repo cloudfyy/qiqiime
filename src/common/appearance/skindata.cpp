@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/appearance/skindata.h"
+#include "common/support/RAII.h"
 
 #include <gsl/gsl>
 
@@ -35,8 +36,7 @@ HRESULT ValidateName(
             0,
             nullptr,
             nullptr)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     return S_OK;
 }

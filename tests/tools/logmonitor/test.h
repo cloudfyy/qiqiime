@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support.h"
+#include "common/clipboard.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/log/logger.h"

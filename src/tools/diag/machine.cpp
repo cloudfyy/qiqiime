@@ -105,7 +105,7 @@ Json CollectMachine() {
 
     MEMORYSTATUSEX memory{.dwLength = sizeof(MEMORYSTATUSEX)};
     if (::GlobalMemoryStatusEx(&memory) == FALSE) {
-        AddCheck(stage, CheckResult("memory", HRESULT_FROM_WIN32(::GetLastError())));
+        AddCheck(stage, CheckResult("memory", LastErrorToHResult()));
     } else {
         stage["memory"] = Json{
             {"load_percent", memory.dwMemoryLoad},
@@ -153,13 +153,13 @@ Json ProcessDetails(const PROCESSENTRY32W& process) {
         output["session_id"] = session;
     } else {
         output["session_lookup"] =
-            CheckResult("session_lookup", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+            CheckResult("session_lookup", LastErrorToHResult(), "warning");
     }
 
     const HANDLE raw_process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process.th32ProcessID);
     ScopedKernelHandle scoped_process(raw_process);
     if (!scoped_process) {
-        output["integrity"] = CheckResult("integrity", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+        output["integrity"] = CheckResult("integrity", LastErrorToHResult(), "warning");
         return output;
     }
     FILETIME creation{};
@@ -177,7 +177,7 @@ Json ProcessDetails(const PROCESSENTRY32W& process) {
         }
     } else {
         output["start_time_lookup"] =
-            CheckResult("start_time", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+            CheckResult("start_time", LastErrorToHResult(), "warning");
     }
     USHORT process_machine = IMAGE_FILE_MACHINE_UNKNOWN;
     USHORT native_machine = IMAGE_FILE_MACHINE_UNKNOWN;
@@ -188,12 +188,12 @@ Json ProcessDetails(const PROCESSENTRY32W& process) {
         output["native_architecture"] = ArchitectureName(native_machine);
     } else {
         output["architecture_lookup"] =
-            CheckResult("architecture", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+            CheckResult("architecture", LastErrorToHResult(), "warning");
     }
 
     HANDLE raw_token = nullptr;
     if (!::OpenProcessToken(scoped_process.Get(), TOKEN_QUERY, &raw_token)) {
-        output["integrity"] = CheckResult("integrity", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+        output["integrity"] = CheckResult("integrity", LastErrorToHResult(), "warning");
         return output;
     }
     ScopedKernelHandle token(raw_token);
@@ -216,7 +216,7 @@ Json ProcessDetails(const PROCESSENTRY32W& process) {
         output["elevated"] = elevation.TokenIsElevated != 0;
     } else {
         output["elevation_lookup"] =
-            CheckResult("elevation", HRESULT_FROM_WIN32(::GetLastError()), "warning");
+            CheckResult("elevation", LastErrorToHResult(), "warning");
     }
     return output;
 }
@@ -225,7 +225,7 @@ Json CollectProcesses() {
     Json stage = NewStage("processes", "Related process information");
     const ScopedKernelHandle snapshot(::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     if (!snapshot) {
-        AddCheck(stage, CheckResult("process_snapshot", HRESULT_FROM_WIN32(::GetLastError())));
+        AddCheck(stage, CheckResult("process_snapshot", LastErrorToHResult()));
         FinalizeStage(stage);
         return stage;
     }
@@ -233,7 +233,7 @@ Json CollectProcesses() {
     process.dwSize = sizeof(process);
     Json observed = Json::array();
     if (::Process32FirstW(snapshot.Get(), &process) == FALSE) {
-        AddCheck(stage, CheckResult("process_snapshot", HRESULT_FROM_WIN32(::GetLastError())));
+        AddCheck(stage, CheckResult("process_snapshot", LastErrorToHResult()));
     } else {
         do {
             const std::wstring_view name = Win32StringView(process.szExeFile);
@@ -243,7 +243,7 @@ Json CollectProcesses() {
         } while (::Process32NextW(snapshot.Get(), &process) != FALSE);
         const DWORD error = ::GetLastError();
         AddCheck(stage, CheckResult("process_snapshot",
-                                    error == ERROR_NO_MORE_FILES ? S_OK : HRESULT_FROM_WIN32(error)));
+                                    error == ERROR_NO_MORE_FILES ? S_OK : Win32ErrorToHResult(error)));
     }
     stage["observed"] = std::move(observed);
     stage["privacy"] = "Process command lines, open handles, and memory are not collected.";

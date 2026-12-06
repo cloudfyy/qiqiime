@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support.h"
+#include "common/clipboard.h"
 #include "common/config/config.h"
 #include "common/ui/toolbar.h"
 #include "common/ui/controls.h"
@@ -81,6 +82,7 @@ void TestEditorState();
 void TestInlineEditing();
 void TestRowSelectionAndActions();
 void TestListContextPreservation();
+void TestFileDialogCommands();
 void ExerciseGuiCommands(const DictManagerWindow& window);
 
 } // namespace qiqi::dict_manager::tests

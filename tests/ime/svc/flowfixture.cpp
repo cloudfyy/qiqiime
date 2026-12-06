@@ -25,14 +25,13 @@ ServiceFlowTestFixture::ServiceFlowTestFixture()
     QIQI_TEST_CHECK(_wputenv_s(
         L"LOCALAPPDATA", appdata_directory_.c_str()) == 0);
 
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard_state_.data()));
-    QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard_state_.data()));
+    QIQI_TEST_CHECK(
+        keyboard_state_.Clear());
     SetMuteAudioOutputForTest(true);
     ResetLastPlayedSoundForTest();
 }
 
 ServiceFlowTestFixture::~ServiceFlowTestFixture() noexcept {
-    QIQI_TEST_CHECK_CLEANUP(::SetKeyboardState(original_keyboard_state_.data()));
     SetMuteAudioOutputForTest(previous_audio_mute_);
     ::qiqi::detail::last_played_sound.store(previous_sound_, std::memory_order_relaxed);
 
@@ -65,7 +64,7 @@ ServiceFlowTestFixture::AppDataDirectory() const noexcept {
 
 const std::array<BYTE, 256>&
 ServiceFlowTestFixture::CleanKeyboardState() const noexcept {
-    return clean_keyboard_state_;
+    return keyboard_state_.CleanState();
 }
 
 } // namespace qiqi::test::service_cases

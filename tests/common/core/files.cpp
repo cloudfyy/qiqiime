@@ -123,6 +123,44 @@ void TestFileUtilityBoundaries() {
 }
 
 void TestScopedHandleTemplate() {
+    QIQI_TEST_CHECK(
+        Win32ErrorToHResult(
+            ERROR_SUCCESS) ==
+        E_FAIL);
+    QIQI_TEST_CHECK(
+        Win32ErrorToHResult(
+            ERROR_SUCCESS,
+            E_ACCESSDENIED) ==
+        E_ACCESSDENIED);
+    QIQI_TEST_CHECK(
+        Win32ErrorToHResult(
+            ERROR_FILE_NOT_FOUND) ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND));
+    ::SetLastError(ERROR_SUCCESS);
+    QIQI_TEST_CHECK(
+        LastErrorToHResult() ==
+        E_FAIL);
+    ::SetLastError(
+        ERROR_PATH_NOT_FOUND);
+    QIQI_TEST_CHECK(
+        LastErrorToHResult() ==
+        HRESULT_FROM_WIN32(
+            ERROR_PATH_NOT_FOUND));
+    QIQI_TEST_CHECK(
+        SystemErrorToHResult(
+            std::system_error(
+                0,
+                std::system_category())) ==
+        E_FAIL);
+    QIQI_TEST_CHECK(
+        SystemErrorToHResult(
+            std::system_error(
+                ERROR_ACCESS_DENIED,
+                std::system_category())) ==
+        HRESULT_FROM_WIN32(
+            ERROR_ACCESS_DENIED));
+
     const ScopedKernelHandle invalid_kernel(INVALID_HANDLE_VALUE);
     QIQI_TEST_CHECK(!invalid_kernel);
     ScopedKernelHandle h1(::CreateEventW(nullptr, TRUE, FALSE, nullptr));

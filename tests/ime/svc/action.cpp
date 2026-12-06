@@ -29,12 +29,9 @@ void RunTsfEditActionTests() {
     const auto restore_config = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK(SaveConfigToRegistry(saved_config));
     });
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     const auto objects_before = g_com_object_count.load();
     size_t cases = 0;
     for (const UINT key : {UINT{VK_SPACE}, UINT{VK_ESCAPE}, UINT{'Q'}}) {
@@ -126,12 +123,9 @@ void RunTsfPresentationSyncTests(
     enum class Boundary { Update, Position };
     enum class Transition { Deactivate, Reactivate, Replace };
     const auto objects_before = g_com_object_count.load();
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     size_t cases = 0;
     for (const auto boundary : {Boundary::Update, Boundary::Position}) {
         for (const auto transition : {Transition::Deactivate, Transition::Reactivate, Transition::Replace}) {

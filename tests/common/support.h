@@ -5,9 +5,11 @@
 #include <windows.h>
 #include <gsl/gsl>
 #include <array>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -104,6 +106,122 @@ inline void ReportTestCleanupFailure(const char* file, int line, const char* exp
     } while (false)
 
 namespace qiqi::test {
+
+class ScopedKeyboardState final {
+public:
+    ScopedKeyboardState() {
+        QIQI_TEST_CHECK(
+            ::GetKeyboardState(
+                original_.data()));
+    }
+
+    ~ScopedKeyboardState() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(
+            ::SetKeyboardState(
+                original_.data()));
+    }
+
+    ScopedKeyboardState(
+        const ScopedKeyboardState&) = delete;
+    ScopedKeyboardState& operator=(
+        const ScopedKeyboardState&) = delete;
+    ScopedKeyboardState(
+        ScopedKeyboardState&&) = delete;
+    ScopedKeyboardState& operator=(
+        ScopedKeyboardState&&) = delete;
+
+    [[nodiscard]] const
+        std::array<BYTE, 256>&
+    OriginalState() const noexcept {
+        return original_;
+    }
+
+    [[nodiscard]] const
+        std::array<BYTE, 256>&
+    CleanState() const noexcept {
+        return clean_;
+    }
+
+    [[nodiscard]] bool
+    Clear() noexcept {
+        return ::SetKeyboardState(
+                   clean_.data()) !=
+            FALSE;
+    }
+
+private:
+    std::array<BYTE, 256>
+        original_{};
+    std::array<BYTE, 256>
+        clean_{};
+};
+
+struct IconGroupInspection final {
+    WORD count = 0;
+    WORD high_resolution_id = 0;
+
+    [[nodiscard]] bool
+    HasHighResolutionFrame()
+        const noexcept {
+        return high_resolution_id != 0;
+    }
+};
+
+inline IconGroupInspection
+InspectIconGroupResource(
+    HMODULE module,
+    UINT resource_id = 1) {
+    const HRSRC group =
+        ::FindResourceW(
+            module,
+            MAKEINTRESOURCEW(
+                resource_id),
+            RT_GROUP_ICON);
+    QIQI_TEST_CHECK(group != nullptr);
+    const HGLOBAL loaded =
+        ::LoadResource(
+            module,
+            group);
+    QIQI_TEST_CHECK(loaded != nullptr);
+    const auto* data =
+        static_cast<const BYTE*>(
+            ::LockResource(
+                loaded));
+    QIQI_TEST_CHECK(data != nullptr);
+    const std::span<const BYTE> bytes(
+        data,
+        gsl::narrow_cast<size_t>(
+            ::SizeofResource(
+                module,
+                group)));
+    QIQI_TEST_CHECK(
+        bytes.size() >= 6);
+    IconGroupInspection result;
+    std::memcpy(
+        &result.count,
+        bytes.subspan(4, 2).data(),
+        2);
+    QIQI_TEST_CHECK(
+        bytes.size() >=
+        6 + size_t{result.count} * 14);
+    for (size_t index = 0;
+         index < result.count;
+         ++index) {
+        const auto entry =
+            bytes.subspan(
+                6 + index * 14,
+                14);
+        if (entry.front() == 0 &&
+            gsl::at(entry, 1) == 0) {
+            std::memcpy(
+                &result.high_resolution_id,
+                entry.subspan(12, 2)
+                    .data(),
+                2);
+        }
+    }
+    return result;
+}
 
 template <typename Predicate>
 bool PumpThreadMessagesUntil(
@@ -248,8 +366,25 @@ void WithDismissedNativeMessage(const wchar_t* expected, Action action) {
             if (std::wstring_view(name.data()) == L"#32770") {
                 QIQI_TEST_CHECK(message_box_detail::MessageTextMatches(box));
                 message_box_detail::current_message->seen = true;
-                QIQI_TEST_CHECK(::GetDlgItem(box, IDOK) != nullptr);
-                ::SendMessageW(box, WM_COMMAND, IDOK, 0);
+                HWND button =
+                    ::GetDlgItem(
+                        box,
+                        IDOK);
+                if (!button) {
+                    button =
+                        ::FindWindowExW(
+                            box,
+                            nullptr,
+                            L"Button",
+                            nullptr);
+                }
+                QIQI_TEST_CHECK(
+                    button != nullptr);
+                ::SendMessageW(
+                    button,
+                    BM_CLICK,
+                    0,
+                    0);
                 return 1;
             }
         }

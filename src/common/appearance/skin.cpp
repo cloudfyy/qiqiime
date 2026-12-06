@@ -118,8 +118,7 @@ HRESULT ApplyAppContainerReadAccess(
                 sid_text.c_str(),
                 &sid)) {
             const HRESULT result =
-                HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                LastErrorToHResult();
             QIQI_LOG_WARN(
                 "ApplyAppContainerReadAccess::"
                 "ConvertStringSidToSidW failed "

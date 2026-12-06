@@ -606,6 +606,7 @@ void TestSettingsFieldMergeMatrix() {
         QIQI_TEST_CHECK(::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) == ERROR_SUCCESS);
     });
     size_t cases = 0;
+    size_t editable_fields = 0;
     const auto normalize_dependencies = [](QiQiConfig& config) {
         if (config.primary_dict != PrimaryDict::Jidian) config.enable_jidian_extra = false;
         if (config.easy_reading && config.ui_text_scale < UiTextScale::Percent150) {
@@ -614,6 +615,7 @@ void TestSettingsFieldMergeMatrix() {
     };
     ForEachConfigField([&](const auto& field) {
         if (!field.settings_editable) return;
+        ++editable_fields;
         for (const bool dirty : {false, true}) {
             QiQiConfig baseline;
             QIQI_TEST_CHECK(field.Assign(baseline, field.minimum));
@@ -651,7 +653,7 @@ void TestSettingsFieldMergeMatrix() {
             ++cases;
         }
     });
-    QIQI_TEST_CHECK(cases == 2 * 36);
+    QIQI_TEST_CHECK(cases == 2 * editable_fields);
     for (const bool dirty : {false, true}) {
         QiQiConfig baseline;
         baseline.candidate_font_family = L"Segoe UI";

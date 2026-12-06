@@ -145,7 +145,7 @@ struct SourcesContext {
                 gsl::narrow_cast<DWORD>(source.last_import >> 32)};
             SYSTEMTIME utc{};
             if (!::FileTimeToSystemTime(&time, &utc)) {
-                const HRESULT error = HRESULT_FROM_WIN32(::GetLastError());
+                const HRESULT error = LastErrorToHResult();
                 Report(error);
                 return error;
             }
@@ -303,7 +303,7 @@ HRESULT CreateImportSourcesWindow(
     context->instance = instance;
     if (!dialog_detail::RegisterDialogWindowClass(
             instance, kSourcesClass.data(), SourcesProcedure)) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     const auto monitor = QueryActiveMonitor(owner);
     const auto bounds = ComputeCenteredToolWindowRect(monitor, 980, 560, monitor.dpi);
@@ -312,7 +312,7 @@ HRESULT CreateImportSourcesWindow(
         context->Text(L"用户词条导入来源", L"User Entry Import Sources"),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VSCROLL, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, owner, nullptr, instance, context.get()));
-    if (!window) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!window) return LastErrorToHResult();
     context->window = window.Get();
     const auto preferences = GetDisplayPreferences(LoadConfig());
     if (!UpdateToolWindowDisplay(window.Get(), context->theme, context->font, preferences,
@@ -336,7 +336,7 @@ HRESULT CreateImportSourcesWindow(
             std::to_underlying(ImportSourcesControl::Refresh)) ||
         !add(L"BUTTON", context->Text(L"关闭", L"Close"), BS_OWNERDRAW | WS_TABSTOP, IDCANCEL) ||
         !add(L"STATIC", L"", SS_LEFT, std::to_underlying(ImportSourcesControl::Status))) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     const HWND list = context->Child(ImportSourcesControl::List);
     if (!::SetWindowSubclass(list, SourcesListProcedure, 1, reinterpret_cast<DWORD_PTR>(context.get()))) return E_FAIL;

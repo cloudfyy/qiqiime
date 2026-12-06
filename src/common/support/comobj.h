@@ -11,7 +11,6 @@
 #include <bit>
 #include <concepts>
 #include <string_view>
-#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -39,9 +38,7 @@ public:
                 reinterpret_cast<LPCWSTR>(
                     &detail::__ImageBase),
                 module_.Put())) {
-            result_ =
-                HRESULT_FROM_WIN32(
-                    ::GetLastError());
+            result_ = LastErrorToHResult();
             return;
         }
     }
@@ -63,18 +60,6 @@ private:
 
 inline bool HasActiveComModuleCalls() noexcept {
     return detail::active_com_module_calls.load(std::memory_order_acquire) != 0;
-}
-
-inline HRESULT SystemErrorToHResult(
-    const std::system_error& error) noexcept {
-    const HRESULT value =
-        gsl::narrow_cast<HRESULT>(
-            error.code().value());
-    return FAILED(value)
-        ? value
-        : HRESULT_FROM_WIN32(
-              gsl::narrow_cast<DWORD>(
-                  value));
 }
 
 // Construct a reference-counted COM object (whose initial ref_count is 1) and attach it to a ComPtr<T>.

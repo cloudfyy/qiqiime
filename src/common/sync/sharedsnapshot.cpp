@@ -48,11 +48,11 @@ HRESULT ReadSnapshot(
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN |
                 SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS,
             nullptr));
-        if (!file) return HRESULT_FROM_WIN32(::GetLastError());
+        if (!file) return LastErrorToHResult();
         if (::GetFileType(file.Get()) != FILE_TYPE_DISK) return E_INVALIDARG;
         LARGE_INTEGER size{};
         if (!::GetFileSizeEx(file.Get(), &size)) {
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         }
         if (size.QuadPart < 0 || std::cmp_greater(
                 size.QuadPart, kMaxSnapshotBytes)) {
@@ -68,7 +68,7 @@ HRESULT ReadSnapshot(
                     gsl::narrow_cast<DWORD>(loaded.size()),
                     &read,
                     nullptr)) {
-                return HRESULT_FROM_WIN32(::GetLastError());
+                return LastErrorToHResult();
             }
             if (read != loaded.size()) {
                 return HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);

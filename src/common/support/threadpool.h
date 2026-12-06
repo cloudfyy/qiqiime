@@ -39,7 +39,7 @@ HRESULT SubmitModuleCallback(Work work) noexcept {
     if (reinterpret_cast<HMODULE>(&detail::__ImageBase) != ::GetModuleHandleW(nullptr) &&
         !::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
             reinterpret_cast<LPCWSTR>(&detail::__ImageBase), module.Put())) {
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     }
     try {
         using Callback = detail::ModuleCallback<Work>;

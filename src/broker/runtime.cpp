@@ -114,7 +114,7 @@ std::vector<uint8_t> TokenUserSid(
     if (size_error != ERROR_INSUFFICIENT_BUFFER ||
         length == 0) {
         result =
-            HRESULT_FROM_WIN32(size_error);
+            Win32ErrorToHResult(size_error);
         return {};
     }
     try {
@@ -125,8 +125,7 @@ std::vector<uint8_t> TokenUserSid(
                 bytes.data(),
                 length,
                 &length)) {
-            result = HRESULT_FROM_WIN32(
-                ::GetLastError());
+            result = LastErrorToHResult();
             return {};
         }
         const auto* user =
@@ -175,8 +174,7 @@ HRESULT ReadTokenIdentity(
             &session_id,
             sizeof(session_id),
             &length)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     DWORD is_app_container = 0;
     if (!::GetTokenInformation(
@@ -185,8 +183,7 @@ HRESULT ReadTokenIdentity(
             &is_app_container,
             sizeof(is_app_container),
             &length)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if (app_container) {
         *app_container =
@@ -324,7 +321,7 @@ HRESULT Runtime::ValidateCaller(
             "ConfigBroker caller token open failed "
             "(error={})",
             error);
-        return HRESULT_FROM_WIN32(error);
+        return Win32ErrorToHResult(error);
     }
     const ScopedKernelHandle token(raw);
     std::vector<uint8_t> caller_sid;

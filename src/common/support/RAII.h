@@ -6,9 +6,38 @@
 #include <ktmw32.h>
 #include <commctrl.h>
 #include <oleauto.h>
+#include <bit>
+#include <system_error>
 #include <utility>
 
 namespace qiqi {
+
+[[nodiscard]] constexpr HRESULT Win32ErrorToHResult(
+    DWORD error,
+    HRESULT fallback = E_FAIL) noexcept {
+    return error != ERROR_SUCCESS
+        ? HRESULT_FROM_WIN32(error)
+        : fallback;
+}
+
+[[nodiscard]] inline HRESULT LastErrorToHResult(
+    HRESULT fallback = E_FAIL) noexcept {
+    return Win32ErrorToHResult(
+        ::GetLastError(),
+        fallback);
+}
+
+[[nodiscard]] inline HRESULT SystemErrorToHResult(
+    const std::system_error& error) noexcept {
+    const HRESULT value =
+        std::bit_cast<HRESULT>(
+            error.code().value());
+    return FAILED(value)
+        ? value
+        : Win32ErrorToHResult(
+              std::bit_cast<DWORD>(
+                  value));
+}
 
 // Preserves the calling thread's Win32 GetLastError() across RAII teardown / Close / Release calls
 // (modeled after wil::last_error_context).
@@ -188,6 +217,11 @@ struct ClipboardGuardTraits {
     }
     static void Release(HWND /*owner*/, bool /*opened*/) noexcept { ::CloseClipboard(); }
 };
+
+inline constexpr int
+    kClipboardOpenAttempts = 100;
+inline constexpr DWORD
+    kClipboardRetryDelayMs = 5;
 
 template <typename T>
 struct GlobalLockGuardTraits {

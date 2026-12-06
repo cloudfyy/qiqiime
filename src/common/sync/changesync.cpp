@@ -50,11 +50,11 @@ HRESULT Checked(const char* operation, Action action, const GUID* activity_id = 
 HRESULT DesktopPublisher() noexcept {
     ScopedKernelHandle token;
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put()))
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     DWORD container = 0;
     DWORD length = 0;
     if (!::GetTokenInformation(token.Get(), TokenIsAppContainer, &container, sizeof(container), &length))
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     return container ? E_ACCESSDENIED : S_OK;
 }
 
@@ -145,16 +145,16 @@ public:
             exclusive ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, disposition,
             FILE_FLAG_OPEN_REPARSE_POINT | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
-        if (!handle_) return HRESULT_FROM_WIN32(::GetLastError());
+        if (!handle_) return LastErrorToHResult();
         FILE_ATTRIBUTE_TAG_INFO info{};
         if (!::GetFileInformationByHandleEx(handle_.Get(), FileAttributeTagInfo, &info, sizeof(info)))
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         if (info.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
             return E_ACCESSDENIED;
         OVERLAPPED position{};
         if (!::LockFileEx(handle_.Get(), LOCKFILE_FAIL_IMMEDIATELY |
             (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0), 0, 1, 0, &position))
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         return S_OK;
     }
 private:
@@ -166,16 +166,16 @@ HRESULT Load(const std::filesystem::path& directory, Source source, Journal& jou
     const ScopedFileHandle file(::CreateFileW((directory / L"journal.bin").c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
-    if (!file) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!file) return LastErrorToHResult();
     if (::GetFileType(file.Get()) != FILE_TYPE_DISK) return E_INVALIDARG;
     LARGE_INTEGER size{};
-    if (!::GetFileSizeEx(file.Get(), &size)) return HRESULT_FROM_WIN32(::GetLastError());
+    if (!::GetFileSizeEx(file.Get(), &size)) return LastErrorToHResult();
     if (size.QuadPart < 0 || size.QuadPart > Channel::kMaxJournalBytes)
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     std::vector<uint8_t> bytes(gsl::narrow_cast<size_t>(size.QuadPart));
     DWORD read = 0;
     if (!::ReadFile(file.Get(), bytes.data(), gsl::narrow_cast<DWORD>(bytes.size()), &read, nullptr))
-        return HRESULT_FROM_WIN32(::GetLastError());
+        return LastErrorToHResult();
     if (read != bytes.size()) {
         QIQI_LOG_CAT_ERROR(
             log::Keyword::Sync,
@@ -246,14 +246,14 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
         if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)(A;OICI;FRFX;;;AC)(A;OICI;FRFX;;;S-1-15-2-2)",
             SDDL_REVISION_1, &raw, nullptr))
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         const ScopedLocalAlloc descriptor(raw);
         SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), raw, FALSE};
         if (!::CreateDirectoryW(directory.c_str(), &attributes)) {
             const DWORD error = ::GetLastError();
-            if (error != ERROR_ALREADY_EXISTS) return HRESULT_FROM_WIN32(error);
+            if (error != ERROR_ALREADY_EXISTS) return Win32ErrorToHResult(error);
             const DWORD flags = ::GetFileAttributesW(directory.c_str());
-            if (flags == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(::GetLastError());
+            if (flags == INVALID_FILE_ATTRIBUTES) return LastErrorToHResult();
             if (!(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT))
                 return E_INVALIDARG;
         }
@@ -261,7 +261,7 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
         BOOL defaulted = FALSE;
         PACL dacl = nullptr;
         if (!::GetSecurityDescriptorDacl(raw, &present, &dacl, &defaulted))
-            return HRESULT_FROM_WIN32(::GetLastError());
+            return LastErrorToHResult();
         if (!present || !dacl) return E_UNEXPECTED;
         auto native_directory = directory.wstring();
         const DWORD acl_error = ::SetNamedSecurityInfoW(native_directory.data(), SE_FILE_OBJECT,
@@ -271,7 +271,7 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
         const ScopedFileHandle file(::CreateFileW((directory / dictionary_files::kSyncWriterLock).c_str(),
             GENERIC_READ | GENERIC_WRITE | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
-        if (!file) return HRESULT_FROM_WIN32(::GetLastError());
+        if (!file) return LastErrorToHResult();
         const DWORD lock_acl_error = ::SetSecurityInfo(file.Get(), SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             nullptr, nullptr, dacl, nullptr);
@@ -310,7 +310,7 @@ HRESULT Channel::ClearOrphanedFiles(const std::filesystem::path& source, size_t*
         if (FAILED(locked)) return locked;
         if (::GetFileAttributesW(source.c_str()) != INVALID_FILE_ATTRIBUTES) return S_FALSE;
         const DWORD error = ::GetLastError();
-        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return HRESULT_FROM_WIN32(error);
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return Win32ErrorToHResult(error);
 
         for (const auto* name : dictionary_files::kSyncFiles) {
             if (std::wstring_view(name) == dictionary_files::kSyncWriterLock) continue;
@@ -329,13 +329,13 @@ HRESULT Channel::Watch() noexcept {
             FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         const DWORD error = handle == INVALID_HANDLE_VALUE ? ::GetLastError() : ERROR_SUCCESS;
         notification_.Reset(handle);
-        return handle != INVALID_HANDLE_VALUE ? S_OK : HRESULT_FROM_WIN32(error);
+        return handle != INVALID_HANDLE_VALUE ? S_OK : Win32ErrorToHResult(error);
     });
 }
 
 HRESULT Channel::Rearm() noexcept {
     return Report(notification_ && ::FindNextChangeNotification(notification_.Get()) ?
-        S_OK : (notification_ ? HRESULT_FROM_WIN32(::GetLastError()) : E_UNEXPECTED), "Rearm");
+        S_OK : (notification_ ? LastErrorToHResult() : E_UNEXPECTED), "Rearm");
 }
 
 HRESULT Channel::Read(Version applied, Batch& batch) const noexcept {

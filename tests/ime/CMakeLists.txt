@@ -220,6 +220,8 @@ set(QIQI_TSF_UI_TEST_SOURCES
     svc/target.cpp
     svc/windows.cpp
     ui/candidate.h
+    ui/automation.h
+    ui/paint.h
     ui/candidate.cpp
     ui/lifecycle.cpp
     ui/candidateui.cpp

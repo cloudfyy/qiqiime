@@ -10,13 +10,18 @@ namespace qiqi::test {
 
 struct TestClipboardTraits : ClipboardGuardTraits {
     static bool Acquire(HWND owner, DWORD& error) noexcept {
-        constexpr int attempts = 25;
-        for (int attempt = 0; attempt < attempts; ++attempt) {
+        for (int attempt = 0;
+             attempt < kClipboardOpenAttempts;
+             ++attempt) {
             if (ClipboardGuardTraits::Acquire(owner, error)) return true;
             if (error != ERROR_ACCESS_DENIED) return false;
             const HWND holder = ::GetOpenClipboardWindow();
             if (holder && ::GetWindowThreadProcessId(holder, nullptr) == ::GetCurrentThreadId()) return false;
-            if (attempt + 1 < attempts) ::Sleep(2);
+            if (attempt + 1 <
+                kClipboardOpenAttempts) {
+                ::Sleep(
+                    kClipboardRetryDelayMs);
+            }
         }
         return false;
     }

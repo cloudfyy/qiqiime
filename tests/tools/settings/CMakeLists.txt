@@ -32,4 +32,12 @@ target_link_libraries(qiqi_settings_test PRIVATE
 )
 add_dependencies(qiqi_settings_test QiQiIMESettings)
 add_test(NAME QiQiSettingsTest COMMAND qiqi_settings_test)
+add_test(
+    NAME QiQiSettingsSaveTest
+    COMMAND qiqi_settings_test
+        --save-tests)
 set_tests_properties(QiQiSettingsTest PROPERTIES RUN_SERIAL TRUE)
+set_tests_properties(
+    QiQiSettingsSaveTest
+    PROPERTIES
+        RUN_SERIAL TRUE)

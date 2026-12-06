@@ -42,7 +42,7 @@ BOOL CALLBACK EnumMonitorCallback(HMONITOR monitor, HDC, LPRECT, LPARAM paramete
         info.cbSize = sizeof(MONITORINFOEXW);
         if (::GetMonitorInfoW(monitor, &info) == FALSE) {
             if (SUCCEEDED(state->first_failure)) {
-                state->first_failure = HRESULT_FROM_WIN32(::GetLastError());
+                state->first_failure = LastErrorToHResult();
             }
             return TRUE;
         }
@@ -112,7 +112,7 @@ void CollectDisplayInformation(Json& stage) {
     if (::EnumDisplayMonitors(nullptr, nullptr, EnumMonitorCallback, std::bit_cast<LPARAM>(&monitors)) ==
             FALSE &&
         SUCCEEDED(monitors.collection_failure)) {
-        monitors.first_failure = HRESULT_FROM_WIN32(::GetLastError());
+        monitors.first_failure = LastErrorToHResult();
     }
     if (FAILED(monitors.collection_failure)) {
         AddCheck(stage, CheckResult("display_monitors", monitors.collection_failure));

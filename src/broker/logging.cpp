@@ -3,6 +3,7 @@
 
 #include "broker/logging.h"
 #include "common/log/logger.h"
+#include "common/support/RAII.h"
 
 #include <TraceLoggingProvider.h>
 #include <winmeta.h>
@@ -48,7 +49,7 @@ HRESULT OpenDiagnosticLog() noexcept {
         return error ==
                 ERROR_ENVVAR_NOT_FOUND
             ? S_FALSE
-            : HRESULT_FROM_WIN32(error);
+            : Win32ErrorToHResult(error);
     }
     std::array<wchar_t, 32768> path{};
     const DWORD length =
@@ -63,10 +64,9 @@ HRESULT OpenDiagnosticLog() noexcept {
             length == 0
                 ? ::GetLastError()
                 : ERROR_INSUFFICIENT_BUFFER;
-        return error ==
-                ERROR_SUCCESS
-            ? E_UNEXPECTED
-            : HRESULT_FROM_WIN32(error);
+        return Win32ErrorToHResult(
+                error,
+                E_UNEXPECTED);
     }
     try {
         const auto directory =
@@ -97,8 +97,7 @@ HRESULT OpenDiagnosticLog() noexcept {
         return g_diagnostic_log !=
                 INVALID_HANDLE_VALUE
             ? S_OK
-            : HRESULT_FROM_WIN32(
-                  ::GetLastError());
+            : LastErrorToHResult();
     } catch (const std::bad_alloc&) {
         g_diagnostic_log =
             INVALID_HANDLE_VALUE;
@@ -114,9 +113,8 @@ HRESULT OpenDiagnosticLog() noexcept {
             filesystem_error& error) {
         g_diagnostic_log =
             INVALID_HANDLE_VALUE;
-        return HRESULT_FROM_WIN32(
-            gsl::narrow_cast<DWORD>(
-                error.code().value()));
+        return SystemErrorToHResult(
+            error);
     }
 }
 

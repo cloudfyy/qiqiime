@@ -29,7 +29,7 @@ struct CategoryManagerApi {
         if (!factory) {
             const DWORD error = ::GetLastError();
             QIQI_LOG_DEBUG("CategoryManager: GetProcAddress(TF_CreateCategoryMgr) failed (error={})", error);
-            return HRESULT_FROM_WIN32(error);
+            return Win32ErrorToHResult(error);
         }
         return factory(manager);
     }

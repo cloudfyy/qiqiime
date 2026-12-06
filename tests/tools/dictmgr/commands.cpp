@@ -304,20 +304,43 @@ void ExerciseGuiCommands(const DictManagerWindow& window) {
     ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     InvokeCommand(window, SelectAll);
     QIQI_TEST_CHECK(ListView_GetSelectedCount(list) == gsl::narrow_cast<UINT>(ListView_GetItemCount(list)));
-    InvokeCommand(window, Copy, true);
+    DWORD clipboard_error =
+        ERROR_SUCCESS;
+    bool clipboard_available =
+        false;
+    {
+        const qiqi::test::ScopedTestClipboard
+            clipboard(window.Handle());
+        clipboard_available =
+            clipboard.IsOpen();
+        clipboard_error =
+            clipboard.Error();
+    }
+    if (clipboard_available) {
+        InvokeCommand(window, Copy, true);
+    } else {
+        qiqi::test::
+            ReportClipboardSetupFailure(
+                clipboard_error);
+    }
     InvokeCommand(window, Reload, true);
     ::SendMessageW(window.Handle(), WM_TIMER, 1, 0);
 
     // Keyboard shortcuts on ListView (Ctrl+A, Ctrl+C, VK_DELETE)
     {
-        std::array<BYTE, 256> keys{};
-        QIQI_TEST_CHECK(::GetKeyboardState(keys.data()));
-        const auto restore_keys = gsl::finally([&keys]() noexcept { ::SetKeyboardState(keys.data()); });
-        std::array<BYTE, 256> ctrl_down = keys;
+        const qiqi::test::ScopedKeyboardState keyboard_guard;
+        std::array<BYTE, 256> ctrl_down =
+            keyboard_guard.OriginalState();
         gsl::at(ctrl_down, VK_CONTROL) = 0x80;
         QIQI_TEST_CHECK(::SetKeyboardState(ctrl_down.data()));
         ::SendMessageW(list, WM_KEYDOWN, 'A', 0);
-        ::SendMessageW(list, WM_KEYDOWN, 'C', 0);
+        if (clipboard_available) {
+            ::SendMessageW(
+                list,
+                WM_KEYDOWN,
+                'C',
+                0);
+        }
     }
 
     // Context menu open & cancel

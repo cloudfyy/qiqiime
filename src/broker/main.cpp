@@ -142,8 +142,7 @@ HRESULT ParseArguments(
             ::GetCommandLineW(),
             &argument_count);
     if (!arguments) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return qiqi::LastErrorToHResult();
     }
     const qiqi::ScopedLocalAlloc owner(
         arguments);
@@ -339,8 +338,7 @@ HRESULT CreateBrokerEvent(
         name.c_str()));
     return output
         ? S_OK
-        : HRESULT_FROM_WIN32(
-              ::GetLastError());
+        : qiqi::LastErrorToHResult();
 }
 
 HRESULT SignalStopEvent(
@@ -394,8 +392,7 @@ HRESULT SignalStopEvent(
     const HRESULT result =
         ::SetEvent(event.Get())
             ? S_OK
-            : HRESULT_FROM_WIN32(
-                  ::GetLastError());
+            : qiqi::LastErrorToHResult();
     LogOperationResult(
         "stop-event-signal",
         result);
@@ -666,8 +663,7 @@ HRESULT RunServer(
         if (!::SetEvent(
                 ready_event.Get())) {
             const HRESULT ready_result =
-                HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                qiqi::LastErrorToHResult();
             QIQI_LOG_ERROR(
                 "Broker ready event "
                 "signaling failed "
@@ -680,8 +676,7 @@ HRESULT RunServer(
             !::SetEvent(
                 writable_event.Get())) {
             const HRESULT writable_result =
-                HRESULT_FROM_WIN32(
-                    ::GetLastError());
+                qiqi::LastErrorToHResult();
             QIQI_LOG_ERROR(
                 "Broker writable event "
                 "signaling failed "
@@ -714,8 +709,7 @@ HRESULT RunServer(
             }
             if (wait == WAIT_FAILED) {
                 const HRESULT wait_result =
-                    HRESULT_FROM_WIN32(
-                        ::GetLastError());
+                    qiqi::LastErrorToHResult();
                 QIQI_LOG_CAT_ERROR(
                     qiqi::log::Keyword::Config,
                     "Broker stop-event wait failed "

@@ -205,8 +205,7 @@ HRESULT AppendSid(
     if (!::ConvertStringSidToSidW(
             std::wstring(text).c_str(),
             &sid)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     owners.emplace_back(
         sid,
@@ -368,37 +367,32 @@ HRESULT BuildDcomDacl(
     if (!::InitializeSecurityDescriptor(
             &descriptor,
             SECURITY_DESCRIPTOR_REVISION)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if (!::SetSecurityDescriptorOwner(
             &descriptor,
             sids.front(),
             FALSE)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if (!::SetSecurityDescriptorGroup(
             &descriptor,
             sids.front(),
             FALSE)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if (!::SetSecurityDescriptorDacl(
             &descriptor,
             TRUE,
             raw_acl,
             FALSE)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if (!::SetSecurityDescriptorControl(
             &descriptor,
             SE_DACL_PROTECTED,
             SE_DACL_PROTECTED)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     DWORD length = 0;
     if (!::MakeSelfRelativeSD(
@@ -417,8 +411,7 @@ HRESULT BuildDcomDacl(
             &descriptor,
             bytes.data(),
             &length)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     output = std::move(bytes);
     return S_OK;

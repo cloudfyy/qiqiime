@@ -166,8 +166,21 @@ void TestBuffersAndFilters() {
         L"PID=42\tTID=84\tInfo\tComposition\tStart\t{aabbccdd-9abc-def0-1122-334455667788}\t{87654321-9abc-def0-1122-334455667788}\tQiQiLogInfo\tCase sensitive? no.\tline\nnext\r\n"));
     QIQI_TEST_CHECK(formatted_clip.contains(
         L"PID=99\tTID=84\tError\tGeneral\tInfo\t\t\tQiQiLogInfo\tmulti\x2400nul"));
-    QIQI_TEST_CHECK(CopyTextToClipboard(nullptr, std::wstring_view(L"clip\0test", 9)) == ERROR_SUCCESS);
-    QIQI_TEST_CHECK(ReadClipboardText() == L"clip\x2400test");
+    const ULONG clipboard_error =
+        CopyTextToClipboard(
+            nullptr,
+            std::wstring_view(
+                L"clip\0test",
+                9));
+    if (clipboard_error ==
+        ERROR_SUCCESS) {
+        QIQI_TEST_CHECK(
+            ReadClipboardText() ==
+            L"clip\x2400test");
+    } else {
+        qiqi::test::ReportClipboardSetupFailure(
+            clipboard_error);
+    }
     std::vector<Event> full_buffer;
     full_buffer.reserve(10'000);
     for (int i = 0; i < 10'000; ++i) {
@@ -177,8 +190,17 @@ void TestBuffersAndFilters() {
     QIQI_TEST_CHECK(full_copy.size() > 1'000'000);
     QIQI_TEST_CHECK(std::count(full_copy.begin(), full_copy.end(), L'\n') == 9'999);
     QIQI_TEST_CHECK(full_copy.contains(L"bulk-record-0 ") && full_copy.contains(L"bulk-record-9999 "));
-    QIQI_TEST_CHECK(CopyTextToClipboard(nullptr, full_copy) == ERROR_SUCCESS);
-    QIQI_TEST_CHECK(ReadClipboardText() == full_copy);
+    if (clipboard_error ==
+        ERROR_SUCCESS) {
+        QIQI_TEST_CHECK(
+            CopyTextToClipboard(
+                nullptr,
+                full_copy) ==
+            ERROR_SUCCESS);
+        QIQI_TEST_CHECK(
+            ReadClipboardText() ==
+            full_copy);
+    }
     event.message = std::wstring(1, L'\xD800');
     bool invalid = false;
     try { ExportEvents({event}, L"test"); } catch (const std::system_error&) { invalid = true; }

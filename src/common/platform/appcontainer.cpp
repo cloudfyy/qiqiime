@@ -31,8 +31,7 @@ HRESULT SidToString(
     if (!::ConvertSidToStringSidW(
             sid,
             &raw)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     const std::unique_ptr<
         wchar_t,
@@ -88,8 +87,7 @@ HRESULT AppendPackageSids(
                 copy.size()),
             copy.data(),
             raw)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     PSID package_capability =
         copy.data();
@@ -179,8 +177,7 @@ HRESULT DerivedCapabilitySids::Build() noexcept {
             &group_count_,
             &capabilities_,
             &capability_count_)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     if ((group_count_ != 0 &&
          !groups_) ||
@@ -267,10 +264,10 @@ HRESULT QueryTokenCapabilities(
             &copied)) {
         const DWORD read_error =
             ::GetLastError();
-        return HRESULT_FROM_WIN32(
-            read_error != ERROR_SUCCESS
-                ? read_error
-                : ERROR_INVALID_DATA);
+        return Win32ErrorToHResult(
+            read_error,
+            HRESULT_FROM_WIN32(
+                ERROR_INVALID_DATA));
     }
     if (copied > length) {
         return HRESULT_FROM_WIN32(
@@ -292,8 +289,7 @@ QueryCurrentProcessAppContainerCapabilities(
             ::GetCurrentProcess(),
             TOKEN_QUERY,
             token.Put())) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     DWORD app_container = 0;
     DWORD length = 0;
@@ -303,8 +299,7 @@ QueryCurrentProcessAppContainerCapabilities(
             &app_container,
             sizeof(app_container),
             &length)) {
-        return HRESULT_FROM_WIN32(
-            ::GetLastError());
+        return LastErrorToHResult();
     }
     output.is_app_container =
         app_container != 0;
@@ -397,10 +392,12 @@ HRESULT DiscoverWindowsSearchPackageSids(
                 windows.size()));
     if (length == 0 ||
         length >= windows.size()) {
-        return HRESULT_FROM_WIN32(
-            length == 0
-                ? ::GetLastError()
-                : ERROR_INSUFFICIENT_BUFFER);
+        return length == 0
+            ? LastErrorToHResult(
+                  HRESULT_FROM_WIN32(
+                      ERROR_INSUFFICIENT_BUFFER))
+            : HRESULT_FROM_WIN32(
+                  ERROR_INSUFFICIENT_BUFFER);
     }
     try {
         const std::filesystem::path system_apps =
@@ -489,9 +486,7 @@ HRESULT DiscoverWindowsSearchPackageSids(
             ERROR_ARITHMETIC_OVERFLOW);
     } catch (
         const std::system_error& error) {
-        return HRESULT_FROM_WIN32(
-            gsl::narrow_cast<DWORD>(
-                error.code().value()));
+        return SystemErrorToHResult(error);
     }
 }
 

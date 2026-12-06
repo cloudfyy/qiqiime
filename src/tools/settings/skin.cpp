@@ -270,8 +270,7 @@ ScopedWindow CreateSkinSelectionWindow(HINSTANCE instance, HWND parent, const Im
         return {};
     };
     const auto last_error = []() noexcept {
-        const DWORD error = ::GetLastError();
-        return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+        return LastErrorToHResult();
     };
     const HRESULT valid = state ? ValidateImeSkinCatalog(catalog) : E_POINTER;
     if (FAILED(valid)) return fail(valid, "Skin picker validation");

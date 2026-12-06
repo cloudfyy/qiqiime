@@ -17,7 +17,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT screen_reader_result =
         ::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screen_reader, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     accessibility["screen_reader"] = screen_reader != FALSE;
     AddCheck(stage, CheckResult("screen_reader", screen_reader_result,
                                 FAILED(screen_reader_result) ? "warning" : ""));
@@ -26,7 +26,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT keyboard_result =
         ::SystemParametersInfoW(SPI_GETKEYBOARDPREF, 0, &keyboard_preference, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     accessibility["keyboard_preference"] = keyboard_preference != FALSE;
     AddCheck(stage,
              CheckResult("keyboard_preference", keyboard_result, FAILED(keyboard_result) ? "warning" : ""));
@@ -40,7 +40,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT high_contrast_result =
         ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, high_contrast.cbSize, &high_contrast, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     if (SUCCEEDED(high_contrast_result)) {
         accessibility["high_contrast"] = (high_contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
         accessibility["high_contrast_available"] = (high_contrast.dwFlags & HCF_AVAILABLE) != 0;
@@ -57,7 +57,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT animation_result =
         ::SystemParametersInfoW(SPI_GETANIMATION, animation.cbSize, &animation, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     if (SUCCEEDED(animation_result)) {
         accessibility["animations"] = animation.iMinAnimate != 0;
     }
@@ -67,7 +67,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT client_animation_result =
         ::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &client_animation, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     accessibility["client_area_animation"] = client_animation != FALSE;
     AddCheck(stage, CheckResult("client_area_animation", client_animation_result,
                                 FAILED(client_animation_result) ? "warning" : ""));
@@ -76,7 +76,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT sticky_result =
         ::SystemParametersInfoW(SPI_GETSTICKYKEYS, sticky.cbSize, &sticky, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     AddCheck(stage, CheckResult("sticky_keys", sticky_result, FAILED(sticky_result) ? "warning" : ""));
     if (SUCCEEDED(sticky_result)) {
         accessibility["sticky_keys"] = (sticky.dwFlags & SKF_STICKYKEYSON) != 0;
@@ -85,7 +85,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT filter_result =
         ::SystemParametersInfoW(SPI_GETFILTERKEYS, filter.cbSize, &filter, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     AddCheck(stage, CheckResult("filter_keys", filter_result, FAILED(filter_result) ? "warning" : ""));
     if (SUCCEEDED(filter_result)) {
         accessibility["filter_keys"] = (filter.dwFlags & FKF_FILTERKEYSON) != 0;
@@ -94,7 +94,7 @@ void CollectAccessibilityInformation(Json& stage) {
     const HRESULT toggle_result =
         ::SystemParametersInfoW(SPI_GETTOGGLEKEYS, toggle.cbSize, &toggle, 0) != FALSE
             ? S_OK
-            : HRESULT_FROM_WIN32(::GetLastError());
+            : LastErrorToHResult();
     AddCheck(stage, CheckResult("toggle_keys", toggle_result, FAILED(toggle_result) ? "warning" : ""));
     if (SUCCEEDED(toggle_result)) {
         accessibility["toggle_keys"] = (toggle.dwFlags & TKF_TOGGLEKEYSON) != 0;
@@ -102,7 +102,7 @@ void CollectAccessibilityInformation(Json& stage) {
     MOUSEKEYS mouse{.cbSize = sizeof(MOUSEKEYS)};
     const HRESULT mouse_result = ::SystemParametersInfoW(SPI_GETMOUSEKEYS, mouse.cbSize, &mouse, 0) != FALSE
                                      ? S_OK
-                                     : HRESULT_FROM_WIN32(::GetLastError());
+                                     : LastErrorToHResult();
     AddCheck(stage, CheckResult("mouse_keys", mouse_result, FAILED(mouse_result) ? "warning" : ""));
     if (SUCCEEDED(mouse_result)) {
         accessibility["mouse_keys"] = (mouse.dwFlags & MKF_MOUSEKEYSON) != 0;
@@ -121,10 +121,10 @@ void CollectAccessibilityInformation(Json& stage) {
             } while (::Process32NextW(snapshot.Get(), &process) != FALSE);
         } else {
             AddCheck(stage,
-                     CheckResult("narrator_processes", HRESULT_FROM_WIN32(::GetLastError()), "warning"));
+                     CheckResult("narrator_processes", LastErrorToHResult(), "warning"));
         }
     } else {
-        AddCheck(stage, CheckResult("narrator_processes", HRESULT_FROM_WIN32(::GetLastError()), "warning"));
+        AddCheck(stage, CheckResult("narrator_processes", LastErrorToHResult(), "warning"));
     }
     accessibility["narrator_processes"] = narrator;
     accessibility["narrator_running"] = !narrator.empty();

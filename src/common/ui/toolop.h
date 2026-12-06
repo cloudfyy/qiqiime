@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support/i18n.h"
+#include "common/support/RAII.h"
 #include "common/log/logger.h"
 
 #include <gsl/gsl>
@@ -160,7 +161,7 @@ public:
                 "Tool async result wakeup "
                 "failed (error={})",
                 error);
-            return HRESULT_FROM_WIN32(error);
+            return Win32ErrorToHResult(error);
         }
         return S_OK;
     }

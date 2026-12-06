@@ -33,7 +33,7 @@ struct Fixture {
     ULONG property_size_error = ERROR_SUCCESS;
     ULONG declared_size = 0;
 };
-thread_local Fixture fixture;
+Fixture fixture;
 
 template <typename T>
 void Add(const wchar_t* name, USHORT type, const T& value) {

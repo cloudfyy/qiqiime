@@ -13,6 +13,7 @@
 #include "common/log/etwreg.h"
 #include "common/log/etwwrite.h"
 #include "common/support/RAII.h"
+#include "common/clipboard.h"
 #include "common/support/sound.h"
 #include "common/version.h"
 #include "common/ui/uiutil.h"

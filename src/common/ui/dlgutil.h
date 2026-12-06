@@ -38,6 +38,64 @@ struct FileDialogApi {
     gsl::not_null<decltype(&::CommDlgExtendedError)> error = &::CommDlgExtendedError;
 };
 
+namespace detail {
+
+inline thread_local
+    std::optional<FileDialogApi>
+        file_dialog_api_override{};
+
+} // namespace detail
+
+inline void
+SetFileDialogApiOverrideForTest(
+    std::optional<FileDialogApi>
+        api) noexcept {
+    detail::file_dialog_api_override =
+        api;
+}
+
+class ScopedFileDialogApiOverrideForTest
+    final {
+public:
+    explicit ScopedFileDialogApiOverrideForTest(
+        FileDialogApi api)
+        : previous_(
+              detail::
+                  file_dialog_api_override) {
+        SetFileDialogApiOverrideForTest(
+            std::optional<
+                FileDialogApi>{
+                api});
+    }
+
+    ~ScopedFileDialogApiOverrideForTest()
+        noexcept {
+        SetFileDialogApiOverrideForTest(
+            previous_);
+    }
+
+    ScopedFileDialogApiOverrideForTest(
+        const
+            ScopedFileDialogApiOverrideForTest&) =
+        delete;
+    ScopedFileDialogApiOverrideForTest&
+    operator=(
+        const
+            ScopedFileDialogApiOverrideForTest&) =
+        delete;
+    ScopedFileDialogApiOverrideForTest(
+        ScopedFileDialogApiOverrideForTest&&) =
+        delete;
+    ScopedFileDialogApiOverrideForTest&
+    operator=(
+        ScopedFileDialogApiOverrideForTest&&) =
+        delete;
+
+private:
+    std::optional<FileDialogApi>
+        previous_;
+};
+
 inline FileDialogResult PromptForFile(
     HWND owner, const wchar_t* title, const wchar_t* filter, std::span<wchar_t> path,
     FileDialogMode mode, const wchar_t* default_extension = nullptr, const FileDialogApi& api = {}) noexcept {
@@ -57,9 +115,18 @@ inline FileDialogResult PromptForFile(
     dialog.lpstrDefExt = default_extension;
     dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
         (mode == FileDialogMode::Open ? OFN_FILEMUSTEXIST : OFN_OVERWRITEPROMPT);
-    const BOOL selected = mode == FileDialogMode::Open ? api.open(&dialog) : api.save(&dialog);
+    const auto& active_api =
+        detail::file_dialog_api_override
+            ? *detail::
+                  file_dialog_api_override
+            : api;
+    const BOOL selected =
+        mode == FileDialogMode::Open
+            ? active_api.open(&dialog)
+            : active_api.save(&dialog);
     if (!selected) {
-        const DWORD error = api.error();
+        const DWORD error =
+            active_api.error();
         if (error != ERROR_SUCCESS) {
             QIQI_LOG_CAT_WARN(log::Keyword::UI,
                 "PromptForFile failed (mode={}, commdlg_error=0x{:08X})", std::to_underlying(mode), error);

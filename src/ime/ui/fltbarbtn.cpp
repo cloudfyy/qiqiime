@@ -564,7 +564,7 @@ HRESULT LangBarButton::StartThemeNotifications() noexcept {
         const DWORD error = ::GetLastError();
         if (error != ERROR_CLASS_ALREADY_EXISTS) {
             QIQI_LOG_WARN("LangBarButton::RegisterClassExW(theme) failed (error={})", error);
-            return HRESULT_FROM_WIN32(error);
+            return Win32ErrorToHResult(error);
         }
     }
     // Message-only windows do not receive system theme broadcasts.
@@ -574,7 +574,7 @@ HRESULT LangBarButton::StartThemeNotifications() noexcept {
     if (!theme_window_) {
         const DWORD error = ::GetLastError();
         QIQI_LOG_WARN("LangBarButton::CreateWindowExW(theme) failed (error={})", error);
-        return HRESULT_FROM_WIN32(error);
+        return Win32ErrorToHResult(error);
     }
     return S_OK;
 }

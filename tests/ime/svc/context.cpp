@@ -303,12 +303,9 @@ void TestAdditionalContextLifecycleCoverage(gsl::not_null<QiQiTextService*> serv
 void TestContextFsmKeyPrediction(gsl::not_null<QiQiTextService*> service) {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     const auto objects_before = g_com_object_count.load();
-    std::array<BYTE, 256> original_keyboard{};
-    QIQI_TEST_CHECK(::GetKeyboardState(original_keyboard.data()));
-    const auto restore_keyboard = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(::SetKeyboardState(original_keyboard.data()));
-    });
-    std::array<BYTE, 256> clean_keyboard{};
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard =
+        keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
     {
         auto inactive_service = MakeComObject<QiQiTextService>(g_dll_instance);

@@ -27,8 +27,7 @@ private:
     const wchar_t* previous_registry_subkey_;
     std::filesystem::path appdata_directory_;
     std::unique_ptr<wchar_t, decltype(&std::free)> previous_appdata_{nullptr, &std::free};
-    std::array<BYTE, 256> original_keyboard_state_{};
-    std::array<BYTE, 256> clean_keyboard_state_{};
+    ScopedKeyboardState keyboard_state_;
     bool previous_audio_mute_;
     SoundEffectKind previous_sound_;
 };
