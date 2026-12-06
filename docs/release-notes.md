@@ -1,3 +1,48 @@
+# QiQiIME 1.4.6 单字拼音提示（2026-12-06）
+
+数字版本：`1.4.6`；发行标签：`v1.4.6`。本次为五笔候选增加独立的
+带声调拼音提示，保留首码 `z` 拼音反查及既有临时英文策略。
+
+## 主要变更
+
+- **独立拼音提示开关**：“候选窗口”可选择显示单字候选的带声调拼音，
+  默认关闭；多音字按 Unihan 现代读音顺序显示全部读音，缺失记录不猜测。
+- **复用 `pinyin.idx` v2**：原有无声调正向区保持 v1 字节兼容，并追加
+  Unicode scalar 到 NFC UTF-8 带调读音的逆向区；新版可读取 v1，但提示需要 v2。
+- **显示与提交严格分离**：注音只进入 `display_candidates`，提交、学习、
+  搜索、CandidateIdentity、SearchHost 与 UILess 原文不含注解；UIA 可将读音
+  提供给 Narrator，热切换保留当前页和选中项。
+- **完整配置链路**：新选项接入注册表、JSON/ZIP 备份、Broker、Settings
+  校验和 AppContainer 只读数据流程。繁简转换后再查询显示字符的读音；
+  `~` 继续保留中文标点用途，不新增查音入口。
+
+## 验证
+
+- x64/x86 Engine、TSF UI、Settings Save、Common、跨架构 Config Broker 及
+  安装器/脚本测试通过；环境型 ETW/LogMonitor 集成仍按既有条件跳过。
+- 隔离 Visual Studio native coverage：候选查询改动 100%，候选 UI 展示
+  改动 100%，`pinyin.cpp` 改动 x64/x86 分别为 94.44% / 96.36%；剩余为
+  固定哈希后映射损坏、OOM 及无效 UIA 位置防护。
+- Nightly Lint run `47663559416` 的 CppCoreCheck 与 PowerShell lint 在
+  x64/x86 均通过。
+- 安装包、运行组件和调试符号仍以标记 Release workflow 实际附件为准。
+
+## English
+
+Source version `1.4.6`; release tag `v1.4.6`.
+
+- Add an optional, default-off tone-marked pinyin hint for single-character
+  Wubi candidates, including all available modern Unihan readings.
+- Extend `pinyin.idx` with a compatible v2 reverse section using NFC UTF-8,
+  while retaining v1 forward lookup for leading-`z` pinyin search.
+- Keep hints out of commits, learning, search, candidate identities, SearchHost
+  and UILess raw strings; expose readings to UIA/Narrator and preserve page
+  selection during hot updates.
+- Wire the option through registry, JSON/ZIP backup, Config Broker, Settings
+  validation, and AppContainer read-only tests. `~` remains Chinese punctuation.
+- Native feature tests, dual-architecture Broker validation, focused coverage,
+  and Nightly Lint `47663559416` passed.
+
 # QiQiIME 1.4.5 发布回归修复（2026-12-05）
 
 数字版本：`1.4.5`；发行标签：`v1.4.5`。本补丁承接 `1.4.4` 的候选
