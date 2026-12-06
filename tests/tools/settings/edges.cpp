@@ -86,7 +86,7 @@ void TestSettingsBindingBoundaries() {
     constexpr std::array character_sets{
         L"GB2312 常用汉字",
         L"GBK 汉字",
-        L"全部已加载字符"};
+        L"当前词库"};
     for (size_t option = 0;
          option < character_sets.size();
          ++option) {

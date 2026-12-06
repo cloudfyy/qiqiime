@@ -127,7 +127,7 @@ assets are already available. Per-version changes remain in the
   when enabling practice. A missing, invalid, or unreadable index prevents
   enabling practice; ordinary input does not depend on it.
 - **Candidate character-set filtering** (`character_set_filter`, under
-  Settings → Candidates) offers GB2312, GBK, or all loaded characters and
+  Settings → Candidates) offers GB2312, GBK, or "Current dictionary" and
   defaults to no restriction. Exact, completion, wildcard, pinyin, paging,
   phrase commits, and unique four-code auto-commit all consume the same
   filtered candidate list. A phrase is hidden if any CJK ideograph is outside
