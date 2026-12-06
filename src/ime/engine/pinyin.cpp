@@ -81,7 +81,7 @@ HRESULT PinyinIndex::Open(
         }
         header_bytes = kVersion1HeaderBytes;
         payload_hash = kVersion1PayloadHash;
-        if (uint64_t{forward_count} *
+        if (gsl::narrow_cast<uint64_t>(forward_count) *
                 kForwardRecordBytes !=
             bytes.size() - header_bytes) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
@@ -103,8 +103,10 @@ HRESULT PinyinIndex::Open(
         header_bytes = kVersion2HeaderBytes;
         payload_hash = kVersion2PayloadHash;
         const uint64_t expected_payload_bytes =
-            uint64_t{forward_count} * kForwardRecordBytes +
-            uint64_t{reading_count} * kReadingRecordBytes +
+            gsl::narrow_cast<uint64_t>(forward_count) *
+                kForwardRecordBytes +
+            gsl::narrow_cast<uint64_t>(reading_count) *
+                kReadingRecordBytes +
             reading_bytes;
         if (expected_payload_bytes !=
             bytes.size() - header_bytes) {
