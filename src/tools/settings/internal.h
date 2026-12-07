@@ -74,6 +74,8 @@ struct SettingsSaveValidationCompletion {
     PrimaryDictValidationResult primary_validation;
 };
 
+SettingsSaveValidationCompletion ValidateSettingsSaveWork(SettingsSaveWork work) noexcept;
+
 struct SettingsSaveCompletion {
     ToolOperationIdentity identity;
     QiQiConfig edited;

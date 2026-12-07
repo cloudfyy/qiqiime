@@ -13,51 +13,6 @@
 namespace qiqi::monitor {
 using enum ControlId;
 
-namespace {
-
-size_t TraceDepth(
-    const Event& event,
-    const EventBuffer& buffer) noexcept {
-    if (event.related_activity_id ==
-        GUID_NULL) {
-        return 0;
-    }
-    size_t depth = 0;
-    GUID parent =
-        event.related_activity_id;
-    uint64_t before = event.id;
-    const auto& events =
-        buffer.Events();
-    for (; depth < 8; ++depth) {
-        const auto found =
-            std::find_if(
-                events.rbegin(),
-                events.rend(),
-                [=](const Event& candidate) noexcept {
-                    return candidate.id !=
-                               before &&
-                        candidate
-                            .activity_id ==
-                            parent;
-                });
-        if (found == events.rend() ||
-            found
-                    ->related_activity_id ==
-                GUID_NULL) {
-            return found == events.rend()
-                ? depth
-                : depth + 1;
-        }
-        parent =
-            found
-                ->related_activity_id;
-        before = found->id;
-    }
-    return depth;
-}
-
-} // namespace
-
 void MonitorWindow::Impl::RefreshProcessChoices(bool force) {
     if (!force && (::SendMessageW(Child(Process), CB_GETDROPPEDSTATE, 0, 0) ||
                    ::SendMessageW(Child(Pid), CB_GETDROPPEDSTATE, 0, 0))) {

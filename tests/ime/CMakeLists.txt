@@ -272,6 +272,21 @@ add_executable(qiqi_tsf_ui_test
     ${QIQI_TSF_UI_IMPL_SOURCES}
     "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp"
 )
+add_library(qiqi_input_benchmark_impl OBJECT ${QIQI_TSF_UI_IMPL_SOURCES})
+target_include_directories(qiqi_input_benchmark_impl PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(qiqi_input_benchmark_impl PRIVATE
+    qiqi_engine qiqi_settings_ui qiqi_log_monitor_metrics)
+foreach(_input_benchmark IN ITEMS qiqi_input_memory_baseline qiqi_input_memory_benchmark)
+    add_executable(${_input_benchmark}
+        benchmark/memory.cpp
+        "${PROJECT_SOURCE_DIR}/tests/common/allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp")
+    target_include_directories(${_input_benchmark} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+    target_link_libraries(${_input_benchmark} PRIVATE
+        qiqi_input_benchmark_impl qiqi_engine qiqi_settings_ui qiqi_log_monitor_metrics qiqi_ime_test_support
+        nlohmann_json::nlohmann_json dwmapi shell32 ole32 oleaut32 imm32 uiautomationcore uuid tdh psapi)
+endforeach()
+target_compile_definitions(qiqi_input_memory_benchmark PRIVATE QIQI_BENCHMARK_TRACK_ALLOCATIONS=1)
 if(MSVC)
     target_compile_options(qiqi_tsf_ui_test PRIVATE /Zi)
     target_link_options(qiqi_tsf_ui_test PRIVATE /DEBUG:FULL)
@@ -295,6 +310,14 @@ target_link_libraries(qiqi_tsf_ui_test PRIVATE
     tdh
 )
 find_program(QIQI_TEST_POWERSHELL NAMES pwsh powershell REQUIRED)
+add_test(NAME QiQiInputMemoryBenchmarkTest
+    COMMAND "${QIQI_TEST_POWERSHELL}" -NoLogo -NoProfile -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/benchmark/memory.ps1"
+        -BaselineExecutable "$<TARGET_FILE:qiqi_input_memory_baseline>"
+        -InstrumentedExecutable "$<TARGET_FILE:qiqi_input_memory_benchmark>"
+        -Profile check -Output "${CMAKE_BINARY_DIR}/tests/ime/input-memory-check.json")
+set_tests_properties(QiQiInputMemoryBenchmarkTest PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 120 SKIP_RETURN_CODE 77 LABELS "performance")
 add_test(NAME QiQiImeIconAssetsTest
     COMMAND "${QIQI_TEST_POWERSHELL}" -NoLogo -NoProfile -ExecutionPolicy Bypass
         -File "${CMAKE_CURRENT_SOURCE_DIR}/icons.ps1")

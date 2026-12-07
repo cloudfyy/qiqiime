@@ -206,6 +206,10 @@ HRESULT PublishReplacementPrimaryDictionaryNoThrow(
     }
 }
 
+} // namespace
+
+namespace settings_detail {
+
 SettingsSaveValidationCompletion ValidateSettingsSaveWork(
     SettingsSaveWork work) noexcept {
     SettingsSaveValidationCompletion completion{
@@ -336,6 +340,10 @@ SettingsSaveValidationCompletion ValidateSettingsSaveWork(
         return completion;
     }
 }
+
+} // namespace settings_detail
+
+namespace {
 
 struct SettingsSavePersistenceInput {
     ToolOperationIdentity identity;

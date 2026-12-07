@@ -223,11 +223,27 @@ candidate text. The query benchmark and pipeline benchmark are separate
 measurement boundaries: mapped-dictionary query work is not inferred from
 engine wall-clock time.
 
+`QiQiInputMemoryBenchmarkTest` adds a separate synthetic STA/UILess host baseline:
+actual key callbacks, normal versus withheld edit delivery, snapshot/callback
+copies, pending-session and tracked C++ allocation peaks, and process memory
+before/after drain and teardown. It compares unhooked/wrapper-only/counter-enabled
+processes and private in-process Metrics-on/off captures. Exact key/edit counts,
+zero pending sessions after drain, released tracked allocations after teardown,
+and decoded metric outcomes are checked before a report is accepted.
+`QiQiToolsBenchmarkTest` measures synchronous tool stages, including real queue
+loss and preview truncation, rather than visible UI latency. Commands, fixture
+sizes, profiles and interpretation limits are in the
+[development guide](dev.md#tool-and-input-memory-performance-baselines).
+
+These baselines use private-registry configuration rather than the production
+Broker cache. Their absolute timings are not production input-latency claims;
+process private/working-set changes do not prove native leaks or fragmentation.
 Outstanding work includes real-host and cross-process scenarios, normal/slow
-consumer and repeated-toggle overhead measurement, and any future resource/trend
-sampling. The synthetic query benchmark is not a stable whole-pipeline budget
-and does not replace host edit timing. Never discard slow samples, change
-denominators, or silently sample events to claim compliance.
+ETW consumer and repeated-toggle overhead measurement, and any future native
+allocation-stack/resource-trend investigation. Synthetic query or mock-host
+benchmarks are not stable whole-pipeline budgets or real-host certification.
+Never discard slow samples, change denominators, or silently sample events to
+claim compliance.
 
 ## Privacy and maintenance
 

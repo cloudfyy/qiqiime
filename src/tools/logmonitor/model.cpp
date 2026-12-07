@@ -51,6 +51,26 @@ size_t Event::Bytes() const noexcept {
     return sizeof(Event) + sizeof(wchar_t) * (process.capacity() + name.capacity() + message.capacity());
 }
 
+size_t TraceDepth(const Event& event, const EventBuffer& buffer) noexcept {
+    if (event.related_activity_id == GUID_NULL) return 0;
+    size_t depth = 0;
+    GUID parent = event.related_activity_id;
+    uint64_t before = event.id;
+    const auto& events = buffer.Events();
+    for (; depth < 8; ++depth) {
+        const auto found = std::find_if(events.rbegin(), events.rend(),
+            [=](const Event& candidate) noexcept {
+                return candidate.id != before && candidate.activity_id == parent;
+            });
+        if (found == events.rend() || found->related_activity_id == GUID_NULL) {
+            return found == events.rend() ? depth : depth + 1;
+        }
+        parent = found->related_activity_id;
+        before = found->id;
+    }
+    return depth;
+}
+
 bool Filter::Matches(const Event& event) const noexcept {
     const uint64_t effective_kw = event.keyword != 0 ? event.keyword : std::to_underlying(log::Keyword::General);
     const bool activity_ok = !activity_id.has_value() ||

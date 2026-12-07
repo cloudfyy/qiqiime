@@ -6,6 +6,17 @@ add_subdirectory(logmonitor)
 add_subdirectory(dictmgr)
 add_subdirectory(diag)
 
+add_executable(qiqi_tools_benchmark benchmark.cpp)
+target_include_directories(qiqi_tools_benchmark PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(qiqi_tools_benchmark PRIVATE
+    qiqi_dict_manager qiqi_log_monitor qiqi_settings_ui
+    qiqi_ime_test_support nlohmann_json::nlohmann_json ole32 oleaut32 imm32 uuid)
+add_test(NAME QiQiToolsBenchmarkTest
+    COMMAND qiqi_tools_benchmark --check --report
+        "${CMAKE_BINARY_DIR}/tests/tools/tools-benchmark-check.json")
+set_tests_properties(QiQiToolsBenchmarkTest PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 120 LABELS "performance")
+
 find_program(QIQI_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
 add_test(NAME QiQiStandaloneToolsTest
     COMMAND "${QIQI_POWERSHELL_EXECUTABLE}"

@@ -77,6 +77,7 @@ public:
     HWND Handle() const noexcept { return window_.Get(); }
 
 private:
+    friend struct DictManagerWindowTestAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;
     ScopedWindow window_;

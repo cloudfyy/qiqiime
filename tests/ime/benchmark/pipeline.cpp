@@ -4,6 +4,7 @@
 #include "common/platform/fileutil.h"
 #include "common/support/dictcodec.h"
 #include "common/version.h"
+#include "common/benchmark.h"
 #include "ime/benchmark/support.h"
 #include "ime/testutil.h"
 
@@ -348,13 +349,7 @@ SummarizeRound(
     std::ranges::sort(sorted);
     const auto percentile =
         [&](size_t percent) {
-            const size_t rank =
-                (sorted.size() *
-                         percent +
-                     99) /
-                    100;
-            return gsl::at(
-                sorted, rank - 1);
+            return qiqi::test::benchmark::NearestRank(sorted, percent);
         };
     return Json{
         {"samples",

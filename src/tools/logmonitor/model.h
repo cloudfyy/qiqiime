@@ -93,6 +93,8 @@ private:
     EventBuffer buffer_;
 };
 
+size_t TraceDepth(const Event& event, const EventBuffer& buffer) noexcept;
+
 struct ProcessChoices {
     std::vector<std::wstring> names;
     std::vector<DWORD> pids;

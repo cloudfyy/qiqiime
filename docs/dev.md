@@ -190,6 +190,7 @@ Repeat with the x86 preset and build directory. Use
 | Skin catalog, selection, rendering and input preservation | `QiQiSkinTest` |
 | Metrics | `QiQiMetricsTest`, `QiQiMonitorMetricsTest` |
 | Input-pipeline metrics | `QiQiInputMetricsEtwTest`, `QiQiQueryBenchmarkTest` |
+| Synthetic tool and input-memory baselines | `QiQiToolsBenchmarkTest`, `QiQiInputMemoryBenchmarkTest` |
 | Installer sources and runtime layout | `QiQiInstallerShortcutsTest`, `QiQiRuntimeArchitectureTest` |
 | Installer basic/reduced uninstall consent | `QiQiInstallerActionsTest` |
 
@@ -661,6 +662,73 @@ assertions and do not equate V8 ranges with native line or branch coverage.
 Pester coverage of safe PowerShell fixtures is command coverage, a separate
 metric. Do not execute real registration, installation, uninstallation or
 data removal merely to increase coverage.
+
+### Tool and input-memory performance baselines
+
+These separate executables exercise production operations with synthetic data,
+private registry/`LOCALAPPDATA` configuration, and local notification interception.
+They never load the installed IME or inspect personal dictionaries. Build and
+check them with:
+
+```powershell
+cmake --build --preset x64-release --target qiqi_tools_benchmark qiqi_input_memory_baseline qiqi_input_memory_benchmark --parallel 2
+ctest --test-dir build\x64 -C Release -R '^QiQi(ToolsBenchmarkTest|InputMemoryBenchmarkTest)$' --output-on-failure
+```
+
+For the full measurement profiles, run the two commands sequentially:
+
+```powershell
+.\build\x64\Release\qiqi_tools_benchmark.exe --benchmark `
+    --report .\build\x64\tests\tools\tools-benchmark.json
+pwsh -NoLogo -NoProfile -File .\tests\ime\benchmark\memory.ps1 `
+    -BaselineExecutable .\build\x64\Release\qiqi_input_memory_baseline.exe `
+    -InstrumentedExecutable .\build\x64\Release\qiqi_input_memory_benchmark.exe `
+    -Profile benchmark -Output .\build\x64\tests\ime\input-memory.json
+```
+
+Repeat with the x86 preset and paths. Keep timing runs sequential and separate
+from builds.
+Save a separate report path when retaining multiple runs. Reports include
+architecture, compiler/Windows version, executable and fixture SHA-256 values,
+sample counts, and empirical nearest-rank P50/P95/P99/max; there is no timing
+pass/fail threshold on a shared machine.
+
+The tool benchmark uses hidden native HWNDs, English/light/100% text scale, and
+1,000 dictionary records. It measures actual dictionary/monitor search and list
+rebuilds, queue consumption, TraceDepth, message previews, settings worker
+validation, and ZIP export/restore. Saturation checks the default 2,000-record
+queue cap, 48 evictions from 2,048 submitted events, and the 256-event drain
+budget. Previews must truncate all 1,000 long messages at the actual 1,024-character
+limit. Modern ZIP restore uses 1,000 entries with valid source metadata; a
+separately labelled legacy ZIP case uses only 8 entries without metadata.
+These are different workloads, not equal-scale ZIP comparisons. The synchronous
+stage boundary excludes debounce delay, timer cadence, visible painting, and
+interactive/real-host acceptance.
+
+Tools and snapshot-copy checks use 2 warmups and 16 samples; full profiles use
+10 warmups and 120 samples per round for 3 rounds, pooled for percentiles.
+Input delivery cases instead use 64 query/cancel cycles (128 keys) in checks or
+512 cycles (1,024 keys) in full profiles. They measure actual service key
+callbacks, deferred edits, enqueue-to-edit delay, pending-session peaks, requeues,
+and heap observations before enqueue, after enqueue/drain, and after teardown.
+Snapshot-copy cases construct/capture/destroy actual `CompositionEditTask` and
+`LambdaEditSession` objects with fixed synthetic candidate payloads.
+
+The input script compares an unhooked executable, an allocation-wrapper executable
+with counters disabled, and the same wrapper with counters enabled, each with
+Metrics on/off. Its combined JSON embeds both child reports and P95 overhead
+ratios; an unavailable private in-process ETW capture returns 77, not a pass.
+Tracked bytes are requested C++ `new`/`new[]` payloads on the benchmark thread
+(including later frees on other threads), excluding wrapper headers and
+native/COM/CRT allocations. Disabled counters are `null`, not zero allocation
+claims. Process private/working-set observations alone cannot attribute a
+residual to leaks, native allocator caches, or fragmentation.
+
+Both benchmarks use a private-registry configuration route, not the production
+Broker cache; absolute times include fixture configuration reads. Warm process/file
+caches and fixed execution order can affect ratios. Keep all slow samples and
+reported loss/truncation counts, and do not infer production input latency,
+real-host retention, or a leak guarantee from these isolated measurements.
 
 ### Focus performance benchmarks
 

@@ -7,6 +7,7 @@
 #include "common/platform/fileutil.h"
 #include "common/support/dictcodec.h"
 #include "common/version.h"
+#include "common/benchmark.h"
 #include "ime/benchmark/support.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/dict.h"
@@ -308,13 +309,7 @@ TimingJson(
     std::ranges::sort(values);
     const auto percentile =
         [&](size_t percent) {
-            const size_t rank =
-                (values.size() *
-                         percent +
-                     99) /
-                    100;
-            return gsl::at(
-                values, rank - 1);
+            return qiqi::test::benchmark::NearestRank(values, percent);
         };
     return Json{
         {"samples",

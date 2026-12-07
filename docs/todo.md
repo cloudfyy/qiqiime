@@ -178,10 +178,17 @@
   已通过原生 HWND UIA 属性与列表单元文本补齐名称/帮助/快捷键，
   并覆盖 `F2`/`Enter`/`Esc`/`Tab`、`F6`、`Ctrl+End` 和详情分隔条键盘路径。
 
-- [ ] <a id="tools-responsiveness-measurement"></a> **T07 / P2：建立工具响应性测量基线。**
+- [x] <a id="tools-responsiveness-measurement"></a> **T07 / P2：建立工具响应性测量基线。**
   固定词典记录数、日志批次/文本长度、筛选条件、架构和 UI 自动化环境，
   记录搜索重建、列表重建、后台队列消费、设置校验、ZIP 导入/导出及 TraceDepth
   的 P50/P95/P99、最大值和丢失/截断计数。先测量后决定缓存、索引和后台化范围。
+  `QiQiToolsBenchmarkTest` 使用隔离配置和隐藏原生窗口测量真实同步阶段；
+  完整模式每项 3 轮、每轮 120 样本，另有预热，不设共享机器耗时门槛。
+  现代 ZIP 为含来源元数据的 1,000 条词条，旧格式 ZIP 单独标记为 8 条，
+  不作同规模比较；队列饱和和预览截断检查实际计数。
+  x64/x86 Release 的完整基线、快速检查及相关设置/日志工具回归均已通过。
+  阶段测量不包含防抖等待、定时器调度和绘制，不替代真实交互验收。
+  命令与限制见[开发说明](dev.md#tool-and-input-memory-performance-baselines)。
 
 ## 输入法工程借鉴待办（2026-11-28）
 
@@ -1474,7 +1481,7 @@ status-bar/tooltip skin support require separate design approval.
   The registry DWORD `SpaceEnterMode` uses 0/1/2 in the order above; backups
   store stable string names under `space_enter_mode`.
 
-- [ ] <a id="input-path-allocation-metrics"></a> Measure input-path allocation pressure and deferred edit-session retention.
+- [x] <a id="input-path-allocation-metrics"></a> Measure input-path allocation pressure and deferred edit-session retention.
   Count allocations and allocated bytes per key/edit request, including result
   snapshot copies and stored callbacks; measure snapshot size and requeue counts.
   Track pending edit-session count and retained-byte peaks under normal and slow
@@ -1483,6 +1490,14 @@ status-bar/tooltip skin support require separate design approval.
   Compare metrics-disabled and metrics-enabled runs to quantify measurement
   overhead. Use evidence before changing snapshot ownership, callback storage,
   or introducing object pools; do not record input text or candidate contents.
+  `QiQiInputMemoryBenchmarkTest` compares unhooked/wrapper-only/counter-enabled
+  processes with private Metrics on/off, normal/delayed delivery of 1,024 keys
+  per full-profile case, actual snapshot/callback copies, and heap observations
+  after drain/teardown. Exact counts and complete tracked-allocation release
+  are checked; full x64/x86 Release profiles and calibration checks passed.
+  The private-registry route is not production Broker-cache timing;
+  native heap changes do not alone establish leaks, caching, or fragmentation.
+  See the [baseline commands and scope](dev.md#tool-and-input-memory-performance-baselines).
 
 - [ ] <a id="wubi-w07"></a> **W07 / P2:** Add configurable hotkeys and selectable
   Haifeng/Jidian key presets.
