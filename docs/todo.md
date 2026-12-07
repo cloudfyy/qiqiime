@@ -937,6 +937,30 @@ status-bar/tooltip skin support require separate design approval.
   cleared the preedit in the same retest. The VS Code trace shows termination
   of the current composition while the window still has focus and a successful
   `SetText` call; success does not prove that the original input field changed.
+  The 2026-12-07 user retest still reproduces both directions. Three captured
+  terminations all requested discard and returned `S_OK` from `SetText`; the
+  capture contains no range-empty observations, so it does not establish
+  whether the original field was changed. The termination callback now logs
+  `range-before-discard` / `range-after-discard` with the actual `IsEmpty`
+  HRESULT and `empty=0/1` (`-1` means unknown), without reading text. Each
+  probe is followed by the existing epoch/composition guard. This is diagnostic
+  groundwork, not a confirmed host fix; keep the item open for a retest with
+  the newly built DLL.
+  The Chrome comparison retest exposes a separate failure after refocus:
+  `SetText`, `SetSelection` and `GetTextExt` return `TF_E_INVALIDPOS`
+  (`0x80040200`), but the old presentation path still publishes candidates
+  through the window-corner fallback. Failed preedit writes now stop caret/
+  attribute/placement work, suppress only the current candidate presentation,
+  and propagate the real HRESULT to the edit callback. The owned composition
+  remains available for a later successful normal update. This boundary fix
+  still needs a Chrome retest and does not prove that the original first-input
+  discard issue is fixed.
+  Automated validation passed the x64/x86 composition-lifecycle and native
+  UILess collections, including rejected-write recovery in the service path.
+  The x86 full TSF/UI collection passed; the x64 full collection still stops
+  at the separate [quick-menu keyboard/dismissal assertion](../tests/ime/ui/menufocus.cpp).
+  Its retained failures are not counted as a pass
+  and no unrelated menu behavior was changed.
   1. Reproduce both in-window directions and compare them with switching to
      another application. Use one unfinished key in a scratch field and note
      whether it remains as ordinary text after returning.

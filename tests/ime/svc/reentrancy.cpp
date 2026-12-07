@@ -229,9 +229,11 @@ void TestReentrantCompositionEdits() {
         context->return_null_started_composition_ = result.null_composition;
         BOOL eaten = FALSE;
         QIQI_TEST_CHECK(send_key(service, context.Get(), 'A', &eaten) == S_OK && eaten);
-        QIQI_TEST_CHECK(queue->PendingCount() == 1 && queue->RunNext(23) == S_OK && queue->PendingCount() == 0);
-        const auto first_composition = context->last_composition_;
         const bool published = SUCCEEDED(result.hr) && !result.null_composition;
+        const HRESULT expected_result = published ? S_OK : FAILED(result.hr) ? result.hr : E_UNEXPECTED;
+        QIQI_TEST_CHECK(queue->PendingCount() == 1 && queue->RunNext(23) == expected_result &&
+            queue->PendingCount() == 0);
+        const auto first_composition = context->last_composition_;
         QIQI_TEST_CHECK((first_composition != nullptr) == !result.null_composition);
         QIQI_TEST_CHECK(context->start_composition_calls_ == 1 &&
                         context->range_->text_ == (published ? L"a" : L"") &&
@@ -269,6 +271,38 @@ void TestReentrantCompositionEdits() {
         ++recovery_cases;
     }
     QIQI_TEST_CHECK(recovery_cases == 5);
+    for (const HRESULT failure : {TF_E_INVALIDPOS, E_ACCESSDENIED}) {
+        const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+        const auto manager = MakeComObject<MockTfThreadMgr>();
+        QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+        const auto deactivate = gsl::finally([&]() noexcept { QIQI_TEST_CHECK(service->Deactivate() == S_OK); });
+        const ScopedWindow owner(::CreateWindowExW(
+            0, L"STATIC", L"", WS_POPUP, 100, 100, 600, 400,
+            nullptr, nullptr, g_dll_instance, nullptr));
+        QIQI_TEST_CHECK(owner);
+        const auto queue = std::make_shared<MockEditSessionQueue>();
+        const auto context = MakeComObject<MockTfContext>(queue);
+        context->view_->hwnd_ = owner.Get();
+        context->range_->set_text_result_ = failure;
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(send_key(service, context.Get(), 'A', &eaten) == S_OK && eaten);
+        QIQI_TEST_CHECK(queue->PendingCount() == 1 && queue->RunNext(39) == failure &&
+            queue->PendingCount() == 0);
+        const auto composition = context->last_composition_;
+        QIQI_TEST_CHECK(composition && !composition->ended_ &&
+            context->range_->text_.empty() && context->range_->set_text_calls_ == 1 &&
+            context->range_->clone_calls_ == 0 && context->set_selection_calls_ == 0 &&
+            context->prop_->set_calls_ == 0 &&
+            manager->begin_ui_calls_ == 0 && manager->update_ui_calls_ == 0);
+        context->range_->set_text_result_ = S_OK;
+        QIQI_TEST_CHECK(send_key(service, context.Get(), 'B', &eaten) == S_OK && eaten);
+        QIQI_TEST_CHECK(queue->PendingCount() == 1 && queue->RunNext(40) == S_OK &&
+            queue->PendingCount() == 0);
+        QIQI_TEST_CHECK(context->range_->text_ == L"ab" && context->last_composition_ == composition &&
+            context->start_composition_calls_ == 1 && context->range_->set_text_calls_ == 2 &&
+            context->set_selection_calls_ == 1 && manager->begin_ui_calls_ == 1 &&
+            !composition->ended_);
+    }
     enum class StartTransition { Deactivate, ReactivateSameContext, SwitchContext, RemoveContext, HostTermination };
     size_t start_cases = 0;
     for (const auto& result : start_results) {
@@ -318,7 +352,9 @@ void TestReentrantCompositionEdits() {
                 QIQI_TEST_CHECK(send_key(service, context.Get(), 'A', &eaten) == S_OK && eaten);
                 QIQI_TEST_CHECK(queue->PendingCount() == 1);
                 context->allow_sync_edit_sessions_ = !asynchronous_cleanup;
-                QIQI_TEST_CHECK(queue->RunNext(41) == S_OK && entered &&
+                const HRESULT expected_result = FAILED(result.hr) ? result.hr :
+                    result.null_composition ? E_UNEXPECTED : S_OK;
+                QIQI_TEST_CHECK(queue->RunNext(41) == expected_result && entered &&
                                 (late_composition != nullptr) == !result.null_composition);
                 context->start_composition_callback_ = {};
                 context->start_composition_result_ = S_OK;

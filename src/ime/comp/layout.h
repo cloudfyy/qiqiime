@@ -216,7 +216,7 @@ void ApplyCompositionLayoutPosition(
             log::Level::debug,
             log::Keyword::UI,
             &activity,
-            "UpdateCandidateWindowPositionInSession: GetTextExt pending layout; using GUI/cursor fallback");
+            "UpdateCandidateWindowPositionInSession: GetTextExt unavailable; using GUI/cursor fallback");
         QIQI_LOG_ACT_INFO(
             log::Level::debug,
             log::Keyword::UI,

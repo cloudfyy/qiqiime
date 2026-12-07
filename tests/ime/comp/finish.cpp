@@ -79,7 +79,7 @@ void TestCompositionFinishing() {
         Case{.property_hr = E_ACCESSDENIED, .events = TracePrefix(kPropertyFailureTrace, 15)},
         Case{.null_property = true, .events = TracePrefix(kPropertyFailureTrace, 15)},
         Case{.clear_hr = E_ACCESSDENIED},
-        Case{.text_hr = E_ACCESSDENIED},
+        Case{.text_hr = E_ACCESSDENIED, .events = TracePrefix(kCommitTrace, 9, true, true)},
         Case{.clone_hr = E_ACCESSDENIED, .events = TracePrefix(kCommitTrace, 11, false, true)},
         Case{.null_clone = true, .events = TracePrefix(kCommitTrace, 11, false, true)},
         Case{.collapse_hr = E_ACCESSDENIED},

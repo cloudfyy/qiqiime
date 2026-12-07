@@ -37,12 +37,27 @@ template <typename IsCurrent>
         if (result.range) {
             if (policy.MayDiscardText()) {
                 if (!is_current()) return result;
+                const auto trace_range_state = [&](std::string_view stage) {
+                    BOOL empty = FALSE;
+                    const HRESULT empty_hr = result.range->IsEmpty(ec, &empty);
+                    QIQI_LOG_CTX(
+                        FAILED(empty_hr) ? log::Level::warn : log::Level::debug,
+                        (log::LogContext{log::Keyword::Composition}),
+                        "HostTermination(stage={}, empty_hr=0x{:08x}, empty={})",
+                        stage, gsl::narrow_cast<unsigned int>(empty_hr),
+                        SUCCEEDED(empty_hr) ? (empty != FALSE ? 1 : 0) : -1);
+                };
+                trace_range_state("range-before-discard");
+                if (!is_current()) return result;
                 result.outcome.text = result.range->SetText(ec, 0, L"", 0);
                 QIQI_LOG_CAT_DEBUG(log::Keyword::Composition,
                     "HostTermination(stage=discard-unfinished-text, hr=0x{:08x})",
                     gsl::narrow_cast<unsigned int>(*result.outcome.text));
                 std::ignore = log::CheckHResult(
                     *result.outcome.text, "HostTermination::DiscardUnfinishedText");
+                if (!is_current()) return result;
+                trace_range_state("range-after-discard");
+                if (!is_current()) return result;
             }
             result.outcome.display_attribute = ClearCompositionDisplayAttribute(
                 ec, context, result.range.Get(), is_current);

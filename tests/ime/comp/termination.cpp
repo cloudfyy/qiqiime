@@ -217,6 +217,59 @@ void TestTerminationDiscardPolicy() {
     }
 }
 
+void TestTerminationRangeStateGuards() {
+    const TsfTestCaseTrace trace(__func__);
+    enum class Effect { QueryFailure, ReplaceBefore, RemoveBefore, ReplaceAfter, RemoveAfter };
+    for (const auto effect : {Effect::QueryFailure, Effect::ReplaceBefore, Effect::RemoveBefore,
+                             Effect::ReplaceAfter, Effect::RemoveAfter}) {
+        const auto context = MakeComObject<MockTfContext>();
+        context->range_->text_ = L"preedit";
+        const auto composition = MakeComObject<MockTfComposition>(context->range_);
+        const auto replacement_range = MakeComObject<MockTfRange>();
+        replacement_range->text_ = L"replacement";
+        const auto replacement = MakeComObject<MockTfComposition>(replacement_range);
+        CompositionLifecycleState state(579);
+        state.SetActive(true);
+        state.SetContext(context);
+        state.SetComposition(composition);
+        context->range_->is_empty_result_ = effect == Effect::QueryFailure ? E_ACCESSDENIED : S_OK;
+        context->range_->is_empty_callback_ = [&]() noexcept {
+            const auto call = context->range_->is_empty_calls_;
+            const bool before = call == 1;
+            if ((before && effect == Effect::ReplaceBefore) || (!before && effect == Effect::ReplaceAfter)) {
+                state.SetComposition(replacement);
+            } else if ((before && effect == Effect::RemoveBefore) || (!before && effect == Effect::RemoveAfter)) {
+                state.InvalidateContext();
+            }
+        };
+        size_t resets = 0;
+        QIQI_TEST_CHECK(HandleCompositionTermination(
+            587, composition.Get(), state, 579, GUID_NULL,
+            [&](EditSessionTicket ticket) noexcept { return state.IsCurrent(ticket) && !state.Composition(); },
+            [&] {
+                ++resets;
+                state.InvalidateContext();
+                state.ClearContext();
+                state.ClearComposition();
+            },
+            MakeCompositionExitPolicy(CompositionExitReason::HostTermination,
+                CompositionCleanupMode::DiscardText)) == S_OK);
+        const bool changed_before = effect == Effect::ReplaceBefore || effect == Effect::RemoveBefore;
+        const bool replaced = effect == Effect::ReplaceBefore || effect == Effect::ReplaceAfter;
+        QIQI_TEST_CHECK(context->range_->is_empty_calls_ == (changed_before ? 1u : 2u) &&
+            context->range_->last_is_empty_cookie_ == 587);
+        QIQI_TEST_CHECK(context->range_->set_text_calls_ == (changed_before ? 0u : 1u) &&
+            context->range_->text_ == (changed_before ? L"preedit" : L""));
+        QIQI_TEST_CHECK(resets == (effect == Effect::QueryFailure ? 1u : 0u) &&
+            state.Composition().Get() == (replaced ? replacement.Get() : nullptr));
+        QIQI_TEST_CHECK(context->prop_->clear_calls_ == (effect == Effect::QueryFailure ? 1u : 0u) &&
+            composition->end_composition_calls_ == 0 && context->request_edit_session_calls_ == 0);
+        QIQI_TEST_CHECK(replacement_range->text_ == L"replacement" &&
+            replacement_range->set_text_calls_ == 0 && replacement_range->is_empty_calls_ == 0);
+        context->range_->is_empty_callback_ = {};
+    }
+}
+
 void TestTerminationReleaseReentrancy() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     enum class Effect { None, Replace, Switch, Reactivate, SwitchBack, FailedRangeReplace };
@@ -319,6 +372,7 @@ void RunTsfCompositionTerminationTests() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     TestTerminationCompletion();
     TestTerminationDiscardPolicy();
+    TestTerminationRangeStateGuards();
     TestTerminationReleaseReentrancy();
     TestTerminationCompletionExceptions();
     RunTsfCompositionTerminationRouteTests();

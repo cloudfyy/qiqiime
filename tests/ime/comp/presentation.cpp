@@ -757,7 +757,7 @@ void TestPresentationEndFailureRetention() {
 
 void TestPresentationSynchronization() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
-    enum class Step { Update, Check, Position, Present };
+    enum class Step { Update, Check, Position, Present, Hide };
     const auto objects_before = g_com_object_count.load();
     size_t cases = 0;
     for (const bool has_composition : {false, true}) {
@@ -782,7 +782,7 @@ void TestPresentationSynchronization() {
                         trace.push_back(Step::Update);
                         ComPtr<ITfComposition> captured = original;
                         original.Reset();
-                        return captured;
+                        return CompositionUpdateResult{std::move(captured), has_composition ? S_OK : S_FALSE};
                     },
                     [&, checks = std::make_unique<unsigned int>(0)](ITfComposition* composition) {
                         checks_seen = ++*checks;
@@ -802,14 +802,20 @@ void TestPresentationSynchronization() {
                         QIQI_TEST_CHECK(++*calls == 1 && &result == &snapshot && !released &&
                                         result.all_display_candidates.size() == 4 && result.current_page == 1);
                         trace.push_back(Step::Present);
+                    },
+                    [&] {
+                        QIQI_TEST_CHECK(!has_composition);
+                        trace.push_back(Step::Hide);
                     });
                 std::vector<Step> expected{Step::Update, Step::Check};
-                if (stale_check != 1) {
+                if (!has_composition && stale_check != 1) {
+                    expected.push_back(Step::Hide);
+                } else if (has_composition && stale_check != 1) {
                     expected.push_back(Step::Position);
                     expected.push_back(Step::Check);
                     if (stale_check == 0) expected.push_back(Step::Present);
                 }
-                QIQI_TEST_CHECK(trace == expected && checks_seen == (stale_check == 1 ? 1u : 2u) &&
+                QIQI_TEST_CHECK(trace == expected && checks_seen == (!has_composition || stale_check == 1 ? 1u : 2u) &&
                                 released == has_composition && context->request_edit_session_calls_ == 0 &&
                                 context->range_->set_text_calls_ == 0);
                 ++cases;
@@ -841,7 +847,7 @@ void TestPresentationSynchronization() {
                     ComPtr<ITfComposition> captured = original;
                     original.Reset();
                     visit(Boundary::Update);
-                    return captured;
+                    return CompositionUpdateResult{std::move(captured), S_OK};
                 },
                 [&](ITfComposition* composition) {
                     QIQI_TEST_CHECK(composition == expected_composition);
@@ -849,7 +855,8 @@ void TestPresentationSynchronization() {
                     return true;
                 },
                 [&](TfEditCookie, gsl::not_null<ITfContext*>) { visit(Boundary::Position); },
-                [&](const KeyProcessResult&) { visit(Boundary::Present); });
+                [&](const KeyProcessResult&) { visit(Boundary::Present); },
+                [] { QIQI_TEST_CHECK(false); });
         } catch (const std::runtime_error& error) {
             caught = true;
             QIQI_TEST_CHECK(std::string_view(error.what()) == "presentation boundary");
@@ -863,6 +870,57 @@ void TestPresentationSynchronization() {
         QIQI_TEST_CHECK(caught && released && trace == expected);
     }
     QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);
+}
+
+void TestPresentationSuppressesRejectedPreedit() {
+    const TsfTestCaseTrace trace(__func__);
+    for (const HRESULT failure : {TF_E_INVALIDPOS, E_ACCESSDENIED}) {
+        for (const bool replace : {false, true}) {
+            const auto context = MakeComObject<MockTfContext>();
+            context->range_->text_ = L"existing";
+            context->range_->set_text_result_ = failure;
+            const auto composition = MakeComObject<MockTfComposition>(context->range_);
+            const auto replacement = MakeComObject<MockTfComposition>(MakeComObject<MockTfRange>());
+            ComPtr<ITfComposition> current = composition;
+            if (replace) context->range_->set_text_callback_ = [&] { current = replacement; };
+            const auto snapshot = PresentationSnapshot();
+            unsigned int positioned = 0;
+            unsigned int presented = 0;
+            unsigned int hidden = 0;
+            const auto is_current = [&](const ITfComposition* captured) noexcept {
+                return current.Get() == captured;
+            };
+            const auto synchronize = [&] {
+                return SyncCompositionPresentationInSession(
+                    373, context.Get(), snapshot,
+                    [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const std::wstring& text) {
+                        return UpdateCompositionInSession(
+                            ec, target, composition, text, TF_INVALID_GUIDATOM, is_current);
+                    },
+                    is_current,
+                    [&](TfEditCookie, gsl::not_null<ITfContext*>) { ++positioned; },
+                    [&](const KeyProcessResult&) { ++presented; },
+                    [&] { ++hidden; });
+            };
+            QIQI_TEST_CHECK(synchronize() == failure);
+            QIQI_TEST_CHECK(positioned == 0 && presented == 0 && hidden == (replace ? 0u : 1u));
+            QIQI_TEST_CHECK(context->range_->text_ == L"existing" &&
+                context->range_->set_text_calls_ == 1 && context->range_->clone_calls_ == 0 &&
+                context->set_selection_calls_ == 0 && context->get_property_calls_ == 0 &&
+                composition->end_composition_calls_ == 0);
+            context->range_->set_text_callback_ = {};
+            if (!replace) {
+                context->range_->set_text_result_ = S_OK;
+                QIQI_TEST_CHECK(synchronize() == S_OK);
+                QIQI_TEST_CHECK(positioned == 1 && presented == 1 && hidden == 1 &&
+                    context->range_->text_ == snapshot.composition_text &&
+                    current.Get() == composition.Get() && composition->end_composition_calls_ == 0);
+            } else {
+                QIQI_TEST_CHECK(current.Get() == replacement.Get() &&
+                    replacement->get_range_calls_ == 0 && replacement->range_->set_text_calls_ == 0);
+            }
+        }
+    }
 }
 
 } // namespace
@@ -884,6 +942,7 @@ void RunTsfCompositionPresentationTests() {
     TestPresentationEndOwnership();
     TestPresentationEndFailureRetention();
     TestPresentationSynchronization();
+    TestPresentationSuppressesRejectedPreedit();
     RunTsfCompositionPresentationEntryTests();
 }
 

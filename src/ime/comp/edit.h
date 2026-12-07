@@ -135,7 +135,8 @@ HRESULT ApplyCompositionEditActionInSession(
         }
         if (!is_current()) return commit_result;
         if (!result.composition_text.empty()) {
-            sync(ec, context, result);
+            const HRESULT sync_result = sync(ec, context, result);
+            return commit_result == S_OK ? sync_result : commit_result;
         } else {
             end_ui();
         }
@@ -143,8 +144,7 @@ HRESULT ApplyCompositionEditActionInSession(
     }
 
     if (result.action == KeyActionType::UpdateState) {
-        sync(ec, context, result);
-        return S_OK;
+        return sync(ec, context, result);
     }
 
     return S_OK;

@@ -128,8 +128,13 @@ void TestStartPublicationAndUpdate() {
                 kind == Kind::TerminatedReplace;
             const unsigned int expected_checks = (existing || kind == Kind::PreparationFailure ? 0u : 4u) +
                 (terminated ? 1u : 0u) + (returns_composition && !existing ? 1u : 0u) + update_checks;
+            if (kind == Kind::NewFailedOutput || kind == Kind::NewFailedNull) {
+                QIQI_TEST_CHECK(result.result == E_ACCESSDENIED);
+            }
+            if (kind == Kind::NewNull) QIQI_TEST_CHECK(result.result == E_UNEXPECTED);
+            if (range_failure) QIQI_TEST_CHECK(result.result == E_FAIL);
             QIQI_TEST_CHECK(checks_seen == expected_checks && resets_seen == (kind == Kind::TerminatedCurrent ? 1u : 0u) &&
-                            result.Get() == (returns_composition ? context->last_composition_.Get() : nullptr) &&
+                            result.composition.Get() == (returns_composition ? context->last_composition_.Get() : nullptr) &&
                             context->start_composition_calls_ == (existing || kind == Kind::PreparationFailure ? 0u : 1u) &&
                             range_queries == (returns_composition ? 1u : 0u) &&
                             context->range_->set_text_calls_ == (writes ? 1u : 0u) &&
@@ -140,11 +145,12 @@ void TestStartPublicationAndUpdate() {
                                 state.Epoch().activation == ticket.epoch.activation &&
                                 state.Epoch().context == ticket.epoch.context);
             } else {
-                QIQI_TEST_CHECK(state.Composition().Get() == result.Get());
+                QIQI_TEST_CHECK(state.Composition().Get() == result.composition.Get());
             }
             if (returns_composition) {
                 const ULONG references = replaced ? 2UL : 3UL;
-                QIQI_TEST_CHECK(result->AddRef() == references + 1 && result->Release() == references);
+                QIQI_TEST_CHECK(result.composition->AddRef() == references + 1 &&
+                    result.composition->Release() == references);
             }
             if (kind == Kind::StaleStart) {
                 QIQI_TEST_CHECK(context->request_edit_session_calls_ == 2 && queue->PendingCount() == 1);
@@ -207,7 +213,7 @@ void TestStartPreparationReleaseReentrancy() {
                 return state.IsCurrent(ticket) && state.Composition().Get() == composition;
             },
             [] { QIQI_TEST_CHECK(false); });
-        QIQI_TEST_CHECK(released && result.Get() == context->last_composition_.Get() &&
+        QIQI_TEST_CHECK(released && result.composition.Get() == context->last_composition_.Get() &&
                         state.Composition().Get() == replacement.Get() &&
                         state.Context().Get() == (effect == Effect::Switch ? next_context.Get() : context.Get()) &&
                         state.IsActive() == (effect != Effect::Deactivate) &&

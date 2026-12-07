@@ -33,6 +33,8 @@ namespace qiqi {
 
 using Microsoft::WRL::ComPtr;
 
+struct CompositionUpdateResult;
+
 class QiQiTextService final
     : public ComObjectBase<
           QiQiTextService,
@@ -257,9 +259,9 @@ private:
         TfEditCookie ec, gsl::not_null<ITfContext*> context,
         const KeyProcessResult& result, EditSessionTicket ticket,
         metrics::Outcome& metric_outcome);
-    void SyncCompositionUIInSession(
+    HRESULT SyncCompositionUIInSession(
         TfEditCookie ec, gsl::not_null<ITfContext*> context, const KeyProcessResult& snapshot);
-    ComPtr<ITfComposition> StartOrUpdateCompositionInSession(
+    CompositionUpdateResult StartOrUpdateCompositionInSession(
         TfEditCookie ec, gsl::not_null<ITfContext*> context, const std::wstring& text);
     HRESULT CommitAndEndCompositionInSession(
         TfEditCookie ec,

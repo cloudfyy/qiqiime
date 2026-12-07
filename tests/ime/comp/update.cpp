@@ -62,7 +62,8 @@ void TestCompositionUpdates() {
         Case{.invalidation = Event::Attribute},
         Case{.fail_range = true, .events = TracePrefix(kTrace, 1)},
         Case{.null_range = true, .events = TracePrefix(kTrace, 1)},
-        Case{.text_hr = E_ACCESSDENIED},
+        Case{.text_hr = E_ACCESSDENIED, .events = TracePrefix(kTrace, 4, true)},
+        Case{.text_hr = TS_E_INVALIDPOS, .events = TracePrefix(kTrace, 4, true)},
         Case{.clone_hr = E_ACCESSDENIED, .events = TracePrefix(kCloneFailureTrace, 9)},
         Case{.null_clone = true, .events = TracePrefix(kCloneFailureTrace, 9)},
         Case{.collapse_hr = E_ACCESSDENIED},
@@ -156,7 +157,10 @@ void TestCompositionUpdates() {
                     QIQI_TEST_CHECK(range->AddRef() == expected_probe && range->Release() == expected_probe - 1);
                     return test.initially_current && current_composition.Get() == captured;
                 });
-            QIQI_TEST_CHECK(events == test.events && updated.Get() == composition.Get());
+            QIQI_TEST_CHECK(events == test.events && updated.composition.Get() == composition.Get());
+            if (count(Event::Text)) QIQI_TEST_CHECK(updated.result == test.text_hr);
+            if (test.fail_range) QIQI_TEST_CHECK(updated.result == E_FAIL);
+            if (test.null_range) QIQI_TEST_CHECK(updated.result == E_UNEXPECTED);
             QIQI_TEST_CHECK(composition->get_range_calls_ == 1 && range->set_text_calls_ == count(Event::Text) &&
                             range->clone_calls_ == count(Event::Clone) &&
                             context->set_selection_calls_ == count(Event::Selection) &&
@@ -226,7 +230,7 @@ void TestLiveCompositionAttributeAtom() {
         const auto updated = UpdateCompositionInSession(
             181, context.Get(), composition, L"abc", atom,
             [&](const ITfComposition* captured) noexcept { return captured == composition.Get(); });
-        QIQI_TEST_CHECK(changed && updated.Get() == composition.Get() && atom == test.next &&
+        QIQI_TEST_CHECK(changed && updated.composition.Get() == composition.Get() && atom == test.next &&
                         context->get_property_calls_ == (test.writes ? 1u : 0u) &&
                         context->prop_->set_calls_ == (test.writes ? 1u : 0u));
         context->set_selection_callback_ = {};
@@ -261,13 +265,13 @@ void TestCompositionUpdateOwnership() {
                 QIQI_TEST_CHECK(expected == captured);
                 return expected == composition.Get();
             });
-        QIQI_TEST_CHECK(released && !composition && updated.Get() == captured);
-        QIQI_TEST_CHECK(updated->AddRef() == 2 && updated->Release() == 1);
+        QIQI_TEST_CHECK(released && !composition && updated.composition.Get() == captured);
+        QIQI_TEST_CHECK(updated.composition->AddRef() == 2 && updated.composition->Release() == 1);
         QIQI_TEST_CHECK(context->prop_->AddRef() == 2 && context->prop_->Release() == 1);
         captured->get_range_callback_ = {};
         context->get_property_callback_ = {};
         context->prop_->set_callback_ = {};
-        updated.Reset();
+        updated.composition.Reset();
         QIQI_TEST_CHECK(context->range_->AddRef() == 2 && context->range_->Release() == 1);
     }
     QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);

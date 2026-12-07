@@ -26,7 +26,7 @@ HRESULT WriteCompositionTextAndCaret(
     std::ignore = log::CheckHResult(
         text_result,
         "SetRangeTextAndCollapseCaret::SetText");
-    if (!is_current()) return text_result;
+    if (!is_current() || FAILED(text_result)) return text_result;
     Microsoft::WRL::ComPtr<ITfRange> caret_range;
     const HRESULT clone_hr = range->Clone(&caret_range);
     if (!log::CheckHResult(clone_hr, "SetRangeTextAndCollapseCaret::Clone")) return text_result;

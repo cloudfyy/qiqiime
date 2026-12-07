@@ -5,6 +5,7 @@
 #include "common/log/logger.h"
 #include "common/log/metric.h"
 #include "ime/comp/state.h"
+#include "ime/comp/update.h"
 #include "ime/engine/engine.h"
 #include "ime/tsf/editsession.h"
 #include "ime/ui/candobj.h"
@@ -27,16 +28,27 @@ void EnterCompositionCandidatePresentation(
 }
 
 // qiqi-reentrancy: composition
-template <typename UpdateComposition, typename IsCurrent, typename Position, typename Present>
-void SyncCompositionPresentationInSession(
+template <typename UpdateComposition, typename IsCurrent, typename Position, typename Present, typename Hide>
+HRESULT SyncCompositionPresentationInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, const KeyProcessResult& snapshot,
-    UpdateComposition update_composition, IsCurrent is_current, Position position, Present present) {
-    const CompositionEditGuard guard(
-        update_composition(ec, context, snapshot.composition_text), std::ref(is_current));
-    if (!guard.Current()) return;
+    UpdateComposition update_composition, IsCurrent is_current, Position position, Present present, Hide hide) {
+    auto update = update_composition(ec, context, snapshot.composition_text);
+    const HRESULT result = update.result;
+    const CompositionEditGuard guard(std::move(update.composition), std::ref(is_current));
+    if (!guard.Current()) return FAILED(result) ? result : S_OK;
+    if (!guard.Composition() || FAILED(result)) {
+        QIQI_LOG_CTX(
+            FAILED(result) ? log::Level::warn : log::Level::debug,
+            (log::LogContext{log::Keyword::Composition}),
+            "CompositionPresentation(stage=preedit-not-applied, hr=0x{:08x}, has_composition={})",
+            gsl::narrow_cast<unsigned int>(result), guard.Composition() != nullptr);
+        hide();
+        return result;
+    }
     position(ec, context);
-    if (!guard.Current()) return;
+    if (!guard.Current()) return S_OK;
     present(snapshot);
+    return result;
 }
 
 template <typename GetManager, typename IsCurrent>

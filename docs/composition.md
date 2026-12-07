@@ -480,6 +480,25 @@ cookie. A focus notification that retains the same target does not end the
 composition. Preserving it must not insert the raw code a second time. The
 persisted field/registry names stay unchanged.
 
+For an explicit discard in the host-termination callback, diagnostics record
+`HostTermination(stage=range-before-discard, empty_hr=..., empty=...)` and
+`range-after-discard` around the existing `SetText` call. `empty` is 0 or 1
+only when `IsEmpty` succeeds; -1 is unknown and the actual HRESULT is retained.
+These probes read no text, expand no range and use only the callback's edit
+cookie. Each COM call is followed by the current-target guard before another
+operation. A failed diagnostic probe does not replace the actual text-write
+result. An empty TSF range does not prove that a Chromium/VS Code field has
+applied the edit; real-host retesting is still required.
+
+A preedit update carries its actual range/text-write HRESULT through candidate
+presentation and the edit callback. If `SetText` fails, the IME does not clone
+or move the caret, set display attributes, query candidate placement, or publish
+the failed preedit as visible candidates. It hides only that still-current
+candidate presentation and retains the owned composition/input state so a
+later normal update can succeed when the host accepts writes again. A failure
+that reenters and replaces the composition must not hide the replacement UI.
+This does not extend deletion to text already finalized by a host.
+
 The service subscribes to `ITfInputProcessorProfileActivationSink` on the thread
 manager. Own-profile deactivation or activation of another keyboard TIP/layout
 invalidates old work and hides UI even when the COM service is not immediately

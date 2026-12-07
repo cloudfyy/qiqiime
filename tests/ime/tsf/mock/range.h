@@ -52,9 +52,13 @@ public:
     STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) noexcept override { return S_OK; }
     STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) noexcept override { return S_OK; }
     STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) noexcept override { return S_OK; }
-    STDMETHODIMP IsEmpty(TfEditCookie, BOOL* pfEmpty) noexcept override {
-        if (pfEmpty) *pfEmpty = text_.empty() ? TRUE : FALSE;
-        return S_OK;
+    STDMETHODIMP IsEmpty(TfEditCookie ec, BOOL* pfEmpty) noexcept override {
+        ++is_empty_calls_;
+        last_is_empty_cookie_ = ec;
+        const HRESULT result = is_empty_result_;
+        if (SUCCEEDED(result) && pfEmpty) *pfEmpty = text_.empty() ? TRUE : FALSE;
+        if (is_empty_callback_) is_empty_callback_();
+        return result;
     }
     STDMETHODIMP Collapse(TfEditCookie ec, TfAnchor anchor) override {
         if (SUCCEEDED(collapse_result_)) collapsed_anchor_ = anchor;
@@ -90,15 +94,19 @@ public:
     std::wstring text_;
     std::optional<TfAnchor> collapsed_anchor_;
     unsigned int set_text_calls_ = 0;
+    unsigned int is_empty_calls_ = 0;
     unsigned int clone_calls_ = 0;
     TfEditCookie last_set_text_cookie_ = 0;
+    TfEditCookie last_is_empty_cookie_ = 0;
     DWORD last_set_text_flags_ = 0;
     LONG last_set_text_length_ = 0;
     HRESULT set_text_result_ = S_OK;
+    HRESULT is_empty_result_ = S_OK;
     HRESULT clone_result_ = S_OK;
     HRESULT collapse_result_ = S_OK;
     bool return_null_clone_ = false;
     std::function<void()> set_text_callback_;
+    std::move_only_function<void() noexcept> is_empty_callback_;
     std::function<void()> clone_callback_;
     std::function<void()> collapse_callback_;
     std::function<void(TfEditCookie, TfAnchor)> collapse_observer_;

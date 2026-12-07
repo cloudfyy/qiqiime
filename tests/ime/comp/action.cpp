@@ -71,6 +71,7 @@ void TestActionBranches() {
                                             snapshot.current_page == 2 && snapshot.dup_4code_warning);
                             check_args(ec, target);
                             trace.push_back(Step::Sync);
+                            return S_OK;
                         },
                         [&, calls = std::make_unique<unsigned int>(0)] {
                             QIQI_TEST_CHECK(++*calls == 1);
@@ -145,6 +146,7 @@ void TestActionCallbackBoundaries() {
                             QIQI_TEST_CHECK(ec == 347 && target.get() == context.Get() && &inner == &nested.Snapshot() &&
                                             ::IsEqualGUID(activity, inner_activity));
                             trace.push_back(Stage::NestedSync);
+                            return S_OK;
                         },
                         [] { QIQI_TEST_CHECK(false); }) == S_OK);
                 }
@@ -171,6 +173,7 @@ void TestActionCallbackBoundaries() {
                     [&](TfEditCookie ec, gsl::not_null<ITfContext*> target, const KeyProcessResult& supplied) {
                         QIQI_TEST_CHECK(ec == 349 && target.get() == context.Get() && &supplied == &snapshot);
                         visit(result.action == KeyActionType::UpdateState ? Stage::UpdateSync : Stage::CommitSync);
+                        return S_OK;
                     },
                     [&] { visit(cancel ? Stage::CancelEnd : Stage::CommitEnd); }) == S_OK);
             } catch (const std::runtime_error& error) {
@@ -222,6 +225,7 @@ void TestCommitPreeditReadTiming() {
                     QIQI_TEST_CHECK(ec == 353 && target.get() == context.Get() &&
                                     &snapshot == &result && snapshot.composition_text == L"after");
                     ++synced;
+                    return S_OK;
                 },
                 [&] { ++ended; }) == S_OK);
             QIQI_TEST_CHECK(synced == (after ? 1u : 0u) && ended == (after ? 0u : 1u));
@@ -229,6 +233,32 @@ void TestCommitPreeditReadTiming() {
         }
     }
     QIQI_TEST_CHECK(cases == 4);
+}
+
+void TestActionPropagatesPreeditFailure() {
+    const TsfTestCaseTrace trace(__func__);
+    for (const auto action : {KeyActionType::UpdateState, KeyActionType::Commit}) {
+        for (const HRESULT failure : {TF_E_INVALIDPOS, E_ACCESSDENIED}) {
+            const auto context = MakeComObject<MockTfContext>();
+            KeyProcessResult snapshot;
+            snapshot.action = action;
+            snapshot.committed_text = L"committed";
+            snapshot.composition_text = L"next";
+            unsigned int learned = 0;
+            unsigned int synced = 0;
+            QIQI_TEST_CHECK(ApplyCompositionEditActionInSession(
+                357, context.Get(), snapshot, [] { return true; },
+                [](TfEditCookie, gsl::not_null<ITfContext*>) { QIQI_TEST_CHECK(false); },
+                [](TfEditCookie, gsl::not_null<ITfContext*>, const std::wstring&) { return S_OK; },
+                [&] { ++learned; },
+                [&](TfEditCookie, gsl::not_null<ITfContext*>, const KeyProcessResult&) {
+                    ++synced;
+                    return failure;
+                },
+                [] { QIQI_TEST_CHECK(false); }) == failure);
+            QIQI_TEST_CHECK(synced == 1 && learned == (action == KeyActionType::Commit ? 1u : 0u));
+        }
+    }
 }
 
 void TestCommitLearningRequiresSuccessfulWrite() {
@@ -280,8 +310,9 @@ void TestCommitLearningRequiresSuccessfulWrite() {
                 },
                 [](TfEditCookie,
                    gsl::not_null<ITfContext*>,
-                   const KeyProcessResult&) {
+                   const KeyProcessResult&) -> HRESULT {
                     QIQI_TEST_CHECK(false);
+                    return E_UNEXPECTED;
                 },
                 [&] {
                     ++ended;
@@ -306,6 +337,7 @@ void RunTsfCompositionEditActionTests() {
     TestActionBranches();
     TestActionCallbackBoundaries();
     TestCommitPreeditReadTiming();
+    TestActionPropagatesPreeditFailure();
     TestCommitLearningRequiresSuccessfulWrite();
 }
 

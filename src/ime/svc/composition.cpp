@@ -464,7 +464,7 @@ HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
                 can_learn);
         },
         [this](TfEditCookie sync_cookie, gsl::not_null<ITfContext*> target, const KeyProcessResult& snapshot) {
-            SyncCompositionUIInSession(sync_cookie, target, snapshot);
+            return SyncCompositionUIInSession(sync_cookie, target, snapshot);
         },
         [this] { EndCandidateUI(); });
     if (result_hr == S_OK) {
@@ -478,23 +478,24 @@ HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
 }
 
 // qiqi-reentrancy: composition
-void QiQiTextService::SyncCompositionUIInSession(
+HRESULT QiQiTextService::SyncCompositionUIInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, const KeyProcessResult& snapshot) {
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context.get()};
     const ContextEditGuard guard(composition_lifecycle_, ticket, service_log_id_, current_lifecycle_activity_);
     const bool first_update = !composition_lifecycle_.Composition();
-    SyncCompositionPresentationInSession(
+    return SyncCompositionPresentationInSession(
         ec, context, snapshot,
         [this, &guard, first_update](
             TfEditCookie cookie, gsl::not_null<ITfContext*> target, const std::wstring& text) {
             if (first_update && !TraceCandidateInputGeometryInSession(cookie, target, "before-first-edit")) {
-                return ComPtr<ITfComposition>{};
+                return CompositionUpdateResult{};
             }
-            auto composition = StartOrUpdateCompositionInSession(cookie, target, text);
-            if (first_update && composition && guard.CurrentComposition(composition.Get())) {
+            auto update = StartOrUpdateCompositionInSession(cookie, target, text);
+            if (first_update && SUCCEEDED(update.result) && update.composition &&
+                guard.CurrentComposition(update.composition.Get())) {
                 std::ignore = TraceCandidateInputGeometryInSession(cookie, target, "after-first-edit");
             }
-            return composition;
+            return update;
         },
         [&guard](const ITfComposition* composition) noexcept {
             return guard.CurrentComposition(composition);
@@ -517,10 +518,11 @@ void QiQiTextService::SyncCompositionUIInSession(
                 "CandidatePosition(service={}, stage=initial-layout-recheck, activation={}, context={})",
                 service_log_id_, composition_lifecycle_.Epoch().activation, composition_lifecycle_.Epoch().context);
             RequestCandidateWindowLayout(context, {}, activity, composition);
-        });
+        },
+        [this] { EndCandidateUI(); });
 }
 
-ComPtr<ITfComposition> QiQiTextService::StartOrUpdateCompositionInSession(
+CompositionUpdateResult QiQiTextService::StartOrUpdateCompositionInSession(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, const std::wstring& text) {
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context.get()};
     const ContextEditGuard guard(composition_lifecycle_, ticket, service_log_id_, current_lifecycle_activity_);
