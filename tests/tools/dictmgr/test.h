@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/support.h"
+#include "common/configfixture.h"
 #include "common/clipboard.h"
 #include "common/config/config.h"
 #include "common/ui/toolbar.h"
@@ -39,22 +40,7 @@ using enum qiqi::dict_manager::ControlId;
 
 namespace layout = dict_manager_layout;
 
-class ConfigRegistryFixture final {
-public:
-    ConfigRegistryFixture();
-    ~ConfigRegistryFixture() noexcept;
-    ConfigRegistryFixture(const ConfigRegistryFixture&) = delete;
-    ConfigRegistryFixture& operator=(const ConfigRegistryFixture&) = delete;
-    ConfigRegistryFixture(ConfigRegistryFixture&&) = delete;
-    ConfigRegistryFixture& operator=(ConfigRegistryFixture&&) = delete;
-
-    const std::wstring& Subkey() const noexcept { return subkey_; }
-    HKEY Get() const noexcept { return key_.Get(); }
-private:
-    std::wstring subkey_;
-    const wchar_t* previous_;
-    ScopedRegKey key_;
-};
+using qiqi::test::ConfigRegistryFixture;
 
 HWND Child(const DictManagerWindow& window, ControlId id) noexcept;
 bool SaveFixtureConfig(const QiQiConfig& config, std::wstring_view expected_subkey);

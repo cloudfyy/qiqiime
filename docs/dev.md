@@ -186,7 +186,7 @@ Repeat with the x86 preset and build directory. Use
 | --- | --- |
 | Common, synchronization, engine | `QiQiCommonTest`, `QiQiChangeSyncTest`, `QiQiEngineTest`, `QiQiCandidateReplayTest`, `QiQiQueryBenchmarkTest` |
 | TSF and composition | `QiQiTsfUiTest`, `QiQiCompositionLifecycleTest`, `QiQiCapsLockSwitchTest` |
-| Desktop tools | `QiQiSettingsTest`, `QiQiDictManagerTest`, `QiQiLogMonitorTest`, `QiQiLogMonitorStartupTest`, `QiQiStandaloneToolsTest` |
+| Desktop tools | `QiQiSettingsTest`, `QiQiSettingsIsolationTest`, `QiQiDictManagerTest`, `QiQiLogMonitorTest`, `QiQiLogMonitorStartupTest`, `QiQiStandaloneToolsTest` |
 | Skin catalog, selection, rendering and input preservation | `QiQiSkinTest` |
 | Metrics | `QiQiMetricsTest`, `QiQiMonitorMetricsTest` |
 | Input-pipeline metrics | `QiQiInputMetricsEtwTest`, `QiQiQueryBenchmarkTest` |
@@ -267,6 +267,22 @@ just those checks, use `.\build\x64\Release\qiqi_settings_test.exe --toggle-labe
 Use `--display-tests` on the same executable to run the visible layout, wheel,
 scrollbar, tab-header repaint, and theme/display preview regressions without the
 standalone startup scenarios.
+
+Every settings test mode establishes a GUID-named private registry key and
+temporary `LOCALAPPDATA` before COM initialization or configuration access.
+Like Dictionary Manager tests, it disables IME activation for the test process
+and checks that an installed `qiqiime.dll` was not loaded into its UI scenarios.
+Standalone configuration notifications use a process-local recording callback,
+not the desktop's shared TSF compartment; save/reset tests still verify the
+notification count and explicit failure paths without activating installed TIPs.
+The runner never relies on the desktop user's Broker snapshot or data paths.
+The shared [configuration fixture](../tests/common/configfixture.h) also backs
+Dictionary Manager registry isolation. `QiQiSettingsIsolationTest` (or
+`qiqi_settings_test --isolation-tests`) verifies nested configuration/data
+isolation, cleanup and restoration, and window/save behavior with a conflicting
+synthetic cached snapshot. Normal cleanup restores the previous override before
+its backing string is destroyed; aborting assertions can leave only test-owned
+keys and files, not modified production settings.
 
 `QiQiCapsLockSwitchTest` exercises TSF key callbacks with a private registry
 and `LOCALAPPDATA`. It sets thread keyboard state without injecting physical

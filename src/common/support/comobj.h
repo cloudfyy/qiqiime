@@ -420,10 +420,26 @@ private:
     ScopedTfSinkConnection sink_conn_;
 };
 
+using StandaloneCompartmentIncrementOverride = HRESULT (*)(REFGUID) noexcept;
+
+namespace detail {
+inline std::atomic<StandaloneCompartmentIncrementOverride>
+    standalone_compartment_increment_override{nullptr};
+}
+
+inline StandaloneCompartmentIncrementOverride SetStandaloneCompartmentIncrementOverrideForTest(
+    StandaloneCompartmentIncrementOverride callback) noexcept {
+    return detail::standalone_compartment_increment_override.exchange(callback, std::memory_order_acq_rel);
+}
+
 // Broadcast a global TSF compartment increment (e.g. kGuidCompartmentConfigVersion) from a standalone process
 // by temporarily activating an ITfThreadMgr instance.
 inline HRESULT BroadcastStandaloneGlobalCompartmentIncrementResult(
     REFGUID compartment_guid) noexcept {
+    if (const auto callback =
+            detail::standalone_compartment_increment_override.load(std::memory_order_acquire)) {
+        return callback(compartment_guid);
+    }
     Microsoft::WRL::ComPtr<ITfThreadMgr> thread_mgr;
     const HRESULT create_result =
         ::CoCreateInstance(

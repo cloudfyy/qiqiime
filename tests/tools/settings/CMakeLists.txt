@@ -26,6 +26,7 @@ target_link_libraries(qiqi_settings_test PRIVATE
     qiqi_settings_ui
     ole32
     oleaut32
+    imm32
     uiautomationcore
     uuid
     version
@@ -36,8 +37,13 @@ add_test(
     NAME QiQiSettingsSaveTest
     COMMAND qiqi_settings_test
         --save-tests)
-set_tests_properties(QiQiSettingsTest PROPERTIES RUN_SERIAL TRUE)
+add_test(
+    NAME QiQiSettingsIsolationTest
+    COMMAND qiqi_settings_test
+        --isolation-tests)
 set_tests_properties(
+    QiQiSettingsTest
     QiQiSettingsSaveTest
+    QiQiSettingsIsolationTest
     PROPERTIES
         RUN_SERIAL TRUE)

@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/configfixture.h"
 #include "common/support/guids.h"
 #include "tools/settings/internal.h"
 
+#include <imm.h>
 #include <objbase.h>
+#include <atomic>
 #include <span>
 #include <string_view>
 
@@ -17,12 +20,20 @@ void RunSettingsToggleLabelTests();
 void RunSettingsTransferTests();
 void RunSettingsDisplayTests();
 void RunSettingsDialogEdgeTests();
+void RunSettingsIsolationTests();
 }
 
 namespace {
 
 thread_local bool startup_window_seen = false;
 thread_local bool accept_default_settings = false;
+std::atomic<size_t> config_notifications{0};
+
+HRESULT RecordConfigNotification(REFGUID compartment) noexcept {
+    QIQI_TEST_CHECK_CLEANUP(::IsEqualGUID(compartment, qiqi::kGuidCompartmentConfigVersion));
+    config_notifications.fetch_add(1, std::memory_order_relaxed);
+    return S_OK;
+}
 
 void TestStandaloneSettingsStartup() {
     using namespace qiqi;
@@ -74,19 +85,6 @@ void TestStandaloneRestoreDefaults() {
         QIQI_TEST_CHECK(::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) == ERROR_SUCCESS);
     });
 
-    Microsoft::WRL::ComPtr<ITfThreadMgr> thread_mgr;
-    QIQI_TEST_CHECK(SUCCEEDED(::CoCreateInstance(
-        CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&thread_mgr))));
-    TfClientId client = TF_CLIENTID_NULL;
-    QIQI_TEST_CHECK(SUCCEEDED(thread_mgr->Activate(&client)) && client != TF_CLIENTID_NULL);
-    const auto deactivate = gsl::finally([&]() noexcept {
-        QIQI_TEST_CHECK(SUCCEEDED(thread_mgr->Deactivate()));
-    });
-    Microsoft::WRL::ComPtr<ITfCompartmentMgr> global_mgr;
-    QIQI_TEST_CHECK(SUCCEEDED(thread_mgr->GetGlobalCompartment(&global_mgr)));
-    ScopedTfCompartment notification;
-    QIQI_TEST_CHECK(notification.Bind(global_mgr.Get(), kGuidCompartmentConfigVersion));
-
     const QiQiConfig defaults;
     for (const bool accept : {false, true}) {
         QiQiConfig initial;
@@ -107,7 +105,7 @@ void TestStandaloneRestoreDefaults() {
         initial.user_dict_path = L"preserved_startup_words.txt";
         QIQI_TEST_CHECK(SaveConfig(initial));
         const auto sequence = QueryRegistryConfigSequence();
-        const LONG notification_before = notification.ReadInt4();
+        const auto notification_before = config_notifications.load(std::memory_order_relaxed);
         startup_window_seen = false;
         accept_default_settings = accept;
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
@@ -131,7 +129,13 @@ void TestStandaloneRestoreDefaults() {
         QIQI_TEST_CHECK(::wWinMain(::GetModuleHandleW(nullptr), nullptr, command.data(), SW_SHOWNORMAL) == 0);
         QIQI_TEST_CHECK(startup_window_seen && !test::FindThreadWindowByClass(kSettingsWndClass));
         QIQI_TEST_CHECK(QueryRegistryConfigSequence() == sequence + (accept ? 1 : 0));
-        QIQI_TEST_CHECK((notification.ReadInt4() != notification_before) == accept);
+        const auto notification_after = config_notifications.load(std::memory_order_relaxed);
+        const auto expected_notifications = notification_before + (accept ? 1u : 0u);
+        if (notification_after != expected_notifications) {
+            std::cerr << "[FAIL] Restore-defaults notification mismatch (accept=" << accept
+                      << ", before=" << notification_before << ", after=" << notification_after << ")\n";
+        }
+        QIQI_TEST_CHECK(notification_after == expected_notifications);
         QiQiConfig stored;
         QIQI_TEST_CHECK(LoadConfigFromRegistry(stored));
         ForEachConfigField([&](const auto& field) {
@@ -144,6 +148,16 @@ void TestStandaloneRestoreDefaults() {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    const qiqi::test::ConfigTestEnvironment environment;
+    QIQI_TEST_CHECK(qiqi::HasConfigRegistrySubKeyOverride() &&
+        std::wstring_view(qiqi::GetActiveConfigRegistrySubKey()) != qiqi::kDefaultConfigRegSubKey);
+    QIQI_TEST_CHECK(::ImmDisableIME(static_cast<DWORD>(-1)));
+    const auto previous_notification =
+        qiqi::SetStandaloneCompartmentIncrementOverrideForTest(&RecordConfigNotification);
+    const auto restore_notification = gsl::finally([previous_notification]() noexcept {
+        qiqi::SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
+    });
+    QIQI_TEST_CHECK(SUCCEEDED(qiqi::SaveConfigToRegistryResult(qiqi::QiQiConfig{})));
     const HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     QIQI_TEST_CHECK(SUCCEEDED(co_hr));
     const auto co_cleanup = gsl::finally([]() noexcept {
@@ -151,6 +165,9 @@ int main(int argc, char* argv[]) {
     });
     qiqi::g_dll_instance = ::GetModuleHandleW(nullptr);
     QIQI_TEST_CHECK(qiqi::g_dll_instance != nullptr);
+    const auto check_input_isolation = gsl::finally([]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::GetModuleHandleW(L"qiqiime.dll") == nullptr);
+    });
 
     if (argc != 1) {
         const std::span args(argv, gsl::narrow_cast<size_t>(argc));
@@ -166,6 +183,10 @@ int main(int argc, char* argv[]) {
             qiqi::test::RunSettingsDialogEdgeTests();
             return 0;
         }
+        if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--isolation-tests") {
+            qiqi::test::RunSettingsIsolationTests();
+            return 0;
+        }
         if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--transfer-tests") {
             qiqi::test::RunSettingsTransferTests();
             return 0;
@@ -178,10 +199,11 @@ int main(int argc, char* argv[]) {
                 RunSettingsSaveTests();
             return 0;
         }
-        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--transfer-tests|--save-tests]\n";
+        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--isolation-tests|--transfer-tests|--save-tests]\n";
         return EXIT_FAILURE;
     }
 
+    qiqi::test::RunSettingsIsolationTests();
     TestStandaloneSettingsStartup();
     TestStandaloneRestoreDefaults();
     qiqi::test::RunSettingsCleanupTests();

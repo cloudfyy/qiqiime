@@ -7,34 +7,6 @@
 
 namespace qiqi::dict_manager::tests {
 
-// Building the isolated registry subkey allocates and can throw std::bad_alloc.
-#pragma warning(suppress : 26455)
-ConfigRegistryFixture::ConfigRegistryFixture() : previous_(GetActiveConfigRegistrySubKey()) {
-    GUID id{};
-    QIQI_TEST_CHECK(SUCCEEDED(::CoCreateGuid(&id)));
-    std::array<wchar_t, 39> text{};
-    QIQI_TEST_CHECK(::StringFromGUID2(id, text.data(), gsl::narrow_cast<int>(text.size())) != 0);
-    // Aborting a GUI test must never leave a key inside the real configuration.
-    subkey_ = L"Software\\QiQiIME_DictManagerTest_" + std::wstring(text.data());
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    QIQI_TEST_CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        L"D:P(A;OICI;KA;;;OW)(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)",
-        SDDL_REVISION_1, &descriptor, nullptr));
-    const ScopedLocalAlloc release(descriptor);
-    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    DWORD disposition = 0;
-    QIQI_TEST_CHECK(::RegCreateKeyExW(HKEY_CURRENT_USER, subkey_.c_str(), 0, nullptr,
-        REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, &security, key_.Put(), &disposition) == ERROR_SUCCESS);
-    QIQI_TEST_CHECK(disposition == REG_CREATED_NEW_KEY);
-    SetConfigRegistrySubKeyOverrideForTest(subkey_.c_str());
-}
-
-ConfigRegistryFixture::~ConfigRegistryFixture() noexcept {
-    SetConfigRegistrySubKeyOverrideForTest(previous_);
-    key_.Reset();
-    QIQI_TEST_CHECK_CLEANUP(::RegDeleteTreeW(HKEY_CURRENT_USER, subkey_.c_str()) == ERROR_SUCCESS);
-}
-
 void TestConfigRegistryIsolation() {
     ConfigRegistryFixture isolated_user;
     QIQI_TEST_CHECK(::RegOverridePredefKey(HKEY_CURRENT_USER, isolated_user.Get()) == ERROR_SUCCESS);
@@ -65,7 +37,8 @@ void TestConfigRegistryIsolation() {
         QiQiConfig loaded;
         QIQI_TEST_CHECK(LoadConfigFromRegistry(loaded) && loaded.page_size == saved.page_size);
     }
-    QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) == kDefaultConfigRegSubKey);
+    QIQI_TEST_CHECK(!HasConfigRegistrySubKeyOverride() &&
+        std::wstring_view(GetActiveConfigRegistrySubKey()) == kDefaultConfigRegSubKey);
     ScopedRegKey absent;
     QIQI_TEST_CHECK(::RegOpenKeyExW(HKEY_CURRENT_USER, removed.c_str(), 0,
         KEY_READ, absent.Put()) == ERROR_FILE_NOT_FOUND);

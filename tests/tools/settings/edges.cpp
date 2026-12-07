@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/configfixture.h"
+#include "common/config/configclient.h"
+#include "common/platform/datapath.h"
+#include "common/platform/fileutil.h"
 #include "common/ui/dlgutil.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
 #include "common/ui/uiutil.h"
 #include "tools/settings/internal.h"
+#include "test.h"
 
 #include <limits>
 #include <string>
@@ -45,6 +50,73 @@ constexpr std::array<CheckboxCase, 21> kCheckboxCases = {{
     {kIdChkKeySound, &QiQiConfig::enable_key_sound, &UiStrings::dlg_chk_key_sound},
     {kIdChkUpDownPageTurn, &QiQiConfig::up_down_page_turn, &UiStrings::dlg_chk_up_down_page_turn},
 }};
+
+void TestSettingsEnvironmentIsolation() {
+    QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride());
+    const auto* outer_subkey = GetActiveConfigRegistrySubKey();
+    QIQI_TEST_CHECK(std::wstring_view(outer_subkey) != kDefaultConfigRegSubKey);
+    QiQiConfig outer;
+    QIQI_TEST_CHECK(LoadConfigFromRegistry(outer));
+    const uint64_t outer_revision = QueryRegistryConfigSequence();
+    const auto outer_user = GetDefaultUserDictPath();
+    QIQI_TEST_CHECK(std::filesystem::create_directories(outer_user.parent_path()));
+    constexpr std::array<uint8_t, 4> sentinel{'k', 'e', 'e', 'p'};
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(outer_user, sentinel) == S_OK);
+    std::wstring isolated_subkey;
+    std::filesystem::path isolated_directory;
+    {
+        const ConfigTestEnvironment isolated;
+        isolated_subkey = GetActiveConfigRegistrySubKey();
+        isolated_directory = isolated.AppDataDirectory();
+        QIQI_TEST_CHECK(isolated_subkey != outer_subkey);
+        const auto user = GetDefaultUserDictPath();
+        const auto phrase = GetDefaultPhraseFreqPath();
+        QIQI_TEST_CHECK(user.parent_path() == isolated_directory / L"QiQiIME" &&
+            phrase.parent_path() == user.parent_path() && user != outer_user);
+        QIQI_TEST_CHECK(std::filesystem::create_directory(user.parent_path()));
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(user, sentinel) == S_OK);
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(phrase, sentinel) == S_OK);
+
+        QiQiConfig cached;
+        cached.ui_language = UiLanguage::ZhCn;
+        cached.page_size = 9;
+        QIQI_TEST_CHECK(SUCCEEDED(SaveConfigToRegistryResult(cached)));
+        QIQI_TEST_CHECK(SUCCEEDED(EnsureBuiltinImeSkinCatalog()));
+        config::Snapshot snapshot;
+        QIQI_TEST_CHECK(config::ReadSnapshotFromRegistry(snapshot) == S_OK);
+
+        QiQiConfig bound;
+        bound.ui_language = UiLanguage::EnUs;
+        bound.page_size = 3;
+        const ScopedWindow window(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &bound, true));
+        QIQI_TEST_CHECK(window);
+        QIQI_TEST_CHECK(ControlText(window.Get()) == GetUiStrings(UiLanguage::EnUs).dlg_title);
+        QiQiConfig visible;
+        ReadSettingsFromWindowControls(window.Get(), visible);
+        QIQI_TEST_CHECK(visible.ui_language == UiLanguage::EnUs && visible.page_size == 3);
+        QIQI_TEST_CHECK(::SendDlgItemMessageW(window.Get(), kIdComboPageSize, CB_SETCURSEL, 6, 0) == 6);
+        ::SendMessageW(window.Get(), WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+        WaitForSettingsAsyncOperation(window.Get());
+        QIQI_TEST_CHECK(GetSettingsDialogContext(window.Get()).accepted);
+        QiQiConfig saved;
+        QIQI_TEST_CHECK(LoadConfigFromRegistry(saved));
+        QIQI_TEST_CHECK(saved.ui_language == UiLanguage::EnUs && saved.page_size == 7);
+    }
+    QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride() && GetActiveConfigRegistrySubKey() == outer_subkey);
+    QIQI_TEST_CHECK(GetDefaultUserDictPath() == outer_user);
+    QIQI_TEST_CHECK(!std::filesystem::exists(isolated_directory));
+    ScopedRegKey removed;
+    QIQI_TEST_CHECK(::RegOpenKeyExW(HKEY_CURRENT_USER, isolated_subkey.c_str(), 0,
+        KEY_READ, removed.Put()) == ERROR_FILE_NOT_FOUND);
+    QiQiConfig retained;
+    QIQI_TEST_CHECK(LoadConfigFromRegistry(retained) && QueryRegistryConfigSequence() == outer_revision);
+    ForEachConfigField([&](const auto& field) {
+        QIQI_TEST_CHECK(field.Value(retained) == field.Value(outer));
+    });
+    std::string contents;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(outer_user, contents) && contents == "keep");
+    QIQI_TEST_CHECK(std::filesystem::remove(outer_user));
+}
 
 void TestSettingsBindingBoundaries() {
     QiQiConfig cfg;
@@ -519,6 +591,10 @@ void TestModalLoopTermination() {
 }
 
 } // namespace
+
+void RunSettingsIsolationTests() {
+    TestSettingsEnvironmentIsolation();
+}
 
 void RunSettingsDialogEdgeTests() {
     TestSettingsBindingBoundaries();

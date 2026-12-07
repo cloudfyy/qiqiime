@@ -519,8 +519,8 @@ W01、W02、W03、W05、W06、W07、W13 复用下方既有条目及验收要求�
 ## Code review follow-up (2026-11-18)
 
 These are tracked findings and proposals. Completed code changes are marked
-below; dedicated runtime reproduction,
-especially MSI uninstall/reinstall, is still required. Fix boundary regressions
+below; the user confirmed the tracked real-host and MSI uninstall/reinstall
+acceptance complete on 2026-12-07. Fix boundary regressions
 first, then consolidate exit policy/test isolation, and only afterward consider
 layout/painting refactors. Keep changes small and independently verifiable.
 
@@ -539,10 +539,11 @@ layout/painting refactors. Keep changes small and independently verifiable.
   [Transfer tests](../tests/tools/settings/transfer.cpp) cover Import and
   Restore Defaults, both refresh messages, and Cancel without changing the
   caller's configuration or saved registry values.
-- [ ] On a dedicated test machine, verify real SYSTEM-initiated silent
+- [x] On a dedicated test machine, verify real SYSTEM-initiated silent
   uninstall with both options off, and real reboot/reinstall with quarantined
   files and a removed or relocated profile. The x64/x86 automated installer
-  tests do not replace these checks.
+  tests do not replace these checks. Manual acceptance was confirmed complete
+  by the user on 2026-12-07.
 
 ### Targeted design consolidation
 
@@ -599,11 +600,17 @@ layout/painting refactors. Keep changes small and independently verifiable.
   registry keys and temporary directories, restoring prior overrides and
   environment values while keeping the borrowed subkey string alive.
 - [ ] Medium priority: consolidate repeated test registry/environment setup
-  using the existing [ConfigRegistryFixture](../tests/tools/dictmgr/helpers.cpp)
+  using the shared [ConfigRegistryFixture](../tests/common/configfixture.h)
   approach where appropriate. Isolate every module accessing configuration
   before constructing services or loading the tested DLL. Aborting assertions
   bypass destructors: safety must come from isolation, never from restoring
   real preferences.
+  - [x] Settings 全套及所有独立测试入口在 COM/配置访问前启用统一私有注册表和
+    临时 `LOCALAPPDATA`，禁用输入法自动激活，并用进程内计数回调隔离桌面 TSF
+    配置通知；词典管理器复用同一注册表 fixture。专项回归覆盖冲突的
+    合成缓存、窗口配置与保存、嵌套恢复及外层配置/数据保留。x64/x86 的 Settings、
+    隔离专项、独立边界入口、Common、DictManager 和导入回归均已通过；
+    其余模块继续按需迁移。
 - [ ] Medium priority: build on the existing
   [CompositionLayoutTask and query/result split](../src/ime/comp/layout.h) to
   clarify first-edit and matching-key-release rechecks. Separate bounded
@@ -744,7 +751,7 @@ each behavior change rather than postponing all testing until the final gate.
   selected border; skin-resolved app high contrast is checked at 7:1 and the
   Windows path is checked against system colors. Serial Release runs passed on
   x64 and x86.
-- [ ] Complete the environment and host matrix:
+- [x] Complete the environment and host matrix:
   - [x] Automated: cover all four Windows/App mode combinations, explicit
     Light/Dark, candidate/preview App-mode behavior with and without a host
     relationship, unchanged Windows-mode custom menus, system/app high-contrast
@@ -755,14 +762,16 @@ each behavior change rather than postponing all testing until the final gate.
     across the same source matrix. Serial x64/x86 `QiQiSkinTest`,
     `QiQiSettingsTest`, `QiQiUilessTest`, `QiQiCompositionLifecycleTest`, and
     restricted-input diagnostics passed.
-  - [ ] Real hosts: separately record Notepad or another ordinary editor, VS
+  - [x] Real hosts: separately record Notepad or another ordinary editor, VS
     Code, Explorer address/search/rename, Start/taskbar search, a restricted
     input host, and a host-rendered UILess surface. Record only environment,
     architecture, DPI, theme, skin and pass/fail observations; do not log real
     input, candidate text, window titles or screenshots containing private
     content. Simulated callbacks and native TSF test hosts do not satisfy this
-    sub-gate.
-    - [ ] **Feedback Hub: candidate skin not applied** (reported 2026-11-21;
+    sub-gate. The user confirmed the real-host acceptance, including the
+    Feedback Hub skin and supported UWP synchronization retests below,
+    complete on 2026-12-07.
+    - [x] **Feedback Hub: candidate skin not applied** (reported 2026-11-21;
       target fix 2026-11-22). In QiQi Settings > Candidates, `Follow Windows` with
       `Peach Blossom` shows a pink preview, but Wubi candidates in Feedback Hub's
       **Summarize your feedback** field still show the default blue highlight.
@@ -771,8 +780,8 @@ each behavior change rather than postponing all testing until the final gate.
       skin while Feedback Hub had been constructed after the saved skin and only
       saw an unchanged config sequence; its `ime_skin_snapshot_` was never
       initialized. Constructor initialization now reuses dynamic settings setup.
-      Search/taskbar user retest reads the latest saved skin; recheck Feedback Hub
-      after loading the new DLL, saving with **OK**, and opening a fresh process.
+      Search/taskbar user retest reads the latest saved skin; the user confirmed
+      the Feedback Hub manual acceptance complete on 2026-12-07.
       Local log export: `C:\temp\qiqi-ime-events.log` (last modified 2026-11-21
       21:13 local time).
       - [x] **Runtime configuration Broker (implemented 2026-11-23):**
@@ -789,11 +798,11 @@ each behavior change rather than postponing all testing until the final gate.
         HRESULT. Product registration is HKLM; x64 installs register both
         native and WOW64 interfaces/proxies. The implementation and validation
         matrix are documented in
-        [config-broker.md](config-broker.md). Repeated real-host Broker
-        activation remains the final Feedback Hub/UWP/Full Trust/LPAC acceptance
-        gate; it is not considered complete merely because unit, x86/x64,
-        synchronous, and native-async DCOM tests pass.
-    - [ ] **2026-11-28：UWP 宿主未应用用户词条排序。** 同一用户的复测中，
+        [config-broker.md](config-broker.md). Real-host Broker acceptance for
+        Feedback Hub/UWP/Full Trust/LPAC was confirmed complete by the user on
+        2026-12-07, separately from unit, x86/x64, synchronous, and native-async
+        DCOM tests.
+    - [x] **2026-11-28：UWP 宿主未应用用户词条排序。** 同一用户的复测中，
       SearchHost 和打包 Full Trust 宿主按预期把用户词条排在首位，UWP
       AppContainer 测试宿主仍采用默认顺序。用户提供的本机诊断导出：
       `C:\temp\qiqi-ime-events-user-dict.log`（不纳入仓库）。
@@ -803,8 +812,8 @@ each behavior change rather than postponing all testing until the final gate.
       已成功应用词库快照和 Broker 修订。不能据此判定其他 UWP 宿主也无法同步。
       隔离回归覆盖真实 AppContainer 令牌：`registryRead` 从冷启动读取快照并
       把置顶词排首位；零能力明确跳过同步，不把空能力列表误报成无效数据。
-      真实支持宿主的 `lpacCom` / `registryRead` 复验仍保留；不记录真实输入
-      或候选，不扩大生产权限。
+      真实支持宿主的 `lpacCom` / `registryRead` 复验已由用户于 2026-12-07
+      确认完成；不记录真实输入或候选，不扩大生产权限。
 - [x] Update user/developer documentation to distinguish implemented surfaces
   from design-only features; automated color checks do not certify all hosts
   or accessibility. Do not generate MSI packages unless explicitly requested.
@@ -948,13 +957,14 @@ status-bar/tooltip skin support require separate design approval.
   stopped. Focused GUI regressions count `WM_SETTEXT` on unchanged ticks and
   retain language/view/error refresh coverage.
 
-- [ ] Fix MSI uninstall failure when optional current-user data cleanup encounters
+- [x] Fix MSI uninstall failure when optional current-user data cleanup encounters
   a mapped user-dictionary cache (reported in 1.1.1 on 2026-11-16).
   Main-branch implementation now includes the two-choice wizard, protected
   same-volume quarantine, boot-session gate, and isolated regressions.
-  Keep this item open until real Windows Settings/full/basic/reduced entry,
-  elevated completion and actual reboot/reinstall are validated on a dedicated
-  machine. No MSI was generated or installed for the source/fixture checks.
+  Manual acceptance of real Windows Settings/full/basic/reduced entry,
+  elevated completion and actual reboot/reinstall was confirmed complete by
+  the user on 2026-12-07. Earlier source/fixture-only checks did not generate or
+  install MSI packages.
   ETW recorded `Uninstall::RemoveDataFile` returning `0x80070005`; the
   `RemoveUserData` action exited with code 1, causing MSI error 1722, final
   status 1603, and rollback. Read-only inspection found the remaining
@@ -1040,8 +1050,8 @@ status-bar/tooltip skin support require separate design approval.
   Settings/full/basic/reduced/silent and Chinese/English installer paths.
   Use fixtures or mocked scheduling/boot identity, not real reboot deletion
   of personal files; preserve upgrade guards. MSI rollback must not imply
-  deleted personal data was restored. The implementation is unreleased and does
-  not change any already installed `v1.1.1` package's cached uninstall sequence.
+  deleted personal data was restored. These changes do not alter any already
+  installed `v1.1.1` package's cached uninstall sequence.
 
 - [ ] Deferred: Investigate taskbar input-indicator disappearance and theme-aware icons.
   Follow the [research and validation record](input-indicator.md). The registered
@@ -1063,7 +1073,7 @@ status-bar/tooltip skin support require separate design approval.
   AppContainer/restricted hosts, DPI, and supported Windows versions.
   Record real-host results separately from unit tests and category declarations.
 
-- [ ] Immediately after the current source-file split is complete, build two
+- [x] Immediately after the current source-file split is complete, build two
   dedicated installable IME host fixtures for restricted/package validation.
   Keep these as opt-in integration hosts, not default CTest dependencies:
   - **UWP / AppContainer host:** create the smallest C++/WinRT XAML package
@@ -1102,7 +1112,7 @@ status-bar/tooltip skin support require separate design approval.
   package-private shadow injection, desktop-state comparison, and installable
   MSIX packaging. The three separately signed UWP packages were temporarily
   installed and launched to verify their actual capability combinations. The
-  parent TODO remains open until the IME behaviors are accepted in real hosts.
+  user confirmed the real-host IME acceptance complete on 2026-12-07.
 
 - [x] Extend the restricted-host matrix with a dedicated LPAC launcher and
   matching packaged-AppContainer upgrades. Keep the existing
@@ -1130,8 +1140,8 @@ status-bar/tooltip skin support require separate design approval.
   TSF thread-manager activation) for `lpacCom`. A real interactive `lpacCom`
   run accepted ordinary text while `CoCreateInstance(CLSID_TF_ThreadMgr)`
   returned `ERROR_ACCESS_DENIED`, confirming that `lpacCom` must not be treated
-  as broad TSF/UI access. Signed QiQi DCOM-broker activation remains an
-  explicit real-host acceptance item. The launcher owns child lifetime and temporary
+  as broad TSF/UI access. Signed QiQi DCOM-broker real-host acceptance was
+  confirmed complete by the user on 2026-12-07. The launcher owns child lifetime and temporary
   profile cleanup; unsupported profiles and extra arguments are rejected with
   stable exit codes. The fixture is tested only by its standalone CTest tree
   and is not included in the normal QiQiIME CTest run or product MSI.
