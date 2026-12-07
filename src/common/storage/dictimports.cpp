@@ -334,7 +334,7 @@ HRESULT PlanSourceRemoval(
     const std::filesystem::path& dictionary_path, RemovalPlan& output) {
     const auto source = std::ranges::find(state.sources, id, &Source::id);
     if (!state.present || source == state.sources.end()) {
-        const HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        constexpr HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         std::ignore = log::CheckHResult(result, "Import source removal preview");
         return result;
     }

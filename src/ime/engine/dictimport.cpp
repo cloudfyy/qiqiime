@@ -242,7 +242,7 @@ HRESULT DictionaryStore::RemoveImportSourceEntriesResult(
             const HRESULT planned = dict_import::PlanSourceRemoval(entries, imports, id, user_dict_path_, current);
             if (FAILED(planned)) return planned;
             if (current.revision != expected_revision) {
-                const HRESULT conflict = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+                constexpr HRESULT conflict = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
                 std::ignore = log::CheckHResult(conflict, "RemoveImportSourceEntries changed preview");
                 return conflict;
             }
