@@ -82,7 +82,13 @@ assets are already available. Per-version changes remain in the
   edit before deleting. Partial failures report counts and the actual HRESULT.
   **File → User Entry Import Sources** shows source filenames, import times/counts, linked
   and protected entry counts. Rename a display label or forget a source record
-  without deleting words. Within one user dictionary, repeat detection uses the
+  without deleting words. **Delete source entries** previews deletion/retention
+  counts and, after confirmation, removes only exclusive, unprotected user
+  entries together with that source record. Shared, pre-existing, manually
+  edited/retained and pinned entries remain; system dictionaries and the
+  original import file are not deleted. Dictionary/source changes invalidate
+  the preview and require confirmation again. Failures report possible partial
+  changes and refresh the persisted view. Within one user dictionary, repeat detection uses the
   original filename (case-insensitive) plus SHA-256 of normalized valid entries,
   preserving per-code word order; directory, BOM, line-ending and comment changes
   do not create another source. Display labels are separate from stable source IDs.
@@ -98,7 +104,7 @@ assets are already available. Per-version changes remain in the
   an earlier unreleased format is not migrated. Live theme,
   high-contrast, text-scale and DPI updates preserve source selection and name drafts.
   Selecting dictionary-data removal during uninstall also removes `.qsrc`.
-  Source-based word deletion remains deferred.
+  Create a complete ZIP backup before deleting source entries.
   Settings' replacement system primary dictionary is selected, validated and
   compiled by a desktop process. A managed
   `primary_dict.qdict.sync\snapshot.qdict` channel lets AppContainer/LPAC readers

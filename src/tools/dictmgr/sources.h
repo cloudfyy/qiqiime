@@ -18,6 +18,7 @@ enum class ImportSourcesControl {
     Refresh,
     Description,
     Status,
+    RemoveEntries,
 };
 
 // The model must outlive the returned window.

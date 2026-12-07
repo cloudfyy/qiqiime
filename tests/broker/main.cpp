@@ -766,6 +766,27 @@ void CheckDataStore() {
         imports.sources.front()
                 .name ==
             L"导入来源");
+    qiqi::dict_import::RemovalPlan source_removal;
+    QIQI_TEST_CHECK(reader.PreviewImportSourceRemovalResult(source_id, source_removal) == S_OK &&
+        source_removal.removable.size() == 2);
+    QIQI_TEST_CHECK(apply(
+        {.kind = qiqi::data::Kind::UserDictionary,
+         .operation = qiqi::data::Operation::RemoveImportSourceEntries,
+         .word = source_id,
+         .metadata = std::string(64, '0')},
+        data_result, user_directory, primary_directory) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(apply(
+        {.kind = qiqi::data::Kind::UserDictionary,
+         .operation = qiqi::data::Operation::RemoveImportSourceEntries,
+         .word = source_id,
+         .metadata = source_removal.revision},
+        data_result, user_directory, primary_directory) == S_OK);
+    QIQI_TEST_CHECK(reader.ReadImportSourcesResult(imports) == S_OK && imports.sources.empty());
+    qiqi::DictionaryRuntime after_source_removal;
+    after_source_removal.SetUserDictPath(user_path);
+    QIQI_TEST_CHECK(after_source_removal.SynchronizeUserDictionary(qiqi::sync::InputBoundary::NewInput) == S_OK &&
+        !after_source_removal.UserDictionaryEntries().contains(qiqi::PackWubiCode(L"efgh")));
 
     qiqi::data::Request invalid;
     invalid.mutations = {

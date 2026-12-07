@@ -60,6 +60,7 @@ void TestDictionarySourceSelection();
 void TestModelAndCrossProcessSync();
 void TestDeleteRecordsResults();
 void TestImportSources();
+void TestImportSourceRemoval();
 void TestBrokerRoutedImports();
 void TestBackupRestoreResults();
 void TestSmartSearch();

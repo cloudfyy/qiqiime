@@ -506,12 +506,32 @@ TestDataTransportBoundaries() {
                 .bytes = {1, 2, 3},
                 .binary = true,
             },
+            {
+                .kind = data::Kind::UserDictionary,
+                .operation = data::Operation::RemoveImportSourceEntries,
+                .word = L"source-id",
+                .metadata = std::string(64, 'a'),
+            },
         };
     for (const auto& mutation :
          valid) {
         CheckRequestRoundTrip(
             mutation);
     }
+    auto source_removal = valid.back();
+    source_removal.metadata.clear();
+    CheckRequestInvalid(source_removal);
+    source_removal.metadata = std::string(64, 'x');
+    CheckRequestInvalid(source_removal);
+    source_removal = valid.back();
+    source_removal.kind = data::Kind::PhraseFrequency;
+    CheckRequestInvalid(source_removal);
+    source_removal = valid.back();
+    source_removal.entries = entries;
+    CheckRequestInvalid(source_removal);
+    source_removal = valid.back();
+    source_removal.word.clear();
+    CheckRequestInvalid(source_removal);
 
     data::Request largest;
     largest.mutations.assign(

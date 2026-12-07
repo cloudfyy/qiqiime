@@ -33,12 +33,6 @@ HRESULT Invalid() noexcept {
     return error;
 }
 
-bool IsFingerprint(std::string_view value) noexcept {
-    return value.size() == 64 && std::ranges::all_of(value, [](char ch) {
-        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
-    });
-}
-
 std::wstring Wide(const Json& value) {
     Require(value.is_string());
     std::wstring text;
@@ -113,6 +107,12 @@ Json EncodeState(const State& state, std::string fingerprint) {
 }
 
 } // namespace
+
+bool IsFingerprint(std::string_view value) noexcept {
+    return value.size() == 64 && std::ranges::all_of(value, [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+}
 
 std::filesystem::path MetadataPath(const std::filesystem::path& dictionary_path) {
     if (dictionary_path.empty()) return {};
@@ -327,6 +327,58 @@ void ForgetSource(State& state, std::wstring_view id) {
         if (source.id == id) state.protected_entries.insert(source.entries.begin(), source.entries.end());
     }
     std::erase_if(state.sources, [id](const Source& source) { return source.id == id; });
+}
+
+HRESULT PlanSourceRemoval(
+    const WordMap& entries, const State& state, std::wstring_view id,
+    const std::filesystem::path& dictionary_path, RemovalPlan& output) {
+    const auto source = std::ranges::find(state.sources, id, &Source::id);
+    if (!state.present || source == state.sources.end()) {
+        const HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        std::ignore = log::CheckHResult(result, "Import source removal preview");
+        return result;
+    }
+    if (dictionary_path.empty()) {
+        std::ignore = log::CheckHResult(E_INVALIDARG, "Import source removal path");
+        return E_INVALIDARG;
+    }
+    std::string metadata;
+    HRESULT result = EncodeMetadata(entries, state, metadata);
+    if (FAILED(result)) return result;
+    std::error_code error;
+    const auto canonical = std::filesystem::weakly_canonical(dictionary_path, error);
+    if (error) {
+        result = HRESULT_FROM_WIN32(error.value());
+        std::ignore = log::CheckHResult(result, "Import source removal path");
+        return result;
+    }
+    const auto path_text = WideToUtf8(canonical.native());
+    if (path_text.empty()) {
+        std::ignore = log::CheckHResult(E_INVALIDARG, "Import source removal path encoding");
+        return E_INVALIDARG;
+    }
+    metadata += '\0';
+    metadata += path_text;
+    metadata += '\0';
+    metadata += WideToUtf8(source->id);
+    RemovalPlan plan;
+    result = Fingerprint(metadata, plan.revision);
+    if (FAILED(result)) return result;
+    EntrySet shared;
+    for (const auto& other : state.sources) {
+        if (other.id != id) shared.insert(other.entries.begin(), other.entries.end());
+    }
+    for (const auto& entry : source->entries) {
+        const auto words = entries.find(entry.code);
+        const bool removable = !state.protected_entries.contains(entry) &&
+            !shared.contains(entry) && words != entries.end() &&
+            std::ranges::contains(words->second, entry.word) &&
+            !std::ranges::contains(words->second, L"^" + entry.word);
+        if (removable) plan.removable.insert(entry);
+        else ++plan.retained;
+    }
+    output = std::move(plan);
+    return S_OK;
 }
 
 HRESULT MergeMetadata(State& target, const State& incoming) {

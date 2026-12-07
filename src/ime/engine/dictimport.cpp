@@ -3,6 +3,7 @@
 
 #include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
+#include "ime/engine/dictmap.h"
 #include "common/log/logger.h"
 
 #include <algorithm>
@@ -203,6 +204,52 @@ HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
                 return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
             }
             dict_import::ForgetSource(imports, id);
+            return S_OK;
+        });
+    if (FAILED(result)) return result;
+    return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
+}
+
+HRESULT DictionaryStore::PreviewImportSourceRemovalResult(
+    std::wstring_view id, dict_import::RemovalPlan& plan) const {
+    dict_import::WordMap entries;
+    dict_import::State imports;
+    const HRESULT read = dictdetail::ReadUserDictionaryDocumentResult(user_dict_path_, entries, imports);
+    if (FAILED(read)) return read;
+    return dict_import::PlanSourceRemoval(entries, imports, id, user_dict_path_, plan);
+}
+
+HRESULT DictionaryStore::RemoveImportSourceEntriesResult(
+    std::wstring_view id, std::string_view expected_revision) {
+    if (!dict_import::IsFingerprint(expected_revision)) {
+        std::ignore = log::CheckHResult(E_INVALIDARG, "RemoveImportSourceEntries preview");
+        return E_INVALIDARG;
+    }
+    if (data_broker_enabled_) {
+        const data::Mutation mutation{
+            .kind = data::Kind::UserDictionary,
+            .operation = data::Operation::RemoveImportSourceEntries,
+            .word = std::wstring(id),
+            .metadata = std::string(expected_revision),
+        };
+        const HRESULT applied = data::Apply(std::span(&mutation, 1), trace::CreateContext());
+        if (FAILED(applied)) return applied;
+        return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
+    }
+    const HRESULT result = MutateUserDictionaryDocument(user_dict_path_, sync::Operation::Remove, {}, true,
+        [&](dict_import::WordMap& entries, dict_import::State& imports) -> HRESULT {
+            dict_import::RemovalPlan current;
+            const HRESULT planned = dict_import::PlanSourceRemoval(entries, imports, id, user_dict_path_, current);
+            if (FAILED(planned)) return planned;
+            if (current.revision != expected_revision) {
+                const HRESULT conflict = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+                std::ignore = log::CheckHResult(conflict, "RemoveImportSourceEntries changed preview");
+                return conflict;
+            }
+            for (const auto& entry : current.removable) {
+                dictdetail::EraseWordFromCodeMap(entries, entry.code, entry.word);
+            }
+            std::erase_if(imports.sources, [id](const dict_import::Source& source) { return source.id == id; });
             return S_OK;
         });
     if (FAILED(result)) return result;

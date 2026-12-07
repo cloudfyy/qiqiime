@@ -58,10 +58,10 @@ struct SourcesContext {
         ::GetClientRect(window, &client);
         const int margin = theme.ScalePx(12), gap = theme.ScalePx(8);
         const int width = gsl::narrow_cast<int>(std::max(1L, client.right - 2 * margin));
-        const int description = theme.ScalePx(52);
+        const int description = theme.ScalePx(72);
         const int input_height = FluentControlHeight(theme, 30);
         const int button_height = FluentControlHeight(theme, 34);
-        const std::array button_widths{110, 180, 90, 90};
+        const std::array button_widths{110, 180, 200, 90, 90};
         int x = 0, lines = 1;
         for (const auto preferred : button_widths) {
             const int size = std::min(width, theme.ScalePx(preferred));
@@ -85,6 +85,7 @@ struct SourcesContext {
         x = margin;
         const std::array buttons{
             Child(ImportSourcesControl::Save), Child(ImportSourcesControl::Forget),
+            Child(ImportSourcesControl::RemoveEntries),
             Child(ImportSourcesControl::Refresh), ::GetDlgItem(window, IDCANCEL)};
         for (size_t index = 0; index < buttons.size(); ++index) {
             const int size = std::min(width, theme.ScalePx(gsl::at(button_widths, index)));
@@ -121,6 +122,7 @@ struct SourcesContext {
         ::EnableWindow(Child(ImportSourcesControl::Name), source != nullptr);
         ::EnableWindow(Child(ImportSourcesControl::Save), source != nullptr);
         ::EnableWindow(Child(ImportSourcesControl::Forget), source != nullptr);
+        ::EnableWindow(Child(ImportSourcesControl::RemoveEntries), source != nullptr);
         ::SetWindowTextW(Child(ImportSourcesControl::Name), source ? source->name.c_str() : L"");
         const auto message = source
             ? std::format(L"SHA-256: {}", Utf8ToWide(source->fingerprint))
@@ -179,12 +181,53 @@ struct SourcesContext {
         SelectionChanged();
         return S_OK;
     }
+    void RemoveSourceEntries(std::wstring_view source_id) {
+        dict_import::RemovalPlan plan;
+        const HRESULT preview = model.PreviewImportSourceRemovalResult(source_id, plan);
+        if (FAILED(preview)) { Report(preview); return; }
+        const auto removed_count = plan.removable.size();
+        const auto message = std::vformat(
+            Text(
+                L"删除 {} 个此来源独占且未受保护的用户词条。\r\n保留 {} 个共享或受保护的词条。\r\n\r\n同时移除该来源记录，不删除系统词库或导入源文件。\r\n此操作不可撤销，建议先备份。是否继续？",
+                L"Delete {} exclusive, unprotected user entries from this source.\r\nKeep {} shared or protected entries.\r\n\r\nAlso remove the source record. System dictionaries and the imported source file are not deleted.\r\nThis cannot be undone; back up first. Continue?"),
+            std::make_wformat_args(removed_count, plan.retained));
+        const int choice = ::MessageBoxW(
+            window, message.c_str(),
+            Text(L"按来源删除词条", L"Delete source entries"),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+        if (choice == 0) { Report(LastErrorToHResult()); return; }
+        if (choice != IDYES) return;
+        const HRESULT removed = model.RemoveImportSourceEntriesResult(source_id, plan.revision);
+        const HRESULT refreshed = Refresh();
+        if (FAILED(removed)) {
+            std::ignore = log::CheckHResult(removed, "Import source entry removal");
+            const auto failure = std::format(
+                L"{} (HRESULT=0x{:08X})",
+                removed == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)
+                    ? Text(L"词库或来源已变化，未按旧预览删除。请刷新后重新确认。",
+                        L"The dictionary or sources changed; the old preview was not applied. Refresh and confirm again.")
+                    : Text(L"操作未完成，词库可能已部分更新。请刷新并核对。",
+                        L"Operation incomplete; dictionary data may have changed. Refresh and verify."),
+                gsl::narrow_cast<unsigned int>(removed));
+            ::SetWindowTextW(Child(ImportSourcesControl::Status), failure.c_str());
+        } else if (SUCCEEDED(refreshed)) {
+            const auto completed = std::vformat(
+                Text(L"已删除 {} 个用户词条，保留 {} 个共享或受保护的词条，并移除来源记录。",
+                    L"Deleted {} user entries, kept {} shared or protected entries, and removed the source record."),
+                std::make_wformat_args(removed_count, plan.retained));
+            ::SetWindowTextW(Child(ImportSourcesControl::Status), completed.c_str());
+        }
+    }
     void Command(int id) {
         if (id == IDCANCEL) { done = true; return; }
         if (id == std::to_underlying(ImportSourcesControl::Refresh)) { std::ignore = Refresh(); return; }
         const auto* source = Selected();
         if (!source) return;
         const auto source_id = source->id;
+        if (id == std::to_underlying(ImportSourcesControl::RemoveEntries)) {
+            RemoveSourceEntries(source_id);
+            return;
+        }
         HRESULT result = S_FALSE;
         if (id == std::to_underlying(ImportSourcesControl::Save)) {
             result = model.RenameImportSourceResult(
@@ -322,8 +365,8 @@ HRESULT CreateImportSourcesWindow(
             type, text, style, 0, 0, 1, 1, id);
     };
     if (!add(L"STATIC", context->Text(
-            L"来源记录用于追踪导入关联，保存在用户词库旁的 .qsrc 文件。本页不按来源删除词条；既有或手工修改的词条受保护。",
-            L"Import links are stored in a .qsrc sidecar beside the user dictionary. Managing them does not delete words; existing and manually edited words are protected."),
+            L"来源关联保存在用户词库旁的 .qsrc 文件。“移除来源记录”不删词；“按来源删除词条”会先预览数量，仅删除独占且未受保护的用户词条。共享、既有和手工修改的词条保留。",
+            L"Import links are stored in a .qsrc sidecar beside the user dictionary. Forgetting a source keeps its words. Deleting source entries previews counts and removes only exclusive, unprotected user entries; shared, existing and manually edited entries remain."),
             SS_LEFT, std::to_underlying(ImportSourcesControl::Description)) ||
         !add(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,
             std::to_underlying(ImportSourcesControl::List)) ||
@@ -332,6 +375,8 @@ HRESULT CreateImportSourcesWindow(
             std::to_underlying(ImportSourcesControl::Save)) ||
         !add(L"BUTTON", context->Text(L"移除来源记录...", L"Forget source..."), BS_OWNERDRAW | WS_TABSTOP,
             std::to_underlying(ImportSourcesControl::Forget)) ||
+        !add(L"BUTTON", context->Text(L"按来源删除词条...", L"Delete source entries..."), BS_OWNERDRAW | WS_TABSTOP,
+            std::to_underlying(ImportSourcesControl::RemoveEntries)) ||
         !add(L"BUTTON", context->Text(L"刷新", L"Refresh"), BS_OWNERDRAW | WS_TABSTOP,
             std::to_underlying(ImportSourcesControl::Refresh)) ||
         !add(L"BUTTON", context->Text(L"关闭", L"Close"), BS_OWNERDRAW | WS_TABSTOP, IDCANCEL) ||

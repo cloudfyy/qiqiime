@@ -42,6 +42,7 @@ enum class Operation : uint8_t {
     RenameImportSource = 8,
     ForgetImportSource = 9,
     Restore = 10,
+    RemoveImportSourceEntries = 11,
 };
 
 struct Mutation {

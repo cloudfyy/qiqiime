@@ -672,6 +672,22 @@ HRESULT DictManagerModel::ForgetImportSourceResult(std::wstring_view id) {
     return hr;
 }
 
+HRESULT DictManagerModel::PreviewImportSourceRemovalResult(
+    std::wstring_view id, dict_import::RemovalPlan& plan) const {
+    const HRESULT result = runtime_.PreviewImportSourceRemovalResult(id, plan);
+    std::ignore = log::CheckHResult(result, "Preview dictionary import source removal");
+    return result;
+}
+
+HRESULT DictManagerModel::RemoveImportSourceEntriesResult(
+    std::wstring_view id, std::string_view expected_revision) {
+    const HRESULT removed = runtime_.RemoveImportSourceEntriesResult(id, expected_revision);
+    std::ignore = log::CheckHResult(removed, "Remove dictionary import source entries");
+    const HRESULT refreshed = ReloadAllResult();
+    std::ignore = log::CheckHResult(refreshed, "Refresh dictionary after source removal");
+    return FAILED(removed) ? removed : refreshed;
+}
+
 bool DictManagerModel::ExportRecordsToFile(
     const std::filesystem::path& export_path,
     std::span<const DictRecord> records) const {

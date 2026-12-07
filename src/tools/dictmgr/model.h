@@ -145,6 +145,8 @@ public:
     HRESULT ReadImportSourcesResult(dict_import::State& state) const;
     HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
     HRESULT ForgetImportSourceResult(std::wstring_view id);
+    HRESULT PreviewImportSourceRemovalResult(std::wstring_view id, dict_import::RemovalPlan& plan) const;
+    HRESULT RemoveImportSourceEntriesResult(std::wstring_view id, std::string_view expected_revision);
     bool ExportRecordsToFile(
         const std::filesystem::path& export_path,
         std::span<const DictRecord> records) const;

@@ -72,6 +72,8 @@ public:
     HRESULT ReadImportSourcesResult(dict_import::State& state) const;
     HRESULT RenameImportSourceResult(std::wstring_view id, std::wstring_view name);
     HRESULT ForgetImportSourceResult(std::wstring_view id);
+    HRESULT PreviewImportSourceRemovalResult(std::wstring_view id, dict_import::RemovalPlan& plan) const;
+    HRESULT RemoveImportSourceEntriesResult(std::wstring_view id, std::string_view expected_revision);
     HRESULT RestoreUserDictionaryResult(
         const dict_import::WordMap& entries,
         const dict_import::State& imports,

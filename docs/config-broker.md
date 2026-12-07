@@ -59,7 +59,7 @@ Data operations use one `IQiQiDataBroker::Apply` envelope for:
 
 | Data kind | Mutations |
 | --- | --- |
-| `UserDictionary` | add, replace, remove, import, rename/forget import source, merge/replace restore |
+| `UserDictionary` | add, replace, remove, import, rename/forget import source, checked source-entry deletion, merge/replace restore |
 | `PhraseFrequency` | reorder, remove, clear, merge/replace restore |
 | `PrimaryDictionary` | publish the configured shared snapshot or restore a validated managed custom dictionary |
 
@@ -75,6 +75,15 @@ specific canonical fields. Clients never send a destination path. The Broker
 resolves the active user/configured paths from its own validated snapshot and
 returns only structured result counts plus the phrase ChangeSync version or the
 managed restored-primary path when applicable.
+
+Source-entry deletion sends only the stable source ID and a SHA-256 preview
+revision, not a destination path or a caller-selected deletion list. Under the
+dictionary writer lock, the Broker recomputes the plan from its current source
+metadata, protected entries and canonical dictionary path. A changed preview
+returns `ERROR_REVISION_MISMATCH` without applying that deletion. Only exclusive,
+unprotected user entries and the selected source record are removed; the
+existing atomic-write and interrupted-publication recovery rules still apply.
+Older Brokers reject the new operation, so update runtime and tools together.
 
 The wire envelope carries:
 

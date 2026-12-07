@@ -112,6 +112,8 @@ HRESULT ApplyUserMutation(
                 mutation
                     .replace_existing);
     }
+    case data::Operation::RemoveImportSourceEntries:
+        return runtime.RemoveImportSourceEntriesResult(mutation.word, mutation.metadata);
     case data::Operation::Reorder:
     case data::Operation::Clear:
     case data::Operation::Publish:

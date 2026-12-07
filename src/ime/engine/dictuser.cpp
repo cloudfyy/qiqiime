@@ -106,12 +106,13 @@ HRESULT DictionaryStore::MutateUserDictionaryDocument(
         const HRESULT read = channel.Read(user_dict_sync_version_, batch);
         if (FAILED(read)) return read;
         sync::Version committed{};
+        HRESULT mutation_result = S_OK;
         const HRESULT hr = channel.Publish(batch.version, operation, payload, [&]() -> HRESULT {
             dict_import::WordMap entries;
             dict_import::State imports;
             HRESULT result = ReadUserDictionaryDocumentResult(target_path, entries, imports);
             if (FAILED(result)) return result;
-            result = mutate(entries, imports);
+            result = mutation_result = mutate(entries, imports);
             if (FAILED(result)) return result;
             result = dict_import::Reconcile(entries, imports);
             if (FAILED(result)) return result;
@@ -120,6 +121,7 @@ HRESULT DictionaryStore::MutateUserDictionaryDocument(
             if (FAILED(result)) return result;
             return reset_baseline ? S_FALSE : S_OK;
         }, committed);
+        if (FAILED(mutation_result)) return mutation_result;
         if (hr == S_OK || (reset_baseline && hr == S_FALSE)) {
             user_dict_sync_version_ = reset_baseline ? sync::Version{} : committed;
             if (user_dict_sharing_) {

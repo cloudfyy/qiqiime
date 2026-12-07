@@ -11,7 +11,7 @@
   普通文本导出不携带来源；不迁移旧嵌入注释格式，旧版没有侧车文件时保留词条并视为来源未知。
   Settings 的替换系统主词库是外部只读引用，不合并到用户词库，因此不使用 `.qsrc` 导入来源。
 
-- [ ] <a id="dict-import-source-removal"></a> **按导入来源删除用户词库数据。**
+- [x] <a id="dict-import-source-removal"></a> **按导入来源删除用户词库数据。**
   复用第一阶段的来源记录及“编码 + 原词条”关联；
   同一词条可属于多个来源，导入前已有、手工更改或明确保留的词条不被连带删除。
   在现有管理入口提供按来源删词，执行前说明实际删除和保留的数量；
@@ -19,7 +19,13 @@
   复用已实现的写锁、元数据校验、跨进程同步和完整备份；
   历史无来源记录的数据标为“来源未知”，不猜测归属或按原文件匹配自动清理。
   覆盖跨库重复、重复导入、手工编辑、写入失败/中断、并发修改及备份恢复；
-  本项仍为 TODO，第一阶段不会按来源删除词条。
+  来源窗口新增独立删词入口，保留原有“仅移除来源记录”行为。预览凭据绑定
+  规范化词库路径、稳定来源 ID、完整来源关联和保护状态，写锁内复算；有变化
+  返回真实 `ERROR_REVISION_MISMATCH`，不按旧预览删词。生产默认用户词库经
+  Broker 执行；写入/发布失败不宣称成功，刷新实际数据并提示可能已部分更新。
+  x64/x86 的来源删除/双语确认、词典管理、引擎、跨进程同步、Broker Store
+  和数据协议回归已通过；覆盖最后一个共享来源、跨库复制、只读主文件/元数据、
+  部分写入后恢复、外部改写及 ZIP 合并/覆盖恢复。
 
 - [x] **卸载词库时删除导入来源信息。**
   卸载不增加第三个选项：选择“删除当前用户词典数据”时，同时删除默认
@@ -931,47 +937,57 @@ status-bar/tooltip skin support require separate design approval.
     rendering, PUA-font installation, stroke coloring and animation remain later
     work. This is research tracking only, not approved implementation or data.
 
-- [ ] High priority: investigate unfinished code becoming ordinary text when
+- [x] Investigation closed as an accepted host compatibility limitation
+  (user decision, 2026-12-07): unfinished code becomes ordinary text when
   switching between VS Code's chat input and code editor in either direction
   with **Discard unfinished input** enabled. Switching to another application
   cleared the preedit in the same retest. The VS Code trace shows termination
   of the current composition while the window still has focus and a successful
   `SetText` call; success does not prove that the original input field changed.
-  The 2026-12-07 user retest still reproduces both directions. Three captured
-  terminations all requested discard and returned `S_OK` from `SetText`; the
-  capture contains no range-empty observations, so it does not establish
-  whether the original field was changed. The termination callback now logs
+  The first 2026-12-07 user retest reproduced both directions. Three captured
+  terminations requested discard and returned `S_OK` from `SetText` but did not
+  include range-empty observations. The termination callback now logs
   `range-before-discard` / `range-after-discard` with the actual `IsEmpty`
   HRESULT and `empty=0/1` (`-1` means unknown), without reading text. Each
-  probe is followed by the existing epoch/composition guard. This is diagnostic
-  groundwork, not a confirmed host fix; keep the item open for a retest with
-  the newly built DLL.
+  probe is followed by the existing epoch/composition guard.
+  The subsequent `vscode2` capture contains five terminations with
+  `IsEmpty: 0 -> 1` and `SetText=S_OK`. The user confirmed that chat/editor
+  switches within VS Code retain text in both directions, while switching to
+  Notepad or Log Monitor discards it. A user-authorized one-shot debugger
+  capture reproduced the residual text, confirmed a host-owned
+  `CInputContext::TerminateComposition` / `CACPWrap::OnLockGranted` call path,
+  and detached automatically without a dump or text capture. The loaded IME
+  matched its local DLL/PDB. The exact Electron PDB was unavailable from
+  public symbol servers, so Code's nearest-export labels are not treated as
+  resolved function names.
+  Source comparison with the matching Chromium `150.0.7871.250` finds that
+  [`CancelComposition` suppresses client-text publication during its TSF lock](https://github.com/chromium/chromium/blob/150.0.7871.250/ui/base/ime/win/tsf_text_store.cc#L703).
+  This explains a possible host-owned synchronization boundary, but does not
+  prove the exact captured Code branch. The user accepted this as a host
+  compatibility limitation and ended further investigation on 2026-12-07.
+  This closes the investigation, not the underlying behavior as fixed.
+  No IME-side workaround or deletion after ownership ends is planned.
   The Chrome comparison retest exposes a separate failure after refocus:
   `SetText`, `SetSelection` and `GetTextExt` return `TF_E_INVALIDPOS`
   (`0x80040200`), but the old presentation path still publishes candidates
   through the window-corner fallback. Failed preedit writes now stop caret/
   attribute/placement work, suppress only the current candidate presentation,
   and propagate the real HRESULT to the edit callback. The owned composition
-  remains available for a later successful normal update. This boundary fix
-  still needs a Chrome retest and does not prove that the original first-input
-  discard issue is fixed.
+  remains available for a later successful normal update. The Chrome runtime
+  result remains unverified; this boundary fix does not establish that the
+  original first-input discard issue is fixed.
   Automated validation passed the x64/x86 composition-lifecycle and native
   UILess collections, including rejected-write recovery in the service path.
   The x86 full TSF/UI collection passed; the x64 full collection still stops
   at the separate [quick-menu keyboard/dismissal assertion](../tests/ime/ui/menufocus.cpp).
   Its retained failures are not counted as a pass
   and no unrelated menu behavior was changed.
-  1. Reproduce both in-window directions and compare them with switching to
-     another application. Use one unfinished key in a scratch field and note
-     whether it remains as ordinary text after returning.
-  2. At [the termination callback](../src/ime/comp/finish.h), correlate focus
-     and context events and check whether the owned range is already empty
-     before deletion and whether it is empty afterward. Record only range
-     state and HRESULTs, not input text. If the range clears but the field
-     does not, trace when the host confirms the composition and applies the
-     TSF edit to the original input field.
-  3. If a safe fix is possible while the composition is still owned, add a
-     focused regression and retest both settings in VS Code and Notepad.
+  1. User retest completed: both in-window directions and external-application
+     switching have distinct results.
+  2. Range-state and native host-termination capture completed; the exact Code
+     cancel/confirm branch remains unconfirmed. A cleared TSF buffer is not
+     evidence that the original renderer input was updated.
+  3. Further host-side confirmation and IME changes are not scheduled.
      Preserve candidate dismissal and never simulate Backspace or delete
      already committed text.
 

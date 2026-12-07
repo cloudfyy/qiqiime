@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/configfixture.h"
 #include "common/storage/zip.h"
 #include "tools/dictmgr/sources.h"
+
+#include <functional>
 
 namespace qiqi::dict_manager::tests {
 namespace {
@@ -26,7 +29,231 @@ HRESULT CaptureImportBrokerRequest(
     }
 }
 
+struct RemovalPrompt {
+    HWND owner;
+    UiLanguage language;
+    int answer;
+    const std::function<void()>& before_answer;
+    bool seen = false;
+};
+
+thread_local RemovalPrompt* removal_prompt = nullptr;
+
+template <typename Action>
+void WithRemovalPrompt(
+    HWND owner, UiLanguage language, int answer, const std::function<void()>& before_answer, Action action) {
+    RemovalPrompt prompt{owner, language, answer, before_answer};
+    auto* previous = std::exchange(removal_prompt, &prompt);
+    const auto restore = gsl::finally([previous]() noexcept { removal_prompt = previous; });
+    const HHOOK hook = ::SetWindowsHookExW(
+        WH_CBT, [](int code, WPARAM wparam, LPARAM lparam) -> LRESULT {
+            if (code == HCBT_ACTIVATE && removal_prompt) {
+                const HWND box = reinterpret_cast<HWND>(wparam);
+                std::array<wchar_t, 32> name{};
+                QIQI_TEST_CHECK(::GetClassNameW(box, name.data(), gsl::narrow_cast<int>(name.size())) > 0);
+                if (std::wstring_view(name.data()) == L"#32770") {
+                    QIQI_TEST_CHECK(::GetWindow(box, GW_OWNER) == removal_prompt->owner);
+                    const auto message = qiqi::test::ControlText(::GetDlgItem(box, 0xffff));
+                    const bool english = removal_prompt->language == UiLanguage::EnUs;
+                    QIQI_TEST_CHECK(message.find(english ? L"Delete 1 exclusive" : L"删除 1 个") !=
+                        std::wstring::npos);
+                    QIQI_TEST_CHECK(message.find(english ? L"Keep 0 shared" : L"保留 0 个") !=
+                        std::wstring::npos);
+                    const HWND no_button = ::GetDlgItem(box, IDNO);
+                    QIQI_TEST_CHECK(no_button &&
+                        (::GetWindowLongPtrW(no_button, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON);
+                    removal_prompt->seen = true;
+                    if (removal_prompt->before_answer) removal_prompt->before_answer();
+                    ::SendMessageW(box, WM_COMMAND, removal_prompt->answer, 0);
+                    return 1;
+                }
+            }
+            return ::CallNextHookEx(nullptr, code, wparam, lparam);
+        }, nullptr, ::GetCurrentThreadId());
+    QIQI_TEST_CHECK(hook != nullptr);
+    const auto unhook = gsl::finally([hook]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::UnhookWindowsHookEx(hook));
+    });
+    action();
+    QIQI_TEST_CHECK(prompt.seen);
+}
+
 } // namespace
+
+void TestImportSourceRemoval() {
+    const qiqi::test::ConfigTestEnvironment environment;
+    const auto& directory = environment.AppDataDirectory();
+    const auto user = directory / L"user.txt";
+    const auto frequency = directory / L"frequency.qfreq";
+    const auto bank = directory / L"first.txt";
+    const auto second = directory / L"second.txt";
+    const auto metadata = dict_import::MetadataPath(user);
+    const auto write = [](const std::filesystem::path& path, std::string_view text) {
+        QIQI_TEST_CHECK(WriteFileAtomically(path, codec::AsByteSpan(text)));
+    };
+    QiQiConfig config;
+    config.primary_dict = PrimaryDict::BuiltinOnly;
+    config.user_dict_path = user.wstring();
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    write(user, "aaaa existing\n");
+    write(bank, "aaaa existing\nbbbb shared\ncccc exclusive\ndddd editme\neeee pinme\nffff preserve\n");
+    write(second, "bbbb shared\ngggg other\n");
+    DictManagerModel model;
+    model.InitializePaths(GetModuleFilePath(nullptr).parent_path(), user, frequency);
+    dict_import::ImportSummary summary;
+    QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(bank, summary) == S_OK);
+    QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(second, summary) == S_OK);
+    QIQI_TEST_CHECK(model.ReplaceUserEntryResult(L"dddd", L"editme", L"dddd", L"edited") == S_OK);
+    QIQI_TEST_CHECK(model.PinUserEntry(L"eeee", L"pinme"));
+    QIQI_TEST_CHECK(model.AddOrUpdateUserEntry(L"ffff", L"preserve"));
+    dict_import::State state;
+    QIQI_TEST_CHECK(model.ReadImportSourcesResult(state) == S_OK && state.sources.size() == 2);
+    const auto source_id = state.sources.front().id;
+    const auto other_id = state.sources.back().id;
+    const auto has = [&](std::wstring_view code, std::wstring_view word) {
+        return std::ranges::any_of(model.Records(), [&](const DictRecord& entry) {
+            return entry.code == code && entry.word == word &&
+                entry.source != DictEntrySource::PrimaryDict && entry.source != DictEntrySource::ExtraDict;
+        });
+    };
+    dict_import::RemovalPlan plan;
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK &&
+        plan.removable == (dict_import::EntrySet{{PackWubiCode(L"cccc"), L"exclusive"}}) && plan.retained == 4);
+    const auto original_revision = plan.revision;
+    QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(bank, summary) == S_OK && summary.reused_source);
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, original_revision) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(has(L"cccc", L"exclusive"));
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK &&
+        plan.revision != original_revision);
+
+    std::string dictionary_text, metadata_text;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user, dictionary_text));
+    QIQI_TEST_CHECK(ReadFileToUtf8String(metadata, metadata_text));
+    const auto clone = directory / L"clone.txt";
+    write(clone, dictionary_text);
+    write(dict_import::MetadataPath(clone), metadata_text);
+    DictManagerModel other_library;
+    other_library.InitializePaths(GetModuleFilePath(nullptr).parent_path(), clone, directory / L"clone.qfreq");
+    QIQI_TEST_CHECK(other_library.RemoveImportSourceEntriesResult(source_id, plan.revision) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    std::string retained;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(clone, retained) && retained == dictionary_text);
+    {
+        QIQI_TEST_CHECK(::SetFileAttributesW(user.c_str(), FILE_ATTRIBUTE_READONLY));
+        const auto restore = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(user.c_str(), FILE_ATTRIBUTE_NORMAL));
+        });
+        QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, plan.revision) ==
+            HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        QIQI_TEST_CHECK(ReadFileToUtf8String(user, retained) && retained == dictionary_text &&
+            has(L"cccc", L"exclusive"));
+    }
+    const auto backup = directory / L"before-removal.zip";
+    QIQI_TEST_CHECK(model.CreateBackupBundleResult(backup) == S_OK);
+    DictionaryRuntime peer;
+    peer.SetUserDictPath(user);
+    QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK);
+    QIQI_TEST_CHECK(std::ranges::contains(peer.UserDictionaryEntries().at(PackWubiCode(L"cccc")), L"exclusive"));
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, plan.revision) == S_OK);
+    QIQI_TEST_CHECK(!has(L"cccc", L"exclusive") && has(L"aaaa", L"existing") &&
+        has(L"bbbb", L"shared") && has(L"dddd", L"edited") &&
+        has(L"eeee", L"pinme") && has(L"ffff", L"preserve") && has(L"gggg", L"other"));
+    QIQI_TEST_CHECK(model.ReadImportSourcesResult(state) == S_OK && state.sources.size() == 1 &&
+        state.sources.front().id == other_id &&
+        !state.protected_entries.contains({PackWubiCode(L"bbbb"), L"shared"}));
+    QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK &&
+        !peer.UserDictionaryEntries().contains(PackWubiCode(L"cccc")));
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(other_id, plan) == S_OK &&
+        plan.removable.size() == 2 && plan.retained == 0);
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(other_id, plan.revision) == S_OK &&
+        !has(L"bbbb", L"shared") && !has(L"gggg", L"other") && has(L"aaaa", L"existing"));
+    QIQI_TEST_CHECK(ReadFileToUtf8String(bank, retained) &&
+        retained.find("cccc exclusive") != std::string::npos);
+
+    QIQI_TEST_CHECK(model.AddOrUpdateUserEntry(L"cccc", L"exclusive"));
+    QIQI_TEST_CHECK(model.RestoreBackupBundle(backup, BackupConflictMode::Merge).status ==
+        BackupRestoreStatus::Success);
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK &&
+        plan.removable == (dict_import::EntrySet{{PackWubiCode(L"dddd"), L"editme"}}) &&
+        plan.retained == 5);
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, plan.revision) == S_OK &&
+        has(L"cccc", L"exclusive"));
+    QIQI_TEST_CHECK(model.RestoreBackupBundle(backup, BackupConflictMode::Replace).status ==
+        BackupRestoreStatus::Success);
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK &&
+        plan.removable.size() == 2 && plan.retained == 4);
+
+    QIQI_TEST_CHECK(ReadFileToUtf8String(metadata, metadata_text));
+    write(metadata, "invalid metadata");
+    QIQI_TEST_CHECK(FAILED(model.PreviewImportSourceRemovalResult(source_id, plan)));
+    QIQI_TEST_CHECK(FAILED(model.RemoveImportSourceEntriesResult(source_id, plan.revision)));
+    QIQI_TEST_CHECK(has(L"cccc", L"exclusive"));
+    write(metadata, metadata_text);
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK);
+    const auto failed_revision = plan.revision;
+    {
+        QIQI_TEST_CHECK(::SetFileAttributesW(metadata.c_str(), FILE_ATTRIBUTE_READONLY));
+        const auto restore = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(metadata.c_str(), FILE_ATTRIBUTE_NORMAL));
+        });
+        QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, plan.revision) ==
+            HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        QIQI_TEST_CHECK(!has(L"cccc", L"exclusive") && has(L"bbbb", L"shared") &&
+            has(L"aaaa", L"existing") && has(L"eeee", L"pinme"));
+    }
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, failed_revision) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, plan) == S_OK &&
+        plan.removable.empty());
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, plan.revision) == S_OK);
+    QIQI_TEST_CHECK(model.ReadImportSourcesResult(state) == S_OK &&
+        std::ranges::none_of(state.sources, [&](const dict_import::Source& source) { return source.id == source_id; }));
+
+    write(bank, "hhhh externally-edited\n");
+    QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(bank, summary) == S_OK);
+    QIQI_TEST_CHECK(model.ReadImportSourcesResult(state) == S_OK);
+    const auto external_id = state.sources.back().id;
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(external_id, plan) == S_OK &&
+        plan.removable.size() == 1);
+    QIQI_TEST_CHECK(ReadFileToUtf8String(user, dictionary_text));
+    write(user, dictionary_text + "iiii unknown-origin\n");
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(external_id, plan.revision) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(external_id, plan) == S_OK &&
+        plan.removable.empty() && plan.retained == 1);
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(external_id, plan.revision) == S_OK &&
+        has(L"hhhh", L"externally-edited") && has(L"iiii", L"unknown-origin"));
+
+    for (const auto language : {UiLanguage::ZhCn, UiLanguage::EnUs}) {
+        const auto gui_user = directory / (language == UiLanguage::ZhCn ? L"gui-zh.txt" : L"gui-en.txt");
+        write(bank, "jjjj gui-exclusive\n");
+        DictManagerModel gui_model;
+        gui_model.InitializePaths(GetModuleFilePath(nullptr).parent_path(), gui_user, frequency);
+        QIQI_TEST_CHECK(gui_model.ImportUserEntriesFromFileResult(bank, summary) == S_OK);
+        ScopedWindow window;
+        QIQI_TEST_CHECK(CreateImportSourcesWindow(::GetModuleHandleW(nullptr), nullptr,
+            gui_model, language, window) == S_OK);
+        const auto command = [&] {
+            ::SendMessageW(window.Get(), WM_COMMAND, std::to_underlying(ImportSourcesControl::RemoveEntries), 0);
+        };
+        WithRemovalPrompt(window.Get(), language, IDNO, {}, command);
+        QIQI_TEST_CHECK(gui_model.UserEntryCount() == 1);
+        WithRemovalPrompt(window.Get(), language, IDYES, [&] {
+            QIQI_TEST_CHECK(gui_model.ImportUserEntriesFromFileResult(bank, summary) == S_OK);
+        }, command);
+        QIQI_TEST_CHECK(gui_model.UserEntryCount() == 1);
+        const HWND status = ::GetDlgItem(window.Get(), std::to_underlying(ImportSourcesControl::Status));
+        QIQI_TEST_CHECK(ControlText(status).find(L"0x8007051A") != std::wstring::npos);
+        WithRemovalPrompt(window.Get(), language, IDYES, {}, command);
+        QIQI_TEST_CHECK(gui_model.UserEntryCount() == 0);
+        QIQI_TEST_CHECK(ControlText(status).find(
+            language == UiLanguage::EnUs ? L"Deleted 1 user entries, kept 0" : L"已删除 1 个用户词条，保留 0") !=
+            std::wstring::npos);
+        QIQI_TEST_CHECK(!::IsWindowEnabled(::GetDlgItem(
+            window.Get(), std::to_underlying(ImportSourcesControl::RemoveEntries))));
+    }
+}
 
 void TestImportSources() {
     ConfigRegistryFixture registry;
@@ -351,8 +578,10 @@ void TestBrokerRoutedImports() {
             .ForgetImportSourceResult(
                 L"source-id") ==
         S_OK);
+    const std::string preview_revision(64, 'a');
+    QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(L"source-id", preview_revision) == S_OK);
     QIQI_TEST_CHECK(
-        requests.size() == 3);
+        requests.size() == 4);
     QIQI_TEST_CHECK(
         gsl::at(requests, 0)
                 .mutations.front()
@@ -369,6 +598,10 @@ void TestBrokerRoutedImports() {
                 .operation ==
             data::Operation::
                 ForgetImportSource);
+    QIQI_TEST_CHECK(gsl::at(requests, 3).mutations.front().operation ==
+        data::Operation::RemoveImportSourceEntries &&
+        gsl::at(requests, 3).mutations.front().metadata == preview_revision &&
+        gsl::at(requests, 3).mutations.front().word == L"source-id");
     std::string unchanged;
     QIQI_TEST_CHECK(
         ReadFileToUtf8String(

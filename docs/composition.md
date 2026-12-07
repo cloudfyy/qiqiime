@@ -490,6 +490,21 @@ operation. A failed diagnostic probe does not replace the actual text-write
 result. An empty TSF range does not prove that a Chromium/VS Code field has
 applied the edit; real-host retesting is still required.
 
+The 2026-12-07 VS Code comparison reproduced this distinction: five
+terminations cleared a nonempty TSF range successfully, yet switching between
+the chat input and editor retained ordinary text while switching applications
+discarded it. A user-authorized, one-shot native stack capture confirmed the
+host-owned `CInputContext::TerminateComposition` / `CACPWrap::OnLockGranted`
+route and then detached. Matching Electron symbols were unavailable, so
+nearest-export labels for Code frames do not identify their actual functions.
+The matching public [Chromium text-store source](https://github.com/chromium/chromium/blob/150.0.7871.250/ui/base/ime/win/tsf_text_store.cc#L703)
+skips client-text publication during `CancelComposition`; this is a related
+host-handoff path, not proof of the captured Code branch or a confirmed
+IME-side fix. On 2026-12-07 the user accepted this host compatibility
+limitation and ended the investigation without an IME-side workaround.
+Repeating deletion after termination would cross the owned-range boundary
+and must not be used to hide this compatibility issue.
+
 A preedit update carries its actual range/text-write HRESULT through candidate
 presentation and the edit callback. If `SetText` fails, the IME does not clone
 or move the caret, set display attributes, query candidate placement, or publish

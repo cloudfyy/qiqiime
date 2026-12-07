@@ -54,12 +54,19 @@ struct ImportSummary {
     bool effects_possible = false;
 };
 
+struct RemovalPlan {
+    EntrySet removable;
+    size_t retained = 0;
+    std::string revision;
+};
+
 inline constexpr size_t kMaximumMetadataBytes = 64 * 1024 * 1024;
 
 std::filesystem::path MetadataPath(const std::filesystem::path& dictionary_path);
 std::string SerializeEntries(const WordMap& entries);
 EntrySet LiveEntries(const WordMap& entries);
 HRESULT Fingerprint(std::string_view text, std::string& output);
+bool IsFingerprint(std::string_view value) noexcept;
 HRESULT ReadMetadata(std::string_view metadata, State& output);
 HRESULT EncodeMetadata(const WordMap& entries, const State& state, std::string& output);
 HRESULT ValidateDictionary(const WordMap& entries, const State& state);
@@ -69,6 +76,9 @@ bool ValidName(std::wstring_view name) noexcept;
 void Protect(State& state, const Entry& entry);
 void RemoveEntry(State& state, const Entry& entry) noexcept;
 void ForgetSource(State& state, std::wstring_view id);
+HRESULT PlanSourceRemoval(
+    const WordMap& entries, const State& state, std::wstring_view id,
+    const std::filesystem::path& dictionary_path, RemovalPlan& output);
 HRESULT MergeMetadata(State& target, const State& incoming);
 
 } // namespace qiqi::dict_import

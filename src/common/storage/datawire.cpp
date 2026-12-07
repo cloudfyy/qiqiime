@@ -273,6 +273,16 @@ bool ValidMutation(
             return false;
         }
         break;
+    case Operation::RemoveImportSourceEntries:
+        if (mutation.kind != Kind::UserDictionary ||
+            mutation.packed_code != 0 ||
+            mutation.replacement_packed_code != 0 ||
+            !dict_import::ValidName(mutation.word) ||
+            !mutation.replacement_word.empty() ||
+            has_entries || !dict_import::IsFingerprint(mutation.metadata)) {
+            return false;
+        }
+        break;
     case Operation::Restore:
         if (mutation.packed_code != 0 ||
             mutation.replacement_packed_code != 0 ||
@@ -299,6 +309,8 @@ bool ValidMutation(
                 Operation::RenameImportSource ||
             mutation.operation ==
                 Operation::ForgetImportSource ||
+            mutation.operation ==
+                Operation::RemoveImportSourceEntries ||
             mutation.operation ==
                 Operation::Restore &&
             !mutation.binary &&
@@ -538,7 +550,7 @@ HRESULT DecodeRequest(
                     operation >
                         std::to_underlying(
                             Operation::
-                                Restore)) {
+                                RemoveImportSourceEntries)) {
                     return HRESULT_FROM_WIN32(
                         ERROR_INVALID_DATA);
                 }
