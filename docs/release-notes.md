@@ -1,3 +1,58 @@
+# QiQiIME 1.4.7 词库恢复、组合稳定性与触摸键盘避让（2026-12-08）
+
+数字版本：`1.4.7`；发行标签：`v1.4.7`。本次修复候选组合、词库恢复和
+来源删除链路中的失败传播，并为原生候选窗增加 Windows 触摸键盘避让。
+
+## 主要变更
+
+- **触摸键盘避让**：候选窗订阅宿主根窗口对应的 `IFrameworkInputPane`，
+  回调只发布消息到候选窗所属 STA 线程；布局从显示器工作区扣除键盘遮挡，
+  优先放在光标下方，其次上方。完全遮挡时隐藏但保留显示意图，键盘收起后
+  自动恢复；未改变 UILess、宿主位置或键盘开合策略。
+- **组合写入失败可诊断**：保留真实 TSF HRESULT，写入预编辑文本失败后不再
+  继续设置光标、属性或候选位置；只隐藏仍属于当前会话的候选，保留自有
+  composition 供后续重试，并补齐宿主终止时空范围与回归日志。
+- **按导入来源删除**：可预览并删除仅由一个来源引入、未共享、未编辑/固定/
+  受保护的用户词条；预览修订绑定到执行阶段，其他进程变化时返回
+  `ERROR_REVISION_MISMATCH`，不会应用旧预览。
+- **旧 ZIP 恢复提速且可回退**：旧格式词库经 Broker 恢复时改为预编码批量写入。
+  32 MiB 报文上限前预检，合法但超限的数据在任何写入前切换为逐词兼容路径；
+  8 条合成记录的 P95 从 x64/x86 约 449.8/573.8 ms 降至约 136.1/146.0 ms。
+- **测试与诊断隔离**：设置、服务和性能测试使用私有注册表、`LOCALAPPDATA`
+  和本进程 TSF 通知替身；补齐分配、性能统计和键盘状态诊断，不记录用户输入、
+  词条、路径或敏感数据。
+- **界面文案**：设置中的“全部已加载字符”改为“当前词库”，避免误解统计范围。
+
+## 验证
+
+- x64/x86 候选布局专项、Composition Lifecycle、词库来源导入/删除及备份
+  恢复专项均通过；触摸键盘覆盖、浮动、完全遮挡、负坐标、混合 DPI、宿主
+  更换、零 cookie 和真实 HRESULT 路径已有 mock/COM 回归。
+- Nightly Lint run `48056975240` 的 CppCoreCheck 与 PowerShell lint 在
+  x64/x86 均通过。
+- 对本次代码完成了 COM/HWND/注册表/文件/锁/临时目录的 RAII 与异常路径审计；
+  Release workflow 仍负责标记提交的最终双架构构建、测试与打包。
+- 真实触摸键盘停靠、UWP/AppContainer 宿主及多屏实机验收仍需独立执行；
+  自动化候选布局测试不代替该项人工验收。
+
+## English
+
+Source version `1.4.7`; release tag `v1.4.7`.
+
+- Add `IFrameworkInputPane` avoidance for the native candidate popup, including
+  docked/floating occlusion, full-cover deferral, and restoration after hiding.
+- Preserve TSF failure HRESULTs and stop caret, attributes, placement, and
+  candidate publication after rejected preedit writes.
+- Add revision-bound preview and deletion of exclusive, unprotected entries by
+  import source without deleting shared or protected data.
+- Batch legacy ZIP dictionary restores through Broker before writes, with a
+  32 MiB preflight and pre-write per-entry compatibility fallback; the fixed
+  eight-entry fixture improved x64/x86 P95 to about 136.1/146.0 ms.
+- Isolate settings, service, and benchmark state and add explicit diagnostics
+  without collecting input text or sensitive paths.
+- x64/x86 focused tests and Nightly Lint `48056975240` passed. Real touch
+  keyboard, UWP/AppContainer, and multi-monitor host acceptance remains pending.
+
 # QiQiIME 1.4.6 单字拼音提示（2026-12-06）
 
 数字版本：`1.4.6`；发行标签：`v1.4.6`。本次为五笔候选增加独立的
