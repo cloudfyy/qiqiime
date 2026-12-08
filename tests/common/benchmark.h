@@ -49,9 +49,8 @@ struct Options {
     std::filesystem::path report;
 };
 
-inline Options ParseOptions(int argc, wchar_t* argv[]) {
-    Require(argc == 4, "Usage: benchmark --check|--benchmark --report FILE");
-    const std::span args(argv, gsl::narrow_cast<size_t>(argc));
+inline Options ParseOptions(std::span<wchar_t* const> args) {
+    Require(args.size() == 4, "Usage: benchmark --check|--benchmark --report FILE");
     const std::wstring_view mode(gsl::at(args, 1));
     Require(mode == L"--check" || mode == L"--benchmark", "Unknown benchmark profile");
     Require(std::wstring_view(gsl::at(args, 2)) == L"--report", "Missing benchmark report option");

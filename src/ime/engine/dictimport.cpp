@@ -308,15 +308,25 @@ HRESULT DictionaryStore::RestoreUserDictionaryResult(
                 imports.present = true;
                 imports.protected_entries = dict_import::LiveEntries(entries);
             }
+            const auto restore_token = [&](uint32_t code, std::wstring_view token) {
+                dictdetail::UpsertUserDictionaryToken(entries, code, token);
+                if (!incoming_imports.present && imports.present) {
+                    const bool blocked = token.starts_with(L'!');
+                    if (blocked || token.starts_with(L'^')) token.remove_prefix(1);
+                    const dict_import::Entry entry{code, std::wstring(token)};
+                    if (blocked) dict_import::RemoveEntry(imports, entry);
+                    else dict_import::Protect(imports, entry);
+                }
+            };
             for (const auto& [code, words] : incoming) {
                 for (const auto& word : words) {
                     if (!word.starts_with(L'^') && !word.starts_with(L'!')) {
-                        dictdetail::UpsertUserDictionaryToken(entries, code, word);
+                        restore_token(code, word);
                     }
                 }
                 for (auto it = words.rbegin(); it != words.rend(); ++it) {
                     if (it->starts_with(L'^') || it->starts_with(L'!')) {
-                        dictdetail::UpsertUserDictionaryToken(entries, code, *it);
+                        restore_token(code, *it);
                     }
                 }
             }

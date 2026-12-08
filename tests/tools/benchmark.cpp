@@ -23,7 +23,7 @@ std::atomic<long> g_com_object_count{0};
 
 namespace qiqi::dict_manager {
 struct DictManagerWindowTestAccess {
-    static auto& State(DictManagerWindow& window) {
+    static auto& State(const DictManagerWindow& window) {
         test::benchmark::Require(window.impl_ != nullptr, "Missing dictionary window state");
         return *window.impl_;
     }
@@ -32,7 +32,7 @@ struct DictManagerWindowTestAccess {
 
 namespace qiqi::monitor {
 struct MonitorWindowTestAccess {
-    static auto& State(MonitorWindow& window) {
+    static auto& State(const MonitorWindow& window) {
         test::benchmark::Require(window.impl_ != nullptr, "Missing monitor window state");
         return *window.impl_;
     }
@@ -275,7 +275,7 @@ Json RunTools(const bench::Options& options, const std::filesystem::path& direct
 
 int wmain(int argc, wchar_t* argv[]) {
     try {
-        const auto options = bench::ParseOptions(argc, argv);
+        const auto options = bench::ParseOptions(std::span(argv, gsl::narrow_cast<size_t>(argc)));
         bench::CheckStatistics();
         const qiqi::test::ConfigTestEnvironment environment;
         const auto previous_notification =
@@ -283,7 +283,7 @@ int wmain(int argc, wchar_t* argv[]) {
         const auto restore_notification = gsl::finally([previous_notification]() noexcept {
             SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
         });
-        Require(::ImmDisableIME(static_cast<DWORD>(-1)) != FALSE, "Disable benchmark IME activation");
+        Require(::ImmDisableIME(gsl::narrow_cast<DWORD>(-1)) != FALSE, "Disable benchmark IME activation");
         CheckResult(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "Initialize benchmark COM");
         const auto uninitialize = gsl::finally([]() noexcept { ::CoUninitialize(); });
         g_dll_instance = ::GetModuleHandleW(nullptr);

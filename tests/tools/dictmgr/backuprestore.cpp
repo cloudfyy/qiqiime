@@ -17,6 +17,9 @@ HRESULT CaptureBrokerRequest(
     const data::Request& request,
     data::Result& output) noexcept {
     try {
+        std::vector<uint8_t> encoded;
+        const HRESULT validated = data::EncodeRequest(request, encoded);
+        if (FAILED(validated)) return validated;
         if (g_broker_requests) {
             g_broker_requests
                 ->push_back(request);
@@ -108,7 +111,8 @@ void TestBrokerRoutedRestore(
     WriteRestoreBundle(
         fixture.backup,
         fixture.full_config,
-        fixture.full_user,
+        fixture.full_user +
+            "abcd ^first-pin\nabcd !blocked-word\n",
         fixture.full_phrase);
     const auto old_user =
         BackupFixture::ReadFile(
@@ -145,46 +149,60 @@ void TestBrokerRoutedRestore(
             .parent_path(),
         {},
         fixture.frequency);
-    const auto result =
-        broker_model.RestoreBackupBundle(
-            fixture.backup,
-            BackupConflictMode::Replace);
-    QIQI_TEST_CHECK(
-        result.status ==
-        BackupRestoreStatus::Success);
-    QIQI_TEST_CHECK(
-        requests.size() == 2);
-    const auto& user =
-        requests.front()
-            .mutations.front();
-    const auto& phrase =
-        requests.back()
-            .mutations.front();
-    QIQI_TEST_CHECK(
-        user.kind ==
-            data::Kind::
-                UserDictionary &&
-        user.operation ==
-            data::Operation::
-                Restore &&
-        user.replace_existing);
-    QIQI_TEST_CHECK(
-        phrase.kind ==
-            data::Kind::
-                PhraseFrequency &&
-        phrase.operation ==
-            data::Operation::
-                Restore &&
-        phrase.replace_existing);
-    QIQI_TEST_CHECK(
-        BackupFixture::ReadFile(
-            fixture.user)
-            ==
-            old_user &&
-        BackupFixture::ReadFile(
-            fixture.frequency)
-            ==
-            old_frequency);
+    for (const auto mode : {BackupConflictMode::Merge, BackupConflictMode::Replace}) {
+        requests.clear();
+        const auto result = broker_model.RestoreBackupBundle(fixture.backup, mode);
+        QIQI_TEST_CHECK(result.status == BackupRestoreStatus::Success);
+        QIQI_TEST_CHECK(result.summary.user_entries_applied == 3 &&
+            result.summary.phrase_freq_applied == 1);
+        QIQI_TEST_CHECK(requests.size() == 2);
+        QIQI_TEST_CHECK(requests.front().mutations.size() == 1 &&
+            requests.back().mutations.size() == 1);
+        const auto& user = requests.front().mutations.front();
+        const auto& phrase = requests.back().mutations.front();
+        QIQI_TEST_CHECK(user.kind == data::Kind::UserDictionary &&
+            user.operation == data::Operation::Restore && user.metadata.empty() &&
+            user.entries.at(PackWubiCode(L"abcd")).size() == 3 &&
+            user.replace_existing == (mode == BackupConflictMode::Replace));
+        QIQI_TEST_CHECK(phrase.kind == data::Kind::PhraseFrequency &&
+            phrase.operation == data::Operation::Restore &&
+            phrase.replace_existing == (mode == BackupConflictMode::Replace));
+        QIQI_TEST_CHECK(BackupFixture::ReadFile(fixture.user) == old_user &&
+            BackupFixture::ReadFile(fixture.frequency) == old_frequency);
+    }
+
+    requests.clear();
+    WriteRestoreBundle(fixture.backup, ConfigJson(""),
+        "aaaa valid\nbbbb " + std::string(data::kMaxBrokerDataWordChars + 1, 'x') +
+        "\ncccc ^pinned\ndddd !blocked\n");
+    const auto oversized = broker_model.RestoreBackupBundle(fixture.backup, BackupConflictMode::Merge);
+    QIQI_TEST_CHECK(oversized.status == BackupRestoreStatus::Partial &&
+        oversized.stage == BackupRestoreStage::UserDictionary && oversized.error == E_INVALIDARG);
+    QIQI_TEST_CHECK(oversized.summary.user_entries_applied == 3 &&
+        oversized.summary.user_entries_failed == 1 && !oversized.summary.config_restored);
+    QIQI_TEST_CHECK(std::ranges::count_if(requests, [](const data::Request& request) {
+        return request.mutations.front().kind == data::Kind::UserDictionary &&
+            request.mutations.front().operation == data::Operation::Add;
+    }) == 3);
+    QIQI_TEST_CHECK(BackupFixture::ReadFile(fixture.user) == old_user &&
+        BackupFixture::ReadFile(fixture.frequency) == old_frequency);
+
+    std::string large_dictionary;
+    constexpr size_t large_entries =
+        data::kMaxBrokerDataRequestBytes / (sizeof(wchar_t) * data::kMaxBrokerDataWordChars) + 1;
+    for (size_t index = 0; index < large_entries; ++index) {
+        std::string word = std::format("{:04}", index);
+        word.resize(data::kMaxBrokerDataWordChars, 'x');
+        large_dictionary += "aaaa " + word + "\n";
+    }
+    WriteRestoreBundle(fixture.backup, ConfigJson(""), large_dictionary);
+    g_broker_requests = nullptr;
+    const auto large = broker_model.RestoreBackupBundle(fixture.backup, BackupConflictMode::Merge);
+    QIQI_TEST_CHECK(large.status == BackupRestoreStatus::Success &&
+        large.summary.user_entries_applied == large_entries && large.summary.user_entries_failed == 0);
+    QIQI_TEST_CHECK(BackupFixture::ReadFile(fixture.user) == old_user &&
+        BackupFixture::ReadFile(fixture.frequency) == old_frequency);
+    g_broker_requests = &requests;
 
     const auto custom_source =
         fixture.directory /
@@ -427,6 +445,58 @@ void TestMergeReplace(BackupFixture& fixture) {
         QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::PhraseFreq, L"原有词组") == (mode == BackupConflictMode::Merge));
         QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::Pinned, L"置顶词条"));
         QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::Blocked, L"屏蔽词条"));
+    }
+
+    for (const auto mode : {BackupConflictMode::Merge, BackupConflictMode::Replace}) {
+        fixture.Reset();
+        const auto source = fixture.directory / L"tracked-source.txt";
+        const std::string source_text = "aaaa overlap\nbbbb source-only\ncccc blocked\neeee reowned\n";
+        QIQI_TEST_CHECK(WriteFileAtomically(source, codec::AsByteSpan(source_text)));
+        dict_import::ImportSummary imported;
+        QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(source, imported) == S_OK);
+        dict_import::State sources;
+        QIQI_TEST_CHECK(model.ReadImportSourcesResult(sources) == S_OK && sources.sources.size() == 1);
+        const auto source_id = sources.sources.front().id;
+        DictionaryRuntime peer;
+        peer.SetUserDictPath(fixture.user);
+        QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK);
+        WriteRestoreBundle(fixture.backup, ConfigJson(""),
+            "aaaa overlap\naaaa new-word\ncccc !blocked\n"
+            "dddd ^pin-first\ndddd ^pin-second\ndddd plain-first\ndddd plain-second\n"
+            "dddd ^conflict\ndddd !conflict\neeee ^reowned\neeee !reowned\n");
+        const auto result = model.RestoreBackupBundle(fixture.backup, mode);
+        QIQI_TEST_CHECK(result.status == BackupRestoreStatus::Success &&
+            result.summary.user_entries_applied == 11 && result.summary.user_entries_failed == 0);
+        if (mode == BackupConflictMode::Merge) {
+            QIQI_TEST_CHECK(result.operations_succeeded == 1);
+        }
+        dict_import::WordMap restored;
+        WubiMappedDict::ParseTextDictEntries(
+            Utf8ToWide(BackupFixture::ReadFile(fixture.user)), restored, true);
+        const std::vector<std::wstring> expected{
+            L"^pin-first", L"^pin-second", L"^conflict", L"plain-first", L"plain-second"};
+        QIQI_TEST_CHECK(restored.at(PackWubiCode(L"dddd")) == expected);
+        QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::Blocked, L"blocked") &&
+            fixture.HasWord(DictEntrySource::Pinned, L"reowned"));
+        QIQI_TEST_CHECK(peer.SynchronizeUserDictionary(sync::InputBoundary::NewInput) == S_OK);
+        const std::vector<std::wstring> expected_pins{L"pin-first", L"pin-second", L"conflict"};
+        QIQI_TEST_CHECK(peer.PinnedEntries().at(PackWubiCode(L"dddd")) == expected_pins);
+        QIQI_TEST_CHECK(model.ReadImportSourcesResult(sources) == S_OK);
+        if (mode == BackupConflictMode::Merge) {
+            QIQI_TEST_CHECK(sources.sources.size() == 1 && sources.sources.front().id == source_id);
+            dict_import::RemovalPlan removal;
+            QIQI_TEST_CHECK(model.PreviewImportSourceRemovalResult(source_id, removal) == S_OK);
+            const dict_import::EntrySet removable{{PackWubiCode(L"bbbb"), L"source-only"}};
+            QIQI_TEST_CHECK(removal.removable == removable && removal.retained == 1);
+            QIQI_TEST_CHECK(model.RemoveImportSourceEntriesResult(source_id, removal.revision) == S_OK);
+            QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::UserDict, L"overlap") &&
+                !fixture.HasWord(DictEntrySource::UserDict, L"source-only"));
+        } else {
+            QIQI_TEST_CHECK(!sources.present &&
+                !std::filesystem::exists(dict_import::MetadataPath(fixture.user)) &&
+                !fixture.HasWord(DictEntrySource::UserDict, L"source-only"));
+        }
+        QIQI_TEST_CHECK(BackupFixture::ReadFile(source) == source_text);
     }
 }
 

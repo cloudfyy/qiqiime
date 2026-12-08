@@ -82,6 +82,8 @@ HRESULT IgnoreStandaloneNotification(REFGUID compartment) noexcept {
     return compartment == kGuidCompartmentConfigVersion ? S_OK : E_INVALIDARG;
 }
 
+#pragma warning(push)
+#pragma warning(disable : 26409) // Replacement-allocation ABI probes must call new/delete directly.
 struct RawDelete {
     void operator()(void* value) const noexcept { ::operator delete(value); }
 };
@@ -110,11 +112,13 @@ void CheckAllocationCounter() {
     }
     Require(allocation::Read().live_bytes == before.live_bytes, "Allocation counter lost frees");
     const auto failures_before = allocation::Read().failures;
+#pragma warning(suppress : 26414) // Retain RAII if the failure-path ABI probe unexpectedly succeeds.
     const std::unique_ptr<void, RawDelete> rejected(
         ::operator new((std::numeric_limits<size_t>::max)(), std::nothrow));
     Require(!rejected && allocation::Read().failures == failures_before + 1,
         "Allocation overflow was not reported through the nothrow contract/counter");
 }
+#pragma warning(pop)
 
 void Configure(const std::filesystem::path& dictionary) {
     QiQiConfig config;
@@ -167,10 +171,23 @@ Json RunInput(const bench::Profile& profile, const std::filesystem::path& dictio
             QIQI_TEST_CHECK_CLEANUP(SUCCEEDED(result));
         });
         qiqi::test::ScopedKeyboardState keyboard;
+        bool warming = true;
         const auto send_key = [&](UINT key) {
             BOOL eaten = FALSE;
             CheckResult(service->OnKeyDown(context.Get(), key, 0, &eaten), "Benchmark key callback");
-            Require(eaten != FALSE, "Synthetic key was not handled");
+            if (eaten == FALSE) {
+                const auto facts = ReadFastContextFacts(context.Get(), InputScopeClassification::Unknown,
+                    []() noexcept { return true; });
+                const bool modifiers = ((::GetKeyState(VK_SHIFT) | ::GetKeyState(VK_CONTROL) |
+                    ::GetKeyState(VK_MENU)) & 0x8000) != 0;
+                throw std::runtime_error(std::format(
+                    "Synthetic {} was not handled (warmup={}, sample={}, pending={}, context_blocked={}, "
+                    "query_error={}, stage={}, HRESULT=0x{:08X}, modifiers_now={}, caps_now={})",
+                    key == UINT{'A'} ? "query" : "cancel", warming, key_samples.time.size(),
+                    queue->PendingCount(), facts.IsBlocked(), facts.has_query_error,
+                    gsl::narrow_cast<uint32_t>(facts.stage), gsl::narrow_cast<uint32_t>(facts.error_hr),
+                    modifiers, (::GetKeyState(VK_CAPITAL) & 1) != 0));
+            }
         };
         for (size_t warmup = 0; warmup < profile.warmup; ++warmup) {
             for (const UINT key : {UINT{'A'}, UINT{VK_ESCAPE}}) {
@@ -180,6 +197,7 @@ Json RunInput(const bench::Profile& profile, const std::filesystem::path& dictio
                 CheckResult(queue->RunNext(), "Warmup edit session");
             }
         }
+        warming = false;
         Require(queue->PendingCount() == 0 && context->range_->text_.empty(), "Warmup did not drain");
         const auto writes_before = context->range_->set_text_calls_;
         before_memory = ReadMemory();
@@ -360,7 +378,7 @@ ULONG ObserveMetrics(EVENT_RECORD& record) {
 
 int wmain(int argc, wchar_t* argv[]) {
     try {
-        const auto options = bench::ParseOptions(argc, argv);
+        const auto options = bench::ParseOptions(std::span(argv, gsl::narrow_cast<size_t>(argc)));
         bench::CheckStatistics();
         CheckAllocationCounter();
         const qiqi::test::ConfigTestEnvironment environment;
@@ -369,7 +387,7 @@ int wmain(int argc, wchar_t* argv[]) {
         const auto restore_notification = gsl::finally([previous_notification]() noexcept {
             SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
         });
-        Require(::ImmDisableIME(static_cast<DWORD>(-1)) != FALSE, "Disable input benchmark IME activation");
+        Require(::ImmDisableIME(gsl::narrow_cast<DWORD>(-1)) != FALSE, "Disable input benchmark IME activation");
         CheckResult(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "Initialize input benchmark COM");
         const auto uninitialize = gsl::finally([]() noexcept { ::CoUninitialize(); });
         g_dll_instance = ::GetModuleHandleW(nullptr);

@@ -44,6 +44,17 @@ std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
     return output;
 }
 
+HRESULT ValidateLegacyBrokerBatch(const dict_import::WordMap& entries) {
+    data::Request request;
+    request.mutations.push_back({
+        .kind = data::Kind::UserDictionary,
+        .operation = data::Operation::Restore,
+        .entries = entries,
+    });
+    std::vector<uint8_t> encoded;
+    return data::EncodeRequest(request, encoded);
+}
+
 } // namespace
 
 CompleteBackup::CompleteBackup(
@@ -415,67 +426,67 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         if (!refresh()) return finish(false);
     }
 
-    const auto user_operation = [&result, &fail](HRESULT error) {
-        if (SUCCEEDED(error)) {
-            ++result.summary.user_entries_applied;
-            ++result.operations_succeeded;
-        } else {
-            ++result.summary.user_entries_failed;
-            fail(BackupRestoreStage::UserDictionary, error);
+    // Local legacy Replace already cleared the target and still needs ordered token replay.
+    const bool replace_user_dictionary = mode == BackupConflictMode::Replace &&
+        (plan.import_sources.present || runtime_.DataBrokerEnabled());
+    HRESULT batch_validation = S_OK;
+    if (runtime_.DataBrokerEnabled() && mode == BackupConflictMode::Merge &&
+        !plan.import_sources.present && !plan.user_entries.empty()) {
+        batch_validation = ValidateLegacyBrokerBatch(plan.user_entries);
+    }
+    const bool compatibility_writes = batch_validation == E_INVALIDARG ||
+        batch_validation == HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+    if (compatibility_writes) {
+        QIQI_LOG_WARN(
+            "Legacy ZIP dictionary uses per-entry Broker compatibility writes "
+            "(batch validation HRESULT=0x{:08X})",
+            gsl::narrow_cast<uint32_t>(batch_validation));
+        const auto user_operation = [&result, &fail](HRESULT error) {
+            if (SUCCEEDED(error)) {
+                ++result.summary.user_entries_applied;
+                ++result.operations_succeeded;
+            } else {
+                ++result.summary.user_entries_failed;
+                fail(BackupRestoreStage::UserDictionary, error);
+            }
+        };
+        for (const auto& [packed, words] : plan.user_entries) {
+            const std::wstring code = UnpackWubiCode(packed);
+            for (const auto& word : words) {
+                if (!word.starts_with(L'^') && !word.starts_with(L'!')) {
+                    result.effects_possible = true;
+                    user_operation(runtime_.AddUserEntryResult(code, word, user_dict_path_));
+                }
+            }
+            for (auto iterator = words.rbegin(); iterator != words.rend(); ++iterator) {
+                if (iterator->starts_with(L'^')) {
+                    result.effects_possible = true;
+                    user_operation(runtime_.PinUserEntryResult(
+                        code, std::wstring_view(*iterator).substr(1), user_dict_path_));
+                } else if (iterator->starts_with(L'!')) {
+                    result.effects_possible = true;
+                    user_operation(runtime_.BlockSystemEntryResult(
+                        code, std::wstring_view(*iterator).substr(1), user_dict_path_));
+                }
+            }
         }
-    };
-    if (plan.import_sources.present ||
-        (mode ==
-             BackupConflictMode::
-                 Replace &&
-         runtime_
-             .DataBrokerEnabled())) {
+    } else if (!plan.user_entries.empty() || plan.import_sources.present || replace_user_dictionary) {
         size_t count = 0;
         for (const auto& [packed, words] : plan.user_entries) count += words.size();
-        result.effects_possible = true;
-        const HRESULT restored =
-            runtime_
-                .RestoreUserDictionaryResult(
-                    plan.user_entries,
-                    plan.import_sources,
-                    mode ==
-                        BackupConflictMode::
-                            Replace);
+        HRESULT restored = batch_validation;
+        if (SUCCEEDED(restored)) {
+            result.effects_possible = true;
+            restored = runtime_.RestoreUserDictionaryResult(
+                plan.user_entries, plan.import_sources, replace_user_dictionary);
+        } else {
+            std::ignore = log::CheckHResult(restored, "Backup restore::UserBatchValidation");
+        }
         if (SUCCEEDED(restored)) {
             result.summary.user_entries_applied += count;
             ++result.operations_succeeded;
         } else {
             result.summary.user_entries_failed += count;
             fail(BackupRestoreStage::UserDictionary, restored);
-        }
-    } else {
-        for (const auto& [packed, words] : plan.user_entries) {
-            const std::wstring code = UnpackWubiCode(packed);
-            for (const auto& word : words) {
-                if (word.starts_with(L'^') ||
-                    word.starts_with(L'!')) {
-                    continue;
-                }
-                result.effects_possible = true;
-                user_operation(runtime_.AddUserEntryResult(
-                    code, word, user_dict_path_));
-            }
-            for (auto iterator = words.rbegin();
-                 iterator != words.rend(); ++iterator) {
-                if (iterator->starts_with(L'^')) {
-                    result.effects_possible = true;
-                    user_operation(runtime_.PinUserEntryResult(
-                        code,
-                        std::wstring_view(*iterator).substr(1),
-                        user_dict_path_));
-                } else if (iterator->starts_with(L'!')) {
-                    result.effects_possible = true;
-                    user_operation(runtime_.BlockSystemEntryResult(
-                        code,
-                        std::wstring_view(*iterator).substr(1),
-                        user_dict_path_));
-                }
-            }
         }
     }
 

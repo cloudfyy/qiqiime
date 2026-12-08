@@ -374,6 +374,17 @@ promising global rollback.
 Settings and Dictionary Manager use the same archive/engine APIs. Creating a
 backup exports saved state; restoring chooses Merge or Replace, validates the
 entire bundle before mutation, then applies configuration immediately.
+User dictionaries, including legacy archives without import metadata, are
+restored through one batch mutation rather than per-token persistence or Broker
+requests when the existing protocol envelope permits it. Legacy Merge pre-encodes
+the request before any mutation; protocol-limit rejection uses the logged
+per-entry compatibility path, preserving prior limits and per-item failures.
+It never retries an already-applied batch. Legacy merges protect restored
+overlaps without inventing provenance;
+pin/block ordering and removal of blocked entries' source associations are
+preserved. The batch user stage counts one operation, with per-entry summary counts.
+Metadata or publication failure still reports its actual error and possible
+partial effects rather than certifying the batch as successful.
 
 Modal loops preserve `WM_QUIT`, owner enable state, and cancellation/error
 distinctions. Clipboard backoff is bounded at suitable high-level copy/read

@@ -375,6 +375,31 @@ void TestRestoreFailures(BackupFixture& fixture) {
         QIQI_TEST_CHECK(FormatBackupRestoreMessage(result, UiLanguage::EnUs).contains(L"0x80070020"));
     }
 
+    fixture.Reset();
+    const auto source = directory / L"tracked-source.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(source, codec::AsByteSpan(std::string_view("aaaa retained\n"))));
+    dict_import::ImportSummary imported;
+    QIQI_TEST_CHECK(model.ImportUserEntriesFromFileResult(source, imported) == S_OK);
+    WriteRestoreBundle(backup, ConfigJson(""), "bbbb first\ncccc second\n");
+    {
+        const auto locked = fixture.LockFile(dict_import::MetadataPath(user));
+        QIQI_TEST_CHECK(locked);
+        const auto result = model.RestoreBackupBundle(backup, BackupConflictMode::Merge);
+        QIQI_TEST_CHECK(result.status == BackupRestoreStatus::Partial && result.effects_possible &&
+            result.stage == BackupRestoreStage::UserDictionary && fixture.SharingFailure(result.error));
+        QIQI_TEST_CHECK(result.summary.user_entries_applied == 0 &&
+            result.summary.user_entries_failed == 2 &&
+            result.operations_succeeded == 0 && result.operations_failed == 1);
+        QIQI_TEST_CHECK(result.refresh_error == S_OK && !result.summary.config_restored &&
+            LoadConfig().page_size == 3);
+        QIQI_TEST_CHECK(fixture.HasWord(DictEntrySource::UserDict, L"first") &&
+            fixture.HasWord(DictEntrySource::UserDict, L"second"));
+    }
+    const auto retried = model.RestoreBackupBundle(backup, BackupConflictMode::Merge);
+    QIQI_TEST_CHECK(retried.status == BackupRestoreStatus::Success &&
+        retried.summary.user_entries_applied == 2 && retried.summary.user_entries_failed == 0 &&
+        retried.operations_succeeded == 1 && retried.operations_failed == 0);
+
     // Missing optional sources remain a valid, empty view and need not be created by Merge.
     {
         DictManagerModel optional;

@@ -27,6 +27,18 @@
   和数据协议回归已通过；覆盖最后一个共享来源、跨库复制、只读主文件/元数据、
   部分写入后恢复、外部改写及 ZIP 合并/覆盖恢复。
 
+- [x] <a id="dict-legacy-zip-batching"></a> **旧版无来源元数据 ZIP 的用户词条批量恢复。**
+  复用既有批量写锁、持久化及同步发布，覆盖本地与 Broker 合并/覆盖，
+  通常不再逐条重写词库或发送请求。保留置顶/屏蔽顺序、重合词条保护及屏蔽后的来源关联清理；
+  Broker 合并在任何写入前做真实编码预检，协议上限不支持整批时明确记录并沿用
+  旧逐条兼容通路；覆盖超长词条的部分失败及超出批量报文的有效大备份，不引入新限制。
+  失败仍报告真实 HRESULT、整批词条失败数和可能的部分写入，刷新实际数据后可显式重试。
+  x64/x86 的恢复、来源删除、跨 runtime 刷新、元数据失败/恢复及相关引擎、
+  同步、Broker、设置传输回归通过；词典管理测试同时隔离桌面 TSF 配置通知。
+  同一 8 条合成旧 ZIP、每架构前后各 360 样本，P95 从约 450/574 ms
+  降至 136/146 ms（x64/x86）。共享机器与私有注册表路由的观测值不是生产延迟保证；
+  复测沿用[现有基线](dev.md#tool-and-input-memory-performance-baselines)，保留优化前报告。
+
 - [x] **卸载词库时删除导入来源信息。**
   卸载不增加第三个选项：选择“删除当前用户词典数据”时，同时删除默认
   `user_dict.qsrc`、用户词库、词频、已知编译缓存及同步文件。
@@ -1498,6 +1510,13 @@ status-bar/tooltip skin support require separate design approval.
   The private-registry route is not production Broker-cache timing;
   native heap changes do not alone establish leaks, caching, or fragmentation.
   See the [baseline commands and scope](dev.md#tool-and-input-memory-performance-baselines).
+  - [ ] <a id="benchmark-shared-session-rejection"></a> Investigate one unhandled
+    synthetic key in the x64 instrumented Metrics-on/counter-disabled normal
+    case observed during shared-session checks. The cause is not confirmed;
+    subsequent strict check and full profiles passed on both architectures.
+    Keep the failure-only synthetic phase/index, pending queue, mock-context
+    facts/HRESULT and modifier diagnostics. Never retry failed samples or count
+    an unhandled key as accepted.
 
 - [ ] <a id="wubi-w07"></a> **W07 / P2:** Add configurable hotkeys and selectable
   Haifeng/Jidian key presets.

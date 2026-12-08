@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "common/support/comobj.h"
 
 #include <imm.h>
 
@@ -13,6 +14,13 @@ std::atomic<long> g_com_object_count{0};
 using namespace qiqi::dict_manager::tests;
 
 int main(int argc, char** argv) try {
+    const auto previous_notification = SetStandaloneCompartmentIncrementOverrideForTest(
+        [](REFGUID compartment) noexcept -> HRESULT {
+            return compartment == kGuidCompartmentConfigVersion ? S_OK : E_INVALIDARG;
+        });
+    const auto restore_notification = gsl::finally([previous_notification]() noexcept {
+        SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
+    });
     const HRESULT co_result = ::CoInitializeEx(
         nullptr,
         COINIT_APARTMENTTHREADED);
@@ -21,6 +29,9 @@ int main(int argc, char** argv) try {
         []() noexcept {
             ::CoUninitialize();
         });
+    const auto check_no_installed_ime = gsl::finally([]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::GetModuleHandleW(L"qiqiime.dll") == nullptr);
+    });
     QIQI_TEST_CHECK(::ImmDisableIME(static_cast<DWORD>(-1)));
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const std::span args(argv, gsl::narrow_cast<size_t>(argc));

@@ -503,6 +503,19 @@ Reset/final cleanup shares ChangeSync's 2-second, sharing-violation-only cleanup
 helper and diagnostics; it never retries a partially applied restore.
 `qiqi_dict_manager_test.exe --backup-restore-test` runs this private scenario
 without the unrelated GUI suites; it does not replace full-suite validation.
+The dictionary-manager runner intercepts standalone configuration-version
+notifications before COM initialization and checks that the installed
+`qiqiime.dll` is absent before COM teardown. `ImmDisableIME` alone does not stop
+an explicit TSF notification from activating the installed TIP, whose separate
+module cannot see the test executable's registry override.
+Legacy ZIP regressions check a single user-dictionary Broker request for both
+Merge and Replace, original pin/block ordering, source-removal protection of
+restored overlaps, cross-runtime refresh, and metadata-write failure/retry.
+Broker capture also validates real wire encoding. Limit regressions retain
+partial per-word results for an oversized word and restore an archive whose
+UTF-16 batch exceeds the existing request envelope without adding a new limit.
+Operation counts describe the batch; applied/failed entry counts still cover
+all staged entries, and failed persistence never counts those entries as saved.
 Backup layering is one-way: `qiqi_backup` owns the archive format and strict
 parsing; `qiqi_ui` owns shared prompts; `ime/engine/backup` owns `WubiEngine`
 execution and custom-primary validation. Common-layer targets must not include
@@ -713,6 +726,9 @@ callbacks, deferred edits, enqueue-to-edit delay, pending-session peaks, requeue
 and heap observations before enqueue, after enqueue/drain, and after teardown.
 Snapshot-copy cases construct/capture/destroy actual `CompositionEditTask` and
 `LambdaEditSession` objects with fixed synthetic candidate payloads.
+A synthetic key that is not handled aborts the run with finite phase/index,
+pending-queue, mock-context/HRESULT and modifier diagnostics. It is not retried
+or silently excluded from the sample count.
 
 The input script compares an unhooked executable, an allocation-wrapper executable
 with counters disabled, and the same wrapper with counters enabled, each with
