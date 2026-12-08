@@ -41,7 +41,7 @@ struct QiQiTextServiceBenchmarkAccess {
         uint32_t block_reason = 0;
     };
 
-    static State Read(const QiQiTextService& service, ITfContext* context,
+    static State Read(const QiQiTextService& service, const ITfContext* context,
         uint32_t key, bool shift, bool ctrl, bool alt, bool caps) noexcept {
         return {
             .active = service.composition_lifecycle_.IsActive(),
