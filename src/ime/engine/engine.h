@@ -532,6 +532,9 @@ private:
         CandidateQueryKind kind) noexcept;
     static metrics::Work CandidateMetricWork(
         const CandidateQueryStats& stats) noexcept;
+    void RecordCandidateQueryMetrics(
+        metrics::Scope& metric,
+        const CandidateQueryStats& stats) const noexcept;
     KeyProcessResult RefreshCandidateSettings(
         bool single_character,
         bool full_code_practice,

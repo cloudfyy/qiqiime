@@ -3,6 +3,7 @@
 
 #include "tools/dictmgr/window.h"
 #include "common/support/i18n.h"
+#include "common/support/comobj.h"
 #include "common/log/logger.h"
 
 #include <windows.h>
@@ -23,10 +24,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::ignore = qiqi::log::EnsureInitialized();
     const auto cleanup_log = gsl::finally([]() noexcept { qiqi::log::Shutdown(); });
-    const HRESULT co_result =
-        ::CoInitializeEx(
-            nullptr,
-            COINIT_APARTMENTTHREADED);
+    const qiqi::ScopedComInitialization
+        com(COINIT_APARTMENTTHREADED);
+    const HRESULT co_result = com.Result();
     if (FAILED(co_result)) {
         QIQI_LOG_ERROR(
             "Dictionary Manager COM "
@@ -36,11 +36,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
                 co_result));
         return 1;
     }
-    const auto uninitialize =
-        gsl::finally(
-            []() noexcept {
-                ::CoUninitialize();
-            });
     try {
         return qiqi::dict_manager::RunDictManager(instance, show);
     } catch (const std::exception&) {

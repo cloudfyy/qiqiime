@@ -416,7 +416,9 @@ HRESULT SubmitSettingsSavePersistence(
         return SubmitModuleCallback(
             [mailbox,
              input]() noexcept {
-                const SettingsWorkerCom com;
+                const ScopedComInitialization com(
+                    COINIT_MULTITHREADED,
+                    ComChangedApartmentMode::ReuseExisting);
                 SettingsSaveCompletion completion{
                     .identity = input->identity};
                 try {

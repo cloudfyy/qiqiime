@@ -62,6 +62,26 @@ struct RemovalPlan {
 
 inline constexpr size_t kMaximumMetadataBytes = 64 * 1024 * 1024;
 
+template <typename Action>
+void ForEachUserDictionaryTokenInReplayOrder(
+    const std::vector<std::wstring>& tokens,
+    Action&& action) {
+    for (const auto& token : tokens) {
+        if (!token.starts_with(L'^') &&
+            !token.starts_with(L'!')) {
+            action(token);
+        }
+    }
+    // Pin/block mutations insert at the front, so replay marker tokens in reverse.
+    for (auto iterator = tokens.rbegin();
+         iterator != tokens.rend(); ++iterator) {
+        if (iterator->starts_with(L'^') ||
+            iterator->starts_with(L'!')) {
+            action(*iterator);
+        }
+    }
+}
+
 std::filesystem::path MetadataPath(const std::filesystem::path& dictionary_path);
 std::string SerializeEntries(const WordMap& entries);
 EntrySet LiveEntries(const WordMap& entries);

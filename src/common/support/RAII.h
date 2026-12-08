@@ -55,6 +55,24 @@ private:
     DWORD error_;
 };
 
+class ScopedSrwExclusiveLock final {
+public:
+    explicit ScopedSrwExclusiveLock(SRWLOCK& lock) noexcept
+        : lock_(lock) {
+        ::AcquireSRWLockExclusive(&lock_);
+    }
+    ~ScopedSrwExclusiveLock() noexcept {
+        ::ReleaseSRWLockExclusive(&lock_);
+    }
+    ScopedSrwExclusiveLock(const ScopedSrwExclusiveLock&) = delete;
+    ScopedSrwExclusiveLock& operator=(const ScopedSrwExclusiveLock&) = delete;
+    ScopedSrwExclusiveLock(ScopedSrwExclusiveLock&&) = delete;
+    ScopedSrwExclusiveLock& operator=(ScopedSrwExclusiveLock&&) = delete;
+
+private:
+    SRWLOCK& lock_;
+};
+
 // Generic zero-overhead move-only RAII wrapper parameterized by a Traits policy.
 template <typename Traits>
 class ScopedHandle final {

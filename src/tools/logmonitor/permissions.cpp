@@ -5,6 +5,7 @@
 #include "common/platform/fileutil.h"
 #include "common/support/i18n.h"
 #include "common/support/RAII.h"
+#include "common/support/comobj.h"
 #include "common/version.h"
 
 #include <commctrl.h>
@@ -118,9 +119,12 @@ ULONG LaunchElevatedMonitor(HWND owner, std::optional<UiLanguage> language_overr
         parameters += std::format(L"--monitor-point {} {}",
             std::midpoint(work.left, work.right), std::midpoint(work.top, work.bottom));
     }
-    const HRESULT co_result = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const ScopedComInitialization com(
+        gsl::narrow_cast<COINIT>(
+            COINIT_APARTMENTTHREADED |
+            COINIT_DISABLE_OLE1DDE));
+    const HRESULT co_result = com.Result();
     if (FAILED(co_result)) return gsl::narrow_cast<ULONG>(co_result);
-    const auto uninitialize = gsl::finally([]() noexcept { ::CoUninitialize(); });
     std::wstring executable(kWin32PathBufferChars, L'\0');
     const DWORD length = ::GetModuleFileNameW(nullptr, executable.data(), gsl::narrow_cast<DWORD>(executable.size()));
     if (!length) return ::GetLastError();

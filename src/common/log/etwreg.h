@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "common/support/RAII.h"
+
 #include <windows.h>
 #include <atomic>
 #include <gsl/gsl>
@@ -27,8 +29,8 @@ public:
         if (IsRegistered()) {
             return ERROR_SUCCESS;
         }
-        ::AcquireSRWLockExclusive(&registration_lock_);
-        const auto unlock = gsl::finally([this]() noexcept { ::ReleaseSRWLockExclusive(&registration_lock_); });
+        const ScopedSrwExclusiveLock
+            lock(registration_lock_);
         if (IsRegistered()) {
             return ERROR_SUCCESS;
         }

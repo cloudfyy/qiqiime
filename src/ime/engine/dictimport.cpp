@@ -319,16 +319,11 @@ HRESULT DictionaryStore::RestoreUserDictionaryResult(
                 }
             };
             for (const auto& [code, words] : incoming) {
-                for (const auto& word : words) {
-                    if (!word.starts_with(L'^') && !word.starts_with(L'!')) {
+                dict_import::ForEachUserDictionaryTokenInReplayOrder(
+                    words,
+                    [&](const std::wstring& word) {
                         restore_token(code, word);
-                    }
-                }
-                for (auto it = words.rbegin(); it != words.rend(); ++it) {
-                    if (it->starts_with(L'^') || it->starts_with(L'!')) {
-                        restore_token(code, *it);
-                    }
-                }
+                    });
             }
             return dict_import::MergeMetadata(imports, incoming_imports);
         });

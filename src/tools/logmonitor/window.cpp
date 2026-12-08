@@ -8,6 +8,7 @@
 #include "common/version.h"
 #include "common/ui/uiutil.h"
 #include "common/ui/dlgutil.h"
+#include "common/support/comobj.h"
 
 #include <gsl/gsl>
 #include <algorithm>
@@ -203,10 +204,8 @@ int RunMonitor(HINSTANCE instance, int show, std::wstring_view command_line) {
         ::MessageBoxW(nullptr, message.c_str(), GetUiStrings(language).log_monitor_name, MB_OK | MB_ICONERROR);
         return 1;
     }
-    const HRESULT apartment = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const auto uninitialize = gsl::finally([apartment]() noexcept {
-        if (SUCCEEDED(apartment)) ::CoUninitialize();
-    });
+    const ScopedComInitialization
+        apartment(COINIT_APARTMENTTHREADED);
     MonitorWindow window;
     if (!window.Create(instance, startup.point, startup.language)) return 1;
     return RunToolWindowMessageLoop(window.Handle(), show);

@@ -5,6 +5,7 @@
 #include "common/support.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
+#include "common/support/comobj.h"
 #include "common/ui/dpi.h"
 #include "common/ui/controls.h"
 #include "ime/comp/presentation.h"
@@ -64,8 +65,7 @@ public:
         ++unadvise_calls;
         if (FAILED(unadvise_result)) return unadvise_result;
         if (cookie != advised_cookie) return E_INVALIDARG;
-        [[gsl::suppress("f.6")]]
-        registered_handler_.Reset();
+        ResetComPtrNoThrow(registered_handler_);
         return S_OK;
     }
 

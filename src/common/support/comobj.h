@@ -62,6 +62,48 @@ inline bool HasActiveComModuleCalls() noexcept {
     return detail::active_com_module_calls.load(std::memory_order_acquire) != 0;
 }
 
+enum class ComChangedApartmentMode {
+    Reject,
+    ReuseExisting,
+};
+
+class ScopedComInitialization final {
+public:
+    explicit ScopedComInitialization(
+        COINIT mode,
+        ComChangedApartmentMode changed_mode =
+            ComChangedApartmentMode::Reject) noexcept
+        : result_(::CoInitializeEx(nullptr, mode)),
+          owns_initialization_(SUCCEEDED(result_)) {
+        if (result_ == RPC_E_CHANGED_MODE &&
+            changed_mode ==
+                ComChangedApartmentMode::ReuseExisting) {
+            result_ = S_OK;
+        }
+    }
+    ~ScopedComInitialization() noexcept {
+        if (owns_initialization_) {
+            ::CoUninitialize();
+        }
+    }
+    ScopedComInitialization(
+        const ScopedComInitialization&) = delete;
+    ScopedComInitialization& operator=(
+        const ScopedComInitialization&) = delete;
+    ScopedComInitialization(
+        ScopedComInitialization&&) = delete;
+    ScopedComInitialization& operator=(
+        ScopedComInitialization&&) = delete;
+
+    HRESULT Result() const noexcept {
+        return result_;
+    }
+
+private:
+    HRESULT result_ = E_UNEXPECTED;
+    bool owns_initialization_ = false;
+};
+
 // Construct a reference-counted COM object (whose initial ref_count is 1) and attach it to a ComPtr<T>.
 template <typename T, typename... Args>
 Microsoft::WRL::ComPtr<T> MakeComObject(Args&&... args) {
@@ -69,6 +111,13 @@ Microsoft::WRL::ComPtr<T> MakeComObject(Args&&... args) {
 #pragma warning(suppress : 26409)
     ptr.Attach(new T(std::forward<Args>(args)...));
     return ptr;
+}
+
+template <typename T>
+void ResetComPtrNoThrow(
+    Microsoft::WRL::ComPtr<T>& value) noexcept {
+#pragma warning(suppress : 26447)
+    value.Reset();
 }
 
 // Allocate a reference-counted COM object via std::nothrow + ComPtr RAII and detach it into a COM [out] parameter.

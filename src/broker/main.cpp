@@ -541,10 +541,9 @@ HRESULT RunServer(
         return writable_event_result;
     }
 
-    const HRESULT co_result =
-        ::CoInitializeEx(
-            nullptr,
-            COINIT_MULTITHREADED);
+    const qiqi::ScopedComInitialization
+        com(COINIT_MULTITHREADED);
+    const HRESULT co_result = com.Result();
     if (FAILED(co_result)) {
         QIQI_LOG_ERROR(
             "CoInitializeEx failed "
@@ -557,14 +556,6 @@ HRESULT RunServer(
         qiqi::log::Keyword::Config,
         "Broker COM apartment initialized "
         "(model=MTA)");
-    const auto uninitialize =
-        gsl::finally(
-            [co_result]() noexcept {
-                if (SUCCEEDED(co_result)) {
-                    ::CoUninitialize();
-                }
-            });
-
     GUID appid =
         qiqi::kAppIdQiQiConfigBroker;
     const HRESULT security_result =

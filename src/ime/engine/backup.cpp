@@ -469,23 +469,25 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         };
         for (const auto& [packed, words] : plan.user_entries) {
             const std::wstring code = UnpackWubiCode(packed);
-            for (const auto& word : words) {
-                if (!word.starts_with(L'^') && !word.starts_with(L'!')) {
+            dict_import::ForEachUserDictionaryTokenInReplayOrder(
+                words,
+                [&](const std::wstring& word) {
                     result.effects_possible = true;
-                    user_operation(runtime_.AddUserEntryResult(code, word, user_dict_path_));
-                }
-            }
-            for (auto iterator = words.rbegin(); iterator != words.rend(); ++iterator) {
-                if (iterator->starts_with(L'^')) {
-                    result.effects_possible = true;
-                    user_operation(runtime_.PinUserEntryResult(
-                        code, std::wstring_view(*iterator).substr(1), user_dict_path_));
-                } else if (iterator->starts_with(L'!')) {
-                    result.effects_possible = true;
-                    user_operation(runtime_.BlockSystemEntryResult(
-                        code, std::wstring_view(*iterator).substr(1), user_dict_path_));
-                }
-            }
+                    if (word.starts_with(L'^')) {
+                        user_operation(runtime_.PinUserEntryResult(
+                            code,
+                            std::wstring_view(word).substr(1),
+                            user_dict_path_));
+                    } else if (word.starts_with(L'!')) {
+                        user_operation(runtime_.BlockSystemEntryResult(
+                            code,
+                            std::wstring_view(word).substr(1),
+                            user_dict_path_));
+                    } else {
+                        user_operation(runtime_.AddUserEntryResult(
+                            code, word, user_dict_path_));
+                    }
+                });
         }
     } else if (!plan.user_entries.empty() || plan.import_sources.present || replace_user_dictionary) {
         size_t count = 0;

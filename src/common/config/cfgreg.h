@@ -5,6 +5,7 @@
 
 #include "common/config/cfgschema.h"
 #include "common/support/dicttypes.h"
+#include "common/support/RAII.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -23,16 +24,7 @@ inline SRWLOCK
 
 class ScopedConfigRegistryWrite final {
 public:
-    ScopedConfigRegistryWrite()
-        noexcept {
-        ::AcquireSRWLockExclusive(
-            &g_config_registry_write_lock);
-    }
-    ~ScopedConfigRegistryWrite()
-        noexcept {
-        ::ReleaseSRWLockExclusive(
-            &g_config_registry_write_lock);
-    }
+    ScopedConfigRegistryWrite() noexcept = default;
     ScopedConfigRegistryWrite(
         const ScopedConfigRegistryWrite&) =
         delete;
@@ -45,6 +37,10 @@ public:
     ScopedConfigRegistryWrite& operator=(
         ScopedConfigRegistryWrite&&) =
         delete;
+
+private:
+    ScopedSrwExclusiveLock
+        lock_{g_config_registry_write_lock};
 };
 
 } // namespace detail

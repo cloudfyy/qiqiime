@@ -19,9 +19,10 @@ struct CandidateInputPaneObserver::State final {
     bool notification_pending = false;
     HRESULT notification_result = S_OK;
 
-    auto Lock() const noexcept {
-        ::AcquireSRWLockExclusive(&lock_);
-        return gsl::finally([this]() noexcept { ::ReleaseSRWLockExclusive(&lock_); });
+    ScopedSrwExclusiveLock Lock()
+        const noexcept {
+        return ScopedSrwExclusiveLock(
+            lock_);
     }
 
 private:
@@ -129,8 +130,7 @@ HRESULT CandidateInputPaneObserver::BindHost(HWND host) noexcept {
     advise_result_ = provider_->AdviseWithHWND(host, handler_.Get(), &cookie);
     if (FAILED(advise_result_)) {
         std::ignore = log::CheckHResult(advise_result_, "CandidateInputPane::AdviseWithHWND", log::Level::debug);
-        [[gsl::suppress("f.6")]]
-        handler_.Reset();
+        ResetComPtrNoThrow(handler_);
         return advise_result_;
     }
     host_ = host;
@@ -156,8 +156,7 @@ HRESULT CandidateInputPaneObserver::Unbind() noexcept {
         cookie_ = 0;
         bound_ = false;
         unadvise_result_ = S_OK;
-        [[gsl::suppress("f.6")]]
-        handler_.Reset();
+        ResetComPtrNoThrow(handler_);
         return S_OK;
     }
     [[gsl::suppress("f.6")]]
@@ -169,8 +168,7 @@ HRESULT CandidateInputPaneObserver::Unbind() noexcept {
     host_ = nullptr;
     cookie_ = 0;
     bound_ = false;
-    [[gsl::suppress("f.6")]]
-    handler_.Reset();
+    ResetComPtrNoThrow(handler_);
     return S_OK;
 }
 
@@ -185,7 +183,7 @@ HRESULT CandidateInputPaneObserver::StoreStateLocation(
     }
     if (location && (location->right < location->left || location->bottom < location->top)) {
         constexpr HRESULT result = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-        if (state) {
+        {
             const auto lock = state->Lock();
             state->notification_result = result;
         }
@@ -209,13 +207,10 @@ HRESULT CandidateInputPaneObserver::StoreStateLocation(
     }
     if (!notification) return S_OK;
     if (::PostMessageW(notification, kCandidateInputPaneChangedMessage, 0, 0)) return S_OK;
-    {
-        const auto lock = state->Lock();
-        state->notification_pending = false;
-    }
     const HRESULT result = LastErrorToHResult();
     {
         const auto lock = state->Lock();
+        state->notification_pending = false;
         state->notification_result = result;
     }
     std::ignore = log::CheckHResult(result, "CandidateInputPane::PostNotification");
@@ -262,7 +257,7 @@ CandidateInputPaneSnapshot CandidateInputPaneObserver::Snapshot() const noexcept
         .unadvise_result = unadvise_result_,
         .bound = host_ != nullptr && bound_};
     if (state_) {
-            const auto lock = state_->Lock();
+        const auto lock = state_->Lock();
         snapshot.occlusion = state_->location;
         snapshot.bound = state_->connected;
         snapshot.notification_result = state_->notification_result;
@@ -273,8 +268,7 @@ CandidateInputPaneSnapshot CandidateInputPaneObserver::Snapshot() const noexcept
 void CandidateInputPaneObserver::SetProviderForTest(
     Microsoft::WRL::ComPtr<IFrameworkInputPane> provider) noexcept {
     std::ignore = Unbind();
-    [[gsl::suppress("f.6")]]
-    provider_.Reset();
+    ResetComPtrNoThrow(provider_);
     provider_override_ = std::move(provider);
     create_result_ = provider_override_ ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_READY);
     advise_result_ = HRESULT_FROM_WIN32(ERROR_NOT_READY);

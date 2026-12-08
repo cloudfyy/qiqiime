@@ -46,12 +46,9 @@ int WINAPI wWinMain(
         return 0;
     }
     ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const auto co_uninit = gsl::finally([co_hr]() noexcept {
-        if (SUCCEEDED(co_hr)) {
-            ::CoUninitialize();
-        }
-    });
+    const qiqi::ScopedComInitialization
+        com(COINIT_APARTMENTTHREADED);
+    const HRESULT co_hr = com.Result();
 
     qiqi::g_dll_instance = instance;
     qiqi::log::InitLogger();

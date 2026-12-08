@@ -447,13 +447,8 @@ void WubiEngine::UpdatePinyinCandidates() {
             syllable,
             *pinyin_index_,
             &stats);
-    last_query_stats_ = stats;
-    metric.SetWork(
-        CandidateMetricWork(stats));
-    metric.SetOutcome(
-        stats.Complete()
-            ? metrics::Outcome::Success
-            : metrics::Outcome::Incomplete);
+    RecordCandidateQueryMetrics(
+        metric, stats);
     session_.SetCandidates(
         std::move(snapshot));
 }

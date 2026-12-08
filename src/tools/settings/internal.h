@@ -114,36 +114,6 @@ using SettingsAsyncCompletion = std::variant<
 using SettingsAsyncMailbox =
     ToolAsyncMailbox<SettingsAsyncCompletion>;
 
-class SettingsWorkerCom final {
-public:
-    SettingsWorkerCom() noexcept
-        : result_(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)),
-          owns_initialization_(SUCCEEDED(result_)) {
-        if (result_ == RPC_E_CHANGED_MODE) {
-            result_ = S_OK;
-        }
-    }
-
-    ~SettingsWorkerCom() noexcept {
-        if (owns_initialization_) {
-            ::CoUninitialize();
-        }
-    }
-
-    SettingsWorkerCom(const SettingsWorkerCom&) = delete;
-    SettingsWorkerCom& operator=(const SettingsWorkerCom&) = delete;
-    SettingsWorkerCom(SettingsWorkerCom&&) = delete;
-    SettingsWorkerCom& operator=(SettingsWorkerCom&&) = delete;
-
-    HRESULT Result() const noexcept {
-        return result_;
-    }
-
-private:
-    HRESULT result_ = S_OK;
-    bool owns_initialization_ = false;
-};
-
 uint64_t AllocateSettingsWindowGeneration() noexcept;
 ToolOperationIdentity BeginSettingsAsyncOperation(
     DialogContext& context,

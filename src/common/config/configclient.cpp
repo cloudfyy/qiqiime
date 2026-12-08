@@ -34,13 +34,6 @@ using Microsoft::WRL::ComPtr;
 
 std::atomic<int> g_config_read_route_override{-1};
 
-template <typename T>
-void ResetComPtrForHandoff(
-    ComPtr<T>& value) noexcept {
-#pragma warning(suppress : 26447) // WRL Reset is no-throw COM teardown at the handoff boundary.
-    value.Reset();
-}
-
 static_assert(
     std::is_nothrow_move_assignable_v<
         Snapshot>);
@@ -52,48 +45,6 @@ struct CacheState {
 };
 
 CacheState g_cache;
-
-class ScopedCom final {
-public:
-    ScopedCom() noexcept
-        : result_(::CoInitializeEx(
-              nullptr,
-              COINIT_MULTITHREADED)),
-          owns_initialization_(
-              SUCCEEDED(result_)) {
-        if (result_ ==
-            RPC_E_CHANGED_MODE) {
-            result_ = S_OK;
-        }
-    }
-
-    ~ScopedCom() noexcept {
-        if (owns_initialization_) {
-            ::CoUninitialize();
-        }
-    }
-
-    ScopedCom(
-        const ScopedCom&) =
-        delete;
-    ScopedCom& operator=(
-        const ScopedCom&) =
-        delete;
-    ScopedCom(
-        ScopedCom&&) =
-        delete;
-    ScopedCom& operator=(
-        ScopedCom&&) =
-        delete;
-
-    HRESULT Result() const noexcept {
-        return result_;
-    }
-
-private:
-    HRESULT result_ = S_OK;
-    bool owns_initialization_ = false;
-};
 
 HRESULT SetProxySecurity(
     IUnknown* proxy) noexcept {
@@ -631,9 +582,9 @@ HRESULT ExecuteAsync(
                 return operation.Finish(
                     result);
             }
-            ResetComPtrForHandoff(
+            ResetComPtrNoThrow(
                 broker);
-            ResetComPtrForHandoff(
+            ResetComPtrNoThrow(
                 completion);
             result =
                 HandoffBroker();
@@ -700,9 +651,9 @@ HRESULT ExecuteAsync(
             return operation.Finish(
                 result);
         }
-        ResetComPtrForHandoff(
+        ResetComPtrNoThrow(
             broker);
-        ResetComPtrForHandoff(
+        ResetComPtrNoThrow(
             completion);
         result =
             HandoffBroker();
@@ -747,7 +698,9 @@ void RunRequest(Request& queued) noexcept {
             snapshot);
         return;
     }
-    const ScopedCom com;
+    const ScopedComInitialization com(
+        COINIT_MULTITHREADED,
+        ComChangedApartmentMode::ReuseExisting);
     result = com.Result();
     if (SUCCEEDED(result)) {
         result =
@@ -803,7 +756,9 @@ HRESULT ExecuteSync(
         return operation.Finish(
             result);
     }
-    const ScopedCom com;
+    const ScopedComInitialization com(
+        COINIT_MULTITHREADED,
+        ComChangedApartmentMode::ReuseExisting);
     if (FAILED(com.Result())) {
         return operation.Finish(
             com.Result());
@@ -873,7 +828,7 @@ HRESULT ExecuteSync(
             return operation.Finish(
                 result);
         }
-        ResetComPtrForHandoff(
+        ResetComPtrNoThrow(
             broker);
         result =
             HandoffBroker();
@@ -1382,7 +1337,9 @@ HRESULT ApplyDataMutations(
         return operation.Finish(
             result);
     }
-    const ScopedCom com;
+    const ScopedComInitialization com(
+        COINIT_MULTITHREADED,
+        ComChangedApartmentMode::ReuseExisting);
     result = com.Result();
     if (FAILED(result)) {
         return operation.Finish(
@@ -1447,7 +1404,7 @@ HRESULT ApplyDataMutations(
             return operation.Finish(
                 result);
         }
-        ResetComPtrForHandoff(
+        ResetComPtrNoThrow(
             broker);
         result =
             HandoffBroker();

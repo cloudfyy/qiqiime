@@ -64,6 +64,18 @@ WubiEngine::CandidateMetricWork(
     };
 }
 
+void WubiEngine::RecordCandidateQueryMetrics(
+    metrics::Scope& metric,
+    const CandidateQueryStats& stats) const noexcept {
+    last_query_stats_ = stats;
+    metric.SetWork(
+        CandidateMetricWork(stats));
+    metric.SetOutcome(
+        stats.Complete()
+            ? metrics::Outcome::Success
+            : metrics::Outcome::Incomplete);
+}
+
 HRESULT WubiEngine::ApplyConfig(const QiQiConfig& cfg) {
     SetPageSize(cfg.page_size);
     auto_commit_4code_ = cfg.auto_commit_4code;
@@ -251,13 +263,8 @@ void WubiEngine::RefreshCandidates() {
             session_.RawCode(),
             want_display_hints,
             &stats);
-    last_query_stats_ = stats;
-    metric.SetWork(
-        CandidateMetricWork(stats));
-    metric.SetOutcome(
-        stats.Complete()
-            ? metrics::Outcome::Success
-            : metrics::Outcome::Incomplete);
+    RecordCandidateQueryMetrics(
+        metric, stats);
     session_.SetCandidates(
         std::move(snapshot));
 }
@@ -396,13 +403,8 @@ std::vector<std::wstring> WubiEngine::LookupOutputCandidates(std::wstring_view c
             code,
             false,
             &stats);
-    last_query_stats_ = stats;
-    metric.SetWork(
-        CandidateMetricWork(stats));
-    metric.SetOutcome(
-        stats.Complete()
-            ? metrics::Outcome::Success
-            : metrics::Outcome::Incomplete);
+    RecordCandidateQueryMetrics(
+        metric, stats);
     return std::move(
         snapshot
             .submitted_candidates);

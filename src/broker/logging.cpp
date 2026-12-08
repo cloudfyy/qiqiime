@@ -258,14 +258,8 @@ void WriteFallbackLine(
 void WriteDiagnosticLine(
     std::string_view message,
     const log::LogContext& context) noexcept {
-    ::AcquireSRWLockExclusive(
-        &g_diagnostic_log_lock);
-    const auto unlock =
-        gsl::finally(
-            []() noexcept {
-                ::ReleaseSRWLockExclusive(
-                    &g_diagnostic_log_lock);
-            });
+    const ScopedSrwExclusiveLock
+        lock(g_diagnostic_log_lock);
     if (g_diagnostic_log ==
         INVALID_HANDLE_VALUE) {
         return;
@@ -629,14 +623,8 @@ HRESULT Initialize() noexcept {
 void Shutdown() noexcept {
     log::SetExternalLogWriter(nullptr);
     {
-        ::AcquireSRWLockExclusive(
-            &g_diagnostic_log_lock);
-        const auto unlock =
-            gsl::finally(
-                []() noexcept {
-                    ::ReleaseSRWLockExclusive(
-                        &g_diagnostic_log_lock);
-                });
+        const ScopedSrwExclusiveLock
+            lock(g_diagnostic_log_lock);
         if (g_diagnostic_log !=
             INVALID_HANDLE_VALUE) {
             ::CloseHandle(

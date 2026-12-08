@@ -257,13 +257,8 @@ std::vector<std::wstring> WubiEngine::LookupCandidates(
             code,
             out_display_labels != nullptr,
             &stats);
-    last_query_stats_ = stats;
-    metric.SetWork(
-        CandidateMetricWork(stats));
-    metric.SetOutcome(
-        stats.Complete()
-            ? metrics::Outcome::Success
-            : metrics::Outcome::Incomplete);
+    RecordCandidateQueryMetrics(
+        metric, stats);
     if (out_display_labels) {
         *out_display_labels = std::move(snapshot.display_candidates);
     }

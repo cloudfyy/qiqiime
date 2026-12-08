@@ -263,16 +263,11 @@ HRESULT DictionaryStore::SynchronizeUserDictionary(sync::InputBoundary boundary)
             staged.ClearUserEntries();
             for (const auto& [packed, words] : loaded) {
                 const std::wstring code = UnpackWubiCode(packed);
-                for (const auto& w : words) {
-                    if (!w.starts_with(L'^') && !w.starts_with(L'!')) {
-                        staged.AddEntry(code, w);
-                    }
-                }
-                for (auto it = words.rbegin(); it != words.rend(); ++it) {
-                    if (it->starts_with(L'^') || it->starts_with(L'!')) {
-                        staged.AddEntry(code, *it);
-                    }
-                }
+                dict_import::ForEachUserDictionaryTokenInReplayOrder(
+                    words,
+                    [&](const std::wstring& word) {
+                        staged.AddEntry(code, word);
+                    });
             }
             if (!is_startup_sync && !shared_reader) {
                 // Refresh any existing mapped view of `dict_path` in place when reloading after a remote change.

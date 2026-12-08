@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/log/metric.h"
+#include "common/support/RAII.h"
 #include <array>
 #include <deque>
 #include <variant>
@@ -78,9 +79,10 @@ private:
         uint64_t generation = 0;
         bool published = false;
     };
-    auto Lock() const noexcept {
-        ::AcquireSRWLockExclusive(&mutex_);
-        return gsl::finally([this]() noexcept { ::ReleaseSRWLockExclusive(&mutex_); });
+    ScopedSrwExclusiveLock
+    Lock() const noexcept {
+        return ScopedSrwExclusiveLock(
+            mutex_);
     }
     mutable SRWLOCK mutex_ = SRWLOCK_INIT;
     std::deque<MetricRecord> records_;

@@ -133,17 +133,11 @@ HRESULT DictManagerModel::ReloadAllResult() {
             WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw_utf8)), user_entries, true);
             for (const auto& [packed, words] : user_entries) {
                 const std::wstring code = UnpackWubiCode(packed);
-                for (const auto& w : words) {
-                    if (w.starts_with(L'^') || w.starts_with(L'!')) {
-                        continue;
-                    }
-                    runtime_.AddEntry(code, w);
-                }
-                for (auto it = words.rbegin(); it != words.rend(); ++it) {
-                    if (it->starts_with(L'^') || it->starts_with(L'!')) {
-                        runtime_.AddEntry(code, *it);
-                    }
-                }
+                dict_import::ForEachUserDictionaryTokenInReplayOrder(
+                    words,
+                    [&](const std::wstring& word) {
+                        runtime_.AddEntry(code, word);
+                    });
             }
         }
         if (publish_user_dict_directory_) {

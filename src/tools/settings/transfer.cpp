@@ -163,7 +163,9 @@ HRESULT SubmitBackupTransfer(
             [mailbox,
              input]()
                 noexcept {
-                const SettingsWorkerCom com;
+                const ScopedComInitialization com(
+                    COINIT_MULTITHREADED,
+                    ComChangedApartmentMode::ReuseExisting);
                 SettingsTransferCompletion completion{
                     .identity = input->identity,
                     .kind = input->kind};
