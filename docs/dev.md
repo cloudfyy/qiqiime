@@ -727,8 +727,10 @@ and heap observations before enqueue, after enqueue/drain, and after teardown.
 Snapshot-copy cases construct/capture/destroy actual `CompositionEditTask` and
 `LambdaEditSession` objects with fixed synthetic candidate payloads.
 A synthetic key that is not handled aborts the run with finite phase/index,
-pending-queue, mock-context/HRESULT and modifier diagnostics. It is not retried
-or silently excluded from the sample count.
+pending-queue, mock-context/HRESULT, clean/current modifier and CapsLock state,
+plus lifecycle, Chinese-mode and engine transition diagnostics. These diagnostics
+contain no input text or candidate content. It is not retried or silently excluded
+from the sample count.
 
 The input script compares an unhooked executable, an allocation-wrapper executable
 with counters disabled, and the same wrapper with counters enabled, each with

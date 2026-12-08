@@ -66,7 +66,7 @@ monitor::Event SyntheticEvent(size_t index, size_t message_chars) {
     return event;
 }
 
-void ResetMonitor(monitor::MonitorWindow& window, size_t records, size_t message_chars, bool queued) {
+void ResetMonitor(const monitor::MonitorWindow& window, size_t records, size_t message_chars, bool queued) {
     auto& state = monitor::MonitorWindowTestAccess::State(window);
     state.events.Clear();
     state.rows.clear();

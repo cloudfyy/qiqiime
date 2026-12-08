@@ -128,6 +128,8 @@ public:
     STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** ppInfo) noexcept override;
 
 private:
+    friend struct QiQiTextServiceBenchmarkAccess;
+
     enum class FocusNotificationSource { ThreadManager, KeyEvent };
     enum class InputBlockReason { None, Inactive, Resetting, Preparing, NoContext, KeyboardDisabled };
     InputBlockReason GetInputBlockReason() const noexcept;

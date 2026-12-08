@@ -23,6 +23,45 @@
 #include <thread>
 #include <utility>
 
+namespace qiqi {
+struct QiQiTextServiceBenchmarkAccess {
+    struct State {
+        bool active = false;
+        bool activating = false;
+        bool deactivating = false;
+        bool profile_deactivated = false;
+        bool resetting = false;
+        bool preparing_context = false;
+        bool has_context = false;
+        bool same_context = false;
+        bool chinese_mode = false;
+        bool composing = false;
+        bool should_eat = false;
+        bool password_mode = false;
+        uint32_t block_reason = 0;
+    };
+
+    static State Read(const QiQiTextService& service, ITfContext* context,
+        uint32_t key, bool shift, bool ctrl, bool alt, bool caps) noexcept {
+        return {
+            .active = service.composition_lifecycle_.IsActive(),
+            .activating = service.activating_,
+            .deactivating = service.deactivating_,
+            .profile_deactivated = service.profile_deactivated_,
+            .resetting = service.composition_lifecycle_.IsResettingContext(),
+            .preparing_context = service.preparing_input_context_ != nullptr,
+            .has_context = service.composition_lifecycle_.Context() != nullptr,
+            .same_context = context == service.composition_lifecycle_.Context().Get(),
+            .chinese_mode = service.engine_.IsChineseMode(),
+            .composing = service.engine_.IsComposing(),
+            .should_eat = service.engine_.ShouldEatKey(key, shift, ctrl, alt, caps),
+            .password_mode = service.password_previous_chinese_.has_value(),
+            .block_reason = gsl::narrow_cast<uint32_t>(
+                std::to_underlying(service.GetInputBlockReason()))};
+    }
+};
+} // namespace qiqi
+
 namespace {
 using namespace qiqi;
 namespace bench = qiqi::test::benchmark;
@@ -38,6 +77,25 @@ struct MemoryUse {
     uint64_t private_bytes;
     uint64_t working_set;
 };
+
+struct SyntheticKeyboardState {
+    bool shift_down = false;
+    bool control_down = false;
+    bool menu_down = false;
+    bool caps_lock_on = false;
+};
+
+SyntheticKeyboardState ReadSyntheticKeyboardState() noexcept {
+    const auto down = [](int key) noexcept {
+        return (::GetKeyState(key) & 0x8000) != 0;
+    };
+    return {
+        .shift_down = down(VK_SHIFT),
+        .control_down = down(VK_CONTROL),
+        .menu_down = down(VK_MENU),
+        .caps_lock_on = (::GetKeyState(VK_CAPITAL) & 1) != 0,
+    };
+}
 
 MemoryUse ReadMemory() {
     PROCESS_MEMORY_COUNTERS_EX memory{};
@@ -172,27 +230,57 @@ Json RunInput(const bench::Profile& profile, const std::filesystem::path& dictio
         });
         qiqi::test::ScopedKeyboardState keyboard;
         bool warming = true;
-        const auto send_key = [&](UINT key) {
+        const auto clear_keyboard = [&] {
+            Require(keyboard.Clear(), "Clear benchmark thread key state");
+            const auto state = ReadSyntheticKeyboardState();
+            Require(!state.shift_down && !state.control_down && !state.menu_down && !state.caps_lock_on,
+                "Clean keyboard state was not observed on the benchmark thread");
+            return state;
+        };
+        const auto send_key = [&](UINT key, const SyntheticKeyboardState& keyboard_before,
+            const QiQiTextServiceBenchmarkAccess::State& service_before) {
             BOOL eaten = FALSE;
             CheckResult(service->OnKeyDown(context.Get(), key, 0, &eaten), "Benchmark key callback");
             if (eaten == FALSE) {
                 const auto facts = ReadFastContextFacts(context.Get(), InputScopeClassification::Unknown,
                     []() noexcept { return true; });
-                const bool modifiers = ((::GetKeyState(VK_SHIFT) | ::GetKeyState(VK_CONTROL) |
-                    ::GetKeyState(VK_MENU)) & 0x8000) != 0;
+                const auto keyboard_after = ReadSyntheticKeyboardState();
+                const auto service_after = QiQiTextServiceBenchmarkAccess::Read(
+                    *service.Get(), context.Get(), key, false, false, false, false);
                 throw std::runtime_error(std::format(
                     "Synthetic {} was not handled (warmup={}, sample={}, pending={}, context_blocked={}, "
-                    "query_error={}, stage={}, HRESULT=0x{:08X}, modifiers_now={}, caps_now={})",
+                    "query_error={}, stage={}, HRESULT=0x{:08X}, "
+                    "key_before={{shift={},ctrl={},alt={},caps={}}}, "
+                    "key_after={{shift={},ctrl={},alt={},caps={}}}, "
+                    "service_before={{block={},active={},activating={},deactivating={},profile_deactivated={},"
+                    "resetting={},preparing={},has_context={},same_context={},chinese={},composing={},"
+                    "should_eat={},password={}}}, "
+                    "service_after={{block={},active={},activating={},deactivating={},profile_deactivated={},"
+                    "resetting={},preparing={},has_context={},same_context={},chinese={},composing={},"
+                    "should_eat={},password={}}})",
                     key == UINT{'A'} ? "query" : "cancel", warming, key_samples.time.size(),
                     queue->PendingCount(), facts.IsBlocked(), facts.has_query_error,
                     gsl::narrow_cast<uint32_t>(facts.stage), gsl::narrow_cast<uint32_t>(facts.error_hr),
-                    modifiers, (::GetKeyState(VK_CAPITAL) & 1) != 0));
+                    keyboard_before.shift_down, keyboard_before.control_down, keyboard_before.menu_down,
+                    keyboard_before.caps_lock_on, keyboard_after.shift_down, keyboard_after.control_down,
+                    keyboard_after.menu_down, keyboard_after.caps_lock_on,
+                    service_before.block_reason, service_before.active, service_before.activating,
+                    service_before.deactivating, service_before.profile_deactivated, service_before.resetting,
+                    service_before.preparing_context, service_before.has_context, service_before.same_context,
+                    service_before.chinese_mode, service_before.composing, service_before.should_eat,
+                    service_before.password_mode, service_after.block_reason, service_after.active,
+                    service_after.activating, service_after.deactivating, service_after.profile_deactivated,
+                    service_after.resetting, service_after.preparing_context, service_after.has_context,
+                    service_after.same_context, service_after.chinese_mode, service_after.composing,
+                    service_after.should_eat, service_after.password_mode));
             }
         };
         for (size_t warmup = 0; warmup < profile.warmup; ++warmup) {
             for (const UINT key : {UINT{'A'}, UINT{VK_ESCAPE}}) {
-                Require(keyboard.Clear(), "Clear warmup thread key state");
-                send_key(key);
+                const auto keyboard_state = clear_keyboard();
+                const auto service_state = QiQiTextServiceBenchmarkAccess::Read(
+                    *service.Get(), context.Get(), key, false, false, false, false);
+                send_key(key, keyboard_state, service_state);
                 Require(queue->PendingCount() == 1, "Warmup request count mismatch");
                 CheckResult(queue->RunNext(), "Warmup edit session");
             }
@@ -221,11 +309,13 @@ Json RunInput(const bench::Profile& profile, const std::filesystem::path& dictio
         };
         for (size_t cycle = 0; cycle < cycles; ++cycle) {
             for (const UINT key : {UINT{'A'}, UINT{VK_ESCAPE}}) {
-                Require(keyboard.Clear(), "Clear measured thread key state");
+                const auto keyboard_state = clear_keyboard();
+                const auto service_state = QiQiTextServiceBenchmarkAccess::Read(
+                    *service.Get(), context.Get(), key, false, false, false, false);
                 allocation::ResetPeak();
                 const auto before = allocation::Read();
                 const auto start = bench::Clock::now();
-                send_key(key);
+                send_key(key, keyboard_state, service_state);
                 const auto end = bench::Clock::now();
                 const auto after = allocation::Read();
                 key_samples.Add(start, end, before, after);

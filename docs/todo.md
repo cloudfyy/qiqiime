@@ -1513,10 +1513,16 @@ status-bar/tooltip skin support require separate design approval.
   - [ ] <a id="benchmark-shared-session-rejection"></a> Investigate one unhandled
     synthetic key in the x64 instrumented Metrics-on/counter-disabled normal
     case observed during shared-session checks. The cause is not confirmed;
-    subsequent strict check and full profiles passed on both architectures.
-    Keep the failure-only synthetic phase/index, pending queue, mock-context
-    facts/HRESULT and modifier diagnostics. Never retry failed samples or count
-    an unhandled key as accepted.
+    52 later independent x64 instrumented check processes passed, including
+    40 exact baseline-then-instrumented paired runs and 20 runs after detailed
+    diagnostics were added. Every run verifies a clean benchmark-thread
+    Shift/Ctrl/Alt/CapsLock state before timed key delivery. Failure-only evidence
+    now retains synthetic phase/index, pending queue, mock-context facts/HRESULT,
+    lifecycle/profile/password, Chinese/composition/transition state and current
+    keyboard state. Related CapsLock, UILess, input-Metrics ETW, boundary and
+    composition-lifecycle regressions passed on x64/x86. Keep this open because
+    a later pass does not erase or explain the earlier failure. Never retry
+    failed samples or count an unhandled key as accepted.
 
 - [ ] <a id="wubi-w07"></a> **W07 / P2:** Add configurable hotkeys and selectable
   Haifeng/Jidian key presets.
