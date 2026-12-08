@@ -233,8 +233,12 @@ Json RunInput(const bench::Profile& profile, const std::filesystem::path& dictio
         const auto clear_keyboard = [&] {
             Require(keyboard.Clear(), "Clear benchmark thread key state");
             const auto state = ReadSyntheticKeyboardState();
-            Require(!state.shift_down && !state.control_down && !state.menu_down && !state.caps_lock_on,
-                "Clean keyboard state was not observed on the benchmark thread");
+            if (state.shift_down || state.control_down || state.menu_down || state.caps_lock_on) {
+                throw std::runtime_error(std::format(
+                    "Clean keyboard state was not observed on the benchmark thread "
+                    "(shift={},ctrl={},alt={},caps={})",
+                    state.shift_down, state.control_down, state.menu_down, state.caps_lock_on));
+            }
             return state;
         };
         const auto send_key = [&](UINT key, const SyntheticKeyboardState& keyboard_before,
