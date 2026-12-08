@@ -229,6 +229,23 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     const std::filesystem::path& path, BackupConflictMode mode) {
     BackupRestoreResult result;
     result.operations_failed = 1;
+    const auto diagnose = gsl::finally([&result]() noexcept {
+        if (result.status == BackupRestoreStatus::Success) return;
+        QIQI_LOG_CTX(
+            result.status == BackupRestoreStatus::Partial
+                ? log::Level::warn
+                : log::Level::err,
+            (log::LogContext{log::Keyword::Dictionary}),
+            "Backup restore incomplete "
+            "(status={}, stage={}, hr=0x{:08X}, refresh_hr=0x{:08X}, "
+            "succeeded={}, failed={})",
+            gsl::narrow_cast<unsigned int>(std::to_underlying(result.status)),
+            gsl::narrow_cast<unsigned int>(std::to_underlying(result.stage)),
+            gsl::narrow_cast<uint32_t>(result.error),
+            gsl::narrow_cast<uint32_t>(result.refresh_error),
+            result.operations_succeeded,
+            result.operations_failed);
+    });
     if (mode != BackupConflictMode::Merge &&
         mode != BackupConflictMode::Replace) {
         result.error = E_INVALIDARG;

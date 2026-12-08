@@ -95,6 +95,11 @@ template <typename IsCurrent>
         ec, attempt.preparation.range.Get(), sink.get(), &attempt.starting->composition);
     attempt.result = SUCCEEDED(start_hr) && !attempt.starting->composition ? E_UNEXPECTED : start_hr;
     std::ignore = log::CheckHResult(start_hr, "StartOrUpdateComposition::StartComposition");
+    if (SUCCEEDED(start_hr) && !attempt.starting->composition) {
+        std::ignore = log::CheckHResult(
+            attempt.result,
+            "StartOrUpdateComposition::StartComposition returned no composition");
+    }
     attempt.starting->finished = true;
     attempt.disposition = cleanups.ResolveStarting(
         attempt.starting, start_hr, is_current(), client_id, attempted_epoch, current_epoch, lifecycle_activity);

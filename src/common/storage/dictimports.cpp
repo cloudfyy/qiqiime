@@ -344,7 +344,11 @@ HRESULT PlanSourceRemoval(
     }
     std::string metadata;
     HRESULT result = EncodeMetadata(entries, state, metadata);
-    if (FAILED(result)) return result;
+    if (FAILED(result)) {
+        std::ignore = log::CheckHResult(
+            result, "Import source removal metadata");
+        return result;
+    }
     std::error_code error;
     const auto canonical = std::filesystem::weakly_canonical(dictionary_path, error);
     if (error) {
@@ -363,7 +367,11 @@ HRESULT PlanSourceRemoval(
     metadata += WideToUtf8(source->id);
     RemovalPlan plan;
     result = Fingerprint(metadata, plan.revision);
-    if (FAILED(result)) return result;
+    if (FAILED(result)) {
+        std::ignore = log::CheckHResult(
+            result, "Import source removal revision");
+        return result;
+    }
     EntrySet shared;
     for (const auto& other : state.sources) {
         if (other.id != id) shared.insert(other.entries.begin(), other.entries.end());

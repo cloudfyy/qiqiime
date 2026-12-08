@@ -35,7 +35,10 @@ public:
         : state_(std::move(state)) {}
 
     STDMETHODIMP Showing(RECT* location, BOOL) noexcept override {
-        if (!location) return E_POINTER;
+        if (!location) {
+            std::ignore = log::CheckHResult(E_POINTER, "CandidateInputPane::Showing location");
+            return E_POINTER;
+        }
         return CandidateInputPaneObserver::StoreStateLocation(
             state_.get(), std::optional<RECT>{*location}, true);
     }
@@ -56,13 +59,19 @@ HRESULT CandidateInputPaneObserver::EnsureStateAndHandler() noexcept {
         try {
             state_ = std::make_shared<State>();
         } catch (const std::bad_alloc&) {
+            std::ignore = log::CheckHResult(
+                E_OUTOFMEMORY, "CandidateInputPane::EnsureStateAndHandler state");
             return E_OUTOFMEMORY;
         }
     }
     if (!handler_) {
         IFrameworkInputPaneHandler* raw = nullptr;
         const HRESULT created = CreateComObjectToOut<Handler>(&raw, state_);
-        if (FAILED(created)) return created;
+        if (FAILED(created)) {
+            std::ignore = log::CheckHResult(
+                created, "CandidateInputPane::EnsureStateAndHandler handler");
+            return created;
+        }
         handler_.Attach(raw);
     }
     const auto lock = state_->Lock();
@@ -93,7 +102,12 @@ CandidateInputPaneObserver::~CandidateInputPaneObserver() noexcept {
 }
 
 HRESULT CandidateInputPaneObserver::BindHost(HWND host) noexcept {
-    if (!host || !::IsWindow(host)) {
+    if (!host) {
+        return S_FALSE;
+    }
+    if (!::IsWindow(host)) {
+        QIQI_LOG_DEBUG(
+            "CandidateInputPane::BindHost skipped an invalid host window");
         return S_FALSE;
     }
     bool connected = false;
@@ -164,7 +178,11 @@ HRESULT CandidateInputPaneObserver::StoreStateLocation(
     State* state,
     const std::optional<RECT>& location,
     bool notify) noexcept {
-    if (!state) return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    if (!state) {
+        constexpr HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        std::ignore = log::CheckHResult(result, "CandidateInputPane::StoreStateLocation state");
+        return result;
+    }
     if (location && (location->right < location->left || location->bottom < location->top)) {
         constexpr HRESULT result = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         if (state) {
