@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/candobj.h"
+#include "ime/ui/candlayout.h"
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "ime/fsm/fsm.h"
@@ -295,23 +296,54 @@ void CandidateUI::ScrollContent(int position) {
 
 void CandidateUI::RefreshPopupLayout(UINT dpi) {
     const ComPtr<CandidateUI> keep_alive(this);
+    const auto defer_presentation = [this]() {
+        has_unobstructed_layout_ = false;
+        CloseAccessibilityMenu();
+        if (hwnd_) {
+            ::ShowWindow(hwnd_.Get(), SW_HIDE);
+            NotifyPopupWindowState(hwnd_.Get());
+        }
+        is_shown_ = FALSE;
+    };
     const POINT anchor = text_rect_
         ? POINT{text_rect_->left, text_rect_->bottom + kCaretGapPx}
         : popup_pos_;
     const MonitorMetrics mon = QueryMonitorForPoint(anchor, hwnd_.Get());
+    std::ignore = input_pane_.RefreshLocation();
+    const CandidateInputPaneSnapshot input_pane = input_pane_.Snapshot();
+    const detail::CandidateLayoutRegions regions =
+        detail::SubtractCandidateOcclusion(mon.work_area, input_pane.occlusion);
+    if (regions.count == 0) {
+        defer_presentation();
+        QIQI_LOG_WARN(
+            "CandidatePositionPopup: input pane covers the monitor work area; candidate presentation deferred");
+        return;
+    }
+    has_unobstructed_layout_ = true;
     available_width_ = std::max(1L, mon.work_area.right - mon.work_area.left);
     available_height_ = std::max(1L, mon.work_area.bottom - mon.work_area.top);
     UpdateDpiAndFont(dpi > 0 ? dpi : mon.dpi);
     RecalculatePopupLayout();
-    popup_pos_ = anchor;
-    if (text_rect_ && popup_pos_.y + popup_height_ > mon.work_area.bottom) {
-        popup_pos_.y = text_rect_->top - popup_height_ - kCaretGapPx;
+    const RECT caret = text_rect_.value_or(RECT{anchor.x, anchor.y, anchor.x, anchor.y});
+    const auto selected = detail::SelectCandidateLayoutRegion(
+        regions, caret, popup_width_, popup_height_, kCaretGapPx);
+    if (!selected.valid) {
+        defer_presentation();
+        QIQI_LOG_WARN("CandidatePositionPopup: no valid layout region remains");
+        return;
     }
-    popup_pos_ = ClampPointToWorkArea(popup_pos_, popup_width_, popup_height_, mon.work_area);
+    const LONG region_width = std::max(1L, selected.area.right - selected.area.left);
+    const LONG region_height = std::max(1L, selected.area.bottom - selected.area.top);
+    if (available_width_ != region_width || available_height_ != region_height) {
+        available_width_ = region_width;
+        available_height_ = region_height;
+        RecalculatePopupLayout();
+    }
+    popup_pos_ = detail::PositionCandidateInLayoutRegion(
+        selected.area, caret, popup_width_, popup_height_, kCaretGapPx);
 
-    const RECT text_rect = text_rect_.value_or(RECT{anchor.x, anchor.y, anchor.x, anchor.y});
     QIQI_LOG_DEBUG("CandidatePositionPopup(stage=move, rect=({}, {}, {}, {}), target=({}, {}), size={}x{}, dpi={}, has_window={}, shown={})",
-                   text_rect.left, text_rect.top, text_rect.right, text_rect.bottom,
+                   caret.left, caret.top, caret.right, caret.bottom,
                    popup_pos_.x, popup_pos_.y, popup_width_, popup_height_, dpi_, hwnd_.Get() != nullptr, is_shown_ != FALSE);
     if (hwnd_) {
         const LONG_PTR style = ::GetWindowLongPtrW(hwnd_.Get(), GWL_STYLE);
@@ -350,6 +382,9 @@ void CandidateUI::RefreshPopupLayout(UINT dpi) {
         }
         UpdateScrollBar();
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+    }
+    if (show_requested_ && !is_shown_) {
+        std::ignore = Show(TRUE);
     }
 }
 

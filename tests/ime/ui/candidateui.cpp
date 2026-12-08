@@ -9,6 +9,7 @@
 #include "common/ui/controls.h"
 #include "ime/comp/presentation.h"
 #include "ime/tsf/mocks.h"
+#include "ime/ui/candlayout.h"
 #include "ime/ui/candobj.h"
 
 #include <windows.h>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <new>
 #include <optional>
@@ -33,6 +35,89 @@
 namespace qiqi::test::candidate_cases {
 
 using Microsoft::WRL::ComPtr;
+
+namespace {
+
+class MockFrameworkInputPane final
+    : public ComObjectBase<MockFrameworkInputPane, IFrameworkInputPane> {
+public:
+    MockFrameworkInputPane() = default;
+
+    STDMETHODIMP Advise(IUnknown*, IFrameworkInputPaneHandler*, DWORD*) noexcept override {
+        return E_NOTIMPL;
+    }
+
+    STDMETHODIMP AdviseWithHWND(
+        HWND host, IFrameworkInputPaneHandler* handler, DWORD* cookie) noexcept override {
+        ++advise_calls;
+        advised_host = host;
+        if (!handler || !cookie) return E_POINTER;
+        if (FAILED(advise_result)) return advise_result;
+        registered_handler_ = handler;
+        ++next_cookie;
+        *cookie = next_cookie;
+        advised_cookie = next_cookie;
+        return S_OK;
+    }
+
+    STDMETHODIMP Unadvise(DWORD cookie) noexcept override {
+        ++unadvise_calls;
+        if (FAILED(unadvise_result)) return unadvise_result;
+        if (cookie != advised_cookie) return E_INVALIDARG;
+        registered_handler_.Reset();
+        return S_OK;
+    }
+
+    STDMETHODIMP Location(RECT* location) noexcept override {
+        if (!location) return E_POINTER;
+        ++location_calls;
+        if (FAILED(location_result)) return location_result;
+        *location = current_location;
+        return S_OK;
+    }
+
+    HRESULT Show(const RECT& location) noexcept {
+        current_location = location;
+        return registered_handler_ ? registered_handler_->Showing(&current_location, TRUE) : S_OK;
+    }
+
+    HRESULT Hide() noexcept {
+        current_location = {};
+        return registered_handler_ ? registered_handler_->Hiding(TRUE) : S_OK;
+    }
+
+    HRESULT advise_result = S_OK;
+    HRESULT unadvise_result = S_OK;
+    HRESULT location_result = S_OK;
+    RECT current_location{};
+    HWND advised_host = nullptr;
+    DWORD advised_cookie = 0;
+    DWORD next_cookie = 40;
+    size_t advise_calls = 0;
+    size_t unadvise_calls = 0;
+    size_t location_calls = 0;
+
+private:
+    friend ComObjectBase;
+    ~MockFrameworkInputPane() noexcept = default;
+    ComPtr<IFrameworkInputPaneHandler> registered_handler_;
+};
+
+void PumpCandidateInputPaneMessages() {
+    MSG message{};
+    while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        QIQI_TEST_CHECK(message.message != WM_QUIT);
+        ::TranslateMessage(&message);
+        ::DispatchMessageW(&message);
+    }
+}
+
+void CheckRectOutsideCandidateOcclusion(const RECT& window, const RECT& occlusion) {
+    RECT overlap{};
+    QIQI_TEST_CHECK(!::IntersectRect(&overlap, &window, &occlusion));
+}
+
+} // namespace
 
 void TestCandidateHostOwnership() {
     const TsfTestCaseTrace trace(__func__);
@@ -117,6 +202,299 @@ void TestCandidateHostOwnership() {
     QIQI_TEST_CHECK(owned->WindowHandle() &&
                     ::GetWindow(owned->WindowHandle(), GW_OWNER) == second.Get() &&
                     ::IsWindowVisible(owned->WindowHandle()));
+}
+
+void TestCandidateInputPaneAvoidance() {
+    const TsfTestCaseTrace trace(__func__);
+    constexpr RECT work{0, 0, 800, 600};
+    constexpr RECT docked{0, 400, 800, 600};
+    const auto normal =
+        detail::SubtractCandidateOcclusion(work, std::nullopt);
+    QIQI_TEST_CHECK(normal.count == 1 &&
+        ::EqualRect(&gsl::at(normal.areas, 0), &work));
+    const auto docked_regions =
+        detail::SubtractCandidateOcclusion(
+            work, std::optional<RECT>{docked});
+    QIQI_TEST_CHECK(docked_regions.count == 1);
+    constexpr RECT expected_docked_region{0, 0, 800, 400};
+    QIQI_TEST_CHECK(
+        ::EqualRect(
+            &gsl::at(docked_regions.areas, 0),
+            &expected_docked_region));
+    constexpr RECT floating{300, 180, 560, 460};
+    const auto floating_regions =
+        detail::SubtractCandidateOcclusion(
+            work, std::optional<RECT>{floating});
+    QIQI_TEST_CHECK(floating_regions.count == 4);
+    for (size_t index = 0;
+         index < floating_regions.count;
+         ++index) {
+        const RECT& region =
+            gsl::at(floating_regions.areas, index);
+        QIQI_TEST_CHECK(
+            detail::HasCandidateLayoutArea(region));
+        CheckRectOutsideCandidateOcclusion(
+            region, floating);
+    }
+    const auto covered =
+        detail::SubtractCandidateOcclusion(
+            work, std::optional<RECT>{work});
+    QIQI_TEST_CHECK(covered.count == 0);
+    constexpr RECT outside{900, 0, 1000, 100};
+    const auto unaffected =
+        detail::SubtractCandidateOcclusion(
+            work, std::optional<RECT>{outside});
+    QIQI_TEST_CHECK(unaffected.count == 1 &&
+        ::EqualRect(
+            &gsl::at(unaffected.areas, 0), &work));
+    constexpr RECT negative_work{
+        -1600, -900, -800, -100};
+    constexpr RECT negative_occlusion{
+        -1600, -300, -800, -100};
+    const auto negative =
+        detail::SubtractCandidateOcclusion(
+            negative_work,
+            std::optional<RECT>{negative_occlusion});
+    QIQI_TEST_CHECK(negative.count == 1);
+    constexpr RECT expected_negative{
+        -1600, -900, -800, -300};
+    QIQI_TEST_CHECK(
+        ::EqualRect(
+            &gsl::at(negative.areas, 0),
+            &expected_negative));
+    constexpr RECT caret{300, 360, 302, 380};
+    const auto selected =
+        detail::SelectCandidateLayoutRegion(
+            docked_regions, caret, 360, 64, 4);
+    QIQI_TEST_CHECK(selected.valid &&
+        ::EqualRect(
+            &selected.area,
+            &expected_docked_region));
+    const POINT positioned =
+        detail::PositionCandidateInLayoutRegion(
+            selected.area, caret, 360, 64, 4);
+    QIQI_TEST_CHECK(positioned.y == 292);
+
+    const std::optional<MonitorMetrics>
+        previous_monitor =
+            detail::MonitorMetricsOverrideStorage();
+    const auto restore_monitor =
+        gsl::finally([&]() noexcept {
+            SetMonitorMetricsOverrideForTest(
+                previous_monitor);
+        });
+    SetMonitorMetricsOverrideForTest(
+        MonitorMetrics{work, 96});
+    const ScopedWindow host(::CreateWindowExW(
+        0, L"STATIC", L"", WS_POPUP,
+        0, 0, 800, 600, nullptr, nullptr,
+        ::GetModuleHandleW(nullptr), nullptr));
+    const ScopedWindow replacement(::CreateWindowExW(
+        0, L"STATIC", L"", WS_POPUP,
+        0, 0, 800, 600, nullptr, nullptr,
+        ::GetModuleHandleW(nullptr), nullptr));
+    QIQI_TEST_CHECK(host && replacement);
+    const auto pane =
+        MakeComObject<MockFrameworkInputPane>();
+    pane->current_location = docked;
+    const auto ui =
+        MakeComObject<CandidateUI>(
+            ::GetModuleHandleW(nullptr));
+    ui->SetInputPaneProviderForTest(pane);
+    ui->SetCandidates(
+        L"abcd",
+        {L"one", L"two", L"three"},
+        5, 0, 0);
+    ui->MoveWindowTo(caret, host.Get(), true);
+    QIQI_TEST_CHECK(
+        pane->advise_calls == 1 &&
+        pane->advised_host == host.Get());
+    QIQI_TEST_CHECK(
+        ui->Show(TRUE) == S_OK &&
+        ui->WindowHandle());
+    PumpCandidateInputPaneMessages();
+    RECT candidate{};
+    QIQI_TEST_CHECK(
+        ::GetWindowRect(
+            ui->WindowHandle(), &candidate));
+    CheckRectOutsideCandidateOcclusion(
+        candidate, docked);
+    QIQI_TEST_CHECK(candidate.top == 292);
+    CandidateInputPaneSnapshot status =
+        ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        status.bound &&
+        status.advise_result == S_OK &&
+        status.location_result == S_OK &&
+        status.notification_result == S_OK &&
+        status.occlusion &&
+        ::EqualRect(
+            &*status.occlusion, &docked));
+    constexpr RECT invalid_pane{
+        600, 500, 500, 400};
+    QIQI_TEST_CHECK(
+        pane->Show(invalid_pane) ==
+        HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    QIQI_TEST_CHECK(
+        ui->InputPaneStatusForTest()
+            .notification_result ==
+        HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+
+    QIQI_TEST_CHECK(pane->Hide() == S_OK);
+    PumpCandidateInputPaneMessages();
+    QIQI_TEST_CHECK(
+        ::GetWindowRect(
+            ui->WindowHandle(), &candidate));
+    QIQI_TEST_CHECK(
+        candidate.top == 384 &&
+        candidate.bottom <= work.bottom);
+
+    QIQI_TEST_CHECK(pane->Show(floating) == S_OK);
+    PumpCandidateInputPaneMessages();
+    QIQI_TEST_CHECK(
+        ::GetWindowRect(
+            ui->WindowHandle(), &candidate));
+    CheckRectOutsideCandidateOcclusion(
+        candidate, floating);
+
+    SetMonitorMetricsOverrideForTest(
+        MonitorMetrics{work, 144});
+    ui->MoveWindowTo(caret, host.Get(), true);
+    QIQI_TEST_CHECK(
+        ::GetWindowRect(
+            ui->WindowHandle(), &candidate));
+    CheckRectOutsideCandidateOcclusion(
+        candidate, floating);
+    QIQI_TEST_CHECK(
+        candidate.left >= work.left &&
+        candidate.top >= work.top &&
+        candidate.right <= work.right &&
+        candidate.bottom <= work.bottom);
+    SetMonitorMetricsOverrideForTest(
+        MonitorMetrics{work, 96});
+
+    QIQI_TEST_CHECK(pane->Show(work) == S_OK);
+    PumpCandidateInputPaneMessages();
+    BOOL shown = TRUE;
+    QIQI_TEST_CHECK(
+        ui->IsShown(&shown) == S_OK &&
+        !shown && ui->WindowHandle() &&
+        !::IsWindowVisible(ui->WindowHandle()));
+    QIQI_TEST_CHECK(
+        ui->Show(TRUE) == S_FALSE &&
+        !::IsWindowVisible(ui->WindowHandle()));
+    QIQI_TEST_CHECK(pane->Hide() == S_OK);
+    PumpCandidateInputPaneMessages();
+    QIQI_TEST_CHECK(
+        ::IsWindowVisible(ui->WindowHandle()));
+
+    ui->MoveWindowTo(
+        caret, replacement.Get(), true);
+    QIQI_TEST_CHECK(
+        pane->advise_calls == 2 &&
+        pane->unadvise_calls == 1 &&
+        pane->advised_host == replacement.Get());
+    status = ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        status.bound &&
+        !status.occlusion);
+    QIQI_TEST_CHECK(ui->DestroyPopupWindow());
+    status = ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        !status.bound &&
+        pane->unadvise_calls == 2);
+
+    const auto failed_pane =
+        MakeComObject<MockFrameworkInputPane>();
+    failed_pane->advise_result =
+        HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    const auto failed_ui =
+        MakeComObject<CandidateUI>(
+            ::GetModuleHandleW(nullptr));
+    failed_ui->SetInputPaneProviderForTest(
+        failed_pane);
+    failed_ui->SetCandidates(
+        L"abcd", {L"one"}, 5, 0, 0);
+    failed_ui->MoveWindowTo(
+        caret, host.Get());
+    QIQI_TEST_CHECK(
+        failed_ui->Show(TRUE) == S_OK &&
+        failed_ui->WindowHandle());
+    const auto failed_status =
+        failed_ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        !failed_status.bound &&
+        failed_status.advise_result ==
+            HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+
+    const auto failed_location =
+        MakeComObject<MockFrameworkInputPane>();
+    failed_location->location_result =
+        HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    const auto location_ui =
+        MakeComObject<CandidateUI>(
+            ::GetModuleHandleW(nullptr));
+    location_ui->SetInputPaneProviderForTest(
+        failed_location);
+    location_ui->SetCandidates(
+        L"abcd", {L"one"}, 5, 0, 0);
+    location_ui->MoveWindowTo(
+        caret, host.Get());
+    QIQI_TEST_CHECK(
+        location_ui->Show(TRUE) == S_OK &&
+        location_ui->WindowHandle());
+    const auto location_status =
+        location_ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        location_status.bound &&
+        location_status.location_result ==
+            HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+
+    const auto failed_unadvise =
+        MakeComObject<MockFrameworkInputPane>();
+    failed_unadvise->unadvise_result =
+        HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    const auto unadvise_ui =
+        MakeComObject<CandidateUI>(
+            ::GetModuleHandleW(nullptr));
+    unadvise_ui->SetInputPaneProviderForTest(
+        failed_unadvise);
+    unadvise_ui->SetCandidates(
+        L"abcd", {L"one"}, 5, 0, 0);
+    unadvise_ui->MoveWindowTo(
+        caret, host.Get());
+    QIQI_TEST_CHECK(
+        unadvise_ui->Show(TRUE) == S_OK &&
+        unadvise_ui->WindowHandle());
+    QIQI_TEST_CHECK(
+        unadvise_ui->DestroyPopupWindow());
+    const auto unadvise_status =
+        unadvise_ui->InputPaneStatusForTest();
+    QIQI_TEST_CHECK(
+        !unadvise_status.bound &&
+        unadvise_status.unadvise_result ==
+            HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+
+    const auto zero_cookie_pane =
+        MakeComObject<MockFrameworkInputPane>();
+    zero_cookie_pane->next_cookie =
+        (std::numeric_limits<DWORD>::max)();
+    const auto zero_cookie_ui =
+        MakeComObject<CandidateUI>(
+            ::GetModuleHandleW(nullptr));
+    zero_cookie_ui->SetInputPaneProviderForTest(
+        zero_cookie_pane);
+    zero_cookie_ui->SetCandidates(
+        L"abcd", {L"one"}, 5, 0, 0);
+    zero_cookie_ui->MoveWindowTo(
+        caret, host.Get());
+    QIQI_TEST_CHECK(
+        zero_cookie_pane->advised_cookie == 0 &&
+        zero_cookie_ui->InputPaneStatusForTest().bound);
+    QIQI_TEST_CHECK(
+        zero_cookie_ui->DestroyPopupWindow() &&
+        zero_cookie_pane->unadvise_calls == 1 &&
+        !zero_cookie_ui->InputPaneStatusForTest().bound);
 }
 
 void TestCandidateUI() {

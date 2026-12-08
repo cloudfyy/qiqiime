@@ -30,6 +30,7 @@ void RunCandidateUITests() {
     candidate_cases::TestCandidateUI();
     candidate_cases::TestCandidateLayouts();
     candidate_cases::TestCandidateHostOwnership();
+    candidate_cases::TestCandidateInputPaneAvoidance();
     candidate_cases::TestCandidateDisplayPreferences();
     candidate_cases::TestCandidateConstrainedViewport();
     candidate_cases::TestCandidateAccessibility();

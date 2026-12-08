@@ -28,6 +28,7 @@
 #include "common/ui/theme.h"
 #include "common/ui/uiutil.h"
 #include "ime/ui/cadifsm.h"
+#include "ime/ui/candinputpane.h"
 
 namespace qiqi {
 
@@ -177,6 +178,13 @@ public:
     const DisplayAppearance& Appearance() const noexcept { return appearance_; }
     bool DestroyPopupWindow() noexcept;
     void SetPresentationEnabled(bool enabled) noexcept { presentation_enabled_ = enabled; }
+    void SetInputPaneProviderForTest(
+        Microsoft::WRL::ComPtr<IFrameworkInputPane> provider) noexcept {
+        input_pane_.SetProviderForTest(std::move(provider));
+    }
+    CandidateInputPaneSnapshot InputPaneStatusForTest() const noexcept {
+        return input_pane_.Snapshot();
+    }
 
     void SetSelectCallback(SelectCallback cb) noexcept { select_callback_ = std::move(cb); }
     void SetPageTurnCallback(PageTurnCallback cb) noexcept { page_turn_callback_ = std::move(cb); }
@@ -250,7 +258,7 @@ private:
     friend class CandidatePageButtonAutomationItem;
     template <typename Derived, typename PatternInterface>
     friend class CandidateAutomationFragment;
-    ~CandidateUI() noexcept = default;
+    ~CandidateUI() noexcept;
 
     using PaintItem = CandidatePaintItem;
     void RefreshAppearance() noexcept;
@@ -378,6 +386,8 @@ private:
     std::function<void()> accessibility_structure_observer_for_test_;
     std::function<void(EVENTID, bool)> accessibility_dispatch_observer_for_test_;
     std::function<void(PROPERTYID)> accessibility_property_observer_for_test_;
+    CandidateInputPaneObserver input_pane_;
+    bool has_unobstructed_layout_ = true;
     // Destroy the popup window first before releasing fonts, D2D/DWrite targets, and candidate state.
     ScopedWindow hwnd_;
 };

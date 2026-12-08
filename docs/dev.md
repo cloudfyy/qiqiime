@@ -323,6 +323,20 @@ without rebuilding the candidate layout. The skin picker passes writable label
 copies to the native list view and transfers its context to the HWND only after
 window creation succeeds.
 
+`.\build\x64\Release\qiqi_tsf_ui_test.exe --candidate-ui-tests` now includes
+isolated touch-keyboard avoidance checks. A mock `IFrameworkInputPane` covers
+docked and floating panes, full occlusion, hide/show message handling, host
+replacement, zero connection cookies, and real `AdviseWithHWND`/`Location`/
+`Unadvise` failure HRESULTs. It also verifies negative monitor coordinates,
+mixed DPI placement, hidden-window recovery, COM-object counts and UILess
+candidate contracts. Repeat with `x86`; pass/fail here does not replace real
+Windows touch-keyboard and host acceptance.
+The production observer is bound only to the current host root HWND, never asks
+Windows to open/close the touch keyboard, and falls back to the ordinary work
+area when COM creation or subscription is unavailable. Handler callbacks post a
+bounded notification; they do not move an HWND or call TSF COM from another
+thread.
+
 Additional ETW test modes appear in the CTest listing. Global ETW integration
 tests can return skip code 77 when capture permissions are unavailable; a skip
 is not a pass. Private-session ETW tests do not replace global or real-host tests.

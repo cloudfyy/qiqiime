@@ -101,6 +101,9 @@ set(QIQIIME_SOURCES
     ui/cadifsm.cpp
     ui/candsearch.h
     ui/candsearch.cpp
+    ui/candinputpane.h
+    ui/candinputpane.cpp
+    ui/candlayout.h
     ui/candobj.h
     ui/candobj.cpp
     ui/candinput.cpp

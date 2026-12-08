@@ -50,6 +50,12 @@ STDMETHODIMP CandidateUI::Show(BOOL bShow) noexcept {
     show_requested_ = bShow != FALSE;
     is_shown_ = FALSE;
     if (bShow) {
+        if (!has_unobstructed_layout_) {
+            if (EnsurePopupWindow()) {
+                ::ShowWindow(hwnd_.Get(), SW_HIDE);
+            }
+            return S_FALSE;
+        }
         if (EnsurePopupWindow()) {
             is_shown_ = TRUE;
             if (!::IsWindowVisible(hwnd_.Get())) {
@@ -97,6 +103,7 @@ void CandidateUI::MoveWindowTo(
     }
     require_owned_window_ = require_owned_window;
     if (require_owned_window && (!owner || !::IsWindow(owner))) {
+        std::ignore = input_pane_.Unbind();
         const bool retry = show_requested_;
         if (hwnd_) {
             std::ignore = ::ShowWindow(hwnd_.Get(), SW_HIDE);
@@ -118,6 +125,11 @@ void CandidateUI::MoveWindowTo(
     }
     popup_owner_ = owner;
     text_rect_ = text_rect;
+    const HRESULT input_pane_result = owner
+        ? input_pane_.BindHost(owner)
+        : input_pane_.Unbind();
+    std::ignore = log::CheckHResult(
+        input_pane_result, "CandidateUI::BindInputPaneHost", log::Level::debug);
     RefreshPopupLayout();
     if (show_requested_ && !is_shown_) {
         std::ignore = Show(TRUE);
@@ -194,6 +206,12 @@ bool CandidateUI::EnsurePopupWindow() noexcept {
                 create_error);
         }
     } else {
+        input_pane_.SetNotificationWindow(hwnd_.Get());
+        if (popup_owner_) {
+            const HRESULT input_pane_result = input_pane_.BindHost(popup_owner_);
+            std::ignore = log::CheckHResult(
+                input_pane_result, "CandidateUI::BindInputPaneAfterCreate", log::Level::debug);
+        }
         ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
         UpdateScrollBar();
         QIQI_LOG_DEBUG("CandidateUI popup window created (pos=({}, {}), size={}x{}, dpi={})",
@@ -265,6 +283,7 @@ void CandidateUI::DisconnectAccessibilityProvider() noexcept {
 bool CandidateUI::DestroyPopupWindow() noexcept {
     if (destroying_window_) return true;
     if (!CheckWindowOwnerThread(hwnd_.Get(), "CandidateUI::DestroyPopupWindow")) return false;
+    std::ignore = log::CheckHResult(input_pane_.Unbind(), "CandidateUI::UnbindInputPane");
     const ComPtr<CandidateUI> keep_alive(this);
     destroying_window_ = true;
     const auto finish = gsl::finally([this]() noexcept { destroying_window_ = false; });
@@ -297,6 +316,8 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             });
             UnbindCandidateWindow(hwnd);
             if (self->hwnd_.Get() == hwnd) {
+                self->input_pane_.SetNotificationWindow(nullptr);
+                std::ignore = self->input_pane_.Unbind();
                 self->CloseAccessibilityMenu();
                 if (!already_destroying) self->DisconnectAccessibilityProvider();
                 std::ignore = self->hwnd_.Detach();
@@ -308,6 +329,11 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             }
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         }
+        case kCandidateInputPaneChangedMessage:
+            if (self->input_pane_.ConsumeNotification()) {
+                self->RefreshPopupLayout();
+            }
+            return 0;
         case WM_WINDOWPOSCHANGED: {
             const LRESULT result = ::DefWindowProcW(hwnd, msg, wparam, lparam);
             if (self->hwnd_.Get() == hwnd) self->NotifyPopupWindowState(hwnd);

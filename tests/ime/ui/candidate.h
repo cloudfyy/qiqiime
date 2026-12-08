@@ -17,6 +17,7 @@ void TestCandidateFontPreferences();
 void TestCandidateUI();
 void TestCandidateLayouts(const std::optional<qiqi::ImeSkinSnapshot>& skin_snapshot = std::nullopt);
 void TestCandidateHostOwnership();
+void TestCandidateInputPaneAvoidance();
 void TestCandidateDisplayPreferences(
     const std::optional<qiqi::ImeSkinSnapshot>& skin_snapshot = std::nullopt);
 void TestCandidateConstrainedViewport(

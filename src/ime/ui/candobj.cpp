@@ -105,6 +105,10 @@ CandidateUI::CandidateUI(HINSTANCE instance) noexcept : instance_(instance) {
     UpdateDpiAndFont(96);
 }
 
+CandidateUI::~CandidateUI() noexcept {
+    std::ignore = input_pane_.Unbind();
+}
+
 
 STDMETHODIMP CandidateUI::GetDescription(BSTR* pbstrDescription) noexcept {
     return CopyToBstr(L"QiQi Wubi Candidate List", pbstrDescription);

@@ -893,11 +893,16 @@ status-bar/tooltip skin support require separate design approval.
   区分笔记本触控板（Touchpad）、系统触摸键盘（Touch keyboard）及触屏候选操作。
   先补齐基础兼容，再评估可选增强；键盘 UI 交给 Windows，不自研软键盘，
   不顺带扩展五笔引擎的手写、滑行输入能力。
-  - [ ] **优先：候选窗及其他 IME UI 避让触摸键盘。**
-    [当前候选定位](../src/ime/ui/candlayout.cpp)只考虑显示器工作区。
-    评估使用 `IFrameworkInputPane` 获取键盘实际区域及显隐通知，在键盘展开、
-    收起或区域变化时重新定位、限制候选窗高度；不能靠置顶压过触摸键盘。
-    查询及通知注册失败保留真实 HRESULT，不把未知遮挡区域当作已完成避让。
+  - [x] **优先：候选窗避让触摸键盘。**
+    候选布局通过 `IFrameworkInputPane::AdviseWithHWND` 绑定宿主根 HWND，
+    从当前显示器工作区扣除键盘屏幕区域，保持“下方优先、必要时翻上”策略，
+    高度不足时使用已有滚动而不缩小文字；完整遮挡时隐藏候选并在收起后恢复。
+    `Showing` / `Hiding` 只向候选窗口 STA 消息队列投递通知，不跨线程操作 HWND。
+    创建、订阅、查询、退订及消息投递分别保留真实 HRESULT；不可用时退回普通
+    工作区，不增加 AppContainer 权限，不由 IME 弹出或关闭系统键盘。
+    x64/x86 候选 UI、UILess、输入 Metrics/生命周期及分配回归覆盖停靠/浮动/
+    全遮挡、负坐标、混合 DPI、宿主替换、零 cookie、订阅/查询/退订失败和 COM 计数。
+    真实触摸设备与宿主验收仍由下一项单独完成；其他 IME UI 如需避让另行复用几何。
   - [ ] **优先：基础输入及真实宿主验收。**
     在 Windows 10/11 的桌面及 UWP/AppContainer 宿主验证字母、空格、回车、
     退格、中英文切换，以及键盘展开/收起时的组合与焦点生命周期。

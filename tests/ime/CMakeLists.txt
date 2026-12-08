@@ -255,6 +255,7 @@ set(QIQI_TSF_UI_IMPL_SOURCES
     "${PROJECT_SOURCE_DIR}/src/ime/tsf/dispattr.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/cadifsm.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candsearch.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ime/ui/candinputpane.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candobj.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candinput.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candlayout.cpp"
