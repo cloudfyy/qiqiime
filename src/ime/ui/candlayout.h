@@ -37,7 +37,7 @@ constexpr CandidateLayoutRegions SubtractCandidateOcclusion(
         append(work_area);
         return result;
     }
-    RECT blocked{
+    const RECT blocked{
         std::max(work_area.left, occlusion->left),
         std::max(work_area.top, occlusion->top),
         std::min(work_area.right, occlusion->right),

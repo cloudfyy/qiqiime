@@ -64,6 +64,7 @@ public:
         ++unadvise_calls;
         if (FAILED(unadvise_result)) return unadvise_result;
         if (cookie != advised_cookie) return E_INVALIDARG;
+        [[gsl::suppress("f.6")]]
         registered_handler_.Reset();
         return S_OK;
     }
@@ -78,11 +79,13 @@ public:
 
     HRESULT Show(const RECT& location) noexcept {
         current_location = location;
+        [[gsl::suppress("f.6")]]
         return registered_handler_ ? registered_handler_->Showing(&current_location, TRUE) : S_OK;
     }
 
     HRESULT Hide() noexcept {
         current_location = {};
+        [[gsl::suppress("f.6")]]
         return registered_handler_ ? registered_handler_->Hiding(TRUE) : S_OK;
     }
 

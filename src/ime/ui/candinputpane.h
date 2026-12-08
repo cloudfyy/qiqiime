@@ -47,7 +47,7 @@ private:
     HRESULT EnsureStateAndHandler() noexcept;
     HRESULT EnsureProvider() noexcept;
     static HRESULT StoreStateLocation(
-        const std::shared_ptr<State>& state, const std::optional<RECT>& location, bool notify) noexcept;
+        State* state, const std::optional<RECT>& location, bool notify) noexcept;
 
     std::shared_ptr<State> state_;
     Microsoft::WRL::ComPtr<IFrameworkInputPaneHandler> handler_;
