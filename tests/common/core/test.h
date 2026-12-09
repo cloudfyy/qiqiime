@@ -24,10 +24,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <thread>
 
@@ -54,3 +56,15 @@ void TestI18nLocalization();
 void TestToolOperationState();
 
 } // namespace qiqi::test::common_cases
+
+namespace qiqi::test {
+
+inline void RunCommonTestStage(
+    std::string_view name,
+    void (*action)()) {
+    std::cerr << "[COMMON-STAGE-BEGIN] " << name << std::endl;
+    action();
+    std::cerr << "[COMMON-STAGE-END] " << name << std::endl;
+}
+
+} // namespace qiqi::test
