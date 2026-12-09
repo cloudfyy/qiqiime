@@ -222,6 +222,7 @@ sign out and back in, or restart Windows.
 | Shortcut | Action |
 | --- | --- |
 | `Shift` tap or `Ctrl + Space` | Toggle Chinese/English |
+| **Activating QiQi** | The Input page controls whether activation defaults to Chinese mode. Enabled by default, so switching back to QiQi restores Chinese; disable it to activate in English. Later host or shortcut mode changes remain authoritative for that active session |
 | `Shift + Space` | Toggle full-width/half-width |
 | `Ctrl + .` | Toggle Chinese/English punctuation |
 | `Space` | Commit the highlighted Wubi candidate by default; commit temporary English text |

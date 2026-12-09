@@ -39,6 +39,7 @@ void TestInputMethodSwitchCompositionPolicy();
 void TestFocusChangeCompositionPolicy();
 void TestCodeCompletionConfigReload();
 void TestAsyncPrimaryDictionaryPublishAfterConfigChange();
+void TestActivationRestoresConfiguredInputMode();
 void TestFunctionalLimitationNotifications();
 void TestSkinConfigReloadPreservesInput();
 void TestFocusPerformanceLogs();

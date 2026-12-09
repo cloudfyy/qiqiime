@@ -49,7 +49,7 @@ struct SettingsCheckboxBinding {
     int width_px;
 };
 
-constexpr std::array<SettingsCheckboxBinding, 21> kSettingsCheckboxes = {{
+constexpr std::array<SettingsCheckboxBinding, 22> kSettingsCheckboxes = {{
     {kIdChkExtraDict, &QiQiConfig::enable_jidian_extra, &UiStrings::dlg_chk_extra,
      layout::kLeftColumn, layout::kDictionaryFirstRow + layout::kDictionaryRowStep, layout::kOptionWidth},
     {kIdChkAutoCommit4, &QiQiConfig::auto_commit_4code, &UiStrings::dlg_chk_auto_commit4,
@@ -74,6 +74,9 @@ constexpr std::array<SettingsCheckboxBinding, 21> kSettingsCheckboxes = {{
      layout::kLeftColumn, layout::kInputFirstRow + 9 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkDynamicFreq, &QiQiConfig::dynamic_phrase_freq, &UiStrings::dlg_chk_dynamic_freq,
      layout::kLeftColumn, layout::kInputFirstRow + 4 * layout::kInputRowStep, layout::kOptionWidth},
+    {kIdChkDefaultChineseMode, &QiQiConfig::default_chinese_mode,
+     &UiStrings::dlg_chk_default_chinese_mode,
+     layout::kLeftColumn, layout::kInputFirstRow + 13 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkShiftToggle, &QiQiConfig::shift_toggle_mode, &UiStrings::dlg_chk_shift_toggle,
      layout::kLeftColumn, layout::kInputFirstRow + 5 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkCapsLockToggle, &QiQiConfig::caps_lock_toggle_mode, &UiStrings::dlg_chk_caps_lock_toggle,

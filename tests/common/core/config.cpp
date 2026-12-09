@@ -1057,12 +1057,13 @@ void TestConfigFieldProjections() {
         {"caps_lock_toggle_mode", L"CapsLockToggleMode"}, {"output_conversion", L"OutputConversion"},
         {"toast_notice_cooldown", L"ToastNoticeCooldown"}
     }};
-    constexpr std::array<std::string_view, 38> editable_keys{
+    constexpr std::array<std::string_view, 39> editable_keys{
         "primary_dict", "enable_jidian_extra", "page_size", "candidate_layout", "auto_commit_4code",
         "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "show_pinyin_hint", "dynamic_phrase_freq",
         "shift_toggle_mode", "commit_on_english_switch", "show_status_bar", "beep_on_empty_4code",
         "beep_on_dup_4code", "clear_on_empty_4code", "enable_key_sound", "up_down_page_turn",
         "ui_language", "underline_style", "bold_underline", "ui_theme", "ui_text_scale", "easy_reading",
+        "default_chinese_mode",
         "enable_code_completion", "ime_skin_id", "candidate_font_size",
         "candidate_font_weight", "candidate_font_italic", "space_enter_mode", "single_character_mode",
         "full_code_practice", "character_set_filter", "phrase_char_selection",

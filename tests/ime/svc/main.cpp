@@ -9,6 +9,9 @@ void RunTsfServiceTests() {
     using namespace service_cases;
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     RunTsfTestStage("service.shift", TestShiftTapTracking);
+    RunTsfTestStage(
+        "service.activation-default-mode",
+        TestActivationRestoresConfiguredInputMode);
     RunTsfTestStage("service.limitation-notices", TestFunctionalLimitationNotifications);
     RunTsfTestStage(
         "service.async-primary-publish",

@@ -287,6 +287,8 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
     thread_mgr_ = ptim;
     client_id_ = tid;
     activate_flags_ = dwFlags;
+    engine_.SetChineseMode(
+        config_.default_chinese_mode);
 
     const std::string host_exe = WideToUtf8(GetModuleFilePath(nullptr).filename().wstring());
     QIQI_LOG_ACT_START(

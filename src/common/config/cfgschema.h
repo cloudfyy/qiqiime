@@ -192,7 +192,7 @@ inline constexpr auto kConfigFields =
                 default_chinese_mode,
             0,
             1,
-            false},
+            true},
         ConfigField{
             "default_full_width",
             L"DefaultFullWidth",

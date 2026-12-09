@@ -100,6 +100,96 @@ void PumpThreadMessages() noexcept {
 
 } // namespace
 
+void TestActivationRestoresConfiguredInputMode() {
+    const qiqi::test::TsfTestCaseTrace
+        test_case_trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    for (const bool default_chinese :
+         {false, true}) {
+        QiQiConfig config;
+        config.primary_dict =
+            PrimaryDict::BuiltinOnly;
+        config.enable_jidian_extra =
+            false;
+        config.show_status_bar =
+            false;
+        config.default_chinese_mode =
+            default_chinese;
+        QIQI_TEST_CHECK(
+            SaveConfig(config));
+
+        auto service =
+            MakeComObject<
+                QiQiTextService>(
+                g_dll_instance);
+        auto manager =
+            MakeComObject<
+                MockTfThreadMgr>();
+        auto context =
+            MakeComObject<
+                MockTfContext>();
+        const auto expected_mode =
+            default_chinese ? 1 : 0;
+        QIQI_TEST_CHECK(
+            service->Activate(
+                manager.Get(), 1) ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            manager
+                    ->openclose_compartment_
+                    ->last_val_ ==
+            expected_mode);
+        QIQI_TEST_CHECK(
+            ((manager
+                  ->convmode_compartment_
+                  ->last_val_ &
+              TF_CONVERSIONMODE_NATIVE) !=
+             0) ==
+            default_chinese);
+
+        ComPtr<ITfKeyEventSink> keys;
+        QIQI_TEST_CHECK(
+            SUCCEEDED(
+                service->QueryInterface(
+                    IID_PPV_ARGS(
+                        &keys))));
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(
+            keys->OnPreservedKey(
+                context.Get(),
+                kGuidPreservedKeyToggleMode,
+                &eaten) == S_OK &&
+            eaten);
+        QIQI_TEST_CHECK(
+            manager
+                    ->openclose_compartment_
+                    ->last_val_ ==
+            (default_chinese ? 0 : 1));
+        QIQI_TEST_CHECK(
+            service->Deactivate() ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            service->Activate(
+                manager.Get(), 1) ==
+            S_OK);
+        QIQI_TEST_CHECK(
+            manager
+                    ->openclose_compartment_
+                    ->last_val_ ==
+            expected_mode);
+        QIQI_TEST_CHECK(
+            ((manager
+                  ->convmode_compartment_
+                  ->last_val_ &
+              TF_CONVERSIONMODE_NATIVE) !=
+             0) ==
+            default_chinese);
+        QIQI_TEST_CHECK(
+            service->Deactivate() ==
+            S_OK);
+    }
+}
+
 void TestFunctionalLimitationNotifications() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     const ServiceFlowTestFixture fixture;
@@ -164,6 +254,11 @@ void TestFunctionalLimitationNotifications() {
     QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
     auto context = MakeComObject<MockTfContext>();
     BOOL eaten = FALSE;
+    auto clean_keyboard_state =
+        fixture.CleanKeyboardState();
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            clean_keyboard_state.data()));
     for (const UINT key : {'A', 'B', 'C', 'D'}) {
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
     }
@@ -189,6 +284,9 @@ void TestFunctionalLimitationNotifications() {
     manager = MakeComObject<MockTfThreadMgr>();
     context = MakeComObject<MockTfContext>();
     QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    QIQI_TEST_CHECK(
+        ::SetKeyboardState(
+            clean_keyboard_state.data()));
     notification_data_apply_result.store(E_ACCESSDENIED, std::memory_order_release);
     notification_data_apply_gate.store(apply_gate.Get(), std::memory_order_release);
     const auto release_gate = gsl::finally([&]() noexcept {
