@@ -61,9 +61,9 @@ namespace qiqi::test {
 
 inline void RunCommonTestStage(
     std::string_view name,
-    void (*action)()) {
+    gsl::not_null<void (*)()> action) {
     std::cerr << "[COMMON-STAGE-BEGIN] " << name << std::endl;
-    action();
+    (*action)();
     std::cerr << "[COMMON-STAGE-END] " << name << std::endl;
 }
 
