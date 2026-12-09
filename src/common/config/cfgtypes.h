@@ -35,6 +35,13 @@ enum class UiLanguage {
     EnUs
 };
 
+enum class ToastNoticeCooldown : uint8_t {
+    EveryTime = 0,
+    FiveMinutes = 1,
+    OneHour = 2,
+    OneDay = 3
+};
+
 enum class CompositionUnderlineStyle {
     Dot,
     Solid,
@@ -323,6 +330,8 @@ struct QiQiConfig {
     OutputConversion output_conversion =
         OutputConversion::
             TraditionalToSimplified;
+    ToastNoticeCooldown toast_notice_cooldown =
+        ToastNoticeCooldown::OneDay;
     UiLanguage ui_language =
         UiLanguage::Auto;
     CompositionUnderlineStyle

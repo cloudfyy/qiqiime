@@ -25,17 +25,33 @@ namespace {
 
 thread_local NativeToastResult native_test_result{NativeToastStatus::Sent};
 thread_local std::wstring_view native_test_message;
+thread_local size_t native_test_message_count = 0;
+thread_local ULONGLONG native_test_clock = 0;
 
 NativeToastResult CaptureNativeToast(std::wstring_view message) noexcept {
     native_test_message = message;
+    ++native_test_message_count;
     return native_test_result;
 }
 
+ULONGLONG ReadNativeToastTestClock() noexcept {
+    return native_test_clock;
+}
+
 void TestNativeToastPreferenceAndFallback() {
+    const ToastNoticeCooldown previous_cooldown =
+        SetSettingsToastCooldown(
+            ToastNoticeCooldown::EveryTime);
+    const auto previous_clock =
+        SetSettingsToastClockForTest(nullptr);
     const auto previous = SetNativeToastSenderForTest(&CaptureNativeToast);
-    const auto restore = gsl::finally([previous]() noexcept {
+    const auto restore = gsl::finally([previous, previous_clock, previous_cooldown]() noexcept {
         SetNativeToastSenderForTest(previous);
+        SetSettingsToastClockForTest(previous_clock);
+        SetSettingsToastCooldown(previous_cooldown);
+        ResetSettingsToastCooldownForTest();
     });
+    ResetSettingsToastCooldownForTest();
     const auto* foreground = ::GetForegroundWindow();
     for (const NativeToastStatus status :
          {NativeToastStatus::Sent, NativeToastStatus::Suppressed,
@@ -87,6 +103,73 @@ void TestNativeToastPreferenceAndFallback() {
     UINT32 length = 0;
     const wchar_t* raw = actual.GetRawBuffer(&length);
     QIQI_TEST_CHECK(std::wstring_view(raw, length) == text);
+}
+
+void TestNativeToastCooldown() {
+    const ToastNoticeCooldown previous_cooldown =
+        SetSettingsToastCooldown(
+            ToastNoticeCooldown::OneHour);
+    const auto previous_clock =
+        SetSettingsToastClockForTest(
+            &ReadNativeToastTestClock);
+    const auto previous_sender =
+        SetNativeToastSenderForTest(
+            &CaptureNativeToast);
+    const auto restore =
+        gsl::finally(
+            [previous_sender,
+             previous_clock,
+             previous_cooldown]() noexcept {
+                SetNativeToastSenderForTest(
+                    previous_sender);
+                SetSettingsToastClockForTest(
+                    previous_clock);
+                SetSettingsToastCooldown(
+                    previous_cooldown);
+                ResetSettingsToastCooldownForTest();
+            });
+    native_test_clock = 1'000;
+    native_test_message_count = 0;
+    native_test_result = {
+        NativeToastStatus::Sent,
+        S_OK};
+    ResetSettingsToastCooldownForTest();
+
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::ReadOnlyEnvironment);
+    QIQI_TEST_CHECK(
+        native_test_message_count == 1);
+    native_test_clock += 10 * 60 * 1'000;
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::BuiltinEnvironment);
+    QIQI_TEST_CHECK(
+        native_test_message_count == 1);
+
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::SaveFailure);
+    QIQI_TEST_CHECK(
+        native_test_message_count == 2);
+
+    native_test_clock += 50 * 60 * 1'000;
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::DictionarySyncFailure);
+    QIQI_TEST_CHECK(
+        native_test_message_count == 3);
+
+    SetSettingsToastCooldown(
+        ToastNoticeCooldown::EveryTime);
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::DictionarySyncFailure);
+    ShowSettingsToast(
+        UiLanguage::EnUs,
+        SettingsToastKind::DictionarySyncFailure);
+    QIQI_TEST_CHECK(
+        native_test_message_count == 5);
 }
 
 std::wstring WindowText(HWND hwnd) {
@@ -315,6 +398,7 @@ void TestNonModalD2DToast() {
                             GetUiStrings(UiLanguage::EnUs).ime_dictionary_write_failed}}) {
             const auto* foreground_before = ::GetForegroundWindow();
             const long count_before = g_com_object_count.load();
+            ResetSettingsToastCooldownForTest();
             ShowSettingsToast(language, kind);
             const HWND toast = FindThreadWindowByClass(kSettingsToastWndClass);
             QIQI_TEST_CHECK(toast && ::IsWindowVisible(toast));
@@ -502,6 +586,7 @@ int RunNativeToastSmokeTest(bool preview) {
 
 void RunSettingsMessageTests() {
     TestNativeToastPreferenceAndFallback();
+    TestNativeToastCooldown();
     TestLiveThemeAndLanguage();
     TestDictionaryManagerLaunch();
     TestPromptModalBehavior();

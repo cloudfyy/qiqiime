@@ -31,6 +31,9 @@ constexpr auto EnumNames() noexcept {
         return std::array<std::string_view, 3>{"off", "simplified-to-traditional", "traditional-to-simplified"};
     } else if constexpr (std::is_same_v<T, CharacterSetFilter>) {
         return std::array<std::string_view, 3>{"all-unicode", "gb2312", "gbk"};
+    } else if constexpr (std::is_same_v<T, ToastNoticeCooldown>) {
+        return std::array<std::string_view, 4>{
+            "every-time", "five-minutes", "one-hour", "one-day"};
     } else if constexpr (std::is_same_v<T, UiLanguage>) {
         return std::array<std::string_view, 3>{"auto", "zh-CN", "en-US"};
     } else if constexpr (std::is_same_v<T, CompositionUnderlineStyle>) {

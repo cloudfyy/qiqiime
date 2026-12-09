@@ -85,6 +85,8 @@ struct UiStrings {
     const wchar_t* dlg_chk_beep_dup4;
     const wchar_t* dlg_chk_clear_empty4;
     const wchar_t* dlg_chk_key_sound;
+    const wchar_t* dlg_lbl_toast_notice_cooldown;
+    std::array<const wchar_t*, 4> dlg_toast_notice_cooldowns;
     const wchar_t* dlg_lbl_page_size;
     const wchar_t* dlg_lbl_character_set;
     std::array<const wchar_t*, 3> dlg_character_sets;
@@ -223,6 +225,8 @@ inline constexpr UiStrings kZhCnStrings = {
     L"四码重码时发出提示音",
     L"空码时自动清空输入",
     L"启用打字按键音效",
+    L"功能限制提醒间隔:",
+    {L"提醒间隔", L"5 分钟", L"1 小时", L"24 小时"},
     L"每页候选 / 排列:",
     L"候选字集:",
     {L"GB2312 常用汉字", L"GBK 汉字", L"当前词库"},
@@ -387,6 +391,8 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Chime on duplicate 4-letter code",
     L"Auto-clear input when no code matches",
     L"Enable typing key sound effects",
+    L"Restriction reminder interval:",
+    {L"Restriction reminder interval", L"5 minutes", L"1 hour", L"24 hours"},
     L"Page size / layout:",
     L"Candidate character set:",
     {L"GB2312 Han characters", L"GBK Han characters", L"Current dictionary"},

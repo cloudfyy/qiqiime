@@ -243,9 +243,17 @@ for auxiliary indexes, explicit save/launch failures, and new clipboard-word
 failures use the same presentation. Configuration refresh reports failure after
 its existing retries are exhausted.
 
-Time-based/daily throttling is not implemented yet. Toasts do not grant any new
-file, registry, Broker, or package capability permissions, and do not contain
-dictionary words, clipboard contents, or typed text.
+Passive functional-limitation Toasts are throttled per process with a monotonic
+clock. The Settings Feedback page controls the repeat interval: every time, five
+minutes, one hour, or twenty-four hours. The default is twenty-four hours. All
+passive notices in one process share this interval, preventing several fallback
+or synchronization failures from producing a burst. Explicit user-action failures
+such as quick-setting save, settings launch, and clipboard add-word failures are
+not throttled. Native and fallback presentation share the same process gate.
+No registry or cross-process state is used; the clock naturally resets when the
+process exits. Toasts do not grant any new file, registry, Broker, or package
+capability permissions, and do not contain dictionary words, clipboard contents,
+or typed text.
 
 `QiQiSettingsMessageTest` covers native preference, suppression, fallback, XML
 escaping, and localized messages without sending real system notifications.

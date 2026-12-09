@@ -1306,6 +1306,8 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
     }
 
     config_ = std::move(updated_config);
+    SetSettingsToastCooldown(
+        config_.toast_notice_cooldown);
     UpdateSettingsToastLanguage(config_.ui_language);
     SyncSavedConfigChange(reload_dicts);
     config::Snapshot saved_snapshot;
@@ -1647,6 +1649,8 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             snapshot.revision;
         config_status = "loaded";
         config_ = std::move(updated);
+        SetSettingsToastCooldown(
+            config_.toast_notice_cooldown);
         UpdateSettingsToastLanguage(config_.ui_language);
         const HRESULT applied =
             ApplyDynamicEngineSettings();

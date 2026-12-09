@@ -332,13 +332,14 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         const bool label = id == kIdLblUiTheme || id == kIdLblUiTextScale || id == kIdLblUiLang ||
             id == kIdLblPageSize || id == kIdLblUnderlineStyle || id == kIdLblEnglishSwitch ||
             id == kIdLblImeSkin || id == kIdLblSpaceEnter || id == kIdLblOutputConversion ||
-            id == kIdLblCharacterSet;
+            id == kIdLblCharacterSet || id == kIdLblToastNoticeCooldown;
         if (label && index + 1 < controls.size()) {
             const int combo = gsl::at(controls, ++index);
             const bool space_enter = id == kIdLblSpaceEnter;
             const bool skin_row = id == kIdLblImeSkin;
             const int label_inset = id == kIdLblEnglishSwitch || space_enter || id == kIdLblOutputConversion ||
                 id == kIdLblUnderlineStyle || skin_row ||
+                id == kIdLblToastNoticeCooldown ||
                 id == kIdLblUiTextScale || id == kIdLblUiLang
                 ? toggle_label_inset : 0;
             const int row_combo_width = space_enter

@@ -215,6 +215,8 @@ constexpr int kIdChkZPinyinLookup = 166;
 constexpr int kIdChkCapsLockToggle = 167;
 constexpr int kIdLblOutputConversion = 168;
 constexpr int kIdComboOutputConversion = 169;
+constexpr int kIdLblToastNoticeCooldown = 175;
+constexpr int kIdComboToastNoticeCooldown = 176;
 inline constexpr const wchar_t* kSkinPickerWndClass = L"QiQiImeSkinPicker";
 constexpr UINT kSettingsEnsureFocusVisible = WM_APP + 93;
 constexpr UINT kSettingsCyclePage = WM_APP + 94;
@@ -265,7 +267,8 @@ inline constexpr std::array kSettingsDisplayControls{
     kIdLblUiLang, kIdComboUiLang, kIdDisplayExplanation,
     kIdChkStatusBar};
 inline constexpr std::array kSettingsFeedbackControls{
-    kIdChkBeepEmpty4, kIdChkBeepDup4, kIdChkClearEmpty4, kIdChkKeySound};
+    kIdChkBeepEmpty4, kIdChkBeepDup4, kIdChkClearEmpty4, kIdChkKeySound,
+    kIdLblToastNoticeCooldown, kIdComboToastNoticeCooldown};
 inline constexpr std::array kSettingsShortcutsControls{
     kIdLblShortcutsTitle, kIdLblShortcutsSubtitle, kIdLblShortcutsBody};
 inline constexpr std::array kSettingsAboutControls{

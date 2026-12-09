@@ -26,6 +26,11 @@ constexpr std::array kCharacterSetFilters{
     CharacterSetFilter::Gb2312,
     CharacterSetFilter::Gbk,
     CharacterSetFilter::AllUnicode};
+constexpr std::array kToastNoticeCooldowns{
+    ToastNoticeCooldown::EveryTime,
+    ToastNoticeCooldown::FiveMinutes,
+    ToastNoticeCooldown::OneHour,
+    ToastNoticeCooldown::OneDay};
 
 std::optional<UiLanguage> ReadSettingsLanguageSelection(HWND hwnd) noexcept {
     const LRESULT index = ::SendDlgItemMessageW(hwnd, kIdComboUiLang, CB_GETCURSEL, 0, 0);
@@ -51,6 +56,7 @@ void EnableDraftEditing(HWND hwnd, bool enabled) noexcept {
                          kIdComboUiLang, kIdComboUnderlineStyle,
                          kIdComboEnglishSwitch, kIdComboSpaceEnter, kIdComboOutputConversion, kIdComboUiTheme,
                          kIdComboUiTextScale,
+                         kIdComboToastNoticeCooldown,
                          kIdComboImeSkin, kIdChkEasyReading, kIdBtnBrowsePrimaryDict, kIdBtnCandidateFont,
                          kIdBtnRestoreDefaults, kIdBtnImportConfig}) {
         enable(id);
@@ -305,6 +311,16 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
             std::to_underlying(config.output_conversion));
         return E_INVALIDARG;
     }
+    const auto toast_cooldown = std::ranges::find(
+        kToastNoticeCooldowns,
+        config.toast_notice_cooldown);
+    if (toast_cooldown == kToastNoticeCooldowns.end()) {
+        QIQI_LOG_WARN(
+            "Settings Toast cooldown is invalid (value={})",
+            std::to_underlying(
+                config.toast_notice_cooldown));
+        return E_INVALIDARG;
+    }
     const auto character_set = std::ranges::find(
         kCharacterSetFilters,
         config.character_set_filter);
@@ -332,6 +348,8 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
              ComboSelection{kIdComboSpaceEnter, std::to_underlying(config.space_enter_mode)},
              ComboSelection{kIdComboOutputConversion, gsl::narrow_cast<WPARAM>(
                  output_mode - kOutputConversionModes.begin())},
+             ComboSelection{kIdComboToastNoticeCooldown, gsl::narrow_cast<WPARAM>(
+                 toast_cooldown - kToastNoticeCooldowns.begin())},
              ComboSelection{kIdComboUiTheme, gsl::narrow_cast<WPARAM>(std::to_underlying(display.theme))},
              ComboSelection{kIdComboUiTextScale, gsl::narrow_cast<WPARAM>(std::to_underlying(display.text_scale))}}) {
         if (const HRESULT result = SelectSettingsComboItem(hwnd, id, index); FAILED(result)) return result;
@@ -538,6 +556,27 @@ HRESULT settings_detail::ReadSettingsDraft(HWND hwnd, QiQiConfig& config) noexce
         return E_FAIL;
     }
     config.output_conversion = gsl::at(kOutputConversionModes, gsl::narrow_cast<size_t>(mode));
+    const LRESULT toast_cooldown =
+        ::SendDlgItemMessageW(
+            hwnd,
+            kIdComboToastNoticeCooldown,
+            CB_GETCURSEL,
+            0,
+            0);
+    if (toast_cooldown < 0 ||
+        !std::cmp_less(
+            toast_cooldown,
+            kToastNoticeCooldowns.size())) {
+        QIQI_LOG_WARN(
+            "Settings Toast cooldown selection unavailable (result={})",
+            toast_cooldown);
+        return E_FAIL;
+    }
+    config.toast_notice_cooldown =
+        gsl::at(
+            kToastNoticeCooldowns,
+            gsl::narrow_cast<size_t>(
+                toast_cooldown));
     const LRESULT theme = ::SendDlgItemMessageW(hwnd, kIdComboUiTheme, CB_GETCURSEL, 0, 0);
     const LRESULT scale = ::SendDlgItemMessageW(hwnd, kIdComboUiTextScale, CB_GETCURSEL, 0, 0);
     if (theme >= 0 && theme <= std::to_underlying(UiTheme::HighContrast)) {

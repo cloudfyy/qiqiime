@@ -69,6 +69,7 @@ const wchar_t* SettingsConfigFieldLabel(std::string_view key, UiLanguage languag
     if (key == "ime_skin_id") return LocalizedUiText(language, L"皮肤", L"Skin");
     if (key == "commit_on_english_switch") return str.dlg_lbl_english_switch;
     if (key == "space_enter_mode") return str.dlg_lbl_space_enter;
+    if (key == "toast_notice_cooldown") return str.dlg_lbl_toast_notice_cooldown;
     const bool english = ResolveUiLanguage(language) == UiLanguage::EnUs;
     if (key == "ui_theme") return english ? kDisplayEn.theme : kDisplayZh.theme;
     if (key == "ui_text_scale") return english ? kDisplayEn.scale : kDisplayZh.scale;
@@ -239,6 +240,7 @@ HRESULT PopulateSettingsComboItems(HWND hwnd, UiLanguage lang) noexcept {
              ComboItems{kIdComboCharacterSet, str.dlg_character_sets},
              ComboItems{kIdComboEnglishSwitch, english_switch}, ComboItems{kIdComboSpaceEnter, str.dlg_space_enter_modes},
              ComboItems{kIdComboOutputConversion, str.dlg_output_conversion_modes},
+             ComboItems{kIdComboToastNoticeCooldown, str.dlg_toast_notice_cooldowns},
              ComboItems{kIdComboUiTheme, display.themes}, ComboItems{kIdComboUiTextScale, text_scales}}) {
         const HRESULT result = ReplaceComboBoxItems(::GetDlgItem(hwnd, combo.first), combo.second);
         if (FAILED(result)) {
@@ -267,6 +269,10 @@ void RenderSettingsLanguageLabels(HWND hwnd, UiLanguage lang) noexcept {
     ::SetDlgItemTextW(hwnd, kIdLblEnglishSwitch, str.dlg_lbl_english_switch);
     ::SetDlgItemTextW(hwnd, kIdLblSpaceEnter, str.dlg_lbl_space_enter);
     ::SetDlgItemTextW(hwnd, kIdLblOutputConversion, str.dlg_lbl_output_conversion);
+    ::SetDlgItemTextW(
+        hwnd,
+        kIdLblToastNoticeCooldown,
+        str.dlg_lbl_toast_notice_cooldown);
     ::SetDlgItemTextW(hwnd, kIdBtnBrowsePrimaryDict, str.dlg_btn_browse_dict);
     ::SetDlgItemTextW(hwnd, kIdBtnDictManager, str.dlg_btn_dict_mgr);
     ::SetDlgItemTextW(hwnd, kIdBtnRestoreDefaults, str.dlg_btn_restore_defaults);

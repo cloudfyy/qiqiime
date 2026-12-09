@@ -418,6 +418,18 @@ inline constexpr auto kConfigFields =
             std::to_underlying(
                 OutputConversion::
                     TraditionalToSimplified),
+            true},
+        ConfigField{
+            "toast_notice_cooldown",
+            L"ToastNoticeCooldown",
+            &QiQiConfig::
+                toast_notice_cooldown,
+            std::to_underlying(
+                ToastNoticeCooldown::
+                    EveryTime),
+            std::to_underlying(
+                ToastNoticeCooldown::
+                    OneDay),
             true}
     };
 

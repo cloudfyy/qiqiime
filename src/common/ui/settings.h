@@ -43,5 +43,13 @@ void SetSettingsLauncherForTest(
 void ShowSettingsToast(
     UiLanguage language, SettingsToastKind kind) noexcept;
 void UpdateSettingsToastLanguage(UiLanguage language) noexcept;
+ToastNoticeCooldown SetSettingsToastCooldown(
+    ToastNoticeCooldown cooldown) noexcept;
+using SettingsToastClockForTest =
+    ULONGLONG (*)() noexcept;
+SettingsToastClockForTest
+SetSettingsToastClockForTest(
+    SettingsToastClockForTest clock) noexcept;
+void ResetSettingsToastCooldownForTest() noexcept;
 
 } // namespace qiqi

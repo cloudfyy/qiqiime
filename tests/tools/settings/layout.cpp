@@ -37,7 +37,8 @@ void TestSettingsTextAlignment() {
         std::pair{kIdLblImeSkin, kIdComboImeSkin},
         std::pair{kIdLblUiLang, kIdComboUiLang},
         std::pair{kIdLblUnderlineStyle, kIdComboUnderlineStyle},
-        std::pair{kIdLblEnglishSwitch, kIdComboEnglishSwitch}};
+        std::pair{kIdLblEnglishSwitch, kIdComboEnglishSwitch},
+        std::pair{kIdLblToastNoticeCooldown, kIdComboToastNoticeCooldown}};
     constexpr RECT roomy_work_area{0, 0, 3840, 2160};
     for (const auto language : {UiLanguage::ZhCn, UiLanguage::EnUs}) {
         SetMonitorMetricsOverrideForTest(MonitorMetrics{roomy_work_area, 96});
@@ -105,9 +106,16 @@ void TestSettingsTextAlignment() {
                 const SIZE actual = window_size();
                 QIQI_TEST_CHECK(actual.cx == requested.cx && actual.cy == requested.cy);
                 for (const auto &[label_id, toggle_id] : aligned_rows) {
-                    const SettingsPage page = label_id == kIdLblUiLang ? SettingsPage::Display
-                                              : label_id == kIdLblEnglishSwitch ? SettingsPage::Input
-                                                                                : SettingsPage::Candidates;
+                    const SettingsPage page =
+                        label_id == kIdLblUiLang
+                            ? SettingsPage::Display
+                            : label_id ==
+                                      kIdLblEnglishSwitch
+                                ? SettingsPage::Input
+                                : label_id ==
+                                          kIdLblToastNoticeCooldown
+                                    ? SettingsPage::Feedback
+                                    : SettingsPage::Candidates;
                     SelectSettingsPage(dialog.Get(), *context, page);
                     RECT label{}, toggle{};
                     QIQI_TEST_CHECK(::GetWindowRect(::GetDlgItem(dialog.Get(), label_id), &label));
@@ -185,6 +193,34 @@ void TestSettingsTextAlignment() {
                 QIQI_TEST_CHECK(bounds(kIdComboUiLang).right == control_right);
                 QIQI_TEST_CHECK((::GetWindowLongPtrW(::GetDlgItem(dialog.Get(), kIdComboImeSkin),
                     GWL_STYLE) & WS_VISIBLE) == 0);
+                SelectSettingsPage(
+                    dialog.Get(),
+                    *context,
+                    SettingsPage::Feedback);
+                QIQI_TEST_CHECK(
+                    ControlText(
+                        ::GetDlgItem(
+                            dialog.Get(),
+                            kIdLblToastNoticeCooldown)) ==
+                    GetUiStrings(language)
+                        .dlg_lbl_toast_notice_cooldown);
+                QIQI_TEST_CHECK(
+                    ::SendDlgItemMessageW(
+                        dialog.Get(),
+                        kIdComboToastNoticeCooldown,
+                        CB_GETCOUNT,
+                        0,
+                        0) == 4);
+                QIQI_TEST_CHECK(
+                    ::SendDlgItemMessageW(
+                        dialog.Get(),
+                        kIdComboToastNoticeCooldown,
+                        CB_GETCURSEL,
+                        0,
+                        0) ==
+                    std::to_underlying(
+                        ToastNoticeCooldown::
+                            OneDay));
                 SelectSettingsPage(
                     dialog.Get(), *context,
                     SettingsPage::Shortcuts);

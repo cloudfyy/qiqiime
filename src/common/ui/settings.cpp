@@ -16,7 +16,9 @@
 
 #include <shellapi.h>
 #include <array>
+#include <atomic>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -40,6 +42,85 @@ constexpr std::wstring_view kSettingsProtocol =
 
 thread_local SettingsLauncherForTest settings_launcher_for_test =
     nullptr;
+std::atomic<ToastNoticeCooldown> g_toast_notice_cooldown{
+    ToastNoticeCooldown::OneDay};
+std::atomic<ULONGLONG> g_last_passive_toast_tick{0};
+std::atomic<SettingsToastClockForTest>
+    g_settings_toast_clock_for_test{nullptr};
+
+constexpr bool IsPassiveToast(
+    SettingsToastKind kind) noexcept {
+    switch (kind) {
+    case SettingsToastKind::SaveFailure:
+    case SettingsToastKind::NotificationFailure:
+    case SettingsToastKind::LaunchFailure:
+    case SettingsToastKind::AddUserWordFailure:
+        return false;
+    default:
+        return true;
+    }
+}
+
+constexpr ULONGLONG ToastCooldownMilliseconds(
+    ToastNoticeCooldown cooldown) noexcept {
+    switch (cooldown) {
+    case ToastNoticeCooldown::EveryTime:
+        return 0;
+    case ToastNoticeCooldown::FiveMinutes:
+        return 5 * 60 * 1'000;
+    case ToastNoticeCooldown::OneHour:
+        return 60 * 60 * 1'000;
+    case ToastNoticeCooldown::OneDay:
+    default:
+        return 24 * 60 * 60 * 1'000;
+    }
+}
+
+ULONGLONG SettingsToastTick() noexcept {
+    const auto clock =
+        g_settings_toast_clock_for_test.load(
+            std::memory_order_acquire);
+    return clock
+        ? clock()
+        : ::GetTickCount64();
+}
+
+bool TryClaimPassiveToast() noexcept {
+    const ULONGLONG cooldown =
+        ToastCooldownMilliseconds(
+            g_toast_notice_cooldown.load(
+                std::memory_order_acquire));
+    if (cooldown == 0) {
+        return true;
+    }
+    const ULONGLONG now =
+        SettingsToastTick();
+    const ULONGLONG stored =
+        now == (
+            std::numeric_limits<ULONGLONG>::
+                max)()
+            ? now
+            : now + 1;
+    ULONGLONG previous =
+        g_last_passive_toast_tick.load(
+            std::memory_order_acquire);
+    for (;;) {
+        if (previous != 0 &&
+            now >= previous - 1 &&
+            now - (previous - 1) <
+                cooldown) {
+            return false;
+        }
+        if (g_last_passive_toast_tick
+                .compare_exchange_weak(
+                    previous,
+                    stored,
+                    std::memory_order_acq_rel,
+                    std::memory_order_acquire)) {
+            return true;
+        }
+    }
+}
 
 struct ToastContext {
     UiLanguage language = UiLanguage::Auto;
@@ -395,6 +476,14 @@ void ShowSettingsToast(
     const wchar_t* const text =
         GetToastText(language, kind);
     if (!text) return;
+    if (IsPassiveToast(kind) &&
+        !TryClaimPassiveToast()) {
+        QIQI_LOG_DEBUG(
+            "Passive settings toast suppressed "
+            "by process cooldown (kind={})",
+            std::to_underlying(kind));
+        return;
+    }
     const NativeToastResult native = TryShowNativeToast(text);
     if (native.status == NativeToastStatus::Sent ||
         native.status == NativeToastStatus::Suppressed) {
@@ -508,6 +597,24 @@ void ShowSettingsToast(
     const HWND raw_window = window.Detach();
     ::ShowWindow(raw_window, SW_SHOWNOACTIVATE);
     ::UpdateWindow(raw_window);
+}
+
+ToastNoticeCooldown SetSettingsToastCooldown(
+    ToastNoticeCooldown cooldown) noexcept {
+    return g_toast_notice_cooldown.exchange(
+        cooldown, std::memory_order_acq_rel);
+}
+
+SettingsToastClockForTest
+SetSettingsToastClockForTest(
+    SettingsToastClockForTest clock) noexcept {
+    return g_settings_toast_clock_for_test.exchange(
+        clock, std::memory_order_acq_rel);
+}
+
+void ResetSettingsToastCooldownForTest() noexcept {
+    g_last_passive_toast_tick.store(
+        0, std::memory_order_release);
 }
 
 void UpdateSettingsToastLanguage(

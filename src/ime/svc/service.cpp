@@ -137,6 +137,8 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
                 "config; refresh is pending");
         }
     }
+    SetSettingsToastCooldown(
+        config_.toast_notice_cooldown);
     const HRESULT configured = engine_.ApplyConfig(config_);
     if (!log::CheckHResult(configured, "IME::ApplyCandidateFilters")) {
         if (config_.full_code_practice &&

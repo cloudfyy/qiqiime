@@ -106,6 +106,8 @@ void TestFunctionalLimitationNotifications() {
     const ScopedKernelHandle apply_gate(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     QIQI_TEST_CHECK(apply_gate);
     QiQiConfig config;
+    config.toast_notice_cooldown =
+        ToastNoticeCooldown::EveryTime;
     config.primary_dict = PrimaryDict::BuiltinOnly;
     config.enable_jidian_extra = false;
     config.show_status_bar = false;
