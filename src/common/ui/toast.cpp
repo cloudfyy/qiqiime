@@ -115,7 +115,9 @@ NativeToastResult TryShowNativeToast(
         SUCCEEDED(queried) && (apartment == APTTYPE_STA || apartment == APTTYPE_MAINSTA)
             ? RO_INIT_SINGLETHREADED
             : RO_INIT_MULTITHREADED;
+    #pragma warning(suppress : 26447) // WRL reports WinRT initialization failures through HRESULT.
     Microsoft::WRL::Wrappers::RoInitializeWrapper runtime(mode);
+    #pragma warning(suppress : 26447) // WRL exposes the initialization HRESULT through operator long.
     HRESULT result = runtime;
     if (FAILED(result)) return NativeFailure(result, "NativeToast::RoInitialize");
 
@@ -138,6 +140,7 @@ NativeToastResult TryShowNativeToast(
     ComPtr<IXmlDocumentIO> loader;
     result = instance.As(&loader);
     if (FAILED(result)) return NativeFailure(result, "NativeToast::XmlDocumentIO");
+    #pragma warning(suppress : 26447) // WinRT XML reports parsing failures through HRESULT.
     result = loader->LoadXml(xml.Get());
     if (FAILED(result)) return NativeFailure(result, "NativeToast::LoadXml");
     ComPtr<IXmlDocument> document;
@@ -150,6 +153,7 @@ NativeToastResult TryShowNativeToast(
         IID_PPV_ARGS(&factory));
     if (FAILED(result)) return NativeFailure(result, "NativeToast::NotificationFactory");
     ComPtr<IToastNotification> notification;
+    #pragma warning(suppress : 26447) // WinRT notification factory reports failures through HRESULT.
     result = factory->CreateToastNotification(document.Get(), &notification);
     if (FAILED(result)) return NativeFailure(result, "NativeToast::CreateNotification");
 
@@ -159,10 +163,12 @@ NativeToastResult TryShowNativeToast(
         IID_PPV_ARGS(&manager));
     if (FAILED(result)) return NativeFailure(result, "NativeToast::Manager");
     ComPtr<IToastNotifier> notifier;
+    #pragma warning(suppress : 26447) // WinRT notifier creation reports failures through HRESULT.
     result = manager->CreateToastNotifierWithId(
         HStringReference(application_id).Get(), &notifier);
     if (FAILED(result)) return NativeFailure(result, "NativeToast::CreateNotifier");
     NotificationSetting setting{};
+    #pragma warning(suppress : 26447) // WinRT setting queries report failures through HRESULT.
     result = notifier->get_Setting(&setting);
     if (result == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
         QIQI_LOG_DEBUG("Native Toast settings unavailable (hr=0x{:08X}); checking sender registration",
@@ -195,6 +201,7 @@ NativeToastResult TryShowNativeToast(
         return {NativeToastStatus::Unsupported, registered};
     }
     if (FAILED(registered)) return NativeFailure(registered, "NativeToast::Registration");
+    #pragma warning(suppress : 26447) // WinRT notification submission reports failures through HRESULT.
     result = notifier->Show(notification.Get());
     if (FAILED(result)) return NativeFailure(result, "NativeToast::Show");
     return {NativeToastStatus::Sent};

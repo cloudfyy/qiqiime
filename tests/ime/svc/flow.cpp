@@ -24,11 +24,14 @@ std::atomic<HRESULT> notification_data_apply_result{S_OK};
 std::atomic<HANDLE> notification_data_apply_gate{nullptr};
 thread_local ComPtr<QiQiTextService>* release_during_native_toast = nullptr;
 thread_local bool retained_during_native_toast = false;
+thread_local HRESULT release_during_native_toast_result = S_OK;
 
 NativeToastResult ReleaseServiceDuringNativeToast(std::wstring_view) noexcept {
     if (release_during_native_toast && *release_during_native_toast) {
         notification_data_apply_result.store(S_OK, std::memory_order_release);
-        QIQI_TEST_CHECK((*release_during_native_toast)->Deactivate() == S_OK);
+        #pragma warning(suppress : 26447) // The exercised TSF method reports failures through HRESULT.
+        release_during_native_toast_result =
+            (*release_during_native_toast)->Deactivate();
         retained_during_native_toast = release_during_native_toast->Detach()->Release() != 0;
     }
     return {NativeToastStatus::Suppressed};
@@ -124,7 +127,7 @@ void TestFunctionalLimitationNotifications() {
         config::SetConfigReadRouteOverrideForTest(route);
         auto service = MakeComObject<QiQiTextService>(g_dll_instance);
         auto manager = MakeComObject<MockTfThreadMgr>();
-        const HWND foreground = ::GetForegroundWindow();
+        const auto* foreground = ::GetForegroundWindow();
         QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
         const ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
         if (expected) {
@@ -162,7 +165,7 @@ void TestFunctionalLimitationNotifications() {
     for (const UINT key : {'A', 'B', 'C', 'D'}) {
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
     }
-    const HWND foreground = ::GetForegroundWindow();
+    const auto* foreground = ::GetForegroundWindow();
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!FindThreadWindowByClass(kSettingsToastWndClass) &&
@@ -196,6 +199,7 @@ void TestFunctionalLimitationNotifications() {
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
     release_during_native_toast = std::addressof(service);
     retained_during_native_toast = false;
+    release_during_native_toast_result = S_OK;
     const auto previous_sender = SetNativeToastSenderForTest(&ReleaseServiceDuringNativeToast);
     const auto restore_sender = gsl::finally([previous_sender]() noexcept {
         release_during_native_toast = nullptr;
@@ -213,6 +217,7 @@ void TestFunctionalLimitationNotifications() {
                   << retained_during_native_toast << ")\n";
     }
     QIQI_TEST_CHECK(!service && retained_during_native_toast);
+    QIQI_TEST_CHECK(release_during_native_toast_result == S_OK);
 }
 
 void

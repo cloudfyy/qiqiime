@@ -36,7 +36,7 @@ void TestNativeToastPreferenceAndFallback() {
     const auto restore = gsl::finally([previous]() noexcept {
         SetNativeToastSenderForTest(previous);
     });
-    const HWND foreground = ::GetForegroundWindow();
+    const auto* foreground = ::GetForegroundWindow();
     for (const NativeToastStatus status :
          {NativeToastStatus::Sent, NativeToastStatus::Suppressed,
           NativeToastStatus::Unsupported, NativeToastStatus::Failed}) {
@@ -422,12 +422,14 @@ int RunNativeToastSmokeTest(bool preview) {
         QIQI_TEST_CHECK(link->SetIconLocation(icon.c_str(), 0) == S_OK);
         ComPtr<IPropertyStore> properties;
         QIQI_TEST_CHECK(link.As(&properties) == S_OK);
+        #pragma warning(suppress : 26476) // PROPVARIANT is an ABI-required union.
         PROPVARIANT identity{};
         const auto clear_identity = gsl::finally([&]() noexcept {
             QIQI_TEST_CHECK_CLEANUP(SUCCEEDED(::PropVariantClear(&identity)));
         });
         QIQI_TEST_CHECK(::InitPropVariantFromString(app_id.c_str(), &identity) == S_OK);
         QIQI_TEST_CHECK(properties->SetValue(PKEY_AppUserModel_ID, identity) == S_OK);
+        #pragma warning(suppress : 26476) // PROPVARIANT is an ABI-required union.
         PROPVARIANT activator{};
         const auto clear_activator = gsl::finally([&]() noexcept {
             QIQI_TEST_CHECK_CLEANUP(SUCCEEDED(::PropVariantClear(&activator)));
