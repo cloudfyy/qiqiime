@@ -3,6 +3,7 @@
 
 #include "common/support.h"
 #include "common/support/RAII.h"
+#include "common/ui/toast.h"
 #include "ime/comp/tests.h"
 #include "ime/svc/test.h"
 #include "ime/tsf/trace.h"
@@ -235,6 +236,13 @@ void TestTraceCaseTiming() {
 
 int wmain(int argc, wchar_t* argv[]) {
     QIQI_TEST_CHECK(argv != nullptr);
+    const auto previous_toast_sender = qiqi::SetNativeToastSenderForTest(
+        [](std::wstring_view) noexcept {
+            return qiqi::NativeToastResult{qiqi::NativeToastStatus::Unsupported};
+        });
+    const auto restore_toast_sender = gsl::finally([previous_toast_sender]() noexcept {
+        qiqi::SetNativeToastSenderForTest(previous_toast_sender);
+    });
     const std::span<wchar_t* const> args(argv, gsl::narrow_cast<size_t>(argc));
     const HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     qiqi::SetUiAutomationEventsEnabledForTest(false);
@@ -351,6 +359,14 @@ int wmain(int argc, wchar_t* argv[]) {
         const qiqi::test::TsfTestTrace trace("caps-lock-switch");
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));
         qiqi::test::service_cases::TestCapsLockModeSwitch();
+        return 0;
+    }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--notification-tests") {
+        const qiqi::test::TsfTestTrace trace("notifications");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        qiqi::test::RunTsfTestStage(
+            "service.limitation-notices",
+            qiqi::test::service_cases::TestFunctionalLimitationNotifications);
         return 0;
     }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--composition-lifecycle-tests") {

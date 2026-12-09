@@ -21,6 +21,10 @@ inline constexpr const wchar_t* kSettingsWndClass = L"QiQiIMESettingsDialogClass
 inline constexpr const wchar_t* kInfoWndClass = L"QiQiIMEInfoDialogClass";
 inline constexpr const wchar_t* kSettingsMessageWndClass = L"QiQiIMESettingsMessageClass";
 inline constexpr const wchar_t* kSettingsToastWndClass = L"QiQiIMESettingsToastClass";
+inline constexpr const wchar_t* kNativeToastAppUserModelId = L"QiQiIME.InputMethod";
+inline constexpr GUID kNativeToastProtocolActivator = {
+    0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x12, 0x09, 0x00, 0x01}
+};
 inline constexpr const wchar_t* kConfigAsyncWndClass = L"QiQiIMEConfigAsyncClass";
 inline constexpr UINT kSettingsLanguageChangedMessage = WM_APP + 0x100;
 inline constexpr UINT kSettingsExternalConfigChangedMessage = WM_APP + 0x101;
@@ -30,6 +34,8 @@ inline constexpr UINT kPrimaryDictionaryPublishRequestMessage =
     WM_APP + 0x105;
 inline constexpr UINT kPrimaryDictionaryPublishResultMessage =
     WM_APP + 0x106;
+inline constexpr UINT kDictionaryFailureMessage =
+    WM_APP + 0x107;
 inline constexpr UINT kConfigAsyncRefreshRequestMessage =
     WM_APP + 0x102;
 inline constexpr const wchar_t* kSettingsSingleInstanceMutexName = L"Local\\QiQiIMESettingsSingleInstanceMutex";

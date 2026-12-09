@@ -10,6 +10,7 @@
 #include "common/log/logger.h"
 #include "common/support/sound.h"
 #include "common/ui/uiutil.h"
+#include "common/ui/settings.h"
 
 #include <array>
 #include <format>
@@ -399,17 +400,21 @@ void QiQiTextService::HandlePreservedKey(
             const ScopedClipboard clip;
             if (!clip) {
                 QIQI_LOG_WARN("OnPreservedKey(AddUserWord): OpenClipboard failed (error={})", clip.Error());
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
                 return;
             }
             const HANDLE data = ::GetClipboardData(CF_UNICODETEXT);
             if (!data) {
                 QIQI_LOG_DEBUG("OnPreservedKey(AddUserWord): clipboard does not contain CF_UNICODETEXT");
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
                 return;
             }
             const HRESULT read = ReadClipboardUnicodeBuffer(data, phrase, length);
             if (!log::CheckHResult(read, "OnPreservedKey(AddUserWord)::ReadClipboardUnicodeBuffer",
-                    read == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) ? log::Level::debug : log::Level::warn))
+                    read == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) ? log::Level::debug : log::Level::warn)) {
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
                 return;
+            }
         }
         if (length >= 2 && engine_.AddUserPhrase({phrase.data(), length}, GetDefaultUserDictPath())) {
             config_registry_sequence_ = HasConfigRegistrySubKeyOverride()
@@ -418,6 +423,7 @@ void QiQiTextService::HandlePreservedKey(
             NotifyGlobalConfigChanged();
         } else {
             QIQI_LOG_DEBUG("Clipboard phrase skipped (length={} below 2 or encoding failed)", length);
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
         }
         return;
     }

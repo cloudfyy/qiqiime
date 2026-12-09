@@ -583,6 +583,8 @@ set(QIQI_UI_SOURCES
     ui/dictui.h
     ui/settings.cpp
     ui/settings.h
+    ui/toast.cpp
+    ui/toast.h
     ui/skinui.cpp
     ui/skinui.h
     ui/theme.h
@@ -622,4 +624,5 @@ target_link_libraries(qiqi_ui PUBLIC
     shell32
     ole32
     oleacc
+    runtimeobject
 )

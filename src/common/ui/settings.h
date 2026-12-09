@@ -17,6 +17,18 @@ enum class SettingsToastKind {
     PinyinUnavailable,
     ConversionUnavailable,
     CharacterSetUnavailable,
+    ReadOnlyEnvironment,
+    BuiltinEnvironment,
+    DictionaryWriteFailure,
+    UserDictionaryUnavailable,
+    DictionarySyncFailure,
+    PrimaryDictionaryRetained,
+    PrimaryDictionaryFallback,
+    PrimaryDictionaryUnavailable,
+    ExtraDictionaryUnavailable,
+    PrimaryDictionaryPublishFailure,
+    ConfigRefreshFailure,
+    AddUserWordFailure,
 };
 
 using SettingsLauncherForTest =

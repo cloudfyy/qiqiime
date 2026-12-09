@@ -60,6 +60,21 @@ foreach ($entry in $expected) {
 }
 
 $referenceIds = $null
+$notificationShortcut = $component.SelectSingleNode("w:Shortcut[@Id='SettingsShortcut']", $ns)
+Assert-True ($notificationShortcut.SelectSingleNode(
+    "w:ShortcutProperty[@Key='System.AppUserModel.ID']", $ns).Value -eq "QiQiIME.InputMethod") `
+    "The Settings shortcut must register QiQi's native notification identity."
+Assert-True ($notificationShortcut.SelectSingleNode(
+    "w:ShortcutProperty[@Key='System.AppUserModel.ToastActivatorCLSID']", $ns).Value -eq
+    "{8E7B9D31-5A42-4C81-9F11-202612090001}") `
+    "Native notifications must persist using QiQi's protocol-only activator identity."
+Assert-True ($component.SelectSingleNode(
+    "w:RegistryValue[@Key='Software\Classes\AppUserModelId\QiQiIME.InputMethod'][@Name='DisplayName']",
+    $ns).Value -eq "QiQiIME") "Native notifications need QiQi-owned sender metadata."
+Assert-True ($component.SelectSingleNode(
+    "w:RegistryValue[@Key='Software\Classes\AppUserModelId\QiQiIME.InputMethod'][@Name='CustomActivator']",
+    $ns).Value -eq "{8E7B9D31-5A42-4C81-9F11-202612090001}") `
+    "The native sender registry and shortcut must use the same protocol activator."
 $referenceNames = $null
 foreach ($culture in @("zh-CN", "en-US")) {
     [xml]$localization = Get-Content (Join-Path $installerDir "$culture.wxl") -Raw -Encoding UTF8

@@ -21,6 +21,8 @@ struct PrimaryDictLoadSummary {
     size_t loaded_count = 0;
     bool used_fallback = false;
     bool retained_previous = false;
+    bool primary_unavailable = false;
+    bool extra_unavailable = false;
     std::shared_ptr<const WubiMappedDict> primary_dict;
     std::shared_ptr<const WubiMappedDict> extra_dict;
 };

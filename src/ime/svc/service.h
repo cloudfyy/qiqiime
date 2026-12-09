@@ -34,6 +34,8 @@ namespace qiqi {
 using Microsoft::WRL::ComPtr;
 
 struct CompositionUpdateResult;
+template <typename Completion>
+class ToolAsyncMailbox;
 
 class QiQiTextService final
     : public ComObjectBase<
@@ -254,6 +256,9 @@ private:
     void SyncTsfCompartments();
     HRESULT ApplyDynamicEngineSettings() noexcept;
     HRESULT ApplyOutputConversion(KeyProcessResult& update);
+    HRESULT InitializeDictionaryFailureNotifications() noexcept;
+    void HandleDictionaryFailures() noexcept;
+    HRESULT LoadPhraseFrequenciesWithNotice();
     ReloadResult ReloadConfigIfModified(uint64_t focus_log_id = 0);
     void ApplyEngineResult(ITfContext* context, const KeyProcessResult& result);
     HRESULT ApplyCompositionEditInSession(TfEditCookie ec, const CompositionEditTask& task);
@@ -347,6 +352,7 @@ private:
         primary_dictionary_publish_inflight_{
             false};
     unsigned int config_refresh_attempts_ = 0;
+    std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> dictionary_failure_mailbox_;
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;
     ShiftTapTracker shift_tap_;

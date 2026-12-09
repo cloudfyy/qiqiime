@@ -30,9 +30,11 @@ target_link_libraries(qiqi_settings_test PRIVATE
     uiautomationcore
     uuid
     version
+    propsys
 )
 add_dependencies(qiqi_settings_test QiQiIMESettings)
 add_test(NAME QiQiSettingsTest COMMAND qiqi_settings_test)
+add_test(NAME QiQiSettingsMessageTest COMMAND qiqi_settings_test --message-tests)
 add_test(
     NAME QiQiSettingsSaveTest
     COMMAND qiqi_settings_test
@@ -43,6 +45,7 @@ add_test(
         --isolation-tests)
 set_tests_properties(
     QiQiSettingsTest
+    QiQiSettingsMessageTest
     QiQiSettingsSaveTest
     QiQiSettingsIsolationTest
     PROPERTIES

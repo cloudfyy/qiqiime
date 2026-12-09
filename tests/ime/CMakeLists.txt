@@ -330,6 +330,10 @@ add_test(NAME QiQiSearchIntegrationTest
     COMMAND qiqi_tsf_ui_test --search-integration-tests)
 set_tests_properties(QiQiSearchIntegrationTest
     PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+add_test(NAME QiQiNotificationTest
+    COMMAND qiqi_tsf_ui_test --notification-tests)
+set_tests_properties(QiQiNotificationTest
+    PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 find_program(QIQI_TEST_CDB NAMES cdb
     PATHS "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/Debuggers/${QIQIIME_ARCH_NAME}"
     NO_DEFAULT_PATH REQUIRED)

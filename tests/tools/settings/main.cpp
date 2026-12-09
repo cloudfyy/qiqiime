@@ -4,6 +4,7 @@
 #include "common/support.h"
 #include "common/configfixture.h"
 #include "common/support/guids.h"
+#include "common/ui/toast.h"
 #include "tools/settings/internal.h"
 
 #include <imm.h>
@@ -21,6 +22,8 @@ void RunSettingsTransferTests();
 void RunSettingsDisplayTests();
 void RunSettingsDialogEdgeTests();
 void RunSettingsIsolationTests();
+void RunSettingsMessageTests();
+int RunNativeToastSmokeTest(bool preview = false);
 }
 
 namespace {
@@ -148,6 +151,19 @@ void TestStandaloneRestoreDefaults() {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    if (argc == 2) {
+        const std::string_view argument(argv[1]);
+        if (argument == "--native-toast-smoke" || argument == "--native-toast-preview") {
+            return qiqi::test::RunNativeToastSmokeTest(argument == "--native-toast-preview");
+        }
+    }
+    const auto previous_toast_sender = qiqi::SetNativeToastSenderForTest(
+        [](std::wstring_view) noexcept {
+            return qiqi::NativeToastResult{qiqi::NativeToastStatus::Unsupported};
+        });
+    const auto restore_toast_sender = gsl::finally([previous_toast_sender]() noexcept {
+        qiqi::SetNativeToastSenderForTest(previous_toast_sender);
+    });
     const qiqi::test::ConfigTestEnvironment environment;
     QIQI_TEST_CHECK(qiqi::HasConfigRegistrySubKeyOverride() &&
         std::wstring_view(qiqi::GetActiveConfigRegistrySubKey()) != qiqi::kDefaultConfigRegSubKey);
@@ -171,6 +187,10 @@ int main(int argc, char* argv[]) {
 
     if (argc != 1) {
         const std::span args(argv, gsl::narrow_cast<size_t>(argc));
+        if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--message-tests") {
+            qiqi::test::RunSettingsMessageTests();
+            return 0;
+        }
         if (args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--toggle-label-tests") {
             qiqi::test::RunSettingsToggleLabelTests();
             return 0;
@@ -199,7 +219,7 @@ int main(int argc, char* argv[]) {
                 RunSettingsSaveTests();
             return 0;
         }
-        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--isolation-tests|--transfer-tests|--save-tests]\n";
+        std::cerr << "Usage: qiqi_settings_test [--toggle-label-tests|--display-tests|--edge-tests|--isolation-tests|--transfer-tests|--save-tests|--message-tests|--native-toast-smoke|--native-toast-preview]\n";
         return EXIT_FAILURE;
     }
 

@@ -490,24 +490,30 @@ PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
     }
 
     for (const auto& source : GetBundledDictionaryLoadPlan(effective_primary, config.enable_jidian_extra)) {
+        const auto failed = [&](HRESULT error) {
+            if (SUCCEEDED(summary.hr)) summary.hr = error;
+            if (source.role == DictionarySourceRole::Primary) {
+                summary.primary_unavailable = true;
+            } else {
+                summary.extra_unavailable = true;
+            }
+            std::ignore = log::CheckHResult(error, "LoadConfiguredPrimaryDictionaries::bundled");
+        };
         const std::filesystem::path path = ResolveBundledDataFile(module_dir, source.file_name);
         std::error_code ec;
         const bool present = std::filesystem::exists(path, ec);
         if (ec) {
             const HRESULT stat_hr = HRESULT_FROM_WIN32(gsl::narrow_cast<DWORD>(ec.value()));
-            if (SUCCEEDED(summary.hr)) {
-                summary.hr = stat_hr;
-            }
+            failed(stat_hr);
             continue;
         }
         if (!present) {
+            failed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
             continue;
         }
         auto dict = WubiMappedDict::LoadFromTextOrCache(path);
         if (!dict || !AttachMappedDictionary(dict)) {
-            if (SUCCEEDED(summary.hr)) {
-                summary.hr = E_FAIL;
-            }
+            failed(E_FAIL);
             continue;
         }
         if (source.role == DictionarySourceRole::Primary) {

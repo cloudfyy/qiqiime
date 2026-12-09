@@ -203,7 +203,14 @@ public:
     }
     const std::filesystem::path& PhraseFreqPath() const noexcept { return dictionary_.PhraseFreqPath(); }
     bool LoadPhraseFrequencies(const std::filesystem::path& file_path);
+    HRESULT LoadPhraseFrequenciesResult(const std::filesystem::path& file_path) {
+        return dictionary_.LoadPhraseFrequenciesResult(file_path);
+    }
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
+    HRESULT SetDictionaryFailureObserver(
+        std::shared_ptr<DictionaryFailureObserver> observer) noexcept {
+        return dictionary_.SetDictionaryFailureObserver(std::move(observer));
+    }
     HRESULT FlushDataPersistence(
         DWORD timeout_ms = INFINITE) const noexcept {
         return dictionary_

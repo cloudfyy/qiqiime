@@ -10,12 +10,14 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "common/ui/settings.h"
+#include "common/ui/toolop.h"
 #include "common/support/threadpool.h"
 #include "ime/engine/dictpublish.h"
 
 #include <oleauto.h>
 #include <exception>
 #include <filesystem>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -45,7 +47,86 @@ constexpr UINT_PTR kConfigRetryTimerId = 1;
 constexpr UINT kConfigRetryDelayMs = 1000;
 constexpr unsigned int kConfigMaxRefreshAttempts = 3;
 
+class DictionaryFailureMailboxObserver final : public DictionaryFailureObserver {
+public:
+    explicit DictionaryFailureMailboxObserver(
+        std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> mailbox) noexcept
+        : mailbox_(std::move(mailbox)) {}
+
+    void OnDictionaryFailure(DictionaryFailure failure) noexcept override {
+        std::ignore = log::CheckHResult(
+            mailbox_->Post(failure),
+            "IME::PostDictionaryFailure",
+            log::Level::debug);
+    }
+
+private:
+    std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> mailbox_;
+};
+
 } // namespace
+
+HRESULT QiQiTextService::InitializeDictionaryFailureNotifications() noexcept {
+    try {
+        auto mailbox = std::make_shared<ToolAsyncMailbox<DictionaryFailure>>();
+        auto observer = std::make_shared<DictionaryFailureMailboxObserver>(mailbox);
+        const HRESULT result = engine_.SetDictionaryFailureObserver(std::move(observer));
+        if (FAILED(result)) return result;
+        dictionary_failure_mailbox_ = std::move(mailbox);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::system_error& error) {
+        return SystemErrorToHResult(error);
+    }
+}
+
+void QiQiTextService::HandleDictionaryFailures() noexcept {
+    const ComPtr<QiQiTextService> self_holder(this);
+    if (!dictionary_failure_mailbox_) return;
+    try {
+        for (const auto& failure : dictionary_failure_mailbox_->Take()) {
+            switch (failure.kind) {
+            case DictionaryFailureKind::Persistence:
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryWriteFailure);
+                break;
+            case DictionaryFailureKind::UserDictionarySync:
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+                break;
+            case DictionaryFailureKind::PhraseFrequencySync:
+            case DictionaryFailureKind::PrimaryDictionarySync:
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionarySyncFailure);
+                break;
+            case DictionaryFailureKind::PrimaryDictionaryPublish:
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::PrimaryDictionaryPublishFailure);
+                break;
+            }
+        }
+    } catch (const std::system_error& error) {
+        std::ignore = log::CheckHResult(
+            SystemErrorToHResult(error), "IME::HandleDictionaryFailures");
+    }
+}
+
+HRESULT QiQiTextService::LoadPhraseFrequenciesWithNotice() {
+    if (!HasConfigRegistrySubKeyOverride()) {
+        config::ConfigReadRoute route = config::ConfigReadRoute::Broker;
+        const HRESULT routed = config::QueryProcessConfigReadRoute(route);
+        if (!log::CheckHResult(routed, "IME::LoadPhraseFrequencies::Route")) {
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionarySyncFailure);
+            return routed;
+        }
+        if (route == config::ConfigReadRoute::BuiltinDefaults) return S_FALSE;
+    }
+    const HRESULT result = engine_.LoadPhraseFrequenciesResult(engine_.PhraseFreqPath());
+    if (FAILED(result) &&
+        result != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) &&
+        result != HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) {
+        std::ignore = log::CheckHResult(result, "IME::LoadPhraseFrequencies");
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionarySyncFailure);
+    }
+    return result;
+}
 
 QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll() {
     ReloadResult result;
@@ -54,6 +135,7 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
         engine_.ClearExternalDictionaries();
         QIQI_LOG_WARN("GetModuleFileNameW failed when locating external dictionaries");
         result.Fail();
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::PrimaryDictionaryUnavailable);
         return result;
     }
     const std::filesystem::path dll_dir = module_path.parent_path();
@@ -73,6 +155,18 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
         engine_.LoadConfiguredPrimaryDictionaries(
             config_, dll_dir, true, shared_primary_sync_directory);
     result.Observe(primary_summary.hr);
+    if (primary_summary.primary_unavailable) {
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::PrimaryDictionaryUnavailable);
+    } else if (primary_summary.used_fallback) {
+        ShowSettingsToast(
+            config_.ui_language,
+            primary_summary.retained_previous
+                ? SettingsToastKind::PrimaryDictionaryRetained
+                : SettingsToastKind::PrimaryDictionaryFallback);
+    }
+    if (primary_summary.extra_unavailable) {
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::ExtraDictionaryUnavailable);
+    }
     bool loaded_any = (primary_summary.loaded_count > 0);
     const bool has_custom_user_path = !config_.user_dict_path.empty();
     const std::filesystem::path user_path = has_custom_user_path
@@ -86,17 +180,26 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
             const HRESULT hr = HRESULT_FROM_WIN32(gsl::narrow_cast<DWORD>(ec.value()));
             std::ignore = log::CheckHResult(hr, "LoadExternalDictionaryNextToDll::user dictionary");
             result.Fail(hr);
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
         } else if (exists) {
             const bool loaded = engine_.LoadDictionaryFile(user_path);
             loaded_any |= loaded;
-            if (!loaded) result.Fail();
+            if (!loaded) {
+                result.Fail();
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+            }
         } else if (has_custom_user_path) {
             result.Fail();
             QIQI_LOG_WARN("Configured user dictionary '{}' does not exist",
                           WideToUtf8(user_path.wstring()));
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
         }
     }
-    result.Observe(engine_.InitializeUserDictionarySharing());
+    const HRESULT sharing = engine_.InitializeUserDictionarySharing();
+    result.Observe(sharing);
+    if (FAILED(sharing)) {
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+    }
 
     if (!loaded_any && config_.primary_dict != PrimaryDict::BuiltinOnly) {
         QIQI_LOG_DEBUG("External dictionaries not found in '{}', using builtin dictionary only",
@@ -115,6 +218,15 @@ void QiQiTextService::InitCompartmentSinks() {
         return;
     }
     InitConfigAsyncWindow();
+    config::ConfigReadRoute route = config::ConfigReadRoute::Broker;
+    const HRESULT routed = config::QueryProcessConfigReadRoute(route);
+    if (log::CheckHResult(routed, "IME::QueryStorageCapabilities")) {
+        if (route == config::ConfigReadRoute::AppContainerRegistry) {
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::ReadOnlyEnvironment);
+        } else if (route == config::ConfigReadRoute::BuiltinDefaults) {
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::BuiltinEnvironment);
+        }
+    }
     if (!HasConfigRegistrySubKeyOverride()) {
         config::Snapshot cached;
         if (config::CopyCachedSnapshot(
@@ -233,6 +345,10 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
                         wparam));
                 return 0;
             }
+            if (message == kDictionaryFailureMessage) {
+                self->HandleDictionaryFailures();
+                return 0;
+            }
             if (message == WM_TIMER &&
                 wparam ==
                     kConfigRetryTimerId) {
@@ -306,6 +422,11 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
         config_async_window_.store(
             window,
             std::memory_order_release);
+        if (dictionary_failure_mailbox_) {
+            dictionary_failure_mailbox_->BindNotificationWindow(
+                window, kDictionaryFailureMessage);
+            HandleDictionaryFailures();
+        }
     }
 
     void QiQiTextService::UninitConfigAsyncWindow() noexcept {
@@ -313,6 +434,9 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
             config_async_window_.exchange(
                 nullptr,
                 std::memory_order_acq_rel);
+        if (dictionary_failure_mailbox_) {
+            dictionary_failure_mailbox_->UnbindNotificationWindow(window);
+        }
         if (window && !::DestroyWindow(window)) {
             QIQI_LOG_WARN(
                 "Config async window teardown "
@@ -504,10 +628,15 @@ void QiQiTextService::
 void QiQiTextService::
     HandleAsyncPrimaryDictionaryPublishResult(
         HRESULT result) noexcept {
+    const ComPtr<QiQiTextService> self_holder(this);
     std::ignore =
         log::CheckHResult(
             result,
             "Primary dictionary async publish");
+    if (FAILED(result)) {
+        ShowSettingsToast(
+            config_.ui_language, SettingsToastKind::PrimaryDictionaryPublishFailure);
+    }
     if (primary_dictionary_publish_requested_
             .load(
                 std::memory_order_acquire)) {
@@ -517,6 +646,7 @@ void QiQiTextService::
 
 void QiQiTextService::HandleAsyncConfigResult(
         HRESULT result) {
+        const ComPtr<QiQiTextService> self_holder(this);
         if (SUCCEEDED(result)) {
             config_refresh_attempts_ = 0;
             const auto reload =
@@ -550,7 +680,10 @@ void QiQiTextService::HandleAsyncConfigResult(
                         "Config retry timer failed "
                         "(error={})",
                         ::GetLastError());
+                    ShowSettingsToast(config_.ui_language, SettingsToastKind::ConfigRefreshFailure);
                 }
+            } else {
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::ConfigRefreshFailure);
             }
         }
         if (config_refresh_requested_.load(
@@ -1521,7 +1654,7 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             result.Fail(applied);
         }
         if (config_.dynamic_phrase_freq && !engine_.PhraseFreqPath().empty()) {
-            const bool loaded = engine_.LoadPhraseFrequencies(engine_.PhraseFreqPath());
+            const bool loaded = SUCCEEDED(LoadPhraseFrequenciesWithNotice());
             phrase_frequency_status = loaded ? "loaded" : "load-failed";
             if (!loaded) result.Fail();
         }

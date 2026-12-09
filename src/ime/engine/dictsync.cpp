@@ -349,6 +349,10 @@ bool DictionaryRuntime::SynchronizeCrossProcessChanges(sync::InputBoundary bound
     const HRESULT dict_hr = SynchronizeUserDictionary(boundary);
     const HRESULT freq_hr = dynamic_phrase_freq_ ? SynchronizePhraseFrequencies(boundary) : S_OK;
     const HRESULT primary_hr = SynchronizePrimaryDictionary(boundary);
+    ReportDictionaryFailure(DictionaryFailureKind::PrimaryDictionaryPublish, primary_publish_hr);
+    ReportDictionaryFailure(DictionaryFailureKind::UserDictionarySync, dict_hr);
+    ReportDictionaryFailure(DictionaryFailureKind::PhraseFrequencySync, freq_hr);
+    ReportDictionaryFailure(DictionaryFailureKind::PrimaryDictionarySync, primary_hr);
     for (auto& mapped : dictionary_state_.ActiveDictionaries()) {
         if (mapped && mapped->IsSourceModified()) {
             const std::filesystem::path src_path = mapped->SourcePath();
@@ -369,6 +373,8 @@ bool DictionaryRuntime::SynchronizeCrossProcessChanges(sync::InputBoundary bound
                     const HRESULT published = PublishPrimaryDictionarySnapshotResult();
                     std::ignore = log::CheckHResult(
                         published, "Synchronize primary dictionary snapshot");
+                    ReportDictionaryFailure(
+                        DictionaryFailureKind::PrimaryDictionaryPublish, published);
                 }
             }
         }

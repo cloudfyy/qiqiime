@@ -195,6 +195,75 @@ The no-capability route retains built-in defaults and has no remote refresh to
 perform. Delivery failure or focus-dependent checks can delay observation. Do
 not promise immediate cross-process consistency.
 
+## Functional limitation notices
+
+All Toast notifications prefer the native Windows notification API under
+QiQi's own `QiQiIME.InputMethod` AppUserModelID. The MSI registers its sender
+metadata and a Settings shortcut with a protocol-only activator; clicking a native
+notification opens `qiqiime-settings:`. The IME never changes the host process's
+AppUserModelID. Missing registration, unavailable APIs, and incompatible host
+permissions fall back to the existing localized, non-activating Toast windows.
+In particular, AppContainer callers cannot send under a separate desktop app's
+identity, so that route uses the in-process fallback. Source/ZIP deployments
+without this sender registration also retain this fallback.
+
+User-disabled notifications, Group Policy suppression, and explicit Windows
+notification drops do not trigger the fallback. Windows handles Do Not Disturb
+itself: successful API submission is
+not a promise that a popup was displayed. Native notifications retain the
+language at send time; language changes update any active fallback windows and
+apply to subsequently sent native notifications.
+
+Windows may return `ERROR_NOT_FOUND` when reading notification settings for a
+freshly registered sender. After checking QiQi's sender registration, the IME
+still calls `Show` and uses its actual result rather than treating that settings
+query as proof that native notification delivery is unavailable.
+
+Functional restriction notifications follow the actual capability route:
+`registryRead` without `lpacCom` reports read-only settings/user data; the
+capability-free route reports default settings and unavailable personal-data
+synchronization. An AppContainer that can use the Broker is not classified as
+read-only merely because it is an AppContainer.
+
+Separate notices distinguish an unsaved user-dictionary/phrase-frequency change,
+an unreadable user dictionary or shared update, and a primary-dictionary
+fallback. Primary fallback text reflects whether the previous dictionary was
+retained, bundled Jidian was loaded, or only the compact built-in primary remains.
+Missing enabled extra dictionaries and failed primary-snapshot publication are
+also reported. A missing first-run user/frequency file, explicitly selected
+`BuiltinOnly`, deferred synchronization while composing, and deliberate private
+or password/PIN policies do not generate failure notices.
+
+Persistence workers report typed failures with the original HRESULT to an
+IME-owned mailbox. Only the TSF/UI thread creates Toasts; the worker does not
+retain the text service or call its UI directly. Deactivation and destruction
+unbind the wakeup window without invalidating the mailbox owned by pending work.
+Existing notices
+for auxiliary indexes, explicit save/launch failures, and new clipboard-word
+failures use the same presentation. Configuration refresh reports failure after
+its existing retries are exhausted.
+
+Time-based/daily throttling is not implemented yet. Toasts do not grant any new
+file, registry, Broker, or package capability permissions, and do not contain
+dictionary words, clipboard contents, or typed text.
+
+`QiQiSettingsMessageTest` covers native preference, suppression, fallback, XML
+escaping, and localized messages without sending real system notifications.
+`QiQiNotificationTest` runs the isolated service capability, asynchronous
+write-failure, and notification-reentrancy cases without the full UI suite.
+`qiqi_settings_test --native-toast-smoke` checks the real Windows API using a
+uniquely named temporary Start menu shortcut and private test AppUserModelID
+registration.
+It requires exactly one notification in that identity's history, then removes
+the private notification, shortcut, and registration. It returns 77 when the current session
+suppresses or does not support native notifications. Normal regression suites
+inject the native sender so they do not fill the user's notification center.
+Use `--native-toast-preview` instead to keep a Chinese read-only preview in the
+private notification history for eight seconds before the same automatic cleanup.
+Windows still controls the popup duration.
+
+## Dictionary data loading
+
 Registration attempts to precompile bundled dictionaries into adjacent `.qdict`
 files. Runtime loading validates caches against format and source size/time.
 It can probe or attempt local-cache writes; no blanket "sandbox never writes"

@@ -158,10 +158,13 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     engine_.SetUserDictPath(GetDefaultUserDictPath());
     engine_.SetPhraseFreqPath(GetDefaultPhraseFreqPath());
     std::ignore = log::CheckHResult(
+        InitializeDictionaryFailureNotifications(),
+        "IME::InitializeDictionaryFailureNotifications");
+    std::ignore = log::CheckHResult(
         engine_.SetDataBrokerEnabled(
             ShouldUseDataBrokerForAuthoritativeWrites()),
         "IME::SetDataBrokerEnabled");
-    std::ignore = engine_.LoadPhraseFrequencies(engine_.PhraseFreqPath());
+    std::ignore = LoadPhraseFrequenciesWithNotice();
     std::ignore = ApplyDynamicEngineSettings();
     KeyProcessResult conversion_update;
     std::ignore = ApplyOutputConversion(conversion_update);
@@ -215,6 +218,7 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
 }
 
 QiQiTextService::~QiQiTextService() noexcept {
+    UninitConfigAsyncWindow();
     DisconnectPasswordContext();
     if (langbar_btn_) langbar_btn_->Disconnect();
     if (candidate_ui_) {

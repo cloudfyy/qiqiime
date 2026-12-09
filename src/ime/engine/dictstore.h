@@ -20,6 +20,25 @@ namespace qiqi {
 
 class DataPersistenceWorker;
 
+enum class DictionaryFailureKind {
+    Persistence,
+    UserDictionarySync,
+    PhraseFrequencySync,
+    PrimaryDictionarySync,
+    PrimaryDictionaryPublish,
+};
+
+struct DictionaryFailure {
+    DictionaryFailureKind kind;
+    HRESULT result;
+};
+
+class DictionaryFailureObserver {
+public:
+    virtual ~DictionaryFailureObserver() noexcept = default;
+    virtual void OnDictionaryFailure(DictionaryFailure failure) noexcept = 0;
+};
+
 class DictionaryStore {
 public:
     using DirectoryPublisher = HRESULT (*)(const std::filesystem::path&);
@@ -109,7 +128,10 @@ public:
     void SetPhraseFreqPath(std::filesystem::path path) noexcept;
     const std::filesystem::path& PhraseFreqPath() const noexcept { return phrase_freq_path_; }
     bool LoadPhraseFrequencies(const std::filesystem::path& file_path);
+    HRESULT LoadPhraseFrequenciesResult(const std::filesystem::path& file_path);
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
+    HRESULT SetDictionaryFailureObserver(
+        std::shared_ptr<DictionaryFailureObserver> observer) noexcept;
     HRESULT FlushDataPersistence(
         DWORD timeout_ms = INFINITE) const noexcept;
     size_t PendingDataMutations() const noexcept;
@@ -228,6 +250,7 @@ protected:
     void ClearUserDictionaryEntries() noexcept;
     void SwapDictionaryState(DictionaryState& other) noexcept;
     bool CheckAndPublishExternalUserDictChanges(const std::filesystem::path& dict_path);
+    void ReportDictionaryFailure(DictionaryFailureKind kind, HRESULT result) const noexcept;
     template <typename FileMutator, typename MemoryMutator>
     HRESULT MutateUserDictionaryEntry(
         std::wstring_view code,
@@ -269,6 +292,7 @@ protected:
     DirectoryPublisher primary_directory_publisher_ = nullptr;
     mutable std::shared_ptr<DataPersistenceWorker>
         data_persistence_;
+    std::shared_ptr<DictionaryFailureObserver> dictionary_failure_observer_;
     bool data_broker_enabled_ = false;
 };
 

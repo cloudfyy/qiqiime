@@ -6,7 +6,9 @@
 #include "common/clipboard.h"
 #include "common/log/logger.h"
 #include "common/storage/datawire.h"
+#include "common/config/configclient.h"
 #include "common/ui/settings.h"
+#include "common/ui/toast.h"
 
 #include <atomic>
 
@@ -18,6 +20,33 @@ std::atomic<size_t>
     primary_publish_apply_calls{0};
 std::atomic<size_t>
     unexpected_data_apply_calls{0};
+std::atomic<HRESULT> notification_data_apply_result{S_OK};
+std::atomic<HANDLE> notification_data_apply_gate{nullptr};
+thread_local ComPtr<QiQiTextService>* release_during_native_toast = nullptr;
+thread_local bool retained_during_native_toast = false;
+
+NativeToastResult ReleaseServiceDuringNativeToast(std::wstring_view) noexcept {
+    if (release_during_native_toast && *release_during_native_toast) {
+        notification_data_apply_result.store(S_OK, std::memory_order_release);
+        QIQI_TEST_CHECK((*release_during_native_toast)->Deactivate() == S_OK);
+        retained_during_native_toast = release_during_native_toast->Detach()->Release() != 0;
+    }
+    return {NativeToastStatus::Suppressed};
+}
+
+HRESULT ApplyDataForNotificationTest(
+    const data::Request&, data::Result&) noexcept {
+    if (const HANDLE gate = notification_data_apply_gate.load(std::memory_order_acquire)) {
+        const DWORD waited = ::WaitForSingleObject(gate, 5'000);
+        if (waited == WAIT_TIMEOUT) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        if (waited == WAIT_FAILED) return LastErrorToHResult();
+        if (waited != WAIT_OBJECT_0) {
+            QIQI_LOG_ERROR("Unexpected notification test gate wait (result={})", waited);
+            return E_UNEXPECTED;
+        }
+    }
+    return notification_data_apply_result.load(std::memory_order_acquire);
+}
 
 HRESULT LaunchSettingsForTest(
     HINSTANCE, HWND) noexcept {
@@ -67,6 +96,124 @@ void PumpThreadMessages() noexcept {
 }
 
 } // namespace
+
+void TestFunctionalLimitationNotifications() {
+    const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    const ScopedKernelHandle apply_gate(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    QIQI_TEST_CHECK(apply_gate);
+    QiQiConfig config;
+    config.primary_dict = PrimaryDict::BuiltinOnly;
+    config.enable_jidian_extra = false;
+    config.show_status_bar = false;
+    config.default_chinese_mode = true;
+    config.auto_commit_4code = false;
+    QIQI_TEST_CHECK(SaveConfig(config));
+    const auto reset_route = gsl::finally([]() noexcept {
+        config::SetConfigReadRouteOverrideForTest(std::nullopt);
+    });
+    for (const auto& [route, language, expected] : {
+             std::tuple{config::ConfigReadRoute::AppContainerRegistry, UiLanguage::ZhCn,
+                        GetUiStrings(UiLanguage::ZhCn).ime_readonly_environment},
+             std::tuple{config::ConfigReadRoute::BuiltinDefaults, UiLanguage::EnUs,
+                        GetUiStrings(UiLanguage::EnUs).ime_builtin_environment},
+             std::tuple{config::ConfigReadRoute::Broker, UiLanguage::ZhCn,
+                        static_cast<const wchar_t*>(nullptr)}}) {
+        config.ui_language = language;
+        QIQI_TEST_CHECK(SaveConfig(config));
+        config::SetConfigReadRouteOverrideForTest(route);
+        auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+        auto manager = MakeComObject<MockTfThreadMgr>();
+        const HWND foreground = ::GetForegroundWindow();
+        QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+        const ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
+        if (expected) {
+            QIQI_TEST_CHECK(toast && ControlText(toast.Get()) == expected);
+            QIQI_TEST_CHECK((::GetWindowLongPtrW(toast.Get(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0);
+            QIQI_TEST_CHECK(::GetForegroundWindow() == foreground);
+        } else {
+            QIQI_TEST_CHECK(!toast);
+        }
+        QIQI_TEST_CHECK(service->Deactivate() == S_OK);
+    }
+    config::SetConfigReadRouteOverrideForTest(std::nullopt);
+
+    const auto user_dictionary = fixture.AppDataDirectory() / L"notification-user.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        user_dictionary, codec::AsByteSpan("abcd notice-one notice-two\n")));
+    config.user_dict_path = user_dictionary.wstring();
+    config.dynamic_phrase_freq = true;
+    config.ui_language = UiLanguage::EnUs;
+    QIQI_TEST_CHECK(SaveConfig(config));
+    notification_data_apply_result.store(E_ACCESSDENIED, std::memory_order_release);
+    data::SetApplyOverrideForTest(&ApplyDataForNotificationTest);
+    const auto restore_apply = gsl::finally([]() noexcept {
+        notification_data_apply_result.store(S_OK, std::memory_order_release);
+        data::SetApplyOverrideForTest(nullptr);
+    });
+    auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+    const auto recover_before_teardown = gsl::finally([]() noexcept {
+        notification_data_apply_result.store(S_OK, std::memory_order_release);
+    });
+    auto manager = MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    auto context = MakeComObject<MockTfContext>();
+    BOOL eaten = FALSE;
+    for (const UINT key : {'A', 'B', 'C', 'D'}) {
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    }
+    const HWND foreground = ::GetForegroundWindow();
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!FindThreadWindowByClass(kSettingsToastWndClass) &&
+           std::chrono::steady_clock::now() < deadline) {
+        PumpThreadMessages();
+        ::Sleep(1);
+    }
+    ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
+    QIQI_TEST_CHECK(toast && ControlText(toast.Get()) ==
+        GetUiStrings(UiLanguage::EnUs).ime_dictionary_write_failed);
+    QIQI_TEST_CHECK(context->range_->text_ == L"notice-one");
+    QIQI_TEST_CHECK(::GetWindowThreadProcessId(toast.Get(), nullptr) == ::GetCurrentThreadId());
+    QIQI_TEST_CHECK(::GetForegroundWindow() == foreground);
+    toast.Reset();
+    notification_data_apply_result.store(S_OK, std::memory_order_release);
+    QIQI_TEST_CHECK(service->Deactivate() == S_OK);
+    service.Reset();
+    service = MakeComObject<QiQiTextService>(g_dll_instance);
+    manager = MakeComObject<MockTfThreadMgr>();
+    context = MakeComObject<MockTfContext>();
+    QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    notification_data_apply_result.store(E_ACCESSDENIED, std::memory_order_release);
+    notification_data_apply_gate.store(apply_gate.Get(), std::memory_order_release);
+    const auto release_gate = gsl::finally([&]() noexcept {
+        notification_data_apply_gate.store(nullptr, std::memory_order_release);
+        QIQI_TEST_CHECK_CLEANUP(::SetEvent(apply_gate.Get()));
+    });
+    for (const UINT key : {'A', 'B', 'C', 'D'}) {
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    }
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    release_during_native_toast = std::addressof(service);
+    retained_during_native_toast = false;
+    const auto previous_sender = SetNativeToastSenderForTest(&ReleaseServiceDuringNativeToast);
+    const auto restore_sender = gsl::finally([previous_sender]() noexcept {
+        release_during_native_toast = nullptr;
+        SetNativeToastSenderForTest(previous_sender);
+    });
+    QIQI_TEST_CHECK(::SetEvent(apply_gate.Get()));
+    const auto release_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (service && std::chrono::steady_clock::now() < release_deadline) {
+        PumpThreadMessages();
+        ::Sleep(1);
+    }
+    if (service || !retained_during_native_toast) {
+        std::cerr << "[FAIL] Native notification retention (external_reference="
+                  << static_cast<bool>(service) << ", retained_by_handler="
+                  << retained_during_native_toast << ")\n";
+    }
+    QIQI_TEST_CHECK(!service && retained_during_native_toast);
+}
 
 void
 TestAsyncPrimaryDictionaryPublishAfterConfigChange() {

@@ -414,6 +414,16 @@ class DataPersistenceWorker final
     : public std::enable_shared_from_this<
           DataPersistenceWorker> {
 public:
+    explicit DataPersistenceWorker(
+        std::shared_ptr<DictionaryFailureObserver> observer) noexcept
+        : failure_observer_(std::move(observer)) {}
+
+    void SetFailureObserver(
+        std::shared_ptr<DictionaryFailureObserver> observer) {
+        std::lock_guard lock(mutex_);
+        failure_observer_ = std::move(observer);
+    }
+
     HRESULT Enqueue(
         const std::filesystem::path& path,
         uint32_t packed_code,
@@ -637,11 +647,11 @@ private:
                         self->Run();
                     });
             if (FAILED(submitted)) {
-                std::lock_guard lock(mutex_);
-                last_error_ = submitted;
-                if (!keep_running_on_submit_failure) {
-                    running_ = false;
-                    completed_.notify_all();
+                if (keep_running_on_submit_failure) {
+                    std::lock_guard lock(mutex_);
+                    last_error_ = submitted;
+                } else {
+                    FailWorker(submitted);
                 }
             }
             std::ignore =
@@ -803,20 +813,14 @@ private:
                             committed;
                     }
                 }
+                if (FAILED(persisted)) {
+                    std::ignore = log::CheckHResult(
+                        persisted, "DataPersistenceWorker::Persist");
+                    FailWorker(persisted);
+                    return;
+                }
                 {
-                    std::lock_guard
-                        lock(mutex_);
-                    if (FAILED(persisted)) {
-                        last_error_ =
-                            persisted;
-                        running_ = false;
-                        completed_.notify_all();
-                        std::ignore =
-                            log::CheckHResult(
-                                persisted,
-                                "DataPersistenceWorker::Persist");
-                        return;
-                    }
+                    std::lock_guard lock(mutex_);
                     for (size_t index = 0;
                          index <
                          batch.size();
@@ -837,10 +841,12 @@ private:
 
     void FailWorker(HRESULT error)
         noexcept {
+        std::shared_ptr<DictionaryFailureObserver> observer;
         try {
             std::lock_guard lock(mutex_);
             last_error_ = error;
             running_ = false;
+            observer = failure_observer_;
             completed_.notify_all();
         } catch (
             const std::system_error&
@@ -860,6 +866,10 @@ private:
             log::CheckHResult(
                 error,
                 "DataPersistenceWorker::Worker");
+        if (observer) {
+            observer->OnDictionaryFailure({
+                DictionaryFailureKind::Persistence, error});
+        }
     }
 
     mutable std::mutex mutex_;
@@ -873,6 +883,7 @@ private:
     bool paused_ = false;
     std::optional<sync::Version>
         committed_version_;
+    std::shared_ptr<DictionaryFailureObserver> failure_observer_;
 };
 
 DictionaryStore::~DictionaryStore() noexcept {
@@ -881,6 +892,31 @@ DictionaryStore::~DictionaryStore() noexcept {
             FlushDataPersistence(
                 INFINITE),
             "DictionaryStore::FlushDataPersistence");
+}
+
+HRESULT DictionaryStore::SetDictionaryFailureObserver(
+    std::shared_ptr<DictionaryFailureObserver> observer) noexcept {
+    try {
+        if (data_persistence_) {
+            data_persistence_->SetFailureObserver(observer);
+        }
+        dictionary_failure_observer_ = std::move(observer);
+        return S_OK;
+    } catch (const std::system_error& error) {
+        const HRESULT result = SystemErrorToHResult(error);
+        std::ignore = log::CheckHResult(
+            result, "DictionaryStore::SetDictionaryFailureObserver");
+        return result;
+    }
+}
+
+void DictionaryStore::ReportDictionaryFailure(
+    DictionaryFailureKind kind, HRESULT result) const noexcept {
+    if (SUCCEEDED(result)) return;
+    std::ignore = log::CheckHResult(result, "DictionaryStore::Operation");
+    if (dictionary_failure_observer_) {
+        dictionary_failure_observer_->OnDictionaryFailure({kind, result});
+    }
 }
 
 HRESULT DictionaryStore::QueuePhraseFrequencyPromotion(
@@ -893,7 +929,7 @@ HRESULT DictionaryStore::QueuePhraseFrequencyPromotion(
         if (!data_persistence_) {
             data_persistence_ =
                 std::make_shared<
-                    DataPersistenceWorker>();
+                    DataPersistenceWorker>(dictionary_failure_observer_);
         }
         return data_persistence_
             ->Enqueue(
@@ -921,7 +957,7 @@ HRESULT DictionaryStore::
         if (!data_persistence_) {
             data_persistence_ =
                 std::make_shared<
-                    DataPersistenceWorker>();
+                    DataPersistenceWorker>(dictionary_failure_observer_);
         }
         return data_persistence_
             ->Enqueue(
@@ -1001,7 +1037,7 @@ HRESULT DictionaryStore::
         if (!data_persistence_) {
             data_persistence_ =
                 std::make_shared<
-                    DataPersistenceWorker>();
+                    DataPersistenceWorker>(dictionary_failure_observer_);
         }
         return data_persistence_
             ->SetPaused(paused);
@@ -1436,23 +1472,24 @@ HRESULT DictionaryStore::
 }
 
 bool DictionaryStore::LoadPhraseFrequencies(const std::filesystem::path& file_path) {
-    if (FAILED(
-            FlushDataPersistence())) {
-        return false;
-    }
-    if (file_path.empty()) {
-        return false;
-    }
+    return LoadPhraseFrequenciesResult(file_path) == S_OK;
+}
+
+HRESULT DictionaryStore::LoadPhraseFrequenciesResult(
+    const std::filesystem::path& file_path) {
+    const HRESULT flushed = FlushDataPersistence();
+    if (FAILED(flushed)) return flushed;
+    if (file_path.empty()) return E_INVALIDARG;
     SetPhraseFreqPath(file_path);
     const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(file_path);
     const std::filesystem::path snapshot_path = channel_dir / L"snapshot.qfreq";
 
     std::string raw_bytes;
-    if (!ReadFileToUtf8String(file_path, raw_bytes)) {
-        if (!IsProcessAppContainer() || !ReadFileToUtf8String(snapshot_path, raw_bytes)) {
-            return false;
-        }
+    HRESULT read = ReadFileToUtf8StringResult(file_path, raw_bytes);
+    if (FAILED(read) && IsProcessAppContainer()) {
+        read = ReadFileToUtf8StringResult(snapshot_path, raw_bytes);
     }
+    if (FAILED(read)) return read;
 
     const std::span<const uint8_t> byte_span = codec::AsByteSpan(raw_bytes);
     std::map<uint32_t, std::vector<std::wstring>> parsed;
@@ -1471,7 +1508,7 @@ bool DictionaryStore::LoadPhraseFrequencies(const std::filesystem::path& file_pa
             phrase_freq_sync_version_ = batch.version;
         }
     }
-    return true;
+    return S_OK;
 }
 
 bool DictionaryStore::SavePhraseFrequencies(const std::filesystem::path& file_path) const {

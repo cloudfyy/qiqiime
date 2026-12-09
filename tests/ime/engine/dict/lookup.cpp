@@ -842,6 +842,30 @@ void TestCustomPrimaryDictionaryAndFallback() {
     cfg.primary_dict_path = missing_txt.wstring();
     const auto retained_reload = reload_engine.LoadConfiguredPrimaryDictionaries(cfg, temp_dir, true);
     QIQI_TEST_CHECK(retained_reload.retained_previous && !reload_engine.LookupExact(L"eeee").empty());
+
+    const auto notice_directory = temp_dir / L"notice-bundled" / L"isolated";
+    QIQI_TEST_CHECK(std::filesystem::create_directories(notice_directory));
+    WubiEngine missing_bundled;
+    QiQiConfig bundled_config;
+    bundled_config.primary_dict = PrimaryDict::Jidian;
+    bundled_config.enable_jidian_extra = true;
+    const auto missing_summary =
+        missing_bundled.LoadConfiguredPrimaryDictionaries(bundled_config, notice_directory);
+    QIQI_TEST_CHECK(missing_summary.hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(missing_summary.primary_unavailable && missing_summary.extra_unavailable);
+    QIQI_TEST_CHECK(WriteFileAtomically(
+        notice_directory / std::get<0>(kBundledDictFileNames),
+        codec::AsByteSpan("aaaa primary\n")));
+    const auto extra_missing =
+        missing_bundled.LoadConfiguredPrimaryDictionaries(bundled_config, notice_directory);
+    QIQI_TEST_CHECK(extra_missing.hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(!extra_missing.primary_unavailable && extra_missing.extra_unavailable &&
+                    extra_missing.primary_dict && extra_missing.loaded_count == 1);
+    bundled_config.primary_dict = PrimaryDict::BuiltinOnly;
+    const auto intentional_builtin =
+        missing_bundled.LoadConfiguredPrimaryDictionaries(bundled_config, notice_directory);
+    QIQI_TEST_CHECK(intentional_builtin.hr == S_OK && intentional_builtin.loaded_count == 0);
+    QIQI_TEST_CHECK(!intentional_builtin.primary_unavailable && !intentional_builtin.extra_unavailable);
 }
 
 } // namespace qiqi::test::dict_cases

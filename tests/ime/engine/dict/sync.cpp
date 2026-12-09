@@ -4,6 +4,8 @@
 #include "ime/engine/dict/test.h"
 
 #include <atomic>
+#include <chrono>
+#include <thread>
 
 namespace qiqi::test::dict_cases {
 namespace {
@@ -17,6 +19,19 @@ std::atomic<size_t>
 std::atomic<bool> captured_phrase{false};
 std::atomic<bool> captured_pin{false};
 std::atomic<bool> captured_remove{false};
+
+class DictionaryFailureRecorder final : public DictionaryFailureObserver {
+public:
+    void OnDictionaryFailure(DictionaryFailure failure) noexcept override {
+        kind.store(failure.kind, std::memory_order_relaxed);
+        result.store(failure.result, std::memory_order_relaxed);
+        count.fetch_add(1, std::memory_order_release);
+    }
+
+    std::atomic<size_t> count{0};
+    std::atomic<HRESULT> result{S_OK};
+    std::atomic<DictionaryFailureKind> kind{DictionaryFailureKind::Persistence};
+};
 
 HRESULT CaptureDataApply(
     const data::Request& request,
@@ -475,6 +490,17 @@ void TestSyncFailureAtomicity() {
                 QIQI_TEST_CHECK((dictionary ? reader.UserDictIncrementalSyncCount() :
                     reader.PhraseFreqIncrementalSyncCount()) == increments);
             }
+            const auto observer = std::make_shared<DictionaryFailureRecorder>();
+            QIQI_TEST_CHECK(reader.SetDictionaryFailureObserver(observer) == S_OK);
+            reader.SetDynamicPhraseFreq(!dictionary);
+            QIQI_TEST_CHECK(!reader.SynchronizeCrossProcessChanges(sync::InputBoundary::NewInput));
+            QIQI_TEST_CHECK(observer->count.load(std::memory_order_acquire) == 1);
+            QIQI_TEST_CHECK(observer->result.load() == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+            QIQI_TEST_CHECK(observer->kind.load() ==
+                (dictionary ? DictionaryFailureKind::UserDictionarySync :
+                              DictionaryFailureKind::PhraseFrequencySync));
+            QIQI_TEST_CHECK(reader.UserDictionaryEntries() == words &&
+                            reader.PromotedPhrases() == promotions);
         }
     }
 
@@ -603,6 +629,8 @@ void TestPhraseFrequencySaveFailures() {
         directory /
         L"batched-frequency.qfreq";
     WubiEngine batched;
+    const auto successful_observer = std::make_shared<DictionaryFailureRecorder>();
+    QIQI_TEST_CHECK(batched.SetDictionaryFailureObserver(successful_observer) == S_OK);
     batched.AddEntry(
         L"abcd", L"短语一");
     batched.AddEntry(
@@ -675,11 +703,14 @@ void TestPhraseFrequencySaveFailures() {
             S_OK &&
         batch_journal.version.sequence ==
             2);
+    QIQI_TEST_CHECK(successful_observer->count.load(std::memory_order_acquire) == 0);
 
     const auto retry_path =
         directory /
         L"retry-frequency.qfreq";
     WubiEngine retry;
+    const auto failed_observer = std::make_shared<DictionaryFailureRecorder>();
+    QIQI_TEST_CHECK(retry.SetDictionaryFailureObserver(failed_observer) == S_OK);
     retry.AddEntry(
         L"abcd", L"重试一");
     retry.AddEntry(
@@ -741,6 +772,15 @@ void TestPhraseFrequencySaveFailures() {
             retry
                     .PendingDataMutations() ==
                 1);
+        const auto notification_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (failed_observer->count.load(std::memory_order_acquire) == 0 &&
+               std::chrono::steady_clock::now() < notification_deadline) {
+            std::this_thread::yield();
+        }
+        QIQI_TEST_CHECK(failed_observer->count.load(std::memory_order_acquire) != 0);
+        QIQI_TEST_CHECK(failed_observer->result.load() == failed);
+        QIQI_TEST_CHECK(failed_observer->kind.load() == DictionaryFailureKind::Persistence);
     }
     QIQI_TEST_CHECK(
         SUCCEEDED(

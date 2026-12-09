@@ -5,14 +5,89 @@
 #include "common/support/i18n.h"
 #include "common/ui/theme.h"
 #include "common/ui/uiutil.h"
+#include "common/ui/toast.h"
 #include "tools/settings/internal.h"
 
 #include <commctrl.h>
+#include <propkey.h>
+#include <propvarutil.h>
+#include <shlobj.h>
+#include <windows.data.xml.dom.h>
+#include <windows.ui.notifications.h>
+#include <wrl/wrappers/corewrappers.h>
+#include <chrono>
+#include <iostream>
 #include <string>
 #include <tuple>
 
 namespace qiqi::test {
 namespace {
+
+thread_local NativeToastResult native_test_result{NativeToastStatus::Sent};
+thread_local std::wstring_view native_test_message;
+
+NativeToastResult CaptureNativeToast(std::wstring_view message) noexcept {
+    native_test_message = message;
+    return native_test_result;
+}
+
+void TestNativeToastPreferenceAndFallback() {
+    const auto previous = SetNativeToastSenderForTest(&CaptureNativeToast);
+    const auto restore = gsl::finally([previous]() noexcept {
+        SetNativeToastSenderForTest(previous);
+    });
+    const HWND foreground = ::GetForegroundWindow();
+    for (const NativeToastStatus status :
+         {NativeToastStatus::Sent, NativeToastStatus::Suppressed,
+          NativeToastStatus::Unsupported, NativeToastStatus::Failed}) {
+        native_test_result = {
+            status, status == NativeToastStatus::Failed ? E_ACCESSDENIED :
+                    status == NativeToastStatus::Suppressed ? WPN_E_NOTIFICATION_DISABLED : S_OK};
+        ShowSettingsToast(UiLanguage::EnUs, SettingsToastKind::DictionaryWriteFailure);
+        QIQI_TEST_CHECK(native_test_message ==
+            GetUiStrings(UiLanguage::EnUs).ime_dictionary_write_failed);
+        const ScopedWindow fallback(FindThreadWindowByClass(kSettingsToastWndClass));
+        const bool expected_fallback =
+            status == NativeToastStatus::Unsupported || status == NativeToastStatus::Failed;
+        QIQI_TEST_CHECK(static_cast<bool>(fallback) == expected_fallback);
+        if (fallback) {
+            QIQI_TEST_CHECK(ControlText(fallback.Get()) == native_test_message);
+        }
+        QIQI_TEST_CHECK(::GetForegroundWindow() == foreground);
+    }
+
+    using namespace ABI::Windows::Data::Xml::Dom;
+    using Microsoft::WRL::ComPtr;
+    using Microsoft::WRL::Wrappers::HString;
+    using Microsoft::WRL::Wrappers::HStringReference;
+    Microsoft::WRL::Wrappers::RoInitializeWrapper runtime(RO_INIT_SINGLETHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(static_cast<HRESULT>(runtime)));
+    const std::wstring_view text = L"<dictionary> & \"quoted\" 'word'";
+    std::wstring xml;
+    QIQI_TEST_CHECK(BuildNativeToastXml(text, xml) == S_OK);
+    ComPtr<IInspectable> instance;
+    QIQI_TEST_CHECK(::RoActivateInstance(
+        HStringReference(RuntimeClass_Windows_Data_Xml_Dom_XmlDocument).Get(),
+        &instance) == S_OK);
+    ComPtr<IXmlDocumentIO> loader;
+    QIQI_TEST_CHECK(instance.As(&loader) == S_OK);
+    HString payload;
+    QIQI_TEST_CHECK(payload.Set(xml.data(), gsl::narrow_cast<UINT32>(xml.size())) == S_OK);
+    QIQI_TEST_CHECK(loader->LoadXml(payload.Get()) == S_OK);
+    ComPtr<IXmlDocument> document;
+    QIQI_TEST_CHECK(instance.As(&document) == S_OK);
+    ComPtr<IXmlNodeList> nodes;
+    QIQI_TEST_CHECK(document->GetElementsByTagName(HStringReference(L"text").Get(), &nodes) == S_OK);
+    ComPtr<IXmlNode> body;
+    QIQI_TEST_CHECK(nodes->Item(1, &body) == S_OK);
+    ComPtr<IXmlNodeSerializer> serializer;
+    QIQI_TEST_CHECK(body.As(&serializer) == S_OK);
+    HString actual;
+    QIQI_TEST_CHECK(serializer->get_InnerText(actual.GetAddressOf()) == S_OK);
+    UINT32 length = 0;
+    const wchar_t* raw = actual.GetRawBuffer(&length);
+    QIQI_TEST_CHECK(std::wstring_view(raw, length) == text);
+}
 
 std::wstring WindowText(HWND hwnd) {
     auto text = ControlText(hwnd);
@@ -235,7 +310,9 @@ void TestNonModalD2DToast() {
                  std::tuple{UiLanguage::EnUs, SettingsToastKind::NotificationFailure,
                             GetUiStrings(UiLanguage::EnUs).quick_settings_notify_failed},
                  std::tuple{UiLanguage::ZhCn, SettingsToastKind::LaunchFailure,
-                            GetUiStrings(UiLanguage::ZhCn).quick_settings_open_failed}}) {
+                            GetUiStrings(UiLanguage::ZhCn).quick_settings_open_failed},
+                 std::tuple{UiLanguage::EnUs, SettingsToastKind::DictionaryWriteFailure,
+                            GetUiStrings(UiLanguage::EnUs).ime_dictionary_write_failed}}) {
             const auto* foreground_before = ::GetForegroundWindow();
             const long count_before = g_com_object_count.load();
             ShowSettingsToast(language, kind);
@@ -261,6 +338,12 @@ void TestNonModalD2DToast() {
                 case SettingsToastKind::LaunchFailure:
                     changed_text = changed_strings.quick_settings_open_failed;
                     break;
+                case SettingsToastKind::DictionaryWriteFailure:
+                    changed_text = changed_strings.ime_dictionary_write_failed;
+                    break;
+                default:
+                    QIQI_TEST_CHECK(false && "Unexpected Toast test case");
+                    break;
             }
             QIQI_TEST_CHECK(changed_text);
             QIQI_TEST_CHECK(WindowText(toast) == changed_text);
@@ -278,7 +361,145 @@ void TestNonModalD2DToast() {
 
 } // namespace
 
+int RunNativeToastSmokeTest(bool preview) {
+    using namespace ABI::Windows::UI::Notifications;
+    using Microsoft::WRL::ComPtr;
+    using Microsoft::WRL::Wrappers::HStringReference;
+    Microsoft::WRL::Wrappers::RoInitializeWrapper runtime(RO_INIT_MULTITHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(static_cast<HRESULT>(runtime)));
+
+    PWSTR programs = nullptr;
+    QIQI_TEST_CHECK(::SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs) == S_OK);
+    const ScopedCoTaskMem programs_memory(programs);
+    const std::wstring suffix =
+        std::to_wstring(::GetCurrentProcessId()) + L"." + std::to_wstring(::GetTickCount64());
+    const std::wstring app_id = L"QiQiIME.Tests.Toast." + suffix;
+    const std::wstring registration =
+        L"Software\\Classes\\AppUserModelId\\" + app_id;
+    const auto shortcut = std::filesystem::path(programs) /
+        (L"QiQiIME-ToastTest-" + suffix + L".lnk");
+    std::cout << "[OBSERVE] Private test identity: " << WideToUtf8(app_id) << '\n';
+    ScopedRegKey identity_key;
+    const auto cleanup_identity = gsl::finally([&]() noexcept {
+        std::error_code error;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        do {
+            std::filesystem::remove(shortcut, error);
+            if (!error || error.value() != ERROR_SHARING_VIOLATION) break;
+            ::Sleep(25);
+        } while (std::chrono::steady_clock::now() < deadline);
+        identity_key.Reset();
+        const LSTATUS removed = ::RegDeleteTreeW(HKEY_CURRENT_USER, registration.c_str());
+        ::SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW | SHCNF_FLUSH, shortcut.c_str(), nullptr);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+        QIQI_TEST_CHECK_CLEANUP(removed == ERROR_SUCCESS || removed == ERROR_FILE_NOT_FOUND);
+    });
+    QIQI_TEST_CHECK(::RegCreateKeyExW(
+        HKEY_CURRENT_USER, registration.c_str(), 0, nullptr, 0,
+        KEY_SET_VALUE, nullptr, identity_key.Put(), nullptr) == ERROR_SUCCESS);
+    const std::wstring_view display_name =
+        preview ? L"QiQiIME (Preview)" : L"QiQiIME native Toast test";
+    QIQI_TEST_CHECK(::RegSetValueExW(
+        identity_key.Get(), L"DisplayName", 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(display_name.data()),
+        gsl::narrow_cast<DWORD>((display_name.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+    std::array<wchar_t, 40> activator_name{};
+    QIQI_TEST_CHECK(::StringFromGUID2(
+        kNativeToastProtocolActivator, activator_name.data(),
+        gsl::narrow_cast<int>(activator_name.size())) > 0);
+    QIQI_TEST_CHECK(::RegSetValueExW(
+        identity_key.Get(), L"CustomActivator", 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(activator_name.data()),
+        gsl::narrow_cast<DWORD>((std::wcslen(activator_name.data()) + 1) * sizeof(wchar_t))) ==
+        ERROR_SUCCESS);
+    {
+        ComPtr<IShellLinkW> link;
+        QIQI_TEST_CHECK(::CoCreateInstance(
+            CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)) == S_OK);
+        const auto executable = GetModuleFilePath(nullptr);
+        QIQI_TEST_CHECK(link->SetPath(executable.c_str()) == S_OK);
+        const auto icon = executable.parent_path() / L"QiQiIMESettings.exe";
+        QIQI_TEST_CHECK(link->SetIconLocation(icon.c_str(), 0) == S_OK);
+        ComPtr<IPropertyStore> properties;
+        QIQI_TEST_CHECK(link.As(&properties) == S_OK);
+        PROPVARIANT identity{};
+        const auto clear_identity = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(SUCCEEDED(::PropVariantClear(&identity)));
+        });
+        QIQI_TEST_CHECK(::InitPropVariantFromString(app_id.c_str(), &identity) == S_OK);
+        QIQI_TEST_CHECK(properties->SetValue(PKEY_AppUserModel_ID, identity) == S_OK);
+        PROPVARIANT activator{};
+        const auto clear_activator = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(SUCCEEDED(::PropVariantClear(&activator)));
+        });
+        QIQI_TEST_CHECK(::InitPropVariantFromCLSID(kNativeToastProtocolActivator, &activator) == S_OK);
+        QIQI_TEST_CHECK(properties->SetValue(PKEY_AppUserModel_ToastActivatorCLSID, activator) == S_OK);
+        QIQI_TEST_CHECK(properties->Commit() == S_OK);
+        ComPtr<IPersistFile> persisted;
+        QIQI_TEST_CHECK(link.As(&persisted) == S_OK);
+        QIQI_TEST_CHECK(persisted->Save(shortcut.c_str(), TRUE) == S_OK);
+    }
+    ::SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW | SHCNF_FLUSH, shortcut.c_str(), nullptr);
+
+    ComPtr<IToastNotificationManagerStatics2> manager;
+    HRESULT result = ::RoGetActivationFactory(
+        HStringReference(RuntimeClass_Windows_UI_Notifications_ToastNotificationManager).Get(),
+        IID_PPV_ARGS(&manager));
+    if (FAILED(result)) return EXIT_FAILURE;
+    ComPtr<IToastNotificationHistory> history;
+    result = manager->get_History(&history);
+    if (FAILED(result)) return EXIT_FAILURE;
+    ComPtr<IToastNotificationHistory2> readable_history;
+    result = history.As(&readable_history);
+    if (FAILED(result)) return EXIT_FAILURE;
+    const auto clear_history = gsl::finally([&]() noexcept {
+        std::ignore = log::CheckHResult(
+            history->ClearWithId(HStringReference(app_id.c_str()).Get()),
+            "NativeToastTest::ClearPrivateHistory");
+    });
+    const std::wstring missing_id = app_id + L".Missing";
+    const NativeToastResult missing = TryShowNativeToast(L"Unused test message", missing_id.c_str());
+    if (missing.status == NativeToastStatus::Sent) {
+        std::cerr << "[FAIL] An unregistered notification identity was submitted.\n";
+        return EXIT_FAILURE;
+    }
+
+    const wchar_t* message = preview
+        ? GetUiStrings(UiLanguage::ZhCn).ime_readonly_environment
+        : L"QiQiIME native Windows notification verification.";
+    const NativeToastResult sent = TryShowNativeToast(message, app_id.c_str());
+    if (sent.status == NativeToastStatus::Suppressed ||
+        sent.status == NativeToastStatus::Unsupported) {
+        std::cout << "[SKIP] Native Toast is disabled or unavailable in this session.\n";
+        return 77;
+    }
+    if (sent.status != NativeToastStatus::Sent) {
+        std::cerr << "[FAIL] Native Toast API failed, hr=" << sent.result << '\n';
+        return EXIT_FAILURE;
+    }
+    UINT32 count = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    do {
+        ComPtr<ABI::Windows::Foundation::Collections::IVectorView<ToastNotification*>> notifications;
+        result = readable_history->GetHistoryWithId(
+            HStringReference(app_id.c_str()).Get(), &notifications);
+        if (FAILED(result)) return EXIT_FAILURE;
+        result = notifications->get_Size(&count);
+        if (FAILED(result)) return EXIT_FAILURE;
+        if (count != 0) break;
+        ::Sleep(25);
+    } while (std::chrono::steady_clock::now() < deadline);
+    if (count != 1) {
+        std::cerr << "[FAIL] Native Toast was not retained in its private notification history.\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "[PASS] Native Windows Toast accepted and present in notification history.\n";
+    if (preview) ::Sleep(8'000);
+    return EXIT_SUCCESS;
+}
+
 void RunSettingsMessageTests() {
+    TestNativeToastPreferenceAndFallback();
     TestLiveThemeAndLanguage();
     TestDictionaryManagerLaunch();
     TestPromptModalBehavior();

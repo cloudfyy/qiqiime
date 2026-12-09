@@ -12,6 +12,7 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "common/ui/theme.h"
+#include "common/ui/toast.h"
 
 #include <shellapi.h>
 #include <array>
@@ -65,6 +66,30 @@ const wchar_t* GetToastText(
             return str.dlg_conversion_unavailable;
         case SettingsToastKind::CharacterSetUnavailable:
             return str.dlg_character_set_unavailable;
+        case SettingsToastKind::ReadOnlyEnvironment:
+            return str.ime_readonly_environment;
+        case SettingsToastKind::BuiltinEnvironment:
+            return str.ime_builtin_environment;
+        case SettingsToastKind::DictionaryWriteFailure:
+            return str.ime_dictionary_write_failed;
+        case SettingsToastKind::UserDictionaryUnavailable:
+            return str.ime_user_dictionary_unavailable;
+        case SettingsToastKind::DictionarySyncFailure:
+            return str.ime_dictionary_sync_failed;
+        case SettingsToastKind::PrimaryDictionaryRetained:
+            return str.ime_primary_dictionary_retained;
+        case SettingsToastKind::PrimaryDictionaryFallback:
+            return str.ime_primary_dictionary_fallback;
+        case SettingsToastKind::PrimaryDictionaryUnavailable:
+            return str.ime_primary_dictionary_unavailable;
+        case SettingsToastKind::ExtraDictionaryUnavailable:
+            return str.ime_extra_dictionary_unavailable;
+        case SettingsToastKind::PrimaryDictionaryPublishFailure:
+            return str.ime_primary_dictionary_publish_failed;
+        case SettingsToastKind::ConfigRefreshFailure:
+            return str.ime_config_refresh_failed;
+        case SettingsToastKind::AddUserWordFailure:
+            return str.ime_add_user_word_failed;
         default:
             QIQI_LOG_ERROR("Unknown Settings toast kind");
             return nullptr;
@@ -370,6 +395,11 @@ void ShowSettingsToast(
     const wchar_t* const text =
         GetToastText(language, kind);
     if (!text) return;
+    const NativeToastResult native = TryShowNativeToast(text);
+    if (native.status == NativeToastStatus::Sent ||
+        native.status == NativeToastStatus::Suppressed) {
+        return;
+    }
     const HINSTANCE instance =
         g_dll_instance
             ? g_dll_instance
