@@ -851,14 +851,14 @@ void TestCustomPrimaryDictionaryAndFallback() {
     bundled_config.enable_jidian_extra = true;
     const auto missing_summary =
         missing_bundled.LoadConfiguredPrimaryDictionaries(bundled_config, notice_directory);
-    QIQI_TEST_CHECK(missing_summary.hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(missing_summary.hr == S_OK);
     QIQI_TEST_CHECK(missing_summary.primary_unavailable && missing_summary.extra_unavailable);
     QIQI_TEST_CHECK(WriteFileAtomically(
         notice_directory / std::get<0>(kBundledDictFileNames),
         codec::AsByteSpan("aaaa primary\n")));
     const auto extra_missing =
         missing_bundled.LoadConfiguredPrimaryDictionaries(bundled_config, notice_directory);
-    QIQI_TEST_CHECK(extra_missing.hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(extra_missing.hr == S_OK);
     QIQI_TEST_CHECK(!extra_missing.primary_unavailable && extra_missing.extra_unavailable &&
                     extra_missing.primary_dict && extra_missing.loaded_count == 1);
     bundled_config.primary_dict = PrimaryDict::BuiltinOnly;

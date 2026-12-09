@@ -508,7 +508,11 @@ PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
             continue;
         }
         if (!present) {
-            failed(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+            if (source.role == DictionarySourceRole::Primary) {
+                summary.primary_unavailable = true;
+            } else {
+                summary.extra_unavailable = true;
+            }
             continue;
         }
         auto dict = WubiMappedDict::LoadFromTextOrCache(path);
