@@ -5,7 +5,7 @@
 #include "ime/svc/flowfixture.h"
 #include "common/clipboard.h"
 #include "common/log/logger.h"
-#include "common/storage/datawire.h"
+#include "common/config/dataclient.h"
 #include "common/config/configclient.h"
 #include "common/ui/settings.h"
 #include "common/ui/toast.h"
@@ -318,6 +318,80 @@ void TestFunctionalLimitationNotifications() {
     }
     QIQI_TEST_CHECK(!service && retained_during_native_toast);
     QIQI_TEST_CHECK(release_during_native_toast_result == S_OK);
+}
+
+void TestExplicitDictionaryFailureNotifications() {
+    const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    const auto dictionary_path = fixture.AppDataDirectory() / L"readonly-user.txt";
+    constexpr std::string_view dictionary_text = "abcd notice-one notice-two\n";
+    QIQI_TEST_CHECK(WriteFileAtomically(dictionary_path, codec::AsByteSpan(dictionary_text)));
+    const auto restore_permissions = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::SetFileAttributesW(dictionary_path.c_str(), FILE_ATTRIBUTE_NORMAL));
+    });
+    const auto restore_route = gsl::finally([]() noexcept {
+        config::SetConfigReadRouteOverrideForTest(std::nullopt);
+        ResetSettingsToastCooldownForTest();
+    });
+    for (const auto& [route, language] : {
+             std::pair{config::ConfigReadRoute::AppContainerRegistry, UiLanguage::ZhCn},
+             std::pair{config::ConfigReadRoute::BuiltinDefaults, UiLanguage::EnUs}}) {
+        QiQiConfig config;
+        config.primary_dict = PrimaryDict::BuiltinOnly;
+        config.enable_jidian_extra = false;
+        config.auto_commit_4code = false;
+        config.show_status_bar = false;
+        config.user_dict_path = dictionary_path.wstring();
+        config.ui_language = language;
+        config.toast_notice_cooldown = ToastNoticeCooldown::OneDay;
+        QIQI_TEST_CHECK(SaveConfig(config));
+        config::SetConfigReadRouteOverrideForTest(route);
+        ResetSettingsToastCooldownForTest();
+        auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+        auto manager = MakeComObject<MockTfThreadMgr>();
+        auto context = MakeComObject<MockTfContext>();
+        QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+        {
+            const ScopedWindow startup_toast(FindThreadWindowByClass(kSettingsToastWndClass));
+            QIQI_TEST_CHECK(startup_toast);
+        }
+        QIQI_TEST_CHECK(::SetFileAttributesW(dictionary_path.c_str(), FILE_ATTRIBUTE_READONLY));
+        BOOL eaten = FALSE;
+        auto clean_keyboard = fixture.CleanKeyboardState();
+        QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
+        for (const UINT key : {'A', 'B', 'C', 'D'}) {
+            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+        }
+        const auto preedit = context->range_->text_;
+        for (const auto& [key, shift] : {
+                 std::pair<UINT, bool>{'2', false}, {VK_NUMPAD2, false},
+                 {'2', true}, {VK_DELETE, false}}) {
+            auto keyboard = fixture.CleanKeyboardState();
+            gsl::at(keyboard, VK_CONTROL) = 0x80;
+            gsl::at(keyboard, VK_SHIFT) = shift ? 0x80 : 0;
+            QIQI_TEST_CHECK(::SetKeyboardState(keyboard.data()));
+            QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+            PumpThreadMessages();
+            QIQI_TEST_CHECK(!FindThreadWindowByClass(kSettingsToastWndClass));
+            const auto* foreground = ::GetForegroundWindow();
+            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!FindThreadWindowByClass(kSettingsToastWndClass) &&
+                   std::chrono::steady_clock::now() < deadline) {
+                PumpThreadMessages();
+                ::Sleep(1);
+            }
+            const ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
+            QIQI_TEST_CHECK(toast && ControlText(toast.Get()) ==
+                GetUiStrings(language).ime_dictionary_edit_failed);
+            QIQI_TEST_CHECK(::GetForegroundWindow() == foreground);
+            QIQI_TEST_CHECK(context->range_->text_ == preedit);
+            std::string actual;
+            QIQI_TEST_CHECK(ReadFileToUtf8String(dictionary_path, actual) && actual == dictionary_text);
+        }
+        QIQI_TEST_CHECK(service->Deactivate() == S_OK);
+        config::SetConfigReadRouteOverrideForTest(std::nullopt);
+    }
 }
 
 void

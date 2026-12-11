@@ -541,6 +541,20 @@ HRESULT RunServer(
         return writable_event_result;
     }
 
+    const bool isolated_store = !subkey.empty();
+    const auto previous_notification = isolated_store
+        ? qiqi::SetStandaloneCompartmentIncrementOverrideForTest(
+            [](REFGUID) noexcept -> HRESULT { return S_OK; })
+        : nullptr;
+    const auto restore_notification = gsl::finally([isolated_store, previous_notification]() noexcept {
+        if (isolated_store) {
+            qiqi::SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
+        }
+    });
+    if (isolated_store) {
+        QIQI_LOG_CAT_INFO(qiqi::log::Keyword::Config,
+            "Isolated Broker store intercepts desktop TSF notifications locally");
+    }
     const qiqi::ScopedComInitialization
         com(COINIT_MULTITHREADED);
     const HRESULT co_result = com.Result();

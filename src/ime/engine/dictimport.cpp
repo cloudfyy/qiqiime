@@ -46,7 +46,7 @@ HRESULT DictionaryStore::ImportUserEntriesResult(
         std::ignore = log::CheckHResult(E_INVALIDARG, "ImportUserEntries input");
         return E_INVALIDARG;
     }
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -59,7 +59,7 @@ HRESULT DictionaryStore::ImportUserEntriesResult(
         };
         data::Result result;
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 result,
@@ -136,7 +136,7 @@ HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wst
         std::ignore = log::CheckHResult(E_INVALIDARG, "RenameImportSource name");
         return E_INVALIDARG;
     }
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -150,7 +150,7 @@ HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wst
                 std::wstring(name),
         };
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 trace::CreateContext());
@@ -174,7 +174,7 @@ HRESULT DictionaryStore::RenameImportSourceResult(std::wstring_view id, std::wst
 }
 
 HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -186,7 +186,7 @@ HRESULT DictionaryStore::ForgetImportSourceResult(std::wstring_view id) {
                 std::wstring(id),
         };
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 trace::CreateContext());
@@ -225,14 +225,14 @@ HRESULT DictionaryStore::RemoveImportSourceEntriesResult(
         std::ignore = log::CheckHResult(E_INVALIDARG, "RemoveImportSourceEntries preview");
         return E_INVALIDARG;
     }
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind = data::Kind::UserDictionary,
             .operation = data::Operation::RemoveImportSourceEntries,
             .word = std::wstring(id),
             .metadata = std::string(expected_revision),
         };
-        const HRESULT applied = data::Apply(std::span(&mutation, 1), trace::CreateContext());
+        const HRESULT applied = ApplyDataMutations(std::span(&mutation, 1), trace::CreateContext());
         if (FAILED(applied)) return applied;
         return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
     }
@@ -262,7 +262,7 @@ HRESULT DictionaryStore::RestoreUserDictionaryResult(
     bool replace_existing) {
     const HRESULT valid = dict_import::ValidateDictionary(incoming, incoming_imports);
     if (FAILED(valid)) return valid;
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         std::string metadata;
         const HRESULT encoded =
             dict_import::EncodeMetadata(
@@ -285,7 +285,7 @@ HRESULT DictionaryStore::RestoreUserDictionaryResult(
                 replace_existing,
         };
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 trace::CreateContext());

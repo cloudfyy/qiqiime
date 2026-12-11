@@ -134,6 +134,7 @@ struct UiStrings {
     const wchar_t* ime_primary_dictionary_publish_failed;
     const wchar_t* ime_config_refresh_failed;
     const wchar_t* ime_add_user_word_failed;
+    const wchar_t* ime_dictionary_edit_failed;
     const wchar_t* dlg_btn_yes;
     const wchar_t* dlg_btn_no;
 
@@ -262,7 +263,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"无法启动词库管理器。请确认 QiQiIMEDictManager.exe 已安装，且当前用户有权运行该程序。具体错误码已记录到日志。",
     L"保存设置失败，请重试。",
     L"设置已保存，但未能通知正在运行的输入法。",
-    L"无法打开设置窗口。请确认 QiQiIMESettings.exe 已安装。",
+    L"无法打开设置。请从开始菜单打开奇奇五笔设置，或检查安装和应用权限。",
     L"当前应用中的设置和个人词库为只读。请在桌面应用中修改。",
     L"当前应用受权限限制，只能使用默认设置和内置词库，无法同步个人词库或保存更改。",
     L"个人词库或词频更改尚未保存，你的更改仅在本次运行中有效。请检查权限或稍后重试。",
@@ -275,6 +276,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"主词库共享快照未能发布，其他应用可能仍使用旧词库。请检查日志并稍后重试。",
     L"无法更新输入法设置，当前继续使用上次有效设置或默认设置。请检查日志并稍后重试。",
     L"无法从剪贴板造词。请复制可编码的词组，并确认当前应用有权保存个人词库。",
+    L"词库操作未能保存。请在桌面应用中重试，或检查词库写入权限。",
     L"是",
     L"否",
 
@@ -429,7 +431,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Cannot start Dictionary Manager. Check that QiQiIMEDictManager.exe is installed and the current user can run it. The error code was recorded in the log.",
     L"Could not save setting. The previous setting is unchanged.",
     L"Setting saved, but the running IME could not be notified.",
-    L"Could not open Settings. Check that QiQiIMESettings.exe is installed.",
+    L"Could not open Settings. Use QiQiIME Settings in Start, or check installation and app permissions.",
     L"Settings and the user dictionary are read-only in this app. Make changes in a desktop app.",
     L"Permission restrictions limit this app to default settings and built-in dictionaries. User dictionary sync and saving changes are unavailable.",
     L"User dictionary or phrase frequency changes have not been saved. Your changes apply only to this run. Check permissions or retry later.",
@@ -442,6 +444,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"The shared primary dictionary snapshot could not be published. Other apps may still use the old dictionary. Check the log and retry later.",
     L"IME settings could not be refreshed. The last valid settings or defaults remain active. Check the log and retry later.",
     L"A word could not be added from the clipboard. Copy a phrase with valid Wubi codes and check this app has permission to save the user dictionary.",
+    L"The dictionary change could not be saved. Retry in a desktop app or check write permissions.",
     L"Yes",
     L"No",
 

@@ -38,9 +38,9 @@ void TestQuickSettingsMenuWorkArea() {
     for (const UINT dpi : {96u, 120u, 144u, 168u, 192u, 288u}) {
         SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{-1280, -720, 0, 0}, dpi});
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
+            const HWND menu = FindVisibleQuickSettingsMenu();
+            if (!menu) return;
             ::KillTimer(nullptr, id);
-            const HWND menu = FindQuickSettingsMenu();
-            QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
             RECT rect{};
             QIQI_TEST_CHECK(::GetWindowRect(menu, &rect));
             QIQI_TEST_CHECK(rect.left >= -1280 && rect.top >= -720);
@@ -76,9 +76,9 @@ void TestQuickSettingsMenuWorkArea() {
             ::SendMessageW(menu, WM_CLOSE, 0, 0);
         });
         QIQI_TEST_CHECK(timer != 0);
+        const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         LangBarButton::ShowSharedPopupMenu(
             LangBarState{}, POINT{-1, -1}, [](LangBarMenuId) { QIQI_TEST_CHECK(false); }, true);
-        ::KillTimer(nullptr, timer);
         QIQI_TEST_CHECK(FindQuickSettingsMenu() == nullptr);
     }
 }
@@ -98,8 +98,8 @@ void TestQuickSettingsMenuComfortScrolling() {
             step = 0;
             static LONG first_top = 0;
             const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
-                const HWND menu = FindQuickSettingsMenu();
-                QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
+                const HWND menu = FindVisibleQuickSettingsMenu();
+                if (!menu) return;
                 const HWND first = ::GetDlgItem(menu, static_cast<int>(LangBarMenuId::ToggleChinese));
                 const HWND last = ::GetDlgItem(menu, static_cast<int>(LangBarMenuId::OpenAbout));
                 RECT client{};
@@ -176,7 +176,7 @@ void TestQuickSettingsMenuComfortScrolling() {
                 }
             });
             QIQI_TEST_CHECK(timer != 0);
-            const auto cancel_timer = gsl::finally([&]() { ::KillTimer(nullptr, timer); });
+            const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
             LangBarState state{};
             state.display = display;
             LangBarButton::ShowSharedPopupMenu(state, POINT{-1, -1}, [](LangBarMenuId) {
@@ -191,8 +191,8 @@ void TestQuickSettingsMenuNavigation() {
     static int step = 0;
     step = 0;
     const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
-        const HWND menu = FindQuickSettingsMenu();
-        QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
+        const HWND menu = FindVisibleQuickSettingsMenu();
+        if (!menu) return;
         switch (step++) {
             case 0:
                 QIQI_TEST_CHECK(::GetDlgItem(menu, static_cast<int>(LangBarMenuId::ToggleExtraDict)) == nullptr);
@@ -216,7 +216,7 @@ void TestQuickSettingsMenuNavigation() {
         }
     });
     QIQI_TEST_CHECK(timer != 0);
-    const auto cancel_timer = gsl::finally([&]() { ::KillTimer(nullptr, timer); });
+    const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
     LangBarState state{};
     state.primary_dict = PrimaryDict::Haifeng;
     int callbacks = 0;
@@ -276,9 +276,9 @@ void TestQuickSettingsMenuLivePainting() {
         static bool updated_dark = false;
         updated_dark = dark;
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
+            const HWND menu = FindVisibleQuickSettingsMenu();
+            if (!menu) return;
             ::KillTimer(nullptr, id);
-            const HWND menu = FindQuickSettingsMenu();
-            QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
             {
                 const ScopedWindowDC dc(menu);
                 QIQI_TEST_CHECK(::GetPixel(dc.Get(), 1, 1) == GetThemePalette(!updated_dark).window_bg);
@@ -305,7 +305,7 @@ void TestQuickSettingsMenuLivePainting() {
             ::SendMessageW(menu, WM_CLOSE, 0, 0);
         });
         QIQI_TEST_CHECK(timer != 0);
-        const auto cancel_timer = gsl::finally([&]() { ::KillTimer(nullptr, timer); });
+        const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         LangBarState state{};
         int callbacks = 0;
         LangBarButton::ShowSharedPopupMenu(state, POINT{200, 200}, [&](LangBarMenuId action) {

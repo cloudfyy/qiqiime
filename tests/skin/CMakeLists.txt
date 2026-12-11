@@ -7,6 +7,7 @@ set(QIQI_SKIN_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/settings.cpp"
 )
 target_sources(qiqi_tsf_ui_test PRIVATE ${QIQI_SKIN_TEST_SOURCES})
+target_link_libraries(qiqi_tsf_ui_test PRIVATE qiqi_settings_ui)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" PREFIX "skin" FILES ${QIQI_SKIN_TEST_SOURCES})
 
 add_test(NAME QiQiSkinTest

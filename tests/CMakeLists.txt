@@ -8,6 +8,13 @@ add_subdirectory(tools)
 add_subdirectory(skin)
 add_subdirectory(installer)
 
+add_test(NAME QiQiDependencyBoundaryTest
+    COMMAND "${CMAKE_COMMAND}"
+        "-DRULES_PATH=${PROJECT_SOURCE_DIR}/src/linkrules.cmake"
+        "-DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/common/dependencies.cmake")
+
 find_program(QIQI_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
 add_test(NAME QiQiReleaseNotesTest
     COMMAND "${QIQI_POWERSHELL_EXECUTABLE}"
@@ -29,3 +36,8 @@ add_test(NAME QiQiUwpInstallScriptTest
         -NoLogo -NoProfile -ExecutionPolicy Bypass
         -File "${CMAKE_CURRENT_SOURCE_DIR}/hosts/uwp/install-test.ps1"
 )
+
+qiqi_validate_link_boundaries()
+qiqi_validate_test_dependencies(
+    "${PROJECT_SOURCE_DIR}/src;${PROJECT_SOURCE_DIR}/installer"
+    "${CMAKE_CURRENT_SOURCE_DIR}")

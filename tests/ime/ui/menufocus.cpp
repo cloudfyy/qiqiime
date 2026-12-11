@@ -15,6 +15,7 @@
 #include <oleauto.h>
 #include <wrl/client.h>
 #include <gsl/gsl>
+#include <iostream>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -44,8 +45,8 @@ void TestQuickSettingsMenuKeyboardAndDismissal() {
         dismiss_mode = dismissal;
         outside_window = outside.Get();
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
-            const HWND menu = FindQuickSettingsMenu();
-            QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
+            const HWND menu = FindVisibleQuickSettingsMenu();
+            if (!menu) return;
             const HWND focus = ::GetFocus();
             switch (step++) {
                 case 0:
@@ -73,12 +74,12 @@ void TestQuickSettingsMenuKeyboardAndDismissal() {
             }
         });
         QIQI_TEST_CHECK(timer != 0);
+        const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         LangBarButton::ShowSharedPopupMenu(state, POINT{200, 200}, [&](LangBarMenuId action) {
             QIQI_TEST_CHECK(action == LangBarMenuId::ToggleChinese);
             state.chinese_mode = !state.chinese_mode;
             ++actions;
         });
-        ::KillTimer(nullptr, timer);
         QIQI_TEST_CHECK(actions == 1 && !state.chinese_mode);
         QIQI_TEST_CHECK(FindQuickSettingsMenu() == nullptr);
     }
@@ -92,9 +93,9 @@ void TestQuickSettingsMenuCommandValidation() {
         static LangBarMenuId closing_action{};
         closing_action = action;
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
+            const HWND menu = FindVisibleQuickSettingsMenu();
+            if (!menu) return;
             ::KillTimer(nullptr, id);
-            const HWND menu = FindQuickSettingsMenu();
-            QIQI_TEST_CHECK(menu && ::IsWindowVisible(menu));
             for (const UINT command : {0u, 0xffffu, static_cast<UINT>(LangBarMenuId::ToggleExtraDict)}) {
                 ::SendMessageW(menu, WM_COMMAND, MAKEWPARAM(command, BN_CLICKED), 0);
                 QIQI_TEST_CHECK(FindQuickSettingsMenu() == menu && ::IsWindowVisible(menu));
@@ -106,7 +107,7 @@ void TestQuickSettingsMenuCommandValidation() {
             QIQI_TEST_CHECK(!::IsWindowVisible(menu));
         });
         QIQI_TEST_CHECK(timer != 0);
-        const auto cancel_timer = gsl::finally([&]() { ::KillTimer(nullptr, timer); });
+        const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         LangBarState state{};
         state.primary_dict = PrimaryDict::Haifeng;
         int callbacks = 0;
@@ -136,9 +137,10 @@ void TestQuickSettingsMenuFocusRestoration() {
         static HWND next_foreground = nullptr;
         next_foreground = activate_other ? other.Get() : nullptr;
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
+            const HWND menu = FindVisibleQuickSettingsMenu();
+            if (!menu) return;
             ::KillTimer(nullptr, id);
-            const auto* menu = FindQuickSettingsMenu();
-            QIQI_TEST_CHECK(menu && ::GetForegroundWindow() == menu);
+            QIQI_TEST_CHECK(::GetForegroundWindow() == menu);
             if (next_foreground) {
                 ::ShowWindow(next_foreground, SW_SHOW);
                 ::SetForegroundWindow(next_foreground);
@@ -148,12 +150,22 @@ void TestQuickSettingsMenuFocusRestoration() {
             }
         });
         QIQI_TEST_CHECK(timer != 0);
-        const auto cancel_timer = gsl::finally([&]() { ::KillTimer(nullptr, timer); });
+        const auto cancel_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         LangBarButton::ShowSharedPopupMenu(LangBarState{}, POINT{200, 200}, [](LangBarMenuId) {
             QIQI_TEST_CHECK(false);
         });
         QIQI_TEST_CHECK(FindQuickSettingsMenu() == nullptr);
-        QIQI_TEST_CHECK(::GetForegroundWindow() == (activate_other ? other.Get() : previous.Get()));
+        const HWND expected = activate_other ? other.Get() : previous.Get();
+        const HWND foreground = ::GetForegroundWindow();
+        if (foreground != expected) {
+            DWORD foreground_process = 0;
+            if (foreground) ::GetWindowThreadProcessId(foreground, &foreground_process);
+            std::cerr << "[MENU-FOCUS] activate_other=" << activate_other
+                      << ", has_foreground=" << (foreground != nullptr)
+                      << ", foreground_in_test_process=" << (foreground_process == ::GetCurrentProcessId())
+                      << ", expected_window_valid=" << (::IsWindow(expected) != FALSE) << '\n';
+        }
+        QIQI_TEST_CHECK(foreground == expected);
     }
 }
 

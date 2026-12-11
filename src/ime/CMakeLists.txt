@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 set(QIQI_ENGINE_SOURCES
-    engine/backup.cpp
-    engine/backup.h
     engine/candidatequery.cpp
     engine/candidatequery.h
     engine/charset.cpp
@@ -13,8 +11,6 @@ set(QIQI_ENGINE_SOURCES
     engine/dict.cpp
     engine/dict.h
     engine/dictmap.h
-    engine/dictpublish.cpp
-    engine/dictpublish.h
     engine/dictstate.cpp
     engine/dictstate.h
     engine/dictstore.h
@@ -51,7 +47,7 @@ target_link_libraries(qiqi_engine PUBLIC
     qiqi_backup
     qiqi_cfgmodel
     qiqi_changesync
-    qiqi_config
+    qiqi_datawire
     qiqi_dictimports
     qiqi_log
     qiqi_paths
@@ -60,6 +56,16 @@ target_link_libraries(qiqi_engine PUBLIC
     qiqi_win
 )
 qiqi_forbid_link(qiqi_engine qiqi_ui)
+qiqi_forbid_link(qiqi_engine qiqi_config)
+qiqi_forbid_link(qiqi_engine qiqi_cfgclient)
+
+add_library(qiqi_dictclient STATIC
+    engine/backup.cpp
+    engine/backup.h
+    engine/dictpublish.cpp
+    engine/dictpublish.h)
+target_link_libraries(qiqi_dictclient PUBLIC qiqi_engine PRIVATE qiqi_config)
+qiqi_forbid_link(qiqi_dictclient qiqi_ui)
 
 configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/full.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data/pinyin.idx" COPYONLY)
@@ -133,6 +139,7 @@ if(QIQI_METRICS_BENCHMARK_BASELINE)
 endif()
 target_link_libraries(qiqiime PRIVATE
     qiqi_engine
+    qiqi_dictclient
     qiqi_ui
     dwmapi
     shell32

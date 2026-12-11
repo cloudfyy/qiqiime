@@ -85,28 +85,7 @@ HRESULT DecodeResult(
     std::span<const uint8_t> bytes,
     Result& result) noexcept;
 
-HRESULT CanApply(
-    bool& available) noexcept;
-using ApplyOverrideForTest =
-    HRESULT (*)(
-        const Request&,
-        Result&) noexcept;
-void SetApplyOverrideForTest(
-    ApplyOverrideForTest override) noexcept;
-bool HasApplyOverrideForTest() noexcept;
-HRESULT Apply(
-    const Request& request,
-    Result& result,
-    const trace::Context& trace) noexcept;
-HRESULT Apply(
-    std::span<const Mutation> mutations,
-    Result& result,
-    const trace::Context& trace) noexcept;
-HRESULT Apply(
-    const Request& request,
-    const trace::Context& trace) noexcept;
-HRESULT Apply(
-    std::span<const Mutation> mutations,
-    const trace::Context& trace) noexcept;
+using MutationWriter = HRESULT (*)(
+    std::span<const Mutation>, Result&, const trace::Context&) noexcept;
 
 } // namespace qiqi::data

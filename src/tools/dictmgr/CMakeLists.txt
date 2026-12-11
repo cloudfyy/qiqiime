@@ -11,7 +11,7 @@ set(QIQI_DICT_MANAGER_SOURCES
 add_library(qiqi_dict_manager STATIC ${QIQI_DICT_MANAGER_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_DICT_MANAGER_SOURCES})
 target_link_libraries(qiqi_dict_manager PUBLIC
-    qiqi_engine qiqi_ui comdlg32 uxtheme)
+    qiqi_dictclient qiqi_ui comdlg32 uxtheme)
 target_link_libraries(qiqi_dict_manager PRIVATE nlohmann_json::nlohmann_json)
 target_link_options(qiqi_dict_manager INTERFACE
     "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'")

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/engine/dict/test.h"
+#include "common/config/dataclient.h"
 
 #include <atomic>
 #include <chrono>
@@ -19,6 +20,7 @@ std::atomic<size_t>
 std::atomic<bool> captured_phrase{false};
 std::atomic<bool> captured_pin{false};
 std::atomic<bool> captured_remove{false};
+std::atomic<HRESULT> captured_data_result{S_OK};
 
 class DictionaryFailureRecorder final : public DictionaryFailureObserver {
 public:
@@ -74,7 +76,7 @@ HRESULT CaptureDataApply(
             captured_remove = true;
         }
     }
-    return S_OK;
+    return captured_data_result.load(std::memory_order_acquire);
 }
 
 void ResetCapturedDataApply() noexcept {
@@ -83,6 +85,7 @@ void ResetCapturedDataApply() noexcept {
     captured_phrase = false;
     captured_pin = false;
     captured_remove = false;
+    captured_data_result = S_OK;
 }
 
 } // namespace
@@ -838,11 +841,7 @@ void TestPhraseFrequencySaveFailures() {
     broker_input.SetPhraseFreqPath(
         directory /
         L"broker-input.qfreq");
-    QIQI_TEST_CHECK(
-        broker_input
-                .SetDataBrokerEnabled(
-                    true) ==
-        S_OK);
+    broker_input.SetDataBrokerWriter(&data::Apply);
     QIQI_TEST_CHECK(
         SUCCEEDED(
             broker_input
@@ -897,6 +896,7 @@ void TestPhraseFrequencySaveFailures() {
         broker_input
                 .PendingDataMutations() ==
             3);
+    broker_input.SetDataBrokerWriter(nullptr);
     QIQI_TEST_CHECK(
         SUCCEEDED(
             broker_input
@@ -922,6 +922,32 @@ void TestPhraseFrequencySaveFailures() {
         broker_input
                 .PendingDataMutations() ==
             0);
+
+    WubiEngine failed_edit;
+    const auto edit_observer = std::make_shared<DictionaryFailureRecorder>();
+    QIQI_TEST_CHECK(failed_edit.SetDictionaryFailureObserver(edit_observer) == S_OK);
+    failed_edit.SetDataBrokerWriter(&data::Apply);
+    failed_edit.AddEntry(L"abcd", L"failed-edit");
+    failed_edit.SetAutoCommit4Code(false);
+    const auto restore_apply_result = gsl::finally([]() noexcept {
+        captured_data_result = S_OK;
+    });
+    captured_data_result = E_ACCESSDENIED;
+    for (const uint32_t key : {'A', 'B', 'C', 'D'}) {
+        failed_edit.ProcessKey(key);
+    }
+    QIQI_TEST_CHECK(failed_edit.ProcessKey('1', false, true).action == KeyActionType::UpdateState);
+    QIQI_TEST_CHECK(failed_edit.FlushDataPersistence(5'000) == E_ACCESSDENIED);
+    const auto notice_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (edit_observer->count.load(std::memory_order_acquire) == 0 &&
+           std::chrono::steady_clock::now() < notice_deadline) {
+        std::this_thread::yield();
+    }
+    QIQI_TEST_CHECK(edit_observer->count.load(std::memory_order_acquire) != 0);
+    QIQI_TEST_CHECK(edit_observer->kind.load() == DictionaryFailureKind::UserDictionaryEdit &&
+        edit_observer->result.load() == E_ACCESSDENIED);
+    captured_data_result = S_OK;
+    QIQI_TEST_CHECK(failed_edit.FlushDataPersistence(5'000) == S_OK);
 }
 
 } // namespace qiqi::test::dict_cases

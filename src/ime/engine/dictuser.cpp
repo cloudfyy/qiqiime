@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <ranges>
+#include <stdexcept>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
@@ -158,7 +160,7 @@ HRESULT DictionaryStore::MutateUserDictionaryEntry(
         return E_INVALIDARG;
     }
     const std::filesystem::path target_path = !user_dict_path.empty() ? user_dict_path : user_dict_path_;
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         data::Operation operation =
             data::Operation::Add;
         switch (op) {
@@ -203,7 +205,7 @@ HRESULT DictionaryStore::MutateUserDictionaryEntry(
                         : std::wstring_view{}),
         };
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 trace::CreateContext());
@@ -463,9 +465,17 @@ bool DictionaryStore::DeleteOrBlockUserOrSystemEntry(
     std::wstring_view code,
     std::wstring_view word,
     const std::filesystem::path& user_dict_path) {
+    return SUCCEEDED(DeleteOrBlockUserOrSystemEntryResult(code, word, user_dict_path));
+}
+
+HRESULT DictionaryStore::DeleteOrBlockUserOrSystemEntryResult(
+    std::wstring_view code,
+    std::wstring_view word,
+    const std::filesystem::path& user_dict_path) {
     const uint32_t packed = PackWubiCode(code);
     if (packed == 0 || word.empty()) {
-        return false;
+        std::ignore = log::CheckHResult(E_INVALIDARG, "DeleteOrBlockUserOrSystemEntry");
+        return E_INVALIDARG;
     }
     const bool in_system =
         IsSystemDictionaryEntry(
@@ -476,9 +486,9 @@ bool DictionaryStore::DeleteOrBlockUserOrSystemEntry(
             packed,
             word);
     if (in_system) {
-        return BlockSystemEntry(code, word, user_dict_path);
+        return BlockSystemEntryResult(code, word, user_dict_path);
     }
-    return RemoveUserEntry(code, word, user_dict_path);
+    return RemoveUserEntryResult(code, word, user_dict_path);
 }
 
 bool DictionaryStore::
@@ -487,23 +497,20 @@ bool DictionaryStore::
         std::wstring_view word,
         const trace::Context&
             persistence_trace) {
-    if (!data_broker_enabled_) {
+    if (!DataBrokerEnabled()) {
+        HRESULT result = E_UNEXPECTED;
         try {
-            return PinUserEntry(
+            result = PinUserEntryResult(
                 code, word);
         } catch (const std::bad_alloc&) {
-            std::ignore =
-                log::CheckHResult(
-                    E_OUTOFMEMORY,
-                    "DictionaryStore::PinUserEntryForInput");
-            return false;
-        } catch (...) {
-            std::ignore =
-                log::CheckHResult(
-                    E_UNEXPECTED,
-                    "DictionaryStore::PinUserEntryForInput");
-            return false;
+            result = E_OUTOFMEMORY;
+        } catch (const std::length_error&) {
+            result = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        } catch (const std::system_error& error) {
+            result = SystemErrorToHResult(error);
         }
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, result);
+        return SUCCEEDED(result);
     }
     const uint32_t packed =
         PackWubiCode(code);
@@ -533,15 +540,10 @@ bool DictionaryStore::
                 queued,
                 "DictionaryStore::QueuePinUserEntry");
     } catch (const std::bad_alloc&) {
-        std::ignore =
-            log::CheckHResult(
-                E_OUTOFMEMORY,
-                "DictionaryStore::QueuePinUserEntry");
-    } catch (...) {
-        std::ignore =
-            log::CheckHResult(
-                E_UNEXPECTED,
-                "DictionaryStore::QueuePinUserEntry");
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
+    } catch (const std::length_error&) {
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit,
+            HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW));
     }
     return true;
 }
@@ -552,23 +554,20 @@ bool DictionaryStore::
         std::wstring_view word,
         const trace::Context&
             persistence_trace) {
-    if (!data_broker_enabled_) {
+    if (!DataBrokerEnabled()) {
+        HRESULT result = E_UNEXPECTED;
         try {
-            return DeleteOrBlockUserOrSystemEntry(
+            result = DeleteOrBlockUserOrSystemEntryResult(
                 code, word);
         } catch (const std::bad_alloc&) {
-            std::ignore =
-                log::CheckHResult(
-                    E_OUTOFMEMORY,
-                    "DictionaryStore::DeleteOrBlockForInput");
-            return false;
-        } catch (...) {
-            std::ignore =
-                log::CheckHResult(
-                    E_UNEXPECTED,
-                    "DictionaryStore::DeleteOrBlockForInput");
-            return false;
+            result = E_OUTOFMEMORY;
+        } catch (const std::length_error&) {
+            result = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        } catch (const std::system_error& error) {
+            result = SystemErrorToHResult(error);
         }
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, result);
+        return SUCCEEDED(result);
     }
     const uint32_t packed =
         PackWubiCode(code);

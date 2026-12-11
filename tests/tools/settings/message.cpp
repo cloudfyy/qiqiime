@@ -6,6 +6,7 @@
 #include "common/ui/theme.h"
 #include "common/ui/uiutil.h"
 #include "common/ui/toast.h"
+#include "common/ui/settingsuri.h"
 #include "tools/settings/internal.h"
 
 #include <commctrl.h>
@@ -14,14 +15,19 @@
 #include <shlobj.h>
 #include <windows.data.xml.dom.h>
 #include <windows.ui.notifications.h>
+#include <windows.system.h>
 #include <wrl/wrappers/corewrappers.h>
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <tuple>
 
 namespace qiqi::test {
 namespace {
+
+using Microsoft::WRL::ComPtr;
 
 thread_local NativeToastResult native_test_result{NativeToastStatus::Sent};
 thread_local std::wstring_view native_test_message;
@@ -170,6 +176,147 @@ void TestNativeToastCooldown() {
         SettingsToastKind::DictionarySyncFailure);
     QIQI_TEST_CHECK(
         native_test_message_count == 5);
+
+    SetSettingsToastCooldown(ToastNoticeCooldown::OneHour);
+    ShowSettingsToast(UiLanguage::EnUs, SettingsToastKind::DictionaryEditFailure);
+    QIQI_TEST_CHECK(native_test_message_count == 6);
+    QIQI_TEST_CHECK(native_test_message ==
+        GetUiStrings(UiLanguage::EnUs).ime_dictionary_edit_failed);
+}
+
+using SettingsLaunchOperation = ABI::Windows::Foundation::IAsyncOperation<bool>;
+using SettingsLaunchHandler = ABI::Windows::Foundation::IAsyncOperationCompletedHandler<bool>;
+using SettingsLaunchStatus = ABI::Windows::Foundation::AsyncStatus;
+
+class MockSettingsLaunchOperation final
+    : public ComObjectBase<MockSettingsLaunchOperation, SettingsLaunchOperation> {
+public:
+    STDMETHODIMP GetIids(ULONG* count, IID** ids) noexcept override {
+        *count = 0;
+        *ids = nullptr;
+        return S_OK;
+    }
+    STDMETHODIMP GetRuntimeClassName(HSTRING* name) noexcept override {
+        *name = nullptr;
+        return S_OK;
+    }
+    STDMETHODIMP GetTrustLevel(TrustLevel* level) noexcept override {
+        *level = BaseTrust;
+        return S_OK;
+    }
+    bool QueryAdditionalInterfaces(REFIID iid, void** output) noexcept {
+        return MatchBaseInterfaces<SettingsLaunchOperation, IInspectable>(iid, output);
+    }
+    STDMETHODIMP put_Completed(SettingsLaunchHandler* handler) noexcept override {
+        if (FAILED(registration_result)) return registration_result;
+        handler_ = handler;
+        return complete_inline ? Complete() : S_OK;
+    }
+    STDMETHODIMP get_Completed(SettingsLaunchHandler** handler) noexcept override {
+        return handler_.CopyTo(handler);
+    }
+    STDMETHODIMP GetResults(boolean* result) noexcept override {
+        *result = launched;
+        return completion_result;
+    }
+    HRESULT Complete() noexcept {
+        const auto handler = std::move(handler_);
+        #pragma warning(suppress : 26447) // WinRT delegates report callback failures through HRESULT.
+        return handler ? handler->Invoke(this, FAILED(completion_result)
+            ? SettingsLaunchStatus::Error : SettingsLaunchStatus::Completed) : E_UNEXPECTED;
+    }
+
+    HRESULT registration_result = S_OK;
+    HRESULT completion_result = S_OK;
+    boolean launched = true;
+    bool complete_inline = false;
+
+private:
+    ComPtr<SettingsLaunchHandler> handler_;
+};
+
+thread_local ComPtr<MockSettingsLaunchOperation> settings_launch_operation;
+thread_local HRESULT settings_launch_request_result = S_OK;
+
+HRESULT LaunchSettingsProtocolForTest(SettingsLaunchOperation** operation) noexcept {
+    *operation = nullptr;
+    return FAILED(settings_launch_request_result)
+        ? settings_launch_request_result : settings_launch_operation.CopyTo(operation);
+}
+
+void TestAppContainerSettingsLaunch() {
+    const auto previous_launcher =
+        SetSettingsProtocolLauncherForTest(&LaunchSettingsProtocolForTest);
+    const auto previous_sender = SetNativeToastSenderForTest(&CaptureNativeToast);
+    const auto restore = gsl::finally([previous_launcher, previous_sender]() noexcept {
+        SetSettingsProtocolLauncherForTest(previous_launcher);
+        SetNativeToastSenderForTest(previous_sender);
+        ResetComPtrNoThrow(settings_launch_operation);
+        settings_launch_request_result = S_OK;
+    });
+    native_test_result = {NativeToastStatus::Suppressed};
+    native_test_message_count = 0;
+    settings_launch_request_result = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(OpenStandaloneSettings(nullptr, nullptr, UiLanguage::ZhCn) == E_ACCESSDENIED);
+    QIQI_TEST_CHECK(native_test_message_count == 1 &&
+        native_test_message == GetUiStrings(UiLanguage::ZhCn).quick_settings_open_failed);
+    settings_launch_request_result = S_OK;
+
+    settings_launch_operation = MakeComObject<MockSettingsLaunchOperation>();
+    settings_launch_operation->registration_result = E_ABORT;
+    QIQI_TEST_CHECK(OpenStandaloneSettings(nullptr, nullptr, UiLanguage::EnUs) == E_ABORT);
+    QIQI_TEST_CHECK(native_test_message_count == 2);
+
+    for (const auto& [result, launched] :
+         {std::pair{S_OK, true}, std::pair{S_OK, false}, std::pair{E_ACCESSDENIED, false}}) {
+        settings_launch_operation = MakeComObject<MockSettingsLaunchOperation>();
+        settings_launch_operation->completion_result = result;
+        settings_launch_operation->launched = launched;
+        const long objects_before = g_com_object_count.load();
+        native_test_message_count = 0;
+        QIQI_TEST_CHECK(OpenStandaloneSettings(nullptr, nullptr, UiLanguage::EnUs) == S_OK);
+        QIQI_TEST_CHECK(native_test_message_count == 0 &&
+            g_com_object_count.load() == objects_before + 1);
+        std::atomic<bool> completed{false};
+        std::atomic<size_t> worker_notices{0};
+        std::jthread worker([operation = settings_launch_operation, &completed, &worker_notices]() noexcept {
+            const ScopedComInitialization com(COINIT_MULTITHREADED);
+            QIQI_TEST_CHECK(SUCCEEDED(com.Result()));
+            SetNativeToastSenderForTest(&CaptureNativeToast);
+            native_test_result = {NativeToastStatus::Suppressed};
+            native_test_message_count = 0;
+            QIQI_TEST_CHECK(operation->Complete() == S_OK);
+            worker_notices.store(native_test_message_count, std::memory_order_relaxed);
+            completed.store(true, std::memory_order_release);
+        });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!completed.load(std::memory_order_acquire) &&
+               std::chrono::steady_clock::now() < deadline) {
+            MSG message{};
+            while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                ::TranslateMessage(&message);
+                ::DispatchMessageW(&message);
+            }
+            ::Sleep(1);
+        }
+        QIQI_TEST_CHECK(completed.load(std::memory_order_acquire));
+        worker.join();
+        QIQI_TEST_CHECK(native_test_message_count == (launched ? 0u : 1u));
+        QIQI_TEST_CHECK(worker_notices.load() == 0);
+        QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);
+        if (!launched) {
+            QIQI_TEST_CHECK(native_test_message ==
+                GetUiStrings(UiLanguage::EnUs).quick_settings_open_failed);
+        }
+    }
+
+    settings_launch_operation = MakeComObject<MockSettingsLaunchOperation>();
+    settings_launch_operation->launched = false;
+    settings_launch_operation->complete_inline = true;
+    native_test_message_count = 0;
+    QIQI_TEST_CHECK(OpenStandaloneSettings(nullptr, nullptr, UiLanguage::ZhCn) == S_OK);
+    QIQI_TEST_CHECK(native_test_message_count == 1 &&
+        native_test_message == GetUiStrings(UiLanguage::ZhCn).quick_settings_open_failed);
 }
 
 std::wstring WindowText(HWND hwnd) {
@@ -587,6 +734,7 @@ int RunNativeToastSmokeTest(bool preview) {
 void RunSettingsMessageTests() {
     TestNativeToastPreferenceAndFallback();
     TestNativeToastCooldown();
+    TestAppContainerSettingsLaunch();
     TestLiveThemeAndLanguage();
     TestDictionaryManagerLaunch();
     TestPromptModalBehavior();

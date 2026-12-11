@@ -135,9 +135,6 @@ target_link_libraries(
     PUBLIC qiqi_win)
 qiqi_forbid_link(
     qiqi_paths
-    qiqi_log)
-qiqi_forbid_link(
-    qiqi_paths
     qiqi_ui)
 
 set(QIQI_BROKERCTRL_SOURCES
@@ -268,6 +265,7 @@ qiqi_forbid_link(
 set(QIQI_CFGCLIENT_SOURCES
     config/configclient.cpp
     config/configclient.h
+    config/dataclient.h
     config/configrpc.h
 )
 add_library(qiqi_cfgclient STATIC
@@ -583,6 +581,7 @@ set(QIQI_UI_SOURCES
     ui/dictui.h
     ui/settings.cpp
     ui/settings.h
+    ui/settingsuri.h
     ui/toast.cpp
     ui/toast.h
     ui/skinui.cpp

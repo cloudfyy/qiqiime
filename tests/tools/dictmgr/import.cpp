@@ -3,6 +3,7 @@
 
 #include "test.h"
 #include "common/configfixture.h"
+#include "common/config/dataclient.h"
 #include "common/storage/zip.h"
 #include "tools/dictmgr/sources.h"
 

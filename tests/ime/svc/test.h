@@ -41,6 +41,7 @@ void TestCodeCompletionConfigReload();
 void TestAsyncPrimaryDictionaryPublishAfterConfigChange();
 void TestActivationRestoresConfiguredInputMode();
 void TestFunctionalLimitationNotifications();
+void TestExplicitDictionaryFailureNotifications();
 void TestSkinConfigReloadPreservesInput();
 void TestFocusPerformanceLogs();
 void TestProcessDictCacheLifetime();

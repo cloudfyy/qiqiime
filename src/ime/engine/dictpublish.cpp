@@ -4,10 +4,12 @@
 #include "ime/engine/dictpublish.h"
 
 #include "common/config/config.h"
+#include "common/config/dataclient.h"
 #include "common/log/logger.h"
 #include "common/platform/appcontainer.h"
 #include "common/storage/datawire.h"
 #include "ime/engine/dictruntime.h"
+#include "ime/engine/engine.h"
 
 #include <new>
 #include <stdexcept>
@@ -29,6 +31,26 @@ void ConfigurePublishers(DictionaryRuntime& runtime) noexcept {
     runtime.SetPrimaryDirectoryPublisher(PrimarySyncDirectory);
 }
 
+void ConfigurePublishers(WubiEngine& engine) noexcept {
+    engine.SetUserDirectoryPublisher(UserSyncDirectory);
+    engine.SetPrimaryDirectoryPublisher(PrimarySyncDirectory);
+}
+
+HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled) noexcept {
+    engine.SetDataBrokerWriter(nullptr);
+    if (!enabled) return S_OK;
+    bool available = false;
+    const HRESULT queried = data::CanApply(available);
+    if (FAILED(queried)) return queried;
+    if (available) engine.SetDataBrokerWriter(&data::Apply);
+    return S_OK;
+}
+
+void ConfigureDataBroker(DictionaryRuntime& runtime, bool enabled) noexcept {
+    const data::MutationWriter writer = &data::Apply;
+    runtime.SetDataBrokerWriter(enabled ? writer : nullptr);
+}
+
 HRESULT PublishConfiguredPrimaryDictionary(
     const QiQiConfig& config,
     const std::filesystem::path&
@@ -47,8 +69,7 @@ HRESULT PublishConfiguredPrimaryDictionary(
                 return queried;
             }
         }
-        publisher.SetDataBrokerEnabled(
-            use_broker);
+        ConfigureDataBroker(publisher, use_broker);
         if (!use_broker) {
             const auto loaded =
                 publisher
@@ -78,12 +99,20 @@ HRESULT PublishConfiguredPrimaryDictionary(
 }
 
 HRESULT InitializeUserSharing(DictionaryRuntime& runtime) {
+    ConfigurePublishers(runtime);
     std::filesystem::path shared_directory;
     HRESULT shared_status = S_OK;
     if (IsProcessAppContainer()) {
         shared_status = LoadUserDictSyncDirectory(shared_directory);
     }
     return runtime.InitializeUserDictionarySharing(shared_directory, shared_status);
+}
+
+HRESULT InitializeUserSharing(WubiEngine& engine) {
+    ConfigurePublishers(engine);
+    std::filesystem::path directory;
+    const HRESULT status = IsProcessAppContainer() ? LoadUserDictSyncDirectory(directory) : S_OK;
+    return engine.InitializeUserDictionarySharing(directory, status);
 }
 
 } // namespace qiqi::dictionary_publish

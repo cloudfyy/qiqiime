@@ -5,7 +5,7 @@
 #include "common/platform/brokerctrl.h"
 #include "common/config/configrpc.h"
 #include "common/config/configwire.h"
-#include "common/storage/datawire.h"
+#include "common/config/dataclient.h"
 #include "common/support/wubicode.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"

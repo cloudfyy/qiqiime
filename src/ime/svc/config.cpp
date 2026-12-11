@@ -90,6 +90,9 @@ void QiQiTextService::HandleDictionaryFailures() noexcept {
             case DictionaryFailureKind::Persistence:
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryWriteFailure);
                 break;
+            case DictionaryFailureKind::UserDictionaryEdit:
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryEditFailure);
+                break;
             case DictionaryFailureKind::UserDictionarySync:
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
                 break;
@@ -195,7 +198,7 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
             ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
         }
     }
-    const HRESULT sharing = engine_.InitializeUserDictionarySharing();
+    const HRESULT sharing = dictionary_publish::InitializeUserSharing(engine_);
     result.Observe(sharing);
     if (FAILED(sharing)) {
         ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);

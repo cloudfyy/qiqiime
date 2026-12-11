@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: 2026 cloudfyy
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+add_library(qiqi_test_support STATIC testutil.h testutil.cpp)
+target_include_directories(qiqi_test_support PUBLIC "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(qiqi_test_support PUBLIC bcrypt Microsoft.GSL::GSL)
+qiqi_forbid_link(qiqi_test_support qiqi_engine)
+qiqi_forbid_link(qiqi_test_support qiqi_dictclient)
+qiqi_forbid_link(qiqi_test_support qiqi_cfgclient)
+qiqi_forbid_link(qiqi_test_support qiqi_ui)
+
 set(QIQI_COMMON_TEST_SOURCES
     support.h
     common.cpp
@@ -75,6 +83,7 @@ target_link_libraries(qiqi_change_sync_test PRIVATE
     qiqi_changesync
     qiqi_config
     qiqi_engine
+    qiqi_dictclient
     qiqi_sharedsnapshot
     qiqi_skinreg
     qiqi_support

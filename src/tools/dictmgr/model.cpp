@@ -91,7 +91,7 @@ HRESULT DictManagerModel::ReloadAllResult() {
     const GUID activity_id = log::CreateActivityId();
     QIQI_LOG_ACT_START(log::Level::debug, log::Keyword::Dictionary, &activity_id, nullptr, "DictManagerModel::ReloadAll(begin)");
     runtime_ = DictionaryRuntime{};
-    runtime_.SetDataBrokerEnabled(
+    dictionary_publish::ConfigureDataBroker(runtime_,
         publish_user_dict_directory_ &&
         ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);

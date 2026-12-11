@@ -13,6 +13,7 @@ void RunTsfServiceTests() {
         "service.activation-default-mode",
         TestActivationRestoresConfiguredInputMode);
     RunTsfTestStage("service.limitation-notices", TestFunctionalLimitationNotifications);
+    RunTsfTestStage("service.dictionary-edit-notices", TestExplicitDictionaryFailureNotifications);
     RunTsfTestStage(
         "service.async-primary-publish",
         TestAsyncPrimaryDictionaryPublishAfterConfigChange);

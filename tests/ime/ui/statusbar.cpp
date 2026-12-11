@@ -6,10 +6,10 @@
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
 #include "common/ui/dpi.h"
+#include "common/ui/dialog.h"
 #include "common/ui/theme.h"
 #include "ime/ui/candobj.h"
 #include "ime/ui/fltbarbtn.h"
-#include "tools/settings/window.h"
 #include "ime/ui/statusbar.h"
 
 #include <windows.h>
@@ -616,17 +616,8 @@ void TestMultiMonitorAndPerMonitorDpi() {
     }
     bar.DestroyBarWindow();
 
-    // 3. SettingsDialog & AboutDialog centered & DPI-scaled on secondary monitor
-    QiQiConfig cfg{};
     {
-        const ScopedWindow dlg(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &cfg));
-        QIQI_TEST_CHECK(dlg.IsValid());
-        RECT dlg_rc{};
-        ::GetWindowRect(dlg.Get(), &dlg_rc);
-        QIQI_TEST_CHECK(dlg_rc.left >= secondary_mon.work_area.left &&
-                        dlg_rc.right <= secondary_mon.work_area.right);
-
-        const ScopedWindow about_dlg(CreateAboutWindow(::GetModuleHandleW(nullptr), dlg.Get(), UiLanguage::ZhCn));
+        const ScopedWindow about_dlg(CreateAboutWindow(::GetModuleHandleW(nullptr), nullptr, UiLanguage::ZhCn));
         QIQI_TEST_CHECK(about_dlg.IsValid());
         RECT about_rc{};
         ::GetWindowRect(about_dlg.Get(), &about_rc);
@@ -638,7 +629,7 @@ void TestMultiMonitorAndPerMonitorDpi() {
 
     // Also test QueryActiveMonitor with a non-null parent window and fallback_hwnd DPI query
     {
-        const ScopedWindow parent_dlg(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &cfg));
+        const ScopedWindow parent_dlg(CreateAboutWindow(::GetModuleHandleW(nullptr), nullptr, UiLanguage::ZhCn));
         QIQI_TEST_CHECK(parent_dlg.IsValid());
         const MonitorMetrics parent_mon = QueryActiveMonitor(parent_dlg.Get());
         QIQI_TEST_CHECK(parent_mon.dpi > 0);

@@ -4,7 +4,7 @@
 #include "common/config/config.h"
 #include "common/platform/appcontainer.h"
 #include "common/config/configclient.h"
-#include "common/storage/datawire.h"
+#include "common/config/dataclient.h"
 #include "common/sync/changesync.h"
 #include "common/support/comobj.h"
 #include "common/log/logger.h"

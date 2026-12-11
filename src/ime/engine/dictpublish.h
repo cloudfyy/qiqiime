@@ -10,13 +10,18 @@ namespace qiqi {
 
 struct QiQiConfig;
 class DictionaryRuntime;
+class WubiEngine;
 
 namespace dictionary_publish {
 
 HRESULT UserSyncDirectory(const std::filesystem::path& directory);
 HRESULT PrimarySyncDirectory(const std::filesystem::path& directory) noexcept;
 void ConfigurePublishers(DictionaryRuntime& runtime) noexcept;
+void ConfigurePublishers(WubiEngine& engine) noexcept;
+HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled) noexcept;
+void ConfigureDataBroker(DictionaryRuntime& runtime, bool enabled) noexcept;
 HRESULT InitializeUserSharing(DictionaryRuntime& runtime);
+HRESULT InitializeUserSharing(WubiEngine& engine);
 HRESULT PublishConfiguredPrimaryDictionary(
     const QiQiConfig& config,
     const std::filesystem::path& module_directory)

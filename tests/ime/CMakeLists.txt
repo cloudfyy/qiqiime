@@ -22,20 +22,8 @@ set(QIQI_ENGINE_TEST_SOURCES
 add_executable(qiqi_engine_test ${QIQI_ENGINE_TEST_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_ENGINE_TEST_SOURCES})
 target_include_directories(qiqi_engine_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-target_link_libraries(qiqi_engine_test PRIVATE qiqi_engine)
+target_link_libraries(qiqi_engine_test PRIVATE qiqi_engine qiqi_dictclient)
 add_test(NAME QiQiEngineTest COMMAND qiqi_engine_test)
-
-add_library(qiqi_ime_test_support STATIC
-    testutil.h
-    testutil.cpp)
-target_include_directories(
-    qiqi_ime_test_support
-    PUBLIC "${PROJECT_SOURCE_DIR}/tests")
-target_link_libraries(
-    qiqi_ime_test_support
-    PUBLIC
-        bcrypt
-        Microsoft.GSL::GSL)
 
 add_library(
     qiqi_ime_benchmark_support
@@ -49,7 +37,7 @@ target_link_libraries(
     qiqi_ime_benchmark_support
     PUBLIC
         qiqi_engine
-        qiqi_ime_test_support)
+        qiqi_test_support)
 source_group(
     TREE "${CMAKE_CURRENT_SOURCE_DIR}"
     FILES
@@ -68,7 +56,7 @@ target_link_libraries(
     qiqi_candidate_replay_test
     PRIVATE
         qiqi_engine
-        qiqi_ime_test_support
+        qiqi_test_support
         nlohmann_json::nlohmann_json
 )
 add_test(
@@ -136,7 +124,7 @@ target_link_libraries(
     PRIVATE
         qiqi_engine
         qiqi_ime_benchmark_support
-        qiqi_ime_test_support
+        qiqi_test_support
         qiqi_log_monitor_metrics
         nlohmann_json::nlohmann_json
         tdh)
@@ -276,7 +264,8 @@ add_executable(qiqi_tsf_ui_test
 add_library(qiqi_input_benchmark_impl OBJECT ${QIQI_TSF_UI_IMPL_SOURCES})
 target_include_directories(qiqi_input_benchmark_impl PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_input_benchmark_impl PRIVATE
-    qiqi_engine qiqi_settings_ui qiqi_log_monitor_metrics)
+    qiqi_dictclient qiqi_ui qiqi_log_monitor_metrics)
+qiqi_forbid_link(qiqi_input_benchmark_impl qiqi_settings_ui)
 foreach(_input_benchmark IN ITEMS qiqi_input_memory_baseline qiqi_input_memory_benchmark)
     add_executable(${_input_benchmark}
         benchmark/memory.cpp
@@ -284,8 +273,9 @@ foreach(_input_benchmark IN ITEMS qiqi_input_memory_baseline qiqi_input_memory_b
         "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp")
     target_include_directories(${_input_benchmark} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
     target_link_libraries(${_input_benchmark} PRIVATE
-        qiqi_input_benchmark_impl qiqi_engine qiqi_settings_ui qiqi_log_monitor_metrics qiqi_ime_test_support
+        qiqi_input_benchmark_impl qiqi_dictclient qiqi_ui qiqi_log_monitor_metrics qiqi_test_support
         nlohmann_json::nlohmann_json dwmapi shell32 ole32 oleaut32 imm32 uiautomationcore uuid tdh psapi)
+    qiqi_forbid_link(${_input_benchmark} qiqi_settings_ui)
 endforeach()
 target_compile_definitions(qiqi_input_memory_benchmark PRIVATE QIQI_BENCHMARK_TRACK_ALLOCATIONS=1)
 if(MSVC)
@@ -299,13 +289,14 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_TSF_UI_TEST_SOURCES
 source_group(TREE "${PROJECT_SOURCE_DIR}/src/ime" PREFIX "src" FILES ${QIQI_TSF_UI_IMPL_SOURCES})
 target_include_directories(qiqi_tsf_ui_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_tsf_ui_test PRIVATE
-    qiqi_engine
-    qiqi_settings_ui
+    qiqi_dictclient
+    qiqi_ui
     qiqi_log_monitor_metrics
     dwmapi
     shell32
     ole32
     oleaut32
+    imm32
     uiautomationcore
     uuid
     tdh

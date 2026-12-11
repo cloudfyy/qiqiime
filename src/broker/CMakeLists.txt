@@ -129,6 +129,10 @@ target_link_libraries(qiqi_data_broker_store PUBLIC
     qiqi_log
     qiqi_support
 )
+qiqi_forbid_link(qiqi_data_broker_store qiqi_cfgclient)
+qiqi_forbid_link(qiqi_data_broker_store qiqi_config)
+qiqi_forbid_link(qiqi_data_broker_store qiqi_dictclient)
+qiqi_forbid_link(qiqi_data_broker_store qiqi_ui)
 
 set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
 set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
@@ -188,3 +192,7 @@ set_target_properties(
     QiQiIMEConfigBroker PROPERTIES
     OUTPUT_NAME "QiQiIMEConfigBroker"
 )
+qiqi_forbid_link(QiQiIMEConfigBroker qiqi_cfgclient)
+qiqi_forbid_link(QiQiIMEConfigBroker qiqi_config)
+qiqi_forbid_link(QiQiIMEConfigBroker qiqi_dictclient)
+qiqi_forbid_link(QiQiIMEConfigBroker qiqi_ui)

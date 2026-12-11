@@ -29,6 +29,7 @@ enum class SettingsToastKind {
     PrimaryDictionaryPublishFailure,
     ConfigRefreshFailure,
     AddUserWordFailure,
+    DictionaryEditFailure,
 };
 
 using SettingsLauncherForTest =

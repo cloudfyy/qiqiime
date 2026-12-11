@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/testutil.h"
+#include "common/testutil.h"
 
 #include <windows.h>
 #include <bcrypt.h>

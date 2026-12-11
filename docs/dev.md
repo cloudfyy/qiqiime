@@ -74,6 +74,37 @@ and no longer lives in `qiqi_common`.
 `qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
 system libraries, but not common, UI or storage. `qiqi_paths` owns
 default/shared data path resolution and sync-channel naming.
+`qiqi_engine` receives directory publishers and a `data::MutationWriter` from
+its caller; it does not select configuration routes or call the Broker client.
+Pending persistence batches capture their writer so later configuration cannot
+reroute already queued work. `qiqi_dictclient` owns complete-backup/configuration
+orchestration and the production directory/Broker adapters; only IME/tool
+coordinators and their integration tests link it, not Broker Store.
+Data request/result types and writer contracts stay in `datawire.h`; active
+client operations and test overrides are declared in `config/dataclient.h`.
+Link-boundary validation runs after all production targets exist and checks
+transitive paths, including static-library `LINK_ONLY` edges.
+`QiQiDependencyBoundaryTest` covers direct/indirect/private violations and valid
+consumer graphs without building compiler fixtures.
+Test-only filesystem/hash helpers live in `tests/common/testutil.*` and the
+`qiqi_test_support` target, with no Engine, UI or Broker-client dependency.
+Input benchmark implementation targets link the IME's common UI/client adapters,
+not the standalone Settings UI. The skin collection explicitly adds its Settings
+UI integration dependency; its dedicated CTest entry and shared runner are
+unchanged. Settings window geometry is tested in Settings, not the status-bar
+suite. ChangeSync/AppContainer and Broker client/store tests remain deliberate
+cross-module integration consumers rather than reusable lower-level fixtures.
+After test targets are registered, configuration also rejects production targets
+that reach any test target through link or explicit build dependencies.
+The TSF/skin runner establishes the shared private configuration environment
+before COM, disables automatic activation of the installed IME, and intercepts
+standalone TSF broadcasts locally. A Broker started with an isolated
+`--store-subkey` also suppresses desktop broadcasts; it must not activate the
+installed TIP while validating private data. Default production-store
+notifications are unchanged. These isolated tests do not certify real desktop
+broadcast delivery.
+Popup test actions wait for a visible menu rather than assuming a timer cannot
+run during font/window initialization.
 The skin registry target owns AppContainer registry ACL refresh for config and
 skin keys. `qiqi_log` owns logger, metrics and trace output. `qiqi_ui` owns
 shared Win32 controls, window utilities and theme

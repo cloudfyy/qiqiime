@@ -7,7 +7,7 @@
 #include "ime/engine/candidatequery.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/dictruntime.h"
-#include "ime/testutil.h"
+#include "common/testutil.h"
 
 #include <gsl/gsl>
 #include <nlohmann/json.hpp>

@@ -26,6 +26,7 @@ enum class DictionaryFailureKind {
     PhraseFrequencySync,
     PrimaryDictionarySync,
     PrimaryDictionaryPublish,
+    UserDictionaryEdit,
 };
 
 struct DictionaryFailure {
@@ -124,6 +125,9 @@ public:
     bool DeleteOrBlockUserOrSystemEntry(
         std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& user_dict_path = {});
+    HRESULT DeleteOrBlockUserOrSystemEntryResult(
+        std::wstring_view code, std::wstring_view word,
+        const std::filesystem::path& user_dict_path = {});
 
     void SetPhraseFreqPath(std::filesystem::path path) noexcept;
     const std::filesystem::path& PhraseFreqPath() const noexcept { return phrase_freq_path_; }
@@ -151,12 +155,11 @@ public:
         std::wstring_view word,
         const trace::Context&
             persistence_trace);
-    void SetDataBrokerEnabled(
-        bool enabled) noexcept {
-        data_broker_enabled_ = enabled;
+    void SetDataBrokerWriter(data::MutationWriter writer) noexcept {
+        data_writer_ = writer;
     }
     bool DataBrokerEnabled() const noexcept {
-        return data_broker_enabled_;
+        return data_writer_ != nullptr;
     }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code, std::wstring_view word,
@@ -245,6 +248,14 @@ protected:
             target_path,
         const data::Mutation&
             mutation) noexcept;
+    HRESULT ApplyDataMutations(
+        std::span<const data::Mutation> mutations, data::Result& result,
+        const trace::Context& trace) const noexcept;
+    HRESULT ApplyDataMutations(
+        std::span<const data::Mutation> mutations, const trace::Context& trace) const noexcept {
+        data::Result result;
+        return ApplyDataMutations(mutations, result, trace);
+    }
 
     bool IsEntryRemoved(uint32_t packed_code, std::wstring_view word) const;
     void ClearUserDictionaryEntries() noexcept;
@@ -293,7 +304,7 @@ protected:
     mutable std::shared_ptr<DataPersistenceWorker>
         data_persistence_;
     std::shared_ptr<DictionaryFailureObserver> dictionary_failure_observer_;
-    bool data_broker_enabled_ = false;
+    data::MutationWriter data_writer_ = nullptr;
 };
 
 } // namespace qiqi

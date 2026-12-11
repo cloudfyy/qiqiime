@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/configfixture.h"
 #include "common/support/RAII.h"
 #include "common/ui/toast.h"
 #include "ime/comp/tests.h"
@@ -10,6 +11,7 @@
 #include "ime/ui/candobj.h"
 #include <windows.h>
 #include <objbase.h>
+#include <imm.h>
 #include <gsl/gsl>
 #include <iostream>
 #include <span>
@@ -243,6 +245,14 @@ int wmain(int argc, wchar_t* argv[]) {
     const auto restore_toast_sender = gsl::finally([previous_toast_sender]() noexcept {
         qiqi::SetNativeToastSenderForTest(previous_toast_sender);
     });
+    const qiqi::test::ConfigTestEnvironment environment;
+    QIQI_TEST_CHECK(::ImmDisableIME(static_cast<DWORD>(-1)));
+    const auto previous_notification = qiqi::SetStandaloneCompartmentIncrementOverrideForTest(
+        [](REFGUID) noexcept -> HRESULT { return S_OK; });
+    const auto restore_notification = gsl::finally([previous_notification]() noexcept {
+        qiqi::SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
+    });
+    QIQI_TEST_CHECK(SUCCEEDED(qiqi::SaveConfigToRegistryResult(qiqi::QiQiConfig{})));
     const std::span<wchar_t* const> args(argv, gsl::narrow_cast<size_t>(argc));
     const HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     qiqi::SetUiAutomationEventsEnabledForTest(false);
@@ -367,6 +377,9 @@ int wmain(int argc, wchar_t* argv[]) {
         qiqi::test::RunTsfTestStage(
             "service.limitation-notices",
             qiqi::test::service_cases::TestFunctionalLimitationNotifications);
+        qiqi::test::RunTsfTestStage(
+            "service.dictionary-edit-notices",
+            qiqi::test::service_cases::TestExplicitDictionaryFailureNotifications);
         return 0;
     }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--composition-lifecycle-tests") {

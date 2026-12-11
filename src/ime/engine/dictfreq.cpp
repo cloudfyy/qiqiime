@@ -107,7 +107,7 @@ struct PendingDataMutation {
     std::wstring word;
     sync::Operation operation =
         sync::Operation::Reorder;
-    bool use_broker = false;
+    data::MutationWriter writer = nullptr;
     std::optional<data::Mutation>
         data_mutation;
     trace::Context
@@ -428,7 +428,7 @@ public:
         const std::filesystem::path& path,
         uint32_t packed_code,
         std::wstring_view word,
-        bool use_broker,
+        data::MutationWriter writer,
         const trace::Context&
             persistence_trace) noexcept {
         try {
@@ -439,7 +439,7 @@ public:
                     packed_code,
                     std::wstring(word),
                     sync::Operation::Reorder,
-                    use_broker,
+                    writer,
                     std::nullopt,
                     persistence_trace,
                 });
@@ -454,6 +454,7 @@ public:
 
     HRESULT Enqueue(
         data::Mutation mutation,
+        data::MutationWriter writer,
         const trace::Context&
             persistence_trace)
         noexcept {
@@ -466,16 +467,19 @@ public:
                     {},
                     sync::Operation::
                         Reorder,
-                    true,
+                    writer,
                     std::move(mutation),
                     persistence_trace,
                 });
             }
             return Start(false, false);
         } catch (const std::bad_alloc&) {
+            NotifyEditFailure(E_OUTOFMEMORY);
             return E_OUTOFMEMORY;
-        } catch (...) {
-            return E_UNEXPECTED;
+        } catch (const std::system_error& error) {
+            const HRESULT result = SystemErrorToHResult(error);
+            NotifyEditFailure(result);
+            return result;
         }
     }
 
@@ -621,6 +625,21 @@ public:
     }
 
 private:
+    void NotifyEditFailure(HRESULT result) noexcept {
+        std::shared_ptr<DictionaryFailureObserver> observer;
+        try {
+            const std::lock_guard lock(mutex_);
+            observer = failure_observer_;
+        } catch (const std::system_error& error) {
+            std::ignore = log::CheckHResult(
+                SystemErrorToHResult(error), "DataPersistenceWorker::EditFailureObserver");
+        }
+        std::ignore = log::CheckHResult(result, "DataPersistenceWorker::EnqueueEdit");
+        if (observer) {
+            observer->OnDictionaryFailure({DictionaryFailureKind::UserDictionaryEdit, result});
+        }
+    }
+
     HRESULT Start(
         bool ignore_pause,
         bool keep_running_on_submit_failure)
@@ -718,9 +737,9 @@ private:
                            promotion->path ==
                                path) {
                         if (promotion
-                                ->use_broker !=
+                                ->writer !=
                             pending_.front()
-                                .use_broker) {
+                                .writer) {
                             break;
                         }
                         if (!batch_phrase &&
@@ -747,7 +766,7 @@ private:
                 HRESULT persisted =
                     S_OK;
                 if (batch.front()
-                        .use_broker) {
+                        .writer) {
                     std::vector<
                         data::Mutation>
                         mutations;
@@ -781,7 +800,7 @@ private:
                     data::Result
                         data_result;
                     persisted =
-                        data::Apply(
+                        batch.front().writer(
                             mutations,
                             data_result,
                             trace::
@@ -842,11 +861,16 @@ private:
     void FailWorker(HRESULT error)
         noexcept {
         std::shared_ptr<DictionaryFailureObserver> observer;
+        DictionaryFailureKind kind = DictionaryFailureKind::Persistence;
         try {
             std::lock_guard lock(mutex_);
             last_error_ = error;
             running_ = false;
             observer = failure_observer_;
+            if (!pending_.empty() && pending_.front().data_mutation &&
+                pending_.front().data_mutation->kind == data::Kind::UserDictionary) {
+                kind = DictionaryFailureKind::UserDictionaryEdit;
+            }
             completed_.notify_all();
         } catch (
             const std::system_error&
@@ -867,8 +891,7 @@ private:
                 error,
                 "DataPersistenceWorker::Worker");
         if (observer) {
-            observer->OnDictionaryFailure({
-                DictionaryFailureKind::Persistence, error});
+            observer->OnDictionaryFailure({kind, error});
         }
     }
 
@@ -936,7 +959,7 @@ HRESULT DictionaryStore::QueuePhraseFrequencyPromotion(
                 target_path,
                 packed_code,
                 word,
-                data_broker_enabled_,
+                data_writer_,
                 persistence_trace);
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -950,7 +973,7 @@ HRESULT DictionaryStore::
         data::Mutation mutation,
         const trace::Context&
             persistence_trace) noexcept {
-    if (!data_broker_enabled_) {
+    if (!DataBrokerEnabled()) {
         return E_ACCESSDENIED;
     }
     try {
@@ -962,12 +985,26 @@ HRESULT DictionaryStore::
         return data_persistence_
             ->Enqueue(
                 std::move(mutation),
+                data_writer_,
                 persistence_trace);
     } catch (const std::bad_alloc&) {
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
         return E_OUTOFMEMORY;
-    } catch (...) {
-        return E_UNEXPECTED;
+    } catch (const std::system_error& error) {
+        const HRESULT result = SystemErrorToHResult(error);
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, result);
+        return result;
     }
+}
+
+HRESULT DictionaryStore::ApplyDataMutations(
+    std::span<const data::Mutation> mutations, data::Result& result,
+    const trace::Context& trace) const noexcept {
+    if (!data_writer_) {
+        std::ignore = log::CheckHResult(E_ACCESSDENIED, "DictionaryStore::MissingDataWriter");
+        return E_ACCESSDENIED;
+    }
+    return data_writer_(mutations, result, trace);
 }
 
 HRESULT DictionaryStore::
@@ -981,7 +1018,7 @@ HRESULT DictionaryStore::
     }
     data::Result data_result;
     const HRESULT applied =
-        data::Apply(
+        ApplyDataMutations(
             std::span(
                 &mutation, 1),
             data_result,
@@ -1183,7 +1220,7 @@ void DictionaryRuntime::PromotePhraseForCode(
         return;
     }
     if (IsProcessAppContainer() &&
-        !data_broker_enabled_) {
+        !DataBrokerEnabled()) {
         std::ignore =
             log::CheckHResult(
                 E_ACCESSDENIED,
@@ -1239,7 +1276,7 @@ HRESULT DictionaryStore::PromoteUserPhraseFrequencyResult(
         .word =
             std::wstring(word),
     };
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const HRESULT applied =
             ApplyPhraseFrequencyBrokerMutation(
                 target_path,
@@ -1297,7 +1334,7 @@ HRESULT DictionaryStore::RemovePhraseFrequencyResult(
         .word =
             std::wstring(word),
     };
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const HRESULT applied =
             ApplyPhraseFrequencyBrokerMutation(
                 target_path,
@@ -1333,7 +1370,7 @@ HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::pat
         return flushed;
     }
     const std::filesystem::path target_path = !file_path.empty() ? file_path : phrase_freq_path_;
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -1421,7 +1458,7 @@ HRESULT DictionaryStore::
     if (target_path.empty()) {
         return E_INVALIDARG;
     }
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -1516,7 +1553,7 @@ bool DictionaryStore::SavePhraseFrequencies(const std::filesystem::path& file_pa
             FlushDataPersistence())) {
         return false;
     }
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         if (file_path.empty()) {
             std::ignore =
                 log::CheckHResult(

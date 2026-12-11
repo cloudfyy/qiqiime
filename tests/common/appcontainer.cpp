@@ -7,6 +7,7 @@
 #include "common/config/configclient.h"
 #include "common/appearance/skin.h"
 #include "common/sync/sharedsnapshot.h"
+#include "ime/engine/dictpublish.h"
 
 namespace qiqi::test::changesync {
 namespace {
@@ -85,7 +86,7 @@ void ProbeDictionaryOrder(const std::filesystem::path& directory, const wchar_t*
     }
     WubiEngine engine;
     engine.SetUserDictPath(source);
-    const HRESULT shared = engine.InitializeUserDictionarySharing();
+    const HRESULT shared = dictionary_publish::InitializeUserSharing(engine);
     if (FAILED(shared)) std::cerr << "Dictionary order synchronization hr=" << std::hex << shared << "\n";
     QIQI_TEST_CHECK(shared == (registry_read ? S_OK : S_FALSE));
     QIQI_TEST_CHECK(engine.UserDictSnapshotSyncCount() == (registry_read ? 1u : 0u));
@@ -263,7 +264,7 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
     QIQI_TEST_CHECK(!ReadFileToUtf8String(user_dict, inaccessible_source));
     const auto missing_subkey = std::wstring(registry_subkey) + L"_missing";
     SetConfigRegistrySubKeyOverrideForTest(missing_subkey.c_str());
-    const HRESULT missing_path_hr = container_engine.InitializeUserDictionarySharing();
+    const HRESULT missing_path_hr = dictionary_publish::InitializeUserSharing(container_engine);
     QIQI_TEST_CHECK(FAILED(missing_path_hr));
     QIQI_TEST_CHECK(container_engine.SynchronizeUserDictionary(InputBoundary::NewInput) == missing_path_hr);
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey);
@@ -274,12 +275,12 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
         const auto failure_subkey = std::wstring(registry_subkey) + L"\\" + name;
         SetConfigRegistrySubKeyOverrideForTest(failure_subkey.c_str());
         WubiEngine failed_reader;
-        QIQI_TEST_CHECK(failed_reader.InitializeUserDictionarySharing() == expected);
+        QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(failed_reader) == expected);
         QIQI_TEST_CHECK(failed_reader.UserDictSyncVersion() == Version{});
         QIQI_TEST_CHECK(failed_reader.UserDictionaryEntries().empty());
     }
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey);
-    QIQI_TEST_CHECK(container_engine.InitializeUserDictionarySharing() == S_OK);
+    QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(container_engine) == S_OK);
     QIQI_TEST_CHECK(container_engine.SynchronizeCrossProcessChanges(InputBoundary::NewInput));
     QIQI_TEST_CHECK(container_engine.UserDictSnapshotSyncCount() == 1);
     QIQI_TEST_CHECK(container_engine.PhraseFreqSnapshotSyncCount() == 1);
@@ -328,7 +329,7 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
             SendReady(ready);
             while (::GetTickCount64() < deadline) {
                 if (::GetFileAttributesW((directory / L"switched").c_str()) != INVALID_FILE_ATTRIBUTES) {
-                    QIQI_TEST_CHECK(container_engine.InitializeUserDictionarySharing() == S_OK);
+                    QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(container_engine) == S_OK);
                     QIQI_TEST_CHECK(container_engine.UserDictSnapshotSyncCount() == 2);
                     QIQI_TEST_CHECK(container_engine.LookupExact(L"abcd").empty());
                     const auto switched = container_engine.LookupExact(L"qwer");
@@ -336,7 +337,7 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
                     SendReady(ready);
                     while (::GetTickCount64() < deadline) {
                         if (::GetFileAttributesW((directory / L"cleared").c_str()) != INVALID_FILE_ATTRIBUTES) {
-                            QIQI_TEST_CHECK(container_engine.InitializeUserDictionarySharing() == S_OK);
+                            QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(container_engine) == S_OK);
                             QIQI_TEST_CHECK(container_engine.LookupExact(L"qwer").empty());
                             return;
                         }
@@ -431,6 +432,7 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     custom.primary_dict_path = primary_source.wstring();
     QIQI_TEST_CHECK(SaveConfigToRegistry(custom) && EnsureBuiltinImeSkinCatalog() == S_OK);
     WubiEngine primary_writer;
+    dictionary_publish::ConfigurePublishers(primary_writer);
     QIQI_TEST_CHECK(primary_writer.LoadConfiguredPrimaryDictionaries(
         custom, {}, false).loaded_count == 1);
     QIQI_TEST_CHECK(primary_writer.PublishPrimaryDictionarySnapshotResult() == S_OK);
@@ -444,7 +446,7 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     QIQI_TEST_CHECK(std::filesystem::exists(primary_source));
     QIQI_TEST_CHECK(::SetFileSecurityW(primary_source.c_str(),
         DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, raw));
-    QIQI_TEST_CHECK(host_engine.InitializeUserDictionarySharing() == S_OK);
+    QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(host_engine) == S_OK);
     QIQI_TEST_CHECK(::SetFileSecurityW(user_dict.c_str(),
         DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, raw));
     const auto runtime_data = GetModuleFilePath(nullptr).parent_path().parent_path() / L"data";
@@ -524,7 +526,7 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
         WubiEngine alternate_engine;
         alternate_engine.SetUserDictPath(alternate);
         QIQI_TEST_CHECK(alternate_engine.AddUserEntry(L"qwer", L"切换路径词"));
-        QIQI_TEST_CHECK(alternate_engine.InitializeUserDictionarySharing() == S_OK);
+        QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(alternate_engine) == S_OK);
         QIQI_TEST_CHECK(WriteFileAtomically(fixture.directory / L"switched", kPayload));
         child.AwaitReady();
         QIQI_TEST_CHECK(std::filesystem::remove(alternate));

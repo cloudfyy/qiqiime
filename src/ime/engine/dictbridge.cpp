@@ -3,16 +3,11 @@
 
 #include "ime/engine/engine.h"
 
-#include "ime/engine/dictpublish.h"
-
 namespace qiqi {
 
-WubiEngine::WubiEngine() noexcept {
-    dictionary_publish::ConfigurePublishers(dictionary_);
-}
-
-HRESULT WubiEngine::InitializeUserDictionarySharing() {
-    return dictionary_publish::InitializeUserSharing(dictionary_);
+HRESULT WubiEngine::InitializeUserDictionarySharing(
+    const std::filesystem::path& directory, HRESULT status) {
+    return dictionary_.InitializeUserDictionarySharing(directory, status);
 }
 
 bool WubiEngine::AddUserPhrase(

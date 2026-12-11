@@ -80,7 +80,7 @@ CompleteBackup::CompleteBackup(
 
 HRESULT CompleteBackup::ReloadStateResult() {
     runtime_ = DictionaryRuntime{};
-    runtime_.SetDataBrokerEnabled(
+    dictionary_publish::ConfigureDataBroker(runtime_,
         publish_user_dict_directory_ &&
         ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);
@@ -345,7 +345,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     }
 
     runtime_ = DictionaryRuntime{};
-    runtime_.SetDataBrokerEnabled(
+    dictionary_publish::ConfigureDataBroker(runtime_,
         publish_user_dict_directory_ &&
         ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);

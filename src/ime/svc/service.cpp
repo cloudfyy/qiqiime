@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "ime/engine/dictpublish.h"
 #include "common/config/config.h"
 #include "ime/tsf/catmgr.h"
 #include "ime/tsf/dispattr.h"
@@ -47,6 +48,7 @@ constexpr std::array<PreservedKeyDef, 4> kPreservedKeys = {{
 QiQiTextService::QiQiTextService(HINSTANCE instance)
     : service_log_id_(++next_service_log_id), composition_lifecycle_(service_log_id_) {
     std::ignore = log::EnsureInitialized();
+    dictionary_publish::ConfigurePublishers(engine_);
     engine_.SetMetricContext(service_log_id_);
     uint64_t initial_revision = 0;
     if (HasConfigRegistrySubKeyOverride()) {
@@ -163,9 +165,9 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
         InitializeDictionaryFailureNotifications(),
         "IME::InitializeDictionaryFailureNotifications");
     std::ignore = log::CheckHResult(
-        engine_.SetDataBrokerEnabled(
+        dictionary_publish::ConfigureDataBroker(engine_,
             ShouldUseDataBrokerForAuthoritativeWrites()),
-        "IME::SetDataBrokerEnabled");
+        "IME::ConfigureDataBroker");
     std::ignore = LoadPhraseFrequenciesWithNotice();
     std::ignore = ApplyDynamicEngineSettings();
     KeyProcessResult conversion_update;

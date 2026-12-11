@@ -886,9 +886,14 @@ void ExerciseLoadedIme(
 
 void RunFocusEnvironmentIsolationTest() {
     const TsfTestCaseTrace trace(__func__);
-    QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) == kDefaultConfigRegSubKey);
     const FocusTestRegistry outer(std::format(
         L"QiQiIME_FocusIsolationTest_{}_{}", ::GetCurrentProcessId(), ::GetTickCount64()));
+    const wchar_t* const previous_subkey = GetActiveConfigRegistrySubKey();
+    SetConfigRegistrySubKeyOverrideForTest(nullptr);
+    const auto restore_subkey = gsl::finally([previous_subkey]() noexcept {
+        SetConfigRegistrySubKeyOverrideForTest(previous_subkey);
+    });
+    QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) == kDefaultConfigRegSubKey);
     QiQiConfig sentinel;
     sentinel.page_size = 9;
     sentinel.underline_style = CompositionUnderlineStyle::Solid;

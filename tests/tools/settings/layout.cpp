@@ -409,6 +409,19 @@ void TestSettingsWindowMonitorChanges() {
         SetMonitorMetricsOverrideForTest(std::move(original_monitor));
     });
 
+    {
+        constexpr MonitorMetrics secondary{RECT{-2560, -1440, 0, 0}, 192};
+        SetMonitorMetricsOverrideForTest(secondary);
+        QiQiConfig initial;
+        const ScopedWindow window(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &initial));
+        QIQI_TEST_CHECK(window);
+        RECT bounds{};
+        QIQI_TEST_CHECK(::GetWindowRect(window.Get(), &bounds));
+        QIQI_TEST_CHECK(bounds.left >= secondary.work_area.left && bounds.right <= secondary.work_area.right);
+        QIQI_TEST_CHECK(QueryActiveMonitor(window.Get()).dpi == secondary.dpi);
+        QIQI_TEST_CHECK(GetDpiForMonitorHandle(nullptr, window.Get()) > 0);
+    }
+
     SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 1920, 1080}, 96});
     QiQiConfig config{};
     config.page_size = 7;

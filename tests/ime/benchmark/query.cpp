@@ -11,7 +11,7 @@
 #include "ime/benchmark/support.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/dict.h"
-#include "ime/testutil.h"
+#include "common/testutil.h"
 #include "tools/logmonitor/collector.h"
 
 #include <gsl/gsl>

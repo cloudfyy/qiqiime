@@ -59,7 +59,7 @@ public:
     static constexpr size_t kMaxCodeLength = DictionaryRuntime::kMaxCodeLength;
     static constexpr size_t kDefaultPageSize = InputSession::kDefaultPageSize;
 
-    WubiEngine() noexcept;
+    WubiEngine() noexcept = default;
 
     // Built-in dictionary is pre-compiled into constexpr kSortedBuiltinWubi86Dict (.rdata); kept as no-op for API compatibility.
     void LoadBuiltinDictionary() noexcept {}
@@ -121,7 +121,14 @@ public:
         dictionary_.SetUserDictPath(std::move(path));
     }
     const std::filesystem::path& UserDictPath() const noexcept { return dictionary_.UserDictPath(); }
-    HRESULT InitializeUserDictionarySharing();
+    HRESULT InitializeUserDictionarySharing(
+        const std::filesystem::path& directory, HRESULT status = S_OK);
+    void SetUserDirectoryPublisher(DictionaryStore::DirectoryPublisher publisher) noexcept {
+        dictionary_.SetUserDirectoryPublisher(publisher);
+    }
+    void SetPrimaryDirectoryPublisher(DictionaryStore::DirectoryPublisher publisher) noexcept {
+        dictionary_.SetPrimaryDirectoryPublisher(publisher);
+    }
 
     // Controlled user dictionary mutations (publish entry-level deltas and coordinate cross-process writes).
     bool AddUserPhrase(std::wstring_view phrase, const std::filesystem::path& user_dict_path = {});
@@ -228,26 +235,8 @@ public:
             .SetDataPersistencePausedForTest(
                 paused);
     }
-    HRESULT SetDataBrokerEnabled(
-        bool enabled) noexcept {
-        if (!enabled) {
-            dictionary_
-                .SetDataBrokerEnabled(
-                    false);
-            return S_OK;
-        }
-        bool available = false;
-        const HRESULT queried =
-            data::CanApply(available);
-        if (FAILED(queried)) {
-            dictionary_
-                .SetDataBrokerEnabled(
-                    false);
-            return queried;
-        }
-        dictionary_.SetDataBrokerEnabled(
-            available);
-        return S_OK;
+    void SetDataBrokerWriter(data::MutationWriter writer) noexcept {
+        dictionary_.SetDataBrokerWriter(writer);
     }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code,

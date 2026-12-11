@@ -10,7 +10,7 @@ add_executable(qiqi_tools_benchmark benchmark.cpp)
 target_include_directories(qiqi_tools_benchmark PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_tools_benchmark PRIVATE
     qiqi_dict_manager qiqi_log_monitor qiqi_settings_ui
-    qiqi_ime_test_support nlohmann_json::nlohmann_json ole32 oleaut32 imm32 uuid)
+    qiqi_test_support nlohmann_json::nlohmann_json ole32 oleaut32 imm32 uuid)
 add_test(NAME QiQiToolsBenchmarkTest
     COMMAND qiqi_tools_benchmark --check --report
         "${CMAKE_BINARY_DIR}/tests/tools/tools-benchmark-check.json")

@@ -225,6 +225,22 @@ capability-free route reports default settings and unavailable personal-data
 synchronization. An AppContainer that can use the Broker is not classified as
 read-only merely because it is an AppContainer.
 
+Notice language follows the configuration available on that route. A
+`registryRead` host can use the configured UI language; a capability-free host
+cannot read that preference and uses the built-in `Auto` setting, which follows
+the Windows UI language. Different languages between those hosts are not a
+translation mismatch and do not justify bypassing the capability route.
+
+Opening Settings is an explicit action. Desktop hosts retain direct executable
+launch and the registered `qiqiime-settings:` fallback. AppContainer hosts use
+`Windows.System.Launcher.LaunchUriAsync` on the calling apartment rather than
+`ShellExecute`, without attempting to start a desktop executable themselves.
+The completion handler retains the module's COM lifetime, not the text service,
+and returns any failure notice to the originating apartment. A rejected request,
+failed completion, or `false` launch result is diagnosed; no submitted request
+is treated as proof that a window opened. If Windows denies activation, open
+QiQiIME Settings from Start; no package capability or Broker permission is added.
+
 Separate notices distinguish an unsaved user-dictionary/phrase-frequency change,
 an unreadable user dictionary or shared update, and a primary-dictionary
 fallback. Primary fallback text reflects whether the previous dictionary was
@@ -249,7 +265,12 @@ minutes, one hour, or twenty-four hours. The default is twenty-four hours. All
 passive notices in one process share this interval, preventing several fallback
 or synchronization failures from producing a burst. Explicit user-action failures
 such as quick-setting save, settings launch, and clipboard add-word failures are
-not throttled. Native and fallback presentation share the same process gate.
+not throttled. Explicit candidate pin/delete/block failures (`Ctrl+digit`,
+`Ctrl+Shift+digit`, and `Ctrl+Delete`) are also not throttled, including synchronous
+read-only failures and later Broker persistence failures. Prediction callbacks
+do not edit the dictionary or show notices; private/password policies still
+silently disable learning and dictionary edits.
+Native and fallback presentation share the same process gate.
 No registry or cross-process state is used; the clock naturally resets when the
 process exits. Toasts do not grant any new file, registry, Broker, or package
 capability permissions, and do not contain dictionary words, clipboard contents,

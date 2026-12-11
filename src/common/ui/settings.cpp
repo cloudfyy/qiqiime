@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/ui/settings.h"
+#include "common/ui/settingsuri.h"
 
 #include "common/config/config.h"
 #include "common/support/comobj.h"
@@ -15,6 +16,9 @@
 #include "common/ui/toast.h"
 
 #include <shellapi.h>
+#include <ctxtcall.h>
+#include <windows.system.h>
+#include <wrl/wrappers/corewrappers.h>
 #include <array>
 #include <atomic>
 #include <filesystem>
@@ -26,6 +30,8 @@
 
 namespace qiqi {
 namespace {
+
+using Microsoft::WRL::ComPtr;
 
 constexpr int kToastWidth = 440;
 constexpr int kToastHeight = 88;
@@ -42,6 +48,7 @@ constexpr std::wstring_view kSettingsProtocol =
 
 thread_local SettingsLauncherForTest settings_launcher_for_test =
     nullptr;
+thread_local SettingsProtocolLauncherForTest protocol_launcher_for_test = nullptr;
 std::atomic<ToastNoticeCooldown> g_toast_notice_cooldown{
     ToastNoticeCooldown::OneDay};
 std::atomic<ULONGLONG> g_last_passive_toast_tick{0};
@@ -55,6 +62,7 @@ constexpr bool IsPassiveToast(
     case SettingsToastKind::NotificationFailure:
     case SettingsToastKind::LaunchFailure:
     case SettingsToastKind::AddUserWordFailure:
+    case SettingsToastKind::DictionaryEditFailure:
         return false;
     default:
         return true;
@@ -171,6 +179,8 @@ const wchar_t* GetToastText(
             return str.ime_config_refresh_failed;
         case SettingsToastKind::AddUserWordFailure:
             return str.ime_add_user_word_failed;
+        case SettingsToastKind::DictionaryEditFailure:
+            return str.ime_dictionary_edit_failed;
         default:
             QIQI_LOG_ERROR("Unknown Settings toast kind");
             return nullptr;
@@ -307,7 +317,98 @@ LRESULT CALLBACK ToastWndProc(
         hwnd, message, wparam, lparam);
 }
 
-HRESULT LaunchSettingsProtocol(HWND owner) noexcept {
+using SettingsLaunchOperation = ABI::Windows::Foundation::IAsyncOperation<bool>;
+using SettingsLaunchHandler = ABI::Windows::Foundation::IAsyncOperationCompletedHandler<bool>;
+
+class SettingsLaunchCompletion final
+    : public ComObjectBase<SettingsLaunchCompletion, SettingsLaunchHandler, IAgileObject> {
+public:
+    SettingsLaunchCompletion(
+        UiLanguage language, ComPtr<IContextCallback> context) noexcept
+        : language_(language), context_(std::move(context)) {}
+
+    STDMETHODIMP Invoke(
+        SettingsLaunchOperation* operation,
+        ABI::Windows::Foundation::AsyncStatus) noexcept override {
+        const ScopedComModuleCall module_call;
+        if (!log::CheckHResult(module_call.Result(), "SettingsUri::CompletionModule")) {
+            return module_call.Result();
+        }
+        const ComPtr<SettingsLaunchCompletion> self(this);
+        boolean launched = false;
+        #pragma warning(suppress : 26447) // WinRT reports completion failures through HRESULT.
+        const HRESULT result = operation ? operation->GetResults(&launched) : E_POINTER;
+        if (SUCCEEDED(result) && launched) {
+            QIQI_LOG_INFO("Settings WinRT URI launch completed");
+            return S_OK;
+        }
+        if (FAILED(result)) {
+            std::ignore = log::CheckHResult(result, "SettingsUri::GetResults");
+        } else {
+            QIQI_LOG_WARN("Settings WinRT URI launch did not open a handler (launched=false)");
+        }
+        ComCallData data{};
+        data.pUserDefined = std::addressof(language_);
+        #pragma warning(suppress : 26447) // COM dispatch reports a disconnected origin apartment through HRESULT.
+        const HRESULT notified = context_->ContextCallback(
+            &ShowFailure, &data, IID_ICallbackWithNoReentrancyToApplicationSTA, 5, nullptr);
+        std::ignore = log::CheckHResult(notified, "SettingsUri::NotifyOriginApartment");
+        return notified;
+    }
+
+private:
+    static HRESULT __stdcall ShowFailure(ComCallData* data) noexcept {
+        const auto* language = static_cast<const UiLanguage*>(data->pUserDefined);
+        ShowSettingsToast(*language, SettingsToastKind::LaunchFailure);
+        return S_OK;
+    }
+
+    UiLanguage language_;
+    ComPtr<IContextCallback> context_;
+};
+
+HRESULT CreateSettingsLaunchOperation(SettingsLaunchOperation** operation) noexcept {
+    using Microsoft::WRL::Wrappers::HStringReference;
+    ComPtr<ABI::Windows::Foundation::IUriRuntimeClassFactory> uri_factory;
+    HRESULT result = ::RoGetActivationFactory(
+        HStringReference(RuntimeClass_Windows_Foundation_Uri).Get(),
+        IID_PPV_ARGS(&uri_factory));
+    if (FAILED(result)) return result;
+    ComPtr<ABI::Windows::Foundation::IUriRuntimeClass> uri;
+    #pragma warning(suppress : 26447) // WinRT URI creation reports failures through HRESULT.
+    result = uri_factory->CreateUri(HStringReference(std::data(kSettingsProtocol)).Get(), &uri);
+    if (FAILED(result)) return result;
+    ComPtr<ABI::Windows::System::ILauncherStatics> launcher;
+    result = ::RoGetActivationFactory(
+        HStringReference(RuntimeClass_Windows_System_Launcher).Get(),
+        IID_PPV_ARGS(&launcher));
+    if (FAILED(result)) return result;
+    #pragma warning(suppress : 26447) // WinRT URI launch reports request failures through HRESULT.
+    return launcher->LaunchUriAsync(uri.Get(), operation);
+}
+
+HRESULT LaunchSettingsProtocol(HWND owner, UiLanguage language, bool app_container) noexcept {
+    if (app_container) {
+        const ScopedComModuleCall module_call;
+        if (FAILED(module_call.Result())) return module_call.Result();
+        ComPtr<IContextCallback> context;
+        HRESULT result = ::CoGetObjectContext(IID_PPV_ARGS(&context));
+        if (FAILED(result)) return result;
+        ComPtr<SettingsLaunchHandler> handler;
+        result = CreateComObjectToOut<SettingsLaunchCompletion>(
+            handler.GetAddressOf(), language, std::move(context));
+        if (FAILED(result)) return result;
+        ComPtr<SettingsLaunchOperation> operation;
+        result = protocol_launcher_for_test
+            ? protocol_launcher_for_test(&operation)
+            : CreateSettingsLaunchOperation(&operation);
+        if (FAILED(result)) return result;
+        if (!operation) return E_UNEXPECTED;
+        #pragma warning(suppress : 26447) // Completion registration can invoke the handler synchronously.
+        result = operation->put_Completed(handler.Get());
+        std::ignore = log::CheckHResult(result, "SettingsUri::RegisterCompletion");
+        return result;
+    }
     const HINSTANCE result = ::ShellExecuteW(
         owner,
         L"open",
@@ -329,6 +430,9 @@ HRESULT LaunchSettingsProtocol(HWND owner) noexcept {
         case SE_ERR_OOM:
             return HRESULT_FROM_WIN32(
                 gsl::narrow_cast<DWORD>(code));
+        case SE_ERR_NOASSOC:
+        case SE_ERR_ASSOCINCOMPLETE:
+            return HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION);
         default:
             return E_FAIL;
     }
@@ -336,9 +440,6 @@ HRESULT LaunchSettingsProtocol(HWND owner) noexcept {
 
 HRESULT LaunchSettingsExecutable(
     HINSTANCE module) noexcept {
-    if (IsProcessAppContainer()) {
-        return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-    }
     try {
         const std::filesystem::path module_path =
             GetModuleFilePath(module);
@@ -434,6 +535,11 @@ void SetSettingsLauncherForTest(
     settings_launcher_for_test = launcher;
 }
 
+SettingsProtocolLauncherForTest SetSettingsProtocolLauncherForTest(
+    SettingsProtocolLauncherForTest launcher) noexcept {
+    return std::exchange(protocol_launcher_for_test, launcher);
+}
+
 HRESULT OpenStandaloneSettings(
     HINSTANCE module,
     HWND owner,
@@ -448,24 +554,25 @@ HRESULT OpenStandaloneSettings(
         }
         return result;
     }
-    if (ActivateExistingSettingsWindow()) return S_OK;
-
+    const bool app_container = IsProcessAppContainer() || protocol_launcher_for_test;
+    if (!app_container && ActivateExistingSettingsWindow()) return S_OK;
     const HRESULT executable_result =
-        LaunchSettingsExecutable(module);
-    if (SUCCEEDED(executable_result)) return S_OK;
+        app_container ? S_FALSE : LaunchSettingsExecutable(module);
+    if (executable_result == S_OK) return S_OK;
     const HRESULT protocol_result =
-        LaunchSettingsProtocol(owner);
+        LaunchSettingsProtocol(owner, language, app_container);
     if (SUCCEEDED(protocol_result)) return S_OK;
 
     QIQI_LOG_ERROR(
         "Standalone Settings launch failed "
-        "(executable_hr=0x{:08X}, protocol_hr=0x{:08X})",
+        "(executable_attempted={}, executable_hr=0x{:08X}, protocol_hr=0x{:08X})",
+        !app_container,
         gsl::narrow_cast<uint32_t>(executable_result),
         gsl::narrow_cast<uint32_t>(protocol_result));
     ShowSettingsToast(
         language,
         SettingsToastKind::LaunchFailure);
-    return FAILED(executable_result)
+    return !app_container && FAILED(executable_result)
         ? executable_result
         : protocol_result;
 }

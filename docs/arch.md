@@ -35,7 +35,8 @@ it does not imply shared mutable runtime objects.
 | Build target | Source | Responsibility |
 | --- | --- | --- |
 | `qiqi_support` and focused `qiqi_*` targets | [common](../src/common) | Header utilities, configuration model/registry/client, sync, storage, skin data/backend, backup/ZIP and shared UI split by concrete target |
-| `qiqi_engine` | [engine](../src/ime/engine), [FSM](../src/ime/fsm) | Wubi rules, lookup, candidates, user dictionaries, phrase ordering and backup execution |
+| `qiqi_engine` | [engine](../src/ime/engine), [FSM](../src/ime/fsm) | Wubi rules, lookup, candidates, user dictionaries and phrase ordering with injected publication/write interfaces |
+| `qiqi_dictclient` | [backup](../src/ime/engine/backup.cpp), [publication adapters](../src/ime/engine/dictpublish.cpp) | Complete-backup execution and configuration/Broker orchestration above the engine |
 | `qiqiime` | [service](../src/ime/svc), [TSF](../src/ime/tsf), [composition](../src/ime/comp), [IME UI](../src/ime/ui) | COM service and actual host edits/presentation |
 | `qiqi_settings_ui` | [settings](../src/tools/settings) | Standalone Settings window and its tool-only backup/selection UI |
 | Standalone tools | [tools](../src/tools) | `QiQiIMESettings`, `QiQiIMEDictManager`, `QiQiIMELogMonitor` |
@@ -51,15 +52,18 @@ remains the single explicit source-of-truth for concrete target membership and
 dependency boundaries.
 
 Engine tests do not require TIP registration or a COM host. The engine still
-depends on Windows/common code and can perform dictionary/configuration I/O;
+depends on Windows/common code and can perform dictionary I/O through explicit
+paths and injected writers, but does not load global configuration or link its client;
 static-library separation is not a pure-computation or nonblocking guarantee.
 Tests mirror production module boundaries. Build commands are in the
 [development guide](dev.md#build-and-test).
 The dependency remains one-way: common-layer targets do not include or link
 `ime` or tool targets. Archive contracts, pure dictionary text parsing and
 shared prompts belong to `qiqi_backup`/`qiqi_ui`; complete backup execution stays
-in `ime/engine`, where it
-can own `WubiEngine` and validate custom primary dictionaries.
+in the higher-level `qiqi_dictclient` target, where it owns `DictionaryRuntime`
+and validates custom primary dictionaries. Broker data storage links only the
+engine, never that client adapter. Configuration-time boundary checks inspect
+both direct and transitive links and report the full prohibited path.
 The IME also must not include or link a tool target. The common Settings bridge
 activates an existing standalone Settings process or launches the adjacent
 `QiQiIMESettings.exe`/registered URI. Quick-setting toasts and launch failure

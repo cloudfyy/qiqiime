@@ -161,7 +161,7 @@ HRESULT PublishReplacementPrimaryDictionary(
     }
     if (registry_route) return S_OK;
     DictionaryRuntime publisher;
-    publisher.SetDataBrokerEnabled(
+    dictionary_publish::ConfigureDataBroker(publisher,
         ShouldUseDataBrokerForAuthoritativeWrites());
     publisher.SetPrimaryDirectoryPublisher(dictionary_publish::PrimarySyncDirectory);
     if (edited.primary_dict == PrimaryDict::Custom) {

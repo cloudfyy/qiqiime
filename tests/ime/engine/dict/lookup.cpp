@@ -3,6 +3,7 @@
 
 #include "ime/engine/dict/test.h"
 #include "ime/engine/candidatequery.h"
+#include "ime/engine/dictpublish.h"
 #include "ime/engine/charset.h"
 #include "ime/engine/pinyin.h"
 #include "common/sync/sharedsnapshot.h"
@@ -679,6 +680,7 @@ void TestCustomPrimaryDictionaryAndFallback() {
                 ::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) ==
                     ERROR_SUCCESS);
         });
+        dictionary_publish::ConfigurePublishers(engine);
         const HRESULT published_primary =
             engine.PublishPrimaryDictionarySnapshotResult();
         if (FAILED(published_primary)) {

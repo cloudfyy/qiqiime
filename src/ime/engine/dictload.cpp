@@ -221,7 +221,7 @@ bool DictionaryRuntime::LoadDictionaryFile(const std::filesystem::path& file_pat
 }
 
 HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
-    if (data_broker_enabled_) {
+    if (DataBrokerEnabled()) {
         const data::Mutation mutation{
             .kind =
                 data::Kind::
@@ -231,7 +231,7 @@ HRESULT DictionaryRuntime::PublishPrimaryDictionarySnapshotResult() {
                     Publish,
         };
         const HRESULT applied =
-            data::Apply(
+            ApplyDataMutations(
                 std::span(
                     &mutation, 1),
                 trace::CreateContext());
@@ -299,7 +299,7 @@ HRESULT DictionaryStore::
         return E_INVALIDARG;
     }
     try {
-        if (data_broker_enabled_) {
+        if (DataBrokerEnabled()) {
             const data::Mutation
                 mutation{
                     .kind =
@@ -315,7 +315,7 @@ HRESULT DictionaryStore::
                 };
             data::Result result;
             const HRESULT applied =
-                data::Apply(
+                ApplyDataMutations(
                     std::span(
                         &mutation, 1),
                     result,

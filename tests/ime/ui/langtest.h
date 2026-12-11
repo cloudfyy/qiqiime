@@ -15,6 +15,7 @@ class LangBarButton;
 namespace qiqi::test::langbar_cases {
 
 HWND FindQuickSettingsMenu() noexcept;
+HWND FindVisibleQuickSettingsMenu() noexcept;
 void CloseQuickSettingsMenu();
 void CheckImeModeIconPixels(std::span<const uint32_t> pixels, int size);
 std::vector<uint32_t> ReadTaskbarIconPixels(qiqi::LangBarButton& button);

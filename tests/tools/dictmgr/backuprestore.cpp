@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "backupfixture.h"
+#include "common/config/dataclient.h"
 
 namespace qiqi::dict_manager::tests::backup {
 namespace {

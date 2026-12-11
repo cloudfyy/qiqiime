@@ -4,7 +4,7 @@
 #include "common/config/configclient.h"
 
 #include "common/platform/appcontainer.h"
-#include "common/storage/datawire.h"
+#include "common/config/dataclient.h"
 #include "common/config/cfgreg.h"
 #include "common/support/comobj.h"
 #include "common/config/configrpc.h"
