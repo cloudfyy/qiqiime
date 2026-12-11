@@ -1,3 +1,54 @@
+# QiQiIME 1.4.8 受限功能通知与激活默认模式（2026-12-11）
+
+数字版本：`1.4.8`；发行标签：`v1.4.8`。本次补齐受限环境及词库失败提示，
+增加通知冷却设置，并让每次切入输入法时的默认中英文模式可配置。
+
+## 主要变更
+
+- **受限功能提示**：按实际配置读取路径区分只读环境与内置默认配置，
+  不把所有 AppContainer 一概视为只读；词库写入、同步、主词库回退及辅助
+  资源不可用分别提示，保留真实 HRESULT，不记录输入、词条或剪贴板正文。
+- **原生通知与兼容回退**：桌面宿主优先使用 QiQi 自有身份的 Windows
+  Toast，点击可打开设置；AppContainer 或原生 API 不可用时使用不抢焦点的
+  进程内提示窗，不更改宿主身份或扩大权限。用户或系统明确抑制通知时不绕过。
+- **可配置提示频率**：“反馈”页提供每次、5 分钟、1 小时和 24 小时间隔，
+  默认 24 小时；被动提示共用进程内单调时钟冷却，退出进程后重置，不写入
+  注册表时间戳。显式保存、打开设置及剪贴板加词失败不受此冷却限制。
+- **激活默认模式**：“输入习惯”可配置切换到奇奇五笔时默认使用中文模式，
+  默认开启；关闭后每次切入使用英文，不在正常输入期间持续覆盖手动切换。
+- **支持代码与回归**：合并通用 Windows/IME 支持代码，并补齐通知冷却字段的
+  配置投影与回归检查，保持缺失词库文件的兼容处理。
+
+## 验证
+
+- 功能基线提交 `c7901659` 的 x64/x86 CI 已通过；Nightly Lint run
+  `48757574108` 已通过。
+- 本次标签的最终双架构构建、完整测试和安装包发布由 Release 工作流执行，
+  不以标签存在或旧版本构建产物作为发布成功依据。
+- 真实 UWP/AppContainer 提示、权限刷新与安装升级仍需使用新版安装包验收；
+  仅编译工作区不会更新系统已安装的输入法 DLL。
+
+## English
+
+Source version `1.4.8`; release tag `v1.4.8`.
+
+- Report actual read-only/default-config routes, dictionary write/sync failures,
+  primary-dictionary fallback, and unavailable auxiliary resources without
+  recording input, dictionary entries, or clipboard text.
+- Prefer native Windows Toasts under QiQi's own identity on desktop hosts;
+  AppContainer or unsupported API paths retain non-activating in-process notices.
+  Do not change host identity, grant permissions, or bypass explicit suppression.
+- Configure passive-notice intervals as every time, five minutes, one hour, or
+  twenty-four hours (default). The monotonic cooldown is shared per process,
+  resets on exit, and does not throttle explicit user-action failures.
+- Apply the configurable Chinese/English default on each IME activation,
+  defaulting to Chinese without continuously overriding manual mode changes.
+- Consolidate Windows/IME support code, cover cooldown configuration projection,
+  and preserve missing-dictionary compatibility.
+- Baseline `c7901659` passed dual-architecture CI and Nightly Lint `48757574108`.
+  Release CI validates and packages this tag. Real UWP notices and installation
+  acceptance still require the new installed binaries, not a workspace build.
+
 # QiQiIME 1.4.7 词库恢复、组合稳定性与触摸键盘避让（2026-12-08）
 
 数字版本：`1.4.7`；发行标签：`v1.4.7`。本次修复候选组合、词库恢复和
