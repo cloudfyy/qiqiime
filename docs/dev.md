@@ -230,6 +230,10 @@ Repeat with the x86 preset and build directory. Use
 | Installer sources and runtime layout | `QiQiInstallerShortcutsTest`, `QiQiRuntimeArchitectureTest` |
 | Installer basic/reduced uninstall consent | `QiQiInstallerActionsTest` |
 
+`QiQiDictManagerTest` isolates the source-selection and model-sync cases in a
+private registry key and `LOCALAPPDATA` before loading dictionaries. The
+auto-code checks use bundled Jidian regardless of the user's selected dictionary.
+
 `QiQiModuleCallbackTest` loads a small test DLL and verifies that queued work can run
 after the caller releases its own reference, and that the module unloads once
 the work returns. IME sound effects use the same lifetime guard: playback runs

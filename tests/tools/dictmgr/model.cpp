@@ -89,19 +89,11 @@ void TestDeleteRecordsResults() {
 }
 
 void TestDictionarySourceSelection() {
-    const auto directory = std::filesystem::temp_directory_path() /
-        (L"qiqi_dict_plan_" + std::to_wstring(::GetCurrentProcessId()));
-    const std::wstring subkey = L"Software\\QiQiIME_DictPlan_" + std::to_wstring(::GetCurrentProcessId());
-    const wchar_t* previous = GetActiveConfigRegistrySubKey();
-    SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
-    const auto cleanup = gsl::finally([&]() noexcept {
-        SetConfigRegistrySubKeyOverrideForTest(previous);
-        QIQI_TEST_CHECK(::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) == ERROR_SUCCESS);
+    const qiqi::test::ConfigTestEnvironment environment;
+    const auto clear_cache = gsl::finally([]() noexcept {
         WubiMappedDict::ClearProcessCache();
-        std::error_code ec;
-        std::filesystem::remove_all(directory, ec);
-        QIQI_TEST_CHECK(!ec);
     });
+    const auto& directory = environment.AppDataDirectory();
     const auto module = directory / L"bin";
     const auto data = directory / L"data";
     QIQI_TEST_CHECK(std::filesystem::create_directories(module));
@@ -218,15 +210,9 @@ void TestDictionarySourceSelection() {
 }
 
 void TestModelAndCrossProcessSync() {
-    const auto temp_dir = std::filesystem::temp_directory_path() /
-        (L"qiqi_dict_mgr_test_" + std::to_wstring(::GetCurrentProcessId()));
-    std::error_code ec;
-    std::filesystem::remove_all(temp_dir, ec);
-    std::filesystem::create_directories(temp_dir, ec);
-    const auto cleanup = gsl::finally([&temp_dir]() noexcept {
-        std::error_code rm_ec;
-        std::filesystem::remove_all(temp_dir, rm_ec);
-    });
+    const qiqi::test::ConfigTestEnvironment environment;
+    const auto& temp_dir = environment.AppDataDirectory();
+    QIQI_TEST_CHECK(SaveConfigToRegistry(QiQiConfig{}));
 
     const auto user_dict = temp_dir / L"user_dict.txt";
     const auto freq_file = temp_dir / L"phrase_freq.qfreq";
@@ -333,14 +319,6 @@ void TestModelAndCrossProcessSync() {
     QIQI_TEST_CHECK(!FormatRecordsForClipboard(model.Records()).empty());
 
     // ZIP backup and restore (Merge vs Replace conflict modes)
-    const std::wstring test_reg_subkey =
-        L"Software\\QiQiIME_DictMgrBackupTest_" + std::to_wstring(::GetCurrentProcessId());
-    SetConfigRegistrySubKeyOverrideForTest(test_reg_subkey.c_str());
-    const auto restore_reg = gsl::finally([&test_reg_subkey]() noexcept {
-        SetConfigRegistrySubKeyOverrideForTest(nullptr);
-        ::RegDeleteTreeW(HKEY_CURRENT_USER, test_reg_subkey.c_str());
-    });
-
     QiQiConfig custom_cfg = LoadConfig();
     custom_cfg.page_size = 7;
     custom_cfg.dynamic_phrase_freq = true;
