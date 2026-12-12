@@ -52,6 +52,9 @@ class QiQiTextService final
           ITfFunctionProvider,
           ITfFnConfigure,
           ITfFnSearchCandidateProvider,
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+          ITfFnGetPreferredTouchKeyboardLayout,
+#endif
           ITfDisplayAttributeProvider> {
 public:
     explicit QiQiTextService(HINSTANCE instance);
@@ -114,6 +117,14 @@ public:
     STDMETHODIMP GetType(GUID* pguid) noexcept override;
     STDMETHODIMP GetDescription(BSTR* pbstrDesc) noexcept override;
     STDMETHODIMP GetFunction(REFGUID rguid, REFIID riid, IUnknown** ppunk) noexcept override;
+
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+    STDMETHODIMP GetLayout(TKBLayoutType* type, WORD* layout_id) noexcept override;
+    using UnicodePacketReader = std::optional<wchar_t> (*)() noexcept;
+    void SetUnicodePacketReaderForTest(UnicodePacketReader reader) noexcept {
+        unicode_packet_reader_for_test_ = reader;
+    }
+#endif
 
     // ITfFnSearchCandidateProvider
     STDMETHODIMP GetSearchCandidates(
@@ -204,6 +215,10 @@ private:
     void HandleKeyDown(ITfContext* context, const KeyEvent& key, gsl::not_null<BOOL*> eaten);
     void HandleTestKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten);
     void HandleKeyUp(ITfContext* context, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> eaten);
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+    std::optional<uint32_t> ReadTouchKeyboardPageKey(WPARAM key) const noexcept;
+#endif
+    bool TurnCandidatePage(ITfContext* context, bool next);
     void HandlePreservedKey(ITfContext* context, REFGUID guid, gsl::not_null<BOOL*> eaten);
     void LogShiftTap(std::string_view stage, uint32_t vk, const ITfContext* context,
                      bool eaten, std::string_view reason) const noexcept;
@@ -357,6 +372,9 @@ private:
     WubiEngine engine_;
     ShiftTapTracker shift_tap_;
     bool caps_lock_press_handled_ = false;
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+    UnicodePacketReader unicode_packet_reader_for_test_ = nullptr;
+#endif
 };
 
 // Global DLL instance and active COM object counter

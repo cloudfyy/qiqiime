@@ -354,19 +354,62 @@ without rebuilding the candidate layout. The skin picker passes writable label
 copies to the native list view and transfers its context to the HWND only after
 window creation succeeds.
 
-`.\build\x64\Release\qiqi_tsf_ui_test.exe --candidate-ui-tests` now includes
-isolated touch-keyboard avoidance checks. A mock `IFrameworkInputPane` covers
-docked and floating panes, full occlusion, hide/show message handling, host
-replacement, zero connection cookies, and real `AdviseWithHWND`/`Location`/
-`Unadvise` failure HRESULTs. It also verifies negative monitor coordinates,
-mixed DPI placement, hidden-window recovery, COM-object counts and UILess
-candidate contracts. Repeat with `x86`; pass/fail here does not replace real
-Windows touch-keyboard and host acceptance.
-The production observer is bound only to the current host root HWND, never asks
-Windows to open/close the touch keyboard, and falls back to the ordinary work
-area when COM creation or subscription is unavailable. Handler callbacks post a
-bounded notification; they do not move an HWND or call TSF COM from another
-thread.
+`QiQiCandidateInputPaneTest` exercises candidate ownership and touch-keyboard
+avoidance with a mock `IFrameworkInputPane`. It covers a keyboard already open
+before the first candidate, docked and floating occlusion changes without a new
+key, full occlusion and recovery, failed or invalid queries, and a hide during
+the COM call. It verifies that no input-pane registration is made.
+
+The owned candidate window samples `Location` on its own message queue before
+first showing, then every 150 ms while presentation is still requested. Full
+occlusion can hide the window without ending the request. Hiding explicitly,
+disabling presentation, or destroying the HWND stops polling and invalidates
+pending samples. An unchanged rectangle does not trigger reflow; a failed
+sample preserves the last valid rectangle for that presentation. If the first
+sample is unavailable, the normal monitor work area is used. The IME does not
+register on or move the host window, and does not poll in UILess mode.
+An owned popup awaiting this first sample remains eligible for first-key TSF
+layout confirmation. Tests that require the window to be visible
+wait for the posted sample after the TSF callback returns, dispatching only
+the candidate window's queued messages.
+
+The [VS Code A/B record](hosts.md#2026-12-12-vs-code-系统触摸键盘避让复测)
+explains why host-window subscription was removed. Repeat the real-host check
+with the docked keyboard: select several words, reopen the keyboard, and verify
+the host's bottom edge remains visible. Separately, keep the candidate popup
+requested without typing and verify that keyboard open/close reflows it. The
+mock tests cannot certify the system's real occlusion reporting or host behavior.
+
+For the optional Simplified Chinese touch-optimized layout experiment, use a
+separate build directory. Ordinary builds do not offer the preferred-layout
+interface and continue to use Windows' default classic layout.
+
+```powershell
+cmake --preset x64 -B build\touch-layout-experiment\x64 -DQIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT=ON -DVCPKG_INSTALLED_DIR="$PWD\build\x64\vcpkg_installed" -DVCPKG_MANIFEST_INSTALL=OFF
+cmake --build build\touch-layout-experiment\x64 --config Release --target qiqi_tsf_ui_test
+ctest --test-dir build\touch-layout-experiment\x64 -C Release -R '^QiQiTouchKeyboardLayoutTest$' --output-on-failure
+```
+
+The experiment is marked `.touch-layout-exp` and uses the regular TSF identity.
+Use it only in an isolated test environment; the build does not register or
+package it. The `TouchKeyboardLayout` event confirms that a caller requested
+the layout, not that Windows displayed it. The layout ID is named for Pinyin
+in the SDK, but the input engine stays Wubi.
+
+`QiQiTouchKeyboardLayoutTest` checks the classic build's lack of the interface
+or the experimental build's layout response and packet routing. Only
+`VK_PACKET` carrying `0xF003`/`0xF004` is treated as a page command; test and
+release callbacks consume recognized commands without changing pages. Actual
+key down uses the existing page action for the current composition. With no
+current composition it consumes the recognized command without editing.
+Ordinary Unicode packets are left alone.
+
+In a real host, verify which layout Windows displays, Wubi letters, digit
+selection, punctuation, and the keyboard's Chinese/English control. Verify
+that a page tap changes one page (including bounds) and does not insert a
+private-use character. A queried or displayed layout does not mean the system
+keyboard has taken over the candidate window. Preserve TSF UILess negotiation
+and test real candidates, selection and commit separately.
 
 Additional ETW test modes appear in the CTest listing. Global ETW integration
 tests can return skip code 77 when capture permissions are unavailable; a skip

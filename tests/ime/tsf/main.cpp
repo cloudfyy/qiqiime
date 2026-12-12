@@ -9,6 +9,7 @@
 #include "ime/svc/test.h"
 #include "ime/tsf/trace.h"
 #include "ime/ui/candobj.h"
+#include "ime/ui/candidate.h"
 #include <windows.h>
 #include <objbase.h>
 #include <imm.h>
@@ -329,6 +330,25 @@ int wmain(int argc, wchar_t* argv[]) {
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));
         qiqi::test::RunCandidateUITests();
         std::cout << "[PASS] QiQi candidate UI tests succeeded.\n";
+        return 0;
+    }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--candidate-input-pane-tests") {
+        const qiqi::test::TsfTestTrace trace("candidate-input-pane");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        const auto objects_before = qiqi::g_com_object_count.load();
+        qiqi::test::candidate_cases::TestCandidateHostOwnership();
+        qiqi::test::candidate_cases::TestCandidateInputPaneAvoidance();
+        QIQI_TEST_CHECK(qiqi::g_com_object_count.load() == objects_before);
+        std::cout << "[PASS] QiQi candidate input pane tests succeeded.\n";
+        return 0;
+    }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--touch-keyboard-layout-tests") {
+        const qiqi::test::TsfTestTrace trace("touch-keyboard-layout");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        const auto objects_before = qiqi::g_com_object_count.load();
+        qiqi::test::service_cases::TestPreferredTouchKeyboardLayout();
+        QIQI_TEST_CHECK(qiqi::g_com_object_count.load() == objects_before);
+        std::cout << "[PASS] QiQi touch keyboard layout tests succeeded.\n";
         return 0;
     }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--uiless-tests") {

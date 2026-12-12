@@ -7,6 +7,14 @@
 #include "common/ui/skinui.h"
 #include <optional>
 
+namespace qiqi {
+class CandidateUI;
+}
+
+namespace qiqi::test {
+bool WaitForCandidateWindow(const CandidateUI& ui);
+}
+
 namespace qiqi::test::candidate_cases {
 
 void TestCandidateLightDismissEvents();

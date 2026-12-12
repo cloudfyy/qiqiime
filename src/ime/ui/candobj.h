@@ -177,13 +177,10 @@ public:
     }
     const DisplayAppearance& Appearance() const noexcept { return appearance_; }
     bool DestroyPopupWindow() noexcept;
-    void SetPresentationEnabled(bool enabled) noexcept { presentation_enabled_ = enabled; }
+    void SetPresentationEnabled(bool enabled) noexcept;
     void SetInputPaneProviderForTest(
         Microsoft::WRL::ComPtr<IFrameworkInputPane> provider) noexcept {
         input_pane_.SetProviderForTest(std::move(provider));
-    }
-    CandidateInputPaneSnapshot InputPaneStatusForTest() const noexcept {
-        return input_pane_.Snapshot();
     }
 
     void SetSelectCallback(SelectCallback cb) noexcept { select_callback_ = std::move(cb); }
@@ -208,6 +205,7 @@ public:
     int ContentHeight() const noexcept { return content_height_; }
     int ScrollOffset() const noexcept { return scroll_offset_; }
     HWND WindowHandle() const noexcept { return hwnd_.Get(); }
+    bool HasPopupForLayoutRefresh() const noexcept;
 
     CandidateUiElementLifecycle& UiElementLifecycle() noexcept {
         return ui_element_lifecycle_;
@@ -279,6 +277,9 @@ private:
     void UpdateScrollBar() const noexcept;
     void OnLeftButtonDown(POINT pt);
     bool EnsurePopupWindow() noexcept;
+    void StartInputPaneTracking() noexcept;
+    void StopInputPaneTracking() noexcept;
+    void RefreshInputPaneLayout(HWND window);
     HRESULT InvokeSelectionCallback(size_t index) noexcept;
     bool IsPageTurnAvailable(bool next_page) const noexcept;
     HRESULT InvokePageTurnCallback(bool next_page) noexcept;
@@ -386,7 +387,13 @@ private:
     std::function<void()> accessibility_structure_observer_for_test_;
     std::function<void(EVENTID, bool)> accessibility_dispatch_observer_for_test_;
     std::function<void(PROPERTYID)> accessibility_property_observer_for_test_;
-    CandidateInputPaneObserver input_pane_;
+    enum class InputPaneTracking { Idle, Initial, Active };
+    CandidateInputPane input_pane_;
+    std::optional<RECT> input_pane_occlusion_;
+    InputPaneTracking input_pane_tracking_ = InputPaneTracking::Idle;
+    uint64_t input_pane_epoch_ = 0;
+    bool input_pane_timer_active_ = false;
+    bool input_pane_read_in_progress_ = false;
     bool has_unobstructed_layout_ = true;
     // Destroy the popup window first before releasing fonts, D2D/DWrite targets, and candidate state.
     ScopedWindow hwnd_;

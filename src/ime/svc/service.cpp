@@ -188,18 +188,7 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
         }
     });
     candidate_ui_->SetPageTurnCallback([this](bool next_page) {
-        if (composition_lifecycle_.Context() && engine_.IsComposing()) {
-            const ComPtr<ITfContext> target = composition_lifecycle_.Context();
-            const AccessPolicy policy = EvaluateContextAccess(target.Get(), true);
-            if (!policy.can_input || !engine_.IsComposing()) {
-                return;
-            }
-            const KeyProcessResult res = engine_.ProcessKey(
-                next_page ? VK_NEXT : VK_PRIOR, false, false, false, false, policy.can_learn, true);
-            if (res.action != KeyActionType::PassThrough) {
-                ApplyEngineResult(target.Get(), res);
-            }
-        }
+        std::ignore = TurnCandidatePage(composition_lifecycle_.Context().Get(), next_page);
     });
     candidate_ui_->SetActionCallback(
         [this](CandidateUiAction action, size_t index) {
@@ -977,6 +966,21 @@ STDMETHODIMP QiQiTextService::GetFunction(REFGUID rguid, REFIID riid, IUnknown**
     return hr;
 }
 
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+STDMETHODIMP QiQiTextService::GetLayout(TKBLayoutType* type, WORD* layout_id) noexcept {
+    if (!type || !layout_id) {
+        std::ignore = log::CheckHResult(E_POINTER, "TouchKeyboardLayout::GetLayout");
+        return E_POINTER;
+    }
+    *type = TKBLT_OPTIMIZED;
+    *layout_id = TKBL_OPT_SIMPLIFIED_CHINESE_PINYIN;
+    QIQI_LOG_CAT_INFO(log::Keyword::Input,
+        "TouchKeyboardLayout(version={}, service={}, type=optimized, id=0x{:04x})",
+        version::kFullVersion, service_log_id_, *layout_id);
+    return S_OK;
+}
+#endif
+
 STDMETHODIMP QiQiTextService::GetSearchCandidates(
     BSTR query, BSTR application_id, ITfCandidateList** candidates) noexcept {
     size_t query_length = 0;
@@ -1020,6 +1024,21 @@ STDMETHODIMP QiQiTextService::SetResult(
         service_log_id_, query != nullptr, application_id != nullptr,
         result != nullptr, gsl::narrow_cast<unsigned int>(hr));
     return hr;
+}
+
+bool QiQiTextService::TurnCandidatePage(ITfContext* context, bool next) {
+    const ComPtr<ITfContext> target = composition_lifecycle_.Context();
+    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
+    if (!target || !composition_lifecycle_.IsCurrent(ticket) || !engine_.IsComposing()) return false;
+    const AccessPolicy policy = EvaluateContextAccess(target.Get(), true);
+    if (!policy.can_input || !composition_lifecycle_.IsCurrent(ticket) || !engine_.IsComposing()) return false;
+    KeyProcessResult result = engine_.ProcessKey(
+        next ? VK_NEXT : VK_PRIOR, false, false, false, false, policy.can_learn, true);
+    if (result.action == KeyActionType::PassThrough) return false;
+    result.metric_parent_operation_id = engine_.MetricOperationId();
+    result.metric_activity_id = engine_.MetricActivityId();
+    ApplyEngineResult(target.Get(), result);
+    return true;
 }
 
 HRESULT QiQiTextService::HandleCandidateUiAction(

@@ -9,9 +9,11 @@
 #include "ime/svc/lifecycle.h"
 #include "common/support/guids.h"
 #include "ime/comp/tests.h"
+#include "ime/ui/candidate.h"
 #include <array>
 #include <format>
 #include <commctrl.h>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -364,6 +366,7 @@ void TestDeactivationWindowLifecycle() {
         QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), 'D', 0, &eaten) == S_OK && !eaten);
         ::SendMessageW(reactivated_status, WM_COMMAND, static_cast<WPARAM>(LangBarMenuId::ToggleChinese), 0);
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'C', 0, &eaten) == S_OK && eaten);
+        QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
         ::SendMessageW(ui->WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
                        MAKELPARAM(20, ui->CurrentHeight() - 15));
         QIQI_TEST_CHECK(context->last_composition_->ended_);
@@ -399,7 +402,7 @@ void TestDeactivationWindowLifecycle() {
             if (reactivate_inside_begin) {
                 // IDs belong to a manager; a different manager may reuse the same numeric ID.
                 QIQI_TEST_CHECK(ui->UiElementId() == stale_id && replacement_manager->end_ui_calls_ == 0);
-                QIQI_TEST_CHECK(ui->WindowHandle() && ::IsWindowVisible(ui->WindowHandle()));
+                QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
                 QIQI_TEST_CHECK(new_context->range_->text_ == L"e" && !new_context->last_composition_->ended_);
             } else {
                 QIQI_TEST_CHECK(!ui->WindowHandle() && !FindThreadWindowByClass(kStatusBarWndClass));
@@ -431,7 +434,7 @@ void TestDeactivationWindowLifecycle() {
             QIQI_TEST_CHECK(std::count(manager->ended_ui_ids_.begin(), manager->ended_ui_ids_.end(), ending_id) == 1);
             if (reactivate_inside_end) {
                 QIQI_TEST_CHECK(ui->UiElementId() == ending_id && replacement_manager->end_ui_calls_ == 0);
-                QIQI_TEST_CHECK(ui->WindowHandle() && ::IsWindowVisible(ui->WindowHandle()));
+                QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
                 QIQI_TEST_CHECK(replacement->range_->text_ == L"g" && !replacement->last_composition_->ended_);
             } else {
                 QIQI_TEST_CHECK(!ui->WindowHandle() && !FindThreadWindowByClass(kStatusBarWndClass));
@@ -473,6 +476,7 @@ void TestDeactivationWindowLifecycle() {
         auto moving = MakeComObject<MockTfContext>();
         moving->view_->hwnd_ = popup_owner.Get();
         QIQI_TEST_CHECK(service->OnKeyDown(moving.Get(), 'A', 0, &eaten) == S_OK && eaten);
+        QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
         RECT before_move{};
         QIQI_TEST_CHECK(::GetWindowRect(ui->WindowHandle(), &before_move));
         moving->view_->text_ext_ = {350, 250, 390, 274};
@@ -588,14 +592,20 @@ void TestDeactivationWindowLifecycle() {
             // Exercise detached callbacks independently of the inactive-service presentation gate.
             retained_ui->SetPresentationEnabled(true);
             retained_ui->MoveWindowTo(RECT{100, 100, 102, 124}, popup_owner.Get(), true);
-            QIQI_TEST_CHECK(retained_ui->Show(TRUE) == S_OK && retained_ui->WindowHandle());
+            std::ignore = retained_ui->Show(TRUE);
+            QIQI_TEST_CHECK(WaitForCandidateWindow(*retained_ui));
+            QIQI_TEST_CHECK(retained_ui->IsShown(&shown) == S_OK && shown);
             ::SendMessageW(retained_ui->WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
                            MAKELPARAM(20, retained_ui->CurrentHeight() - 15));
             QIQI_TEST_CHECK(retained_ui->IsShown(&shown) == S_OK && shown);
             QIQI_TEST_CHECK(retained_ui->DestroyPopupWindow());
         }
     }
-    QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);
+    const auto objects_after = g_com_object_count.load();
+    if (objects_after != objects_before) {
+        std::cerr << "[COM-LIFETIME] before=" << objects_before << ", after=" << objects_after << '\n';
+    }
+    QIQI_TEST_CHECK(objects_after == objects_before);
 }
 
 } // namespace qiqi::test

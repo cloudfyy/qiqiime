@@ -10,6 +10,10 @@
 
 namespace qiqi {
 namespace {
+constexpr UINT kCandidateInputPaneRefreshMessage = WM_APP + 0x3f;
+constexpr UINT_PTR kCandidateInputPaneTimer = 1;
+constexpr UINT kCandidateInputPanePollMs = 150;
+
 void UnbindCandidateWindow(HWND hwnd) noexcept {
     const ScopedLastErrorRestore preserve_error;
     ::SetLastError(ERROR_SUCCESS);
@@ -38,45 +42,35 @@ STDMETHODIMP CandidateUI::Show(BOOL bShow) noexcept {
     const bool blocked =
         bShow && (!presentation_enabled_ || destroying_window_ ||
                   searchbox_integration_);
-    if (blocked) {
-        show_requested_ = false;
-        is_shown_ = FALSE;
+    show_requested_ = bShow && !blocked;
+    is_shown_ = FALSE;
+    if (!show_requested_) {
+        StopInputPaneTracking();
         if (hwnd_) {
             CloseAccessibilityMenu();
             ::ShowWindow(hwnd_.Get(), SW_HIDE);
         }
+        return blocked ? S_FALSE : S_OK;
+    }
+    if (!EnsurePopupWindow() || !show_requested_ || !presentation_enabled_ || destroying_window_) return S_FALSE;
+    StartInputPaneTracking();
+    if (!has_unobstructed_layout_ || input_pane_tracking_ == InputPaneTracking::Initial) {
+        if (::IsWindowVisible(hwnd_.Get())) ::ShowWindow(hwnd_.Get(), SW_HIDE);
         return S_FALSE;
     }
-    show_requested_ = bShow != FALSE;
-    is_shown_ = FALSE;
-    if (bShow) {
-        if (!has_unobstructed_layout_) {
-            if (EnsurePopupWindow()) {
-                ::ShowWindow(hwnd_.Get(), SW_HIDE);
-            }
-            return S_FALSE;
+    is_shown_ = TRUE;
+    if (!::IsWindowVisible(hwnd_.Get())) {
+        ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
+        ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+    }
+    LogPopupVisibility();
+    if (!accessibility_open_announced_) {
+        accessibility_open_announced_ = true;
+        std::ignore = RaiseAccessibilityEvent(UIA_MenuOpenedEventId);
+        if (AccessibleCandidateCount() > 0) {
+            std::ignore = RaiseAccessibilityEvent(
+                UIA_SelectionItem_ElementSelectedEventId, SelectedPageIndex());
         }
-        if (EnsurePopupWindow()) {
-            is_shown_ = TRUE;
-            if (!::IsWindowVisible(hwnd_.Get())) {
-                ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
-                ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
-            }
-            LogPopupVisibility();
-            if (!accessibility_open_announced_) {
-                accessibility_open_announced_ = true;
-                std::ignore = RaiseAccessibilityEvent(UIA_MenuOpenedEventId);
-                if (AccessibleCandidateCount() > 0) {
-                    std::ignore = RaiseAccessibilityEvent(
-                        UIA_SelectionItem_ElementSelectedEventId, SelectedPageIndex());
-                }
-            }
-        } else {
-            return S_FALSE;
-        }
-    } else if (hwnd_) {
-        CloseAccessibilityMenu();
-        ::ShowWindow(hwnd_.Get(), SW_HIDE);
     }
     return S_OK;
 }
@@ -89,6 +83,62 @@ STDMETHODIMP CandidateUI::IsShown(BOOL* pbShow) noexcept {
     return S_OK;
 }
 
+bool CandidateUI::HasPopupForLayoutRefresh() const noexcept {
+    return hwnd_ && show_requested_ && presentation_enabled_ && !destroying_window_ &&
+        (input_pane_tracking_ == InputPaneTracking::Initial || ::IsWindowVisible(hwnd_.Get()));
+}
+
+void CandidateUI::SetPresentationEnabled(bool enabled) noexcept {
+    presentation_enabled_ = enabled;
+    if (!enabled) StopInputPaneTracking();
+}
+
+void CandidateUI::StartInputPaneTracking() noexcept {
+    if (!popup_owner_ || input_pane_tracking_ != InputPaneTracking::Idle) return;
+    input_pane_.AllowProviderCreationRetry();
+    const HWND window = hwnd_.Get();
+    input_pane_timer_active_ = ::SetTimer(window, kCandidateInputPaneTimer, kCandidateInputPanePollMs, nullptr) != 0;
+    if (!input_pane_timer_active_) {
+        QIQI_LOG_CAT_WARN(log::Keyword::UI, "CandidateInputPane::SetTimer failed (error={})", ::GetLastError());
+    }
+    // Sample before showing the owned popup, outside synchronous TSF callbacks.
+    const bool posted = ::PostMessageW(window, kCandidateInputPaneRefreshMessage, 0, 0) != FALSE;
+    if (!posted) {
+        QIQI_LOG_CAT_WARN(log::Keyword::UI, "CandidateInputPane::PostMessage failed (error={})", ::GetLastError());
+    }
+    input_pane_tracking_ = posted || input_pane_timer_active_ ? InputPaneTracking::Initial : InputPaneTracking::Active;
+}
+
+void CandidateUI::StopInputPaneTracking() noexcept {
+    if (input_pane_tracking_ == InputPaneTracking::Idle) return;
+    input_pane_tracking_ = InputPaneTracking::Idle;
+    ++input_pane_epoch_;
+    input_pane_occlusion_.reset();
+    if (std::exchange(input_pane_timer_active_, false) && !::KillTimer(hwnd_.Get(), kCandidateInputPaneTimer)) {
+        QIQI_LOG_CAT_WARN(log::Keyword::UI, "CandidateInputPane::KillTimer failed (error={})", ::GetLastError());
+    }
+}
+
+void CandidateUI::RefreshInputPaneLayout(HWND window) {
+    if (input_pane_tracking_ == InputPaneTracking::Idle || hwnd_.Get() != window ||
+        !::IsWindow(popup_owner_) || std::exchange(input_pane_read_in_progress_, true)) return;
+    const auto finish = gsl::finally([this]() noexcept { input_pane_read_in_progress_ = false; });
+    const uint64_t epoch = input_pane_epoch_;
+    std::optional<RECT> occlusion;
+    const HRESULT result = input_pane_.ReadOcclusion(occlusion);
+    // Reading the COM provider can reenter presentation or replace its HWND.
+    if (epoch != input_pane_epoch_ || hwnd_.Get() != window || !::IsWindow(popup_owner_)) return;
+    const bool initial = std::exchange(input_pane_tracking_, InputPaneTracking::Active) == InputPaneTracking::Initial;
+    const bool changed = result == S_OK && (occlusion.has_value() != input_pane_occlusion_.has_value() ||
+        (occlusion && input_pane_occlusion_ && !::EqualRect(&*occlusion, &*input_pane_occlusion_)));
+    if (changed) input_pane_occlusion_ = occlusion;
+    if (initial || changed) {
+        QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
+            "CandidateInputPane(stage=sample, initial={}, hr=0x{:08x}, has_occlusion={})",
+            initial, gsl::narrow_cast<unsigned int>(result), input_pane_occlusion_.has_value());
+        RefreshPopupLayout();
+    }
+}
 
 void CandidateUI::MoveWindowTo(
     const RECT& text_rect, HWND host_window, bool require_owned_window) {
@@ -103,7 +153,6 @@ void CandidateUI::MoveWindowTo(
     }
     require_owned_window_ = require_owned_window;
     if (require_owned_window && (!owner || !::IsWindow(owner))) {
-        std::ignore = input_pane_.Unbind();
         const bool retry = show_requested_;
         if (hwnd_) {
             std::ignore = ::ShowWindow(hwnd_.Get(), SW_HIDE);
@@ -125,11 +174,6 @@ void CandidateUI::MoveWindowTo(
     }
     popup_owner_ = owner;
     text_rect_ = text_rect;
-    const HRESULT input_pane_result = owner
-        ? input_pane_.BindHost(owner)
-        : input_pane_.Unbind();
-    std::ignore = log::CheckHResult(
-        input_pane_result, "CandidateUI::BindInputPaneHost", log::Level::debug);
     RefreshPopupLayout();
     if (show_requested_ && !is_shown_) {
         std::ignore = Show(TRUE);
@@ -206,12 +250,6 @@ bool CandidateUI::EnsurePopupWindow() noexcept {
                 create_error);
         }
     } else {
-        input_pane_.SetNotificationWindow(hwnd_.Get());
-        if (popup_owner_) {
-            const HRESULT input_pane_result = input_pane_.BindHost(popup_owner_);
-            std::ignore = log::CheckHResult(
-                input_pane_result, "CandidateUI::BindInputPaneAfterCreate", log::Level::debug);
-        }
         ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
         UpdateScrollBar();
         QIQI_LOG_DEBUG("CandidateUI popup window created (pos=({}, {}), size={}x{}, dpi={})",
@@ -283,10 +321,10 @@ void CandidateUI::DisconnectAccessibilityProvider() noexcept {
 bool CandidateUI::DestroyPopupWindow() noexcept {
     if (destroying_window_) return true;
     if (!CheckWindowOwnerThread(hwnd_.Get(), "CandidateUI::DestroyPopupWindow")) return false;
-    std::ignore = log::CheckHResult(input_pane_.Unbind(), "CandidateUI::UnbindInputPane");
     const ComPtr<CandidateUI> keep_alive(this);
     destroying_window_ = true;
     const auto finish = gsl::finally([this]() noexcept { destroying_window_ = false; });
+    StopInputPaneTracking();
     CloseAccessibilityMenu();
     is_shown_ = FALSE;
     show_requested_ = false;
@@ -316,8 +354,7 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             });
             UnbindCandidateWindow(hwnd);
             if (self->hwnd_.Get() == hwnd) {
-                self->input_pane_.SetNotificationWindow(nullptr);
-                std::ignore = self->input_pane_.Unbind();
+                self->StopInputPaneTracking();
                 self->CloseAccessibilityMenu();
                 if (!already_destroying) self->DisconnectAccessibilityProvider();
                 std::ignore = self->hwnd_.Detach();
@@ -329,11 +366,15 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             }
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         }
-        case kCandidateInputPaneChangedMessage:
-            if (self->input_pane_.ConsumeNotification()) {
-                self->RefreshPopupLayout();
-            }
+        case kCandidateInputPaneRefreshMessage:
+            if (self->input_pane_tracking_ == InputPaneTracking::Initial) self->RefreshInputPaneLayout(hwnd);
             return 0;
+        case WM_TIMER:
+            if (wparam == kCandidateInputPaneTimer) {
+                if (self->input_pane_timer_active_) self->RefreshInputPaneLayout(hwnd);
+                return 0;
+            }
+            return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_WINDOWPOSCHANGED: {
             const LRESULT result = ::DefWindowProcW(hwnd, msg, wparam, lparam);
             if (self->hwnd_.Get() == hwnd) self->NotifyPopupWindowState(hwnd);

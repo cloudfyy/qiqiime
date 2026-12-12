@@ -6,6 +6,89 @@
 
 namespace qiqi::test::service_cases {
 
+void TestPreferredTouchKeyboardLayout() {
+    const TsfTestCaseTrace trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    auto config = LoadConfig();
+    config.primary_dict = PrimaryDict::BuiltinOnly;
+    config.default_chinese_mode = true;
+    config.default_full_width = false;
+    config.show_status_bar = false;
+    config.enable_code_completion = true;
+    config.page_size = 3;
+    QIQI_TEST_CHECK(SaveConfig(config));
+
+    const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+    const auto manager = MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    const auto deactivate = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
+    });
+    ComPtr<IUnknown> function;
+    const HRESULT queried = service->GetFunction(
+        GUID_NULL, __uuidof(ITfFnGetPreferredTouchKeyboardLayout), function.GetAddressOf());
+#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
+    QIQI_TEST_CHECK(queried == S_OK && function);
+    ComPtr<ITfFnGetPreferredTouchKeyboardLayout> layout;
+    QIQI_TEST_CHECK(function.As(&layout) == S_OK && layout);
+    TKBLayoutType kind = TKBLT_UNDEFINED;
+    WORD id = 0;
+    QIQI_TEST_CHECK(layout->GetLayout(nullptr, &id) == E_POINTER);
+    QIQI_TEST_CHECK(layout->GetLayout(&kind, nullptr) == E_POINTER);
+    QIQI_TEST_CHECK(layout->GetLayout(&kind, &id) == S_OK &&
+                    kind == TKBLT_OPTIMIZED && id == TKBL_OPT_SIMPLIFIED_CHINESE_PINYIN);
+
+    static thread_local std::optional<wchar_t> packet;
+    service->SetUnicodePacketReaderForTest([]() noexcept { return packet; });
+    const auto context = MakeComObject<MockTfContext>();
+    const auto other = MakeComObject<MockTfContext>();
+    BOOL eaten = FALSE;
+    packet = L'\xF003';
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten &&
+                    !manager->last_ui_element_ && context->range_->text_.empty());
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'D', 0, &eaten) == S_OK && eaten);
+    ComPtr<ITfCandidateListUIElement> candidates;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
+    UINT count = 0;
+    QIQI_TEST_CHECK(candidates->GetCount(&count) == S_OK && count > config.page_size);
+    const auto composition = context->range_->text_;
+    const auto check_page = [&](UINT expected) {
+        UINT page = 0;
+        QIQI_TEST_CHECK(candidates->GetCurrentPage(&page) == S_OK && page == expected);
+        QIQI_TEST_CHECK(context->range_->text_ == composition);
+    };
+
+    QIQI_TEST_CHECK(service->OnKeyDown(other.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    check_page(0);
+    eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    check_page(0);
+    eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    check_page(1);
+    eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnTestKeyUp(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnKeyUp(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+    check_page(1);
+
+    packet = L'\xF004';
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        eaten = FALSE;
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && eaten);
+        check_page(0);
+    }
+    packet = L'\xF005';
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && !eaten);
+    eaten = TRUE;
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && !eaten);
+    check_page(0);
+#else
+    QIQI_TEST_CHECK(queried == E_NOINTERFACE && !function);
+#endif
+}
+
 void TestCodeCompletionConfigReload() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) != kDefaultConfigRegSubKey);

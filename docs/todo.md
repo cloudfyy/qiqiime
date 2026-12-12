@@ -894,14 +894,13 @@ status-bar/tooltip skin support require separate design approval.
   先补齐基础兼容，再评估可选增强；键盘 UI 交给 Windows，不自研软键盘，
   不顺带扩展五笔引擎的手写、滑行输入能力。
   - [x] **优先：候选窗避让触摸键盘。**
-    候选布局通过 `IFrameworkInputPane::AdviseWithHWND` 绑定宿主根 HWND，
-    从当前显示器工作区扣除键盘屏幕区域，保持“下方优先、必要时翻上”策略，
-    高度不足时使用已有滚动而不缩小文字；完整遮挡时隐藏候选并在收起后恢复。
-    `Showing` / `Hiding` 只向候选窗口 STA 消息队列投递通知，不跨线程操作 HWND。
-    创建、订阅、查询、退订及消息投递分别保留真实 HRESULT；不可用时退回普通
-    工作区，不增加 AppContainer 权限，不由 IME 弹出或关闭系统键盘。
-    x64/x86 候选 UI、UILess、输入 Metrics/生命周期及分配回归覆盖停靠/浮动/
-    全遮挡、负坐标、混合 DPI、宿主替换、零 cookie、订阅/查询/退订失败和 COM 计数。
+    不再在宿主根 HWND 上注册通知。候选窗口只在请求自绘时，通过自身 STA 消息
+    队列查询 `IFrameworkInputPane::Location`，从显示器工作区扣除键盘屏幕区域，
+    保持“下方优先、必要时翻上”策略。完整遮挡时暂时隐藏候选，仍能在键盘收起后
+    恢复；失焦、取消或宿主接管后停止查询。查询失败保留本次呈现最后一次有效区域，
+    没有有效结果时用普通工作区；不增加权限，不由 IME 移动宿主或开关键盘。
+    `QiQiCandidateInputPaneTest` 覆盖停靠/浮动、全遮挡恢复、失败/无效矩形、
+    负坐标、混合 DPI、宿主替换、停止查询和 COM 计数。
     真实触摸设备与宿主验收仍由下一项单独完成；其他 IME UI 如需避让另行复用几何。
   - [ ] **优先：基础输入及真实宿主验收。**
     在 Windows 10/11 的桌面及 UWP/AppContainer 宿主验证字母、空格、回车、
@@ -916,11 +915,12 @@ status-bar/tooltip skin support require separate design approval.
     44×44 有效像素的点击目标及至少 4 有效像素的可见间距。
     保留键盘/鼠标既有行为，不以永久放大全部桌面候选窗代替触控适配。
   - [ ] **可选增强：触摸优化键盘布局。**
-    未实现 `ITfFnGetPreferredTouchKeyboardLayout` 时，系统默认经典布局仍是
-    允许的基础路径。先验证五笔字母输入；仅在实测确认简中优化布局适合五笔后，
-    再通过 `ITfFunctionProvider` 暴露布局接口，不把拼音布局等同于拼音引擎。
-    启用该布局时处理 `VK_PACKET` 携带的 `0xF003` 下一页及 `0xF004` 上一页
-    协议，覆盖测试/实际按键通知、候选边界及无候选状态，不把翻页私用字符写入正文。
+    正常构建仍走默认经典布局；[独立实验构建](dev.md)才通过 `ITfFunctionProvider`
+    暴露 `ITfFnGetPreferredTouchKeyboardLayout`，请求系统内置简中优化布局，
+    不改变五笔引擎。识别 `VK_PACKET` 的 `0xF003` 下一页及 `0xF004` 上一页，
+    只在实际按下时翻页，无有效候选时也不让已识别的私用字符进入正文。
+    待实机核验布局是否生效、五笔字母、数字选词、标点、中英及翻页；不把布局
+    切换等同于系统触摸键盘承载候选。
   依据：[微软 IME 触摸键盘要求](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements#ime-and-touch-keyboard)、
   [首选布局接口](https://learn.microsoft.com/en-us/windows/win32/api/ctffunc/nf-ctffunc-itffngetpreferredtouchkeyboardlayout-getlayout)及
   [触控点击目标指南](https://learn.microsoft.com/en-us/windows/apps/develop/input/touch-interactions#hit-targets)。

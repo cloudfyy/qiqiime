@@ -10,6 +10,7 @@
 #include "ime/svc/flowfixture.h"
 #include "ime/svc/service.h"
 #include "ime/comp/layout.h"
+#include "ime/ui/candidate.h"
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -64,7 +65,7 @@ void TestLayoutFallbackDpiRouting(
             BOOL eaten = FALSE;
             QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
             auto* const ui = dynamic_cast<CandidateUI*>(mock_tm->last_ui_element_.Get());
-            QIQI_TEST_CHECK(ui && ui->WindowHandle() && ::IsWindowVisible(ui->WindowHandle()));
+            QIQI_TEST_CHECK(ui && WaitForCandidateWindow(*ui));
             POINT expected{host_rect.left + test.focus_offset_x, host_rect.top + test.focus_caret_bottom + 4};
             if (source == PositionSource::GuiCaret) {
                 expected = {11, 13};
@@ -145,6 +146,7 @@ void TestFirstKeyLayoutRefresh(
             QIQI_TEST_CHECK(ui && context->range_->text_ == L"a");
             const bool key_release = mode == Mode::KeyRelease || mode == Mode::DirectKeyRelease;
             if (mode == Mode::Refresh || mode == Mode::CompositionStart || key_release) {
+                QIQI_TEST_CHECK(ui->WindowHandle() && !::IsWindowVisible(ui->WindowHandle()));
                 if (mode == Mode::CompositionStart) {
                     RECT first{};
                     QIQI_TEST_CHECK(::GetWindowRect(ui->WindowHandle(), &first));
@@ -381,9 +383,8 @@ void RunTsfLayoutQueryTests(
             context->view_->hwnd_ = owner.Get();
             QIQI_TEST_CHECK(service->OnLayoutChange(
                 context.Get(), TF_LC_CHANGE, context->view_.Get()) == S_OK);
-            QIQI_TEST_CHECK(ui->WindowHandle() &&
-                            ::GetWindow(ui->WindowHandle(), GW_OWNER) == owner.Get() &&
-                            ::IsWindowVisible(ui->WindowHandle()));
+            QIQI_TEST_CHECK(WaitForCandidateWindow(*ui) &&
+                            ::GetWindow(ui->WindowHandle(), GW_OWNER) == owner.Get());
             QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_ESCAPE, 0, &eaten) == S_OK && eaten);
         }
     }
@@ -410,9 +411,8 @@ void RunTsfLayoutQueryTests(
         context->view_->hwnd_ = replacement.Get();
         QIQI_TEST_CHECK(service->OnLayoutChange(
             context.Get(), TF_LC_CHANGE, context->view_.Get()) == S_OK);
-        QIQI_TEST_CHECK(ui->WindowHandle() &&
-                        ::GetWindow(ui->WindowHandle(), GW_OWNER) == replacement.Get() &&
-                        ::IsWindowVisible(ui->WindowHandle()));
+        QIQI_TEST_CHECK(WaitForCandidateWindow(*ui) &&
+                        ::GetWindow(ui->WindowHandle(), GW_OWNER) == replacement.Get());
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_ESCAPE, 0, &eaten) == S_OK && eaten);
     }
     {
@@ -453,7 +453,7 @@ void RunTsfLayoutQueryTests(
             if (show) {
                 const HWND focus_window = ::GetFocus();
                 if (focus_window) {
-                    QIQI_TEST_CHECK(ui->WindowHandle() && ::IsWindowVisible(ui->WindowHandle()) &&
+                    QIQI_TEST_CHECK(WaitForCandidateWindow(*ui) &&
                                     ::GetWindow(ui->WindowHandle(), GW_OWNER) ==
                                         ::GetAncestor(focus_window, GA_ROOT));
                 } else {
@@ -528,7 +528,8 @@ void RunTsfLayoutQueryTests(
                 if (reactivate) {
                     RECT after{};
                     QIQI_TEST_CHECK(::GetWindowRect(ui->WindowHandle(), &after) &&
-                                    ::EqualRect(&after, &replacement_rect) && ::IsWindowVisible(ui->WindowHandle()));
+                                    ::EqualRect(&after, &replacement_rect));
+                    QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
                     QIQI_TEST_CHECK(replacement->range_->text_ == L"c" && !replacement->last_composition_->ended_);
                     QIQI_TEST_CHECK(service->OnKeyDown(replacement.Get(), 'D', 0, &eaten) == S_OK && eaten &&
                                     replacement->range_->text_ == L"cd");

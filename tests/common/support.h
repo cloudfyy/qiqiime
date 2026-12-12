@@ -226,7 +226,8 @@ InspectIconGroupResource(
 template <typename Predicate>
 bool PumpThreadMessagesUntil(
     Predicate predicate,
-    DWORD timeout_ms = 10000) {
+    DWORD timeout_ms = 10000,
+    HWND window_filter = nullptr) {
     const ULONGLONG deadline =
         ::GetTickCount64() +
         static_cast<ULONGLONG>(timeout_ms);
@@ -234,7 +235,7 @@ bool PumpThreadMessagesUntil(
         MSG message{};
         while (::PeekMessageW(
                    &message,
-                   nullptr,
+                   window_filter,
                    0,
                    0,
                    PM_REMOVE)) {

@@ -50,8 +50,8 @@ bool QueryGuiThreadOrCursorFallbackRect(RECT& out_rc) noexcept {
 }
 
 bool NeedsPostEditLayoutRefresh(const CandidateUI& ui) noexcept {
+    if (!ui.HasPopupForLayoutRefresh()) return false;
     const HWND popup = ui.WindowHandle();
-    if (!popup || !::IsWindowVisible(popup)) return false;
     GUITHREADINFO gui{};
     gui.cbSize = sizeof(gui);
     if (!QueryLayoutGuiThreadInfo(gui)) {

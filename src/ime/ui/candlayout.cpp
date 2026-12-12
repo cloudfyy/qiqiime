@@ -309,10 +309,8 @@ void CandidateUI::RefreshPopupLayout(UINT dpi) {
         ? POINT{text_rect_->left, text_rect_->bottom + kCaretGapPx}
         : popup_pos_;
     const MonitorMetrics mon = QueryMonitorForPoint(anchor, hwnd_.Get());
-    std::ignore = input_pane_.RefreshLocation();
-    const CandidateInputPaneSnapshot input_pane = input_pane_.Snapshot();
     const detail::CandidateLayoutRegions regions =
-        detail::SubtractCandidateOcclusion(mon.work_area, input_pane.occlusion);
+        detail::SubtractCandidateOcclusion(mon.work_area, input_pane_occlusion_);
     if (regions.count == 0) {
         defer_presentation();
         QIQI_LOG_WARN(

@@ -52,12 +52,19 @@ endif()
 
 project(QiQiIME VERSION ${QIQIIME_VERSION_STRING} LANGUAGES CXX)
 option(QIQI_METRICS_BENCHMARK_BASELINE "Build inert metric scopes for same-source benchmarks only" OFF)
+option(QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT "Request the Windows Simplified Chinese touch-optimized layout" OFF)
 option(
     QIQI_NATIVE_COVERAGE
     "Configure isolated native binaries for Visual Studio static coverage instrumentation"
     OFF)
 if(QIQI_METRICS_BENCHMARK_BASELINE)
     message(WARNING "Metrics benchmark baseline: do not install or distribute this DLL")
+endif()
+if(QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
+    if(QIQI_METRICS_BENCHMARK_BASELINE)
+        message(FATAL_ERROR "Use a separate build tree for the touch-keyboard layout experiment")
+    endif()
+    message(WARNING "Touch-keyboard layout experiment: keep this build separate from regular releases")
 endif()
 
 if(DEFINED PROJECT_VERSION_TWEAK AND NOT "${PROJECT_VERSION_TWEAK}" STREQUAL "")
@@ -80,6 +87,9 @@ endif()
 set(QIQIIME_FULL_VERSION "${PROJECT_VERSION}+${QIQIIME_GIT_COMMIT_HASH}")
 if(QIQI_METRICS_BENCHMARK_BASELINE)
     string(APPEND QIQIIME_FULL_VERSION ".metrics-baseline")
+endif()
+if(QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
+    string(APPEND QIQIIME_FULL_VERSION ".touch-layout-exp")
 endif()
 set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime.ico")
 

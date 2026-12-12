@@ -6,6 +6,7 @@
 #include "ime/tsf/mocks.h"
 #include "ime/svc/lifecycle.h"
 #include "ime/svc/service.h"
+#include "ime/ui/candidate.h"
 #include <algorithm>
 #include <array>
 #include <vector>
@@ -72,8 +73,9 @@ void RunTsfCandidatePresentationTests(
                 QIQI_TEST_CHECK(std::count(mock_tm->ended_ui_ids_.begin(), mock_tm->ended_ui_ids_.end(), allocated_id) == 1);
             }
             if (reactivate) {
+                QIQI_TEST_CHECK(WaitForCandidateWindow(*ui));
                 QIQI_TEST_CHECK(ui->UiElementId() == allocated_id && replacement->end_ui_calls_ == 0 &&
-                                ui->WindowHandle() && ::IsWindowVisible(ui->WindowHandle()));
+                                ::GetWindow(ui->WindowHandle(), GW_OWNER) == replacement_owner.Get());
                 QIQI_TEST_CHECK(service->OnKeyDown(replacement_context.Get(), 'D', 0, &eaten) == S_OK && eaten);
                 QIQI_TEST_CHECK(replacement_context->range_->text_ == L"cd" && ui->UiElementId() == allocated_id &&
                                 !replacement_context->last_composition_->ended_ && replacement->end_ui_calls_ == 0);

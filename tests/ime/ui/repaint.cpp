@@ -213,9 +213,11 @@ void TestCandidateDisplayPreferences(
                     SetThemeDarkOverrideForTest(app_dark);
                     SetTaskbarDarkOverrideForTest(windows_dark);
                     if (skin_snapshot) {
-                        ui->MoveWindowTo(RECT{10, 10, 12, 30},
-                            app_dark != windows_dark ? synthetic_host.Get() : nullptr);
-                        QIQI_TEST_CHECK(ui->Show(TRUE) == S_OK && ui->WindowHandle());
+                        const HWND owner = app_dark != windows_dark ? synthetic_host.Get() : nullptr;
+                        ui->MoveWindowTo(RECT{10, 10, 12, 30}, owner);
+                        QIQI_TEST_CHECK(SUCCEEDED(ui->Show(TRUE)));
+                        QIQI_TEST_CHECK(WaitForCandidateWindow(*ui.Get()) &&
+                                        ::GetWindow(ui->WindowHandle(), GW_OWNER) == owner);
                     }
                     for (const UINT message : {WM_SETTINGCHANGE, WM_THEMECHANGED}) {
                         ::SendMessageW(ui->WindowHandle(), message, 0, 0);
