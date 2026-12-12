@@ -188,6 +188,7 @@ inline Version Current(const Channel& channel) {
 
 void TestFailureDiagnostics();
 void TestDirectoryCleanupRetry();
+void TestPublisherAccess();
 void TestJournal();
 void TestRetentionAndCorruption();
 void TestConcurrentWriters(const std::filesystem::path& peer = {});

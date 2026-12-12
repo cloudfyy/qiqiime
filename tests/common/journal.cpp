@@ -3,6 +3,8 @@
 
 #include "common/syncutil.h"
 
+#include <aclapi.h>
+
 namespace qiqi::test::changesync {
 void TestFailureDiagnostics() {
     const TestStage stage(__func__);
@@ -117,6 +119,89 @@ void TestDirectoryCleanupRetry() {
         });
     QIQI_TEST_CHECK(released_after_conflict && !recovered);
     QIQI_TEST_CHECK(!std::filesystem::exists(fixture.directory));
+}
+
+void TestPublisherAccess() {
+    const TestStage stage(__func__);
+    const Fixture fixture(L"publisher-access");
+    const Channel channel(fixture.directory, kSource);
+    const auto journal_path = fixture.directory / L"journal.bin";
+    Version committed;
+    QIQI_TEST_CHECK(channel.Publish(Current(channel), Operation::Add, kPayload,
+        []() { return S_OK; }, committed) == S_OK);
+
+    PSECURITY_DESCRIPTOR legacy_raw = nullptr;
+    QIQI_TEST_CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)(A;OICI;FRFX;;;AC)(A;OICI;FRFX;;;S-1-15-2-2)",
+        SDDL_REVISION_1, &legacy_raw, nullptr));
+    const ScopedLocalAlloc legacy_security(legacy_raw);
+    for (const auto& path : {fixture.directory, fixture.directory / L"writer.lock",
+                            journal_path}) {
+        QIQI_TEST_CHECK(::SetFileSecurityW(path.c_str(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, legacy_raw));
+    }
+    const auto snapshot_path = fixture.directory / L"snapshot.qdict";
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(snapshot_path, kPayload) == S_OK);
+    PSECURITY_DESCRIPTOR unreadable_raw = nullptr;
+    QIQI_TEST_CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(A;;WD;;;OW)", SDDL_REVISION_1, &unreadable_raw, nullptr));
+    const ScopedLocalAlloc unreadable_security(unreadable_raw);
+    const auto restore_journal = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::SetFileSecurityW(journal_path.c_str(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, legacy_raw));
+    });
+    QIQI_TEST_CHECK(::SetFileSecurityW(journal_path.c_str(),
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, unreadable_raw));
+    Batch unreadable;
+    QIQI_TEST_CHECK(channel.Read({}, unreadable) == E_ACCESSDENIED);
+    QIQI_TEST_CHECK(Channel::Create(fixture.directory, kSource) == S_OK);
+    QIQI_TEST_CHECK(Current(channel) == committed);
+    std::string snapshot;
+    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(snapshot_path, snapshot) == S_OK);
+    QIQI_TEST_CHECK(std::ranges::equal(snapshot, kPayload));
+
+    ScopedKernelHandle process_token;
+    QIQI_TEST_CHECK(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE,
+        process_token.Put()));
+    alignas(TOKEN_USER) std::array<uint8_t, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE> user_bytes{};
+    DWORD length = 0;
+    QIQI_TEST_CHECK(::GetTokenInformation(process_token.Get(), TokenUser, user_bytes.data(),
+        gsl::narrow_cast<DWORD>(user_bytes.size()), &length));
+    const auto* user = reinterpret_cast<const TOKEN_USER*>(user_bytes.data());
+    SID_AND_ATTRIBUTES restricted_sid{user->User.Sid, 0};
+    ScopedKernelHandle restricted_token;
+    QIQI_TEST_CHECK(::CreateRestrictedToken(process_token.Get(), DISABLE_MAX_PRIVILEGE,
+        0, nullptr, 0, nullptr, 1, &restricted_sid, restricted_token.Put()));
+    ScopedKernelHandle access_token;
+    QIQI_TEST_CHECK(::DuplicateToken(restricted_token.Get(), SecurityImpersonation, access_token.Put()));
+
+    PSID other_owner_raw = nullptr;
+    QIQI_TEST_CHECK(::ConvertStringSidToSidW(L"S-1-5-21-1-2-3-1001", &other_owner_raw));
+    const ScopedLocalAlloc other_owner(other_owner_raw);
+    QIQI_TEST_CHECK(!::EqualSid(user->User.Sid, other_owner_raw));
+    for (const auto& path : {fixture.directory, fixture.directory / L"writer.lock",
+                            journal_path, snapshot_path}) {
+        auto native_path = path.wstring();
+        PACL dacl = nullptr;
+        PSECURITY_DESCRIPTOR raw = nullptr;
+        QIQI_TEST_CHECK(::GetNamedSecurityInfoW(native_path.data(), SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &raw) == ERROR_SUCCESS);
+        const ScopedLocalAlloc actual_security(raw);
+        SECURITY_DESCRIPTOR security{};
+        QIQI_TEST_CHECK(::InitializeSecurityDescriptor(&security, SECURITY_DESCRIPTOR_REVISION));
+        QIQI_TEST_CHECK(::SetSecurityDescriptorOwner(&security, other_owner_raw, FALSE));
+        QIQI_TEST_CHECK(::SetSecurityDescriptorGroup(&security, other_owner_raw, FALSE));
+        QIQI_TEST_CHECK(::SetSecurityDescriptorDacl(&security, TRUE, dacl, FALSE));
+        GENERIC_MAPPING mapping{
+            FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+        PRIVILEGE_SET privileges{};
+        DWORD privilege_bytes = sizeof(privileges);
+        DWORD granted = 0;
+        BOOL allowed = FALSE;
+        QIQI_TEST_CHECK(::AccessCheck(&security, access_token.Get(), FILE_ALL_ACCESS, &mapping,
+            &privileges, &privilege_bytes, &granted, &allowed));
+        QIQI_TEST_CHECK(allowed && granted == FILE_ALL_ACCESS);
+    }
 }
 
 void TestJournal() {

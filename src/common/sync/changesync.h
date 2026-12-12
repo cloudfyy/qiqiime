@@ -57,7 +57,7 @@ public:
     static constexpr size_t kMaxPayloadBytes = 64 * 1024;
     static constexpr size_t kMaxJournalBytes = 2 * 1024 * 1024;
 
-    // Provisions the absolute, dedicated per-user directory for owner writes and AppContainer reads.
+    // Provisions the absolute, dedicated per-user directory for publisher-user writes and AppContainer reads.
     // Do not pass an installation directory or a directory containing unrelated private files.
     static HRESULT Create(const std::filesystem::path& directory, Source source) noexcept;
 

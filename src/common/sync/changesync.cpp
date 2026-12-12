@@ -47,8 +47,7 @@ HRESULT Checked(const char* operation, Action action, const GUID* activity_id = 
     }
 }
 
-HRESULT DesktopPublisher() noexcept {
-    ScopedKernelHandle token;
+HRESULT DesktopPublisher(ScopedKernelHandle& token) noexcept {
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put()))
         return LastErrorToHResult();
     DWORD container = 0;
@@ -56,6 +55,11 @@ HRESULT DesktopPublisher() noexcept {
     if (!::GetTokenInformation(token.Get(), TokenIsAppContainer, &container, sizeof(container), &length))
         return LastErrorToHResult();
     return container ? E_ACCESSDENIED : S_OK;
+}
+
+HRESULT DesktopPublisher() noexcept {
+    ScopedKernelHandle token;
+    return DesktopPublisher(token);
 }
 
 bool Valid(Source source) noexcept {
@@ -225,8 +229,24 @@ Batch Since(const Journal& journal, Version applied, const GUID* activity_id = n
 HRESULT Channel::Create(const std::filesystem::path& directory, Source source) noexcept {
     return Checked("Create", [&]() -> HRESULT {
         if (!directory.is_absolute() || !Valid(source)) return E_INVALIDARG;
-        HRESULT hr = DesktopPublisher();
-        if (FAILED(hr)) return hr;
+        ScopedKernelHandle token;
+        HRESULT hr = DesktopPublisher(token);
+        if (FAILED(hr)) return Report(hr, "Create.OpenPublisherToken");
+        alignas(TOKEN_USER) std::array<uint8_t, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE> user_bytes{};
+        DWORD length = 0;
+        if (!::GetTokenInformation(token.Get(), TokenUser, user_bytes.data(),
+                gsl::narrow_cast<DWORD>(user_bytes.size()), &length)) {
+            return Report(LastErrorToHResult(), "Create.ReadPublisherUser");
+        }
+        const auto* user = reinterpret_cast<const TOKEN_USER*>(user_bytes.data());
+        LPWSTR user_sid_raw = nullptr;
+        if (!::ConvertSidToStringSidW(user->User.Sid, &user_sid_raw)) {
+            return Report(LastErrorToHResult(), "Create.ConvertPublisherSid");
+        }
+        const ScopedLocalAlloc user_sid(user_sid_raw);
+        // An elevated writer's default file owner can differ from its user SID.
+        const auto sddl = std::wstring(L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;") +
+            user_sid_raw + L")(A;OICI;FRFX;;;AC)(A;OICI;FRFX;;;S-1-15-2-2)";
         const auto parent =
             directory.parent_path();
         if (parent.empty()) {
@@ -238,22 +258,23 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
                 parent,
                 parent_error);
         if (parent_error) {
-            return HRESULT_FROM_WIN32(
+            return Report(HRESULT_FROM_WIN32(
                 gsl::narrow_cast<DWORD>(
-                    parent_error.value()));
+                    parent_error.value())), "Create.ParentDirectory");
         }
         PSECURITY_DESCRIPTOR raw = nullptr;
         if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;OW)(A;OICI;FRFX;;;AC)(A;OICI;FRFX;;;S-1-15-2-2)",
-            SDDL_REVISION_1, &raw, nullptr))
-            return LastErrorToHResult();
+            sddl.c_str(), SDDL_REVISION_1, &raw, nullptr))
+            return Report(LastErrorToHResult(), "Create.BuildPublisherDacl");
         const ScopedLocalAlloc descriptor(raw);
         SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), raw, FALSE};
         if (!::CreateDirectoryW(directory.c_str(), &attributes)) {
             const DWORD error = ::GetLastError();
-            if (error != ERROR_ALREADY_EXISTS) return Win32ErrorToHResult(error);
+            if (error != ERROR_ALREADY_EXISTS)
+                return Report(Win32ErrorToHResult(error), "Create.Directory");
             const DWORD flags = ::GetFileAttributesW(directory.c_str());
-            if (flags == INVALID_FILE_ATTRIBUTES) return LastErrorToHResult();
+            if (flags == INVALID_FILE_ATTRIBUTES)
+                return Report(LastErrorToHResult(), "Create.ReadDirectoryAttributes");
             if (!(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT))
                 return E_INVALIDARG;
         }
@@ -261,36 +282,41 @@ HRESULT Channel::Create(const std::filesystem::path& directory, Source source) n
         BOOL defaulted = FALSE;
         PACL dacl = nullptr;
         if (!::GetSecurityDescriptorDacl(raw, &present, &dacl, &defaulted))
-            return LastErrorToHResult();
-        if (!present || !dacl) return E_UNEXPECTED;
+            return Report(LastErrorToHResult(), "Create.ReadPublisherDacl");
+        if (!present || !dacl) return Report(E_UNEXPECTED, "Create.ReadPublisherDacl");
         auto native_directory = directory.wstring();
         const DWORD acl_error = ::SetNamedSecurityInfoW(native_directory.data(), SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             nullptr, nullptr, dacl, nullptr);
-        if (acl_error != ERROR_SUCCESS) return HRESULT_FROM_WIN32(acl_error);
+        if (acl_error != ERROR_SUCCESS)
+            return Report(HRESULT_FROM_WIN32(acl_error), "Create.SetDirectoryDacl");
         const ScopedFileHandle file(::CreateFileW((directory / dictionary_files::kSyncWriterLock).c_str(),
             GENERIC_READ | GENERIC_WRITE | WRITE_DAC, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
-        if (!file) return LastErrorToHResult();
+        if (!file) return Report(LastErrorToHResult(), "Create.OpenWriterLock");
         const DWORD lock_acl_error = ::SetSecurityInfo(file.Get(), SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             nullptr, nullptr, dacl, nullptr);
-        if (lock_acl_error != ERROR_SUCCESS) return HRESULT_FROM_WIN32(lock_acl_error);
+        if (lock_acl_error != ERROR_SUCCESS)
+            return Report(HRESULT_FROM_WIN32(lock_acl_error), "Create.SetWriterLockDacl");
         FileLock lock;
         hr = lock.Acquire(directory, true);
-        if (FAILED(hr)) return hr;
+        if (FAILED(hr)) return Report(hr, "Create.AcquireWriterLock");
+        // This leaf-only API can repair WRITE_DAC-only access without first reading its DACL.
+        if (!::SetFileSecurityW((directory / L"journal.bin").c_str(),
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, raw)) {
+            const DWORD error = ::GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND)
+                return Report(Win32ErrorToHResult(error), "Create.SetJournalDacl");
+        }
         Journal journal;
         hr = Load(directory, source, journal);
-        if (hr == S_OK) {
-            auto native_journal = (directory / L"journal.bin").wstring();
-            return HRESULT_FROM_WIN32(::SetNamedSecurityInfoW(native_journal.data(), SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                nullptr, nullptr, dacl, nullptr));
-        }
-        if (hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return hr;
+        if (hr == S_OK) return S_OK;
+        if (hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return Report(hr, "Create.ReadJournal");
         journal.source = source;
         hr = ::CoCreateGuid(&journal.version.baseline);
-        return FAILED(hr) ? hr : Save(directory, journal);
+        if (FAILED(hr)) return Report(hr, "Create.NewBaseline");
+        return Report(Save(directory, journal), "Create.WriteJournal");
     });
 }
 

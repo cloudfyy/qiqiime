@@ -45,6 +45,7 @@ int wmain(int argc, wchar_t** argv) try {
     }
     TestFailureDiagnostics();
     TestDirectoryCleanupRetry();
+    TestPublisherAccess();
     TestJournal();
     TestRetentionAndCorruption();
     TestConcurrentWriters();

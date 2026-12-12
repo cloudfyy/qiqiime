@@ -137,6 +137,13 @@ and incremental changes. Source names, original filenames, hashes, timestamps
 and ownership links remain with the full-trust Dictionary Manager. A low-integrity
 input host is not a second metadata writer or authority.
 
+Both sharing channels grant full control to the publishing user's SID, not
+the file's current owner: elevated and ordinary processes can have different
+default file owners. AppContainer/LPAC access remains read/traverse only.
+Channel creation repairs an existing journal's DACL under the writer lock
+before reading it, preserves its version/content, and reports the failing step
+and actual error if repair or reading is denied; it does not delete unreadable data.
+
 A replacement system primary dictionary uses the same managed publication
 infrastructure but a separate read-only channel:
 `primary_dict.qdict.sync\snapshot.qdict`. Desktop Settings, Dictionary Manager
