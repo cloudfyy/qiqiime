@@ -914,13 +914,13 @@ status-bar/tooltip skin support require separate design approval.
     触屏区分点按与滑动，支持取消并防止误选或重复提交；触控优化参考
     44×44 有效像素的点击目标及至少 4 有效像素的可见间距。
     保留键盘/鼠标既有行为，不以永久放大全部桌面候选窗代替触控适配。
-  - [ ] **可选增强：触摸优化键盘布局。**
-    正常构建仍走默认经典布局；[独立实验构建](dev.md)才通过 `ITfFunctionProvider`
-    暴露 `ITfFnGetPreferredTouchKeyboardLayout`，请求系统内置简中优化布局，
-    不改变五笔引擎。识别 `VK_PACKET` 的 `0xF003` 下一页及 `0xF004` 上一页，
-    只在实际按下时翻页，无有效候选时也不让已识别的私用字符进入正文。
-    待实机核验布局是否生效、五笔字母、数字选词、标点、中英及翻页；不把布局
-    切换等同于系统触摸键盘承载候选。
+  - [x] **提供首选触摸键盘布局接口。**
+    正常构建通过 `ITfFunctionProvider` 提供系统内置简中优化布局偏好，不新增
+    设置，也不强制应用布局或改变五笔引擎。识别 `VK_PACKET` 的 `0xF003`
+    下一页及 `0xF004` 上一页，只在实际按下时翻页，已识别的私用字符不上屏。
+    Windows 11 `26300.10188` 从任务栏打开键盘时未查询奇奇或原版 Sample IME；
+    待遇到实际采用优化布局的宿主，再核验输入、中英及翻页。不把布局切换等同于
+    系统触摸键盘承载候选。
   依据：[微软 IME 触摸键盘要求](https://learn.microsoft.com/en-us/windows/apps/develop/input/input-method-editor-requirements#ime-and-touch-keyboard)、
   [首选布局接口](https://learn.microsoft.com/en-us/windows/win32/api/ctffunc/nf-ctffunc-itffngetpreferredtouchkeyboardlayout-getlayout)及
   [触控点击目标指南](https://learn.microsoft.com/en-us/windows/apps/develop/input/touch-interactions#hit-targets)。

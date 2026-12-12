@@ -2,16 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "common/log/logger.h"
 #include "common/log/metric.h"
 
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
-#include "common/log/logger.h"
 #include <array>
-#endif
 
 namespace qiqi {
 
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
 namespace {
 
 std::optional<wchar_t> ReadUnicodePacket() noexcept {
@@ -37,7 +34,6 @@ std::optional<uint32_t> QiQiTextService::ReadTouchKeyboardPageKey(WPARAM key) co
     if (packet == L'\xF004') return VK_PRIOR;
     return std::nullopt;
 }
-#endif
 
 STDMETHODIMP QiQiTextService::OnSetFocus(BOOL fForeground) {
     HandleFocusChanged(fForeground != FALSE, FocusNotificationSource::KeyEvent);
@@ -48,13 +44,11 @@ STDMETHODIMP QiQiTextService::OnSetFocus(BOOL fForeground) {
 STDMETHODIMP QiQiTextService::OnTestKeyDown(
     ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) noexcept {
     if (!pfEaten) return E_INVALIDARG;
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
     if (ReadTouchKeyboardPageKey(wParam)) {
         shift_tap_.Reset();
         *pfEaten = TRUE;
         return S_OK;
     }
-#endif
     const KeyEvent key = ReadKeyEvent(wParam, lParam);
     HandleTestKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
     return S_OK;
@@ -81,7 +75,6 @@ STDMETHODIMP QiQiTextService::OnKeyDown(
             engine_.SetMetricOperation(
                 0, GUID_NULL);
         });
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
     if (const auto page_key = ReadTouchKeyboardPageKey(wParam)) {
         shift_tap_.Reset();
         *pfEaten = TRUE;
@@ -93,7 +86,6 @@ STDMETHODIMP QiQiTextService::OnKeyDown(
         metric.SetOutcome(metrics::Outcome::Success);
         return S_OK;
     }
-#endif
     // Capture before host calls can dispatch a newer keyboard message.
     const KeyEvent key = ReadKeyEvent(wParam, lParam);
     HandleKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
@@ -107,12 +99,10 @@ STDMETHODIMP QiQiTextService::OnKeyDown(
 STDMETHODIMP QiQiTextService::OnTestKeyUp(
     ITfContext* pic, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
     if (ReadTouchKeyboardPageKey(wParam)) {
         *pfEaten = TRUE;
         return S_OK;
     }
-#endif
     HandleTestKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), gsl::not_null<BOOL*>(pfEaten));
     return S_OK;
 }
@@ -120,12 +110,10 @@ STDMETHODIMP QiQiTextService::OnTestKeyUp(
 STDMETHODIMP QiQiTextService::OnKeyUp(
     ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
     if (ReadTouchKeyboardPageKey(wParam)) {
         *pfEaten = TRUE;
         return S_OK;
     }
-#endif
     HandleKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), lParam, gsl::not_null<BOOL*>(pfEaten));
     return S_OK;
 }

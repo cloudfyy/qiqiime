@@ -27,7 +27,6 @@ void TestPreferredTouchKeyboardLayout() {
     ComPtr<IUnknown> function;
     const HRESULT queried = service->GetFunction(
         GUID_NULL, __uuidof(ITfFnGetPreferredTouchKeyboardLayout), function.GetAddressOf());
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
     QIQI_TEST_CHECK(queried == S_OK && function);
     ComPtr<ITfFnGetPreferredTouchKeyboardLayout> layout;
     QIQI_TEST_CHECK(function.As(&layout) == S_OK && layout);
@@ -84,9 +83,6 @@ void TestPreferredTouchKeyboardLayout() {
     eaten = TRUE;
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_PACKET, 0, &eaten) == S_OK && !eaten);
     check_page(0);
-#else
-    QIQI_TEST_CHECK(queried == E_NOINTERFACE && !function);
-#endif
 }
 
 void TestCodeCompletionConfigReload() {

@@ -137,9 +137,6 @@ set_target_properties(qiqiime PROPERTIES
 if(QIQI_METRICS_BENCHMARK_BASELINE)
     set_target_properties(qiqiime PROPERTIES OUTPUT_NAME qiqiime_metrics_baseline)
 endif()
-if(QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
-    target_compile_definitions(qiqiime PRIVATE QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
-endif()
 target_link_libraries(qiqiime PRIVATE
     qiqi_engine
     qiqi_dictclient

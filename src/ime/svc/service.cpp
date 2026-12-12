@@ -966,7 +966,6 @@ STDMETHODIMP QiQiTextService::GetFunction(REFGUID rguid, REFIID riid, IUnknown**
     return hr;
 }
 
-#ifdef QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT
 STDMETHODIMP QiQiTextService::GetLayout(TKBLayoutType* type, WORD* layout_id) noexcept {
     if (!type || !layout_id) {
         std::ignore = log::CheckHResult(E_POINTER, "TouchKeyboardLayout::GetLayout");
@@ -979,7 +978,6 @@ STDMETHODIMP QiQiTextService::GetLayout(TKBLayoutType* type, WORD* layout_id) no
         version::kFullVersion, service_log_id_, *layout_id);
     return S_OK;
 }
-#endif
 
 STDMETHODIMP QiQiTextService::GetSearchCandidates(
     BSTR query, BSTR application_id, ITfCandidateList** candidates) noexcept {

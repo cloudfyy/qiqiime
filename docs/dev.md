@@ -380,24 +380,17 @@ the host's bottom edge remains visible. Separately, keep the candidate popup
 requested without typing and verify that keyboard open/close reflows it. The
 mock tests cannot certify the system's real occlusion reporting or host behavior.
 
-For the optional Simplified Chinese touch-optimized layout experiment, use a
-separate build directory. Ordinary builds do not offer the preferred-layout
-interface and continue to use Windows' default classic layout.
+Ordinary builds expose the TSF preferred touch-keyboard layout interface, with
+no user setting. When queried, the IME requests the built-in Simplified Chinese
+optimized layout; it does not force the keyboard to use it or change the Wubi
+engine. On Windows 11 build `26300.10188`, the desktop taskbar touch keyboard
+showed the classic layout with both QiQi and the unmodified Microsoft SampleIME
+in Notepad, without querying either IME's preferred layout. This is a result
+for that host and invocation, not a guarantee about other builds. The
+`TouchKeyboardLayout` event confirms a caller requested the layout, not that
+Windows displayed it.
 
-```powershell
-cmake --preset x64 -B build\touch-layout-experiment\x64 -DQIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT=ON -DVCPKG_INSTALLED_DIR="$PWD\build\x64\vcpkg_installed" -DVCPKG_MANIFEST_INSTALL=OFF
-cmake --build build\touch-layout-experiment\x64 --config Release --target qiqi_tsf_ui_test
-ctest --test-dir build\touch-layout-experiment\x64 -C Release -R '^QiQiTouchKeyboardLayoutTest$' --output-on-failure
-```
-
-The experiment is marked `.touch-layout-exp` and uses the regular TSF identity.
-Use it only in an isolated test environment; the build does not register or
-package it. The `TouchKeyboardLayout` event confirms that a caller requested
-the layout, not that Windows displayed it. The layout ID is named for Pinyin
-in the SDK, but the input engine stays Wubi.
-
-`QiQiTouchKeyboardLayoutTest` checks the classic build's lack of the interface
-or the experimental build's layout response and packet routing. Only
+`QiQiTouchKeyboardLayoutTest` checks the layout response and packet routing. Only
 `VK_PACKET` carrying `0xF003`/`0xF004` is treated as a page command; test and
 release callbacks consume recognized commands without changing pages. Actual
 key down uses the existing page action for the current composition. With no

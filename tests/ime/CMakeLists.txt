@@ -349,9 +349,6 @@ add_dependencies(qiqi_tsf_ui_test qiqiime)
 add_test(NAME QiQiCandidateInputPaneTest
     COMMAND qiqi_tsf_ui_test --candidate-input-pane-tests)
 set_tests_properties(QiQiCandidateInputPaneTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
-if(QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
-    target_compile_definitions(qiqi_tsf_ui_test PRIVATE QIQI_TOUCH_KEYBOARD_LAYOUT_EXPERIMENT)
-endif()
 add_test(NAME QiQiTouchKeyboardLayoutTest
     COMMAND qiqi_tsf_ui_test --touch-keyboard-layout-tests)
 set_tests_properties(QiQiTouchKeyboardLayoutTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
