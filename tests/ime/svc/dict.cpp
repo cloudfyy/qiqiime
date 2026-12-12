@@ -4,6 +4,23 @@
 #include "ime/svc/test.h"
 
 namespace qiqi::test::service_cases {
+namespace {
+
+void CommitDictionaryTestCode(
+    QiQiTextService& service, ITfContext& context, const std::array<UINT, 4>& code) {
+    ScopedKeyboardState keyboard;
+    const auto press = [&](UINT key) {
+        QIQI_TEST_CHECK(keyboard.Clear());
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(service.OnKeyDown(&context, key, 0, &eaten) == S_OK && eaten);
+    };
+    for (const UINT key : code) {
+        press(key);
+    }
+    press(VK_SPACE);
+}
+
+} // namespace
 
 void TestProcessDictCacheLifetime() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
@@ -63,14 +80,8 @@ void TestProcessDictCacheLifetime() {
     QIQI_TEST_CHECK(WubiMappedDict::LoadFromTextOrCache(dict_path) == cached_dict);
 
     // service_b continues querying candidates from the shared dictionary after service_a deactivates.
-    std::array<BYTE, 256> clean_kb{};
-    QIQI_TEST_CHECK(::SetKeyboardState(clean_kb.data()));
     auto context_b = MakeComObject<MockTfContext>();
-    BOOL eaten = FALSE;
-    for (const UINT key : std::array<UINT, 4>{'X', 'V', 'W', 'Q'}) {
-        QIQI_TEST_CHECK(service_b->OnKeyDown(context_b.Get(), key, 0, &eaten) == S_OK && eaten);
-    }
-    QIQI_TEST_CHECK(service_b->OnKeyDown(context_b.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    CommitDictionaryTestCode(*service_b.Get(), *context_b.Get(), {'X', 'V', 'W', 'Q'});
     QIQI_TEST_CHECK(context_b->range_->text_ == L"共享词一");
 
     // Reactivating a service with a non-BuiltinOnly primary dictionary reuses the existing in-process cache entry.
@@ -83,10 +94,7 @@ void TestProcessDictCacheLifetime() {
     QIQI_TEST_CHECK(WubiMappedDict::LoadFromTextOrCache(dict_path) == cached_dict);
     QIQI_TEST_CHECK(service_c->Activate(manager_c.Get(), 3) == S_OK);
     auto context_c = MakeComObject<MockTfContext>();
-    for (const UINT key : std::array<UINT, 4>{'X', 'V', 'W', 'Q'}) {
-        QIQI_TEST_CHECK(service_c->OnKeyDown(context_c.Get(), key, 0, &eaten) == S_OK && eaten);
-    }
-    QIQI_TEST_CHECK(service_c->OnKeyDown(context_c.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    CommitDictionaryTestCode(*service_c.Get(), *context_c.Get(), {'X', 'V', 'W', 'Q'});
     QIQI_TEST_CHECK(context_c->range_->text_ == L"共享词一");
 
     // BuiltinOnly service with user_dict_path also reloads external user dictionary upon reactivation.
@@ -94,10 +102,7 @@ void TestProcessDictCacheLifetime() {
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     QIQI_TEST_CHECK(service_a->Activate(manager_a.Get(), 1) == S_OK);
     auto context_a = MakeComObject<MockTfContext>();
-    for (const UINT key : std::array<UINT, 4>{'X', 'V', 'W', 'Q'}) {
-        QIQI_TEST_CHECK(service_a->OnKeyDown(context_a.Get(), key, 0, &eaten) == S_OK && eaten);
-    }
-    QIQI_TEST_CHECK(service_a->OnKeyDown(context_a.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    CommitDictionaryTestCode(*service_a.Get(), *context_a.Get(), {'X', 'V', 'W', 'Q'});
     QIQI_TEST_CHECK(context_a->range_->text_ == L"共享词一");
     QIQI_TEST_CHECK(service_a->Deactivate() == S_OK);
 
@@ -149,11 +154,7 @@ void TestDictionarySharingAndLegacyRegistryIgnored() {
         auto manager = MakeComObject<MockTfThreadMgr>();
         QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
         auto context = MakeComObject<MockTfContext>();
-        BOOL eaten = FALSE;
-        for (const UINT key : std::array<UINT, 4>{'Q', 'W', 'E', 'R'}) {
-            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
-        }
-        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+        CommitDictionaryTestCode(*service.Get(), *context.Get(), {'Q', 'W', 'E', 'R'});
         QIQI_TEST_CHECK(context->range_->text_ != L"镜像回退词");
         std::filesystem::path directory;
         QIQI_TEST_CHECK(LoadUserDictSyncDirectory(directory) == S_OK && directory.empty());
@@ -187,11 +188,13 @@ void TestDictionarySharingAndLegacyRegistryIgnored() {
         auto manager = MakeComObject<MockTfThreadMgr>();
         QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
         auto context = MakeComObject<MockTfContext>();
-        BOOL eaten = FALSE;
-        for (const UINT key : std::array<UINT, 4>{'X', 'C', 'V', 'B'}) {
-            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+        {
+            const ScopedKeyboardState restore_keyboard;
+            auto alt_pressed = restore_keyboard.CleanState();
+            gsl::at(alt_pressed, VK_MENU) = 0x80;
+            QIQI_TEST_CHECK(::SetKeyboardState(alt_pressed.data()));
+            CommitDictionaryTestCode(*service.Get(), *context.Get(), {'X', 'C', 'V', 'B'});
         }
-        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(context->range_->text_ == L"服务自定义词");
 
         // Hot-reload with missing custom path retains previously loaded custom dictionary
@@ -199,10 +202,7 @@ void TestDictionarySharingAndLegacyRegistryIgnored() {
         QIQI_TEST_CHECK(SaveConfig(config));
         QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
         context->range_->text_.clear();
-        for (const UINT key : std::array<UINT, 4>{'X', 'C', 'V', 'B'}) {
-            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
-        }
-        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+        CommitDictionaryTestCode(*service.Get(), *context.Get(), {'X', 'C', 'V', 'B'});
         QIQI_TEST_CHECK(context->range_->text_ == L"服务自定义词");
         QIQI_TEST_CHECK(service->Deactivate() == S_OK);
     }

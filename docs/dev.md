@@ -329,6 +329,10 @@ keys and files, not modified production settings.
 and `LOCALAPPDATA`. It sets thread keyboard state without injecting physical
 keys or running the full desktop suite.
 
+The TSF dictionary cases clear thread keyboard state before every simulated key
+and restore it after each sequence. This keeps desktop modifiers from turning a
+dictionary lookup into a shortcut, even between keys.
+
 Skin-specific catalog, chooser, candidate/menu rendering, and input-preservation
 cases run only in **QiQiSkinTest**, not the default Common/Settings/UI collections.
 The collection reuses `qiqi_tsf_ui_test --skin-tests`, its private lifecycle
