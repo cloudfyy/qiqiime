@@ -59,9 +59,7 @@ public:
     size_t MappedDictionaryCount() const noexcept {
         return dictionary_state_.ActiveDictionaries().size();
     }
-    bool HasSharedPrimaryDictionary() const noexcept {
-        return !primary_dict_sync_directory_.empty();
-    }
+    void SetSharedPrimaryDictionaryDirectory(std::filesystem::path directory) noexcept;
     bool HasModifiedPrimaryDictionary()
         const noexcept;
     bool HasModifiedMappedDictionary() const noexcept;

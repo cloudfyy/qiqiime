@@ -81,8 +81,19 @@ void ProbeDictionaryOrder(const std::filesystem::path& directory, const wchar_t*
         QIQI_TEST_CHECK(!loaded.used_fallback && loaded.loaded_count == 1 &&
             primary.LookupExact(L"uvuv") ==
                 std::vector<std::wstring>{L"共享主词"});
+
+        WubiEngine running;
+        const auto before_publication = running.LoadConfiguredPrimaryDictionaries(snapshot.value, {});
+        const auto previous = running.LookupExact(L"uvuv");
+        QIQI_TEST_CHECK(before_publication.used_fallback && !std::ranges::contains(previous, L"共享主词"));
+        running.SetSharedPrimaryDictionaryDirectory(snapshot.primary_dict_sync_directory);
+        QIQI_TEST_CHECK(running.SynchronizePrimaryDictionary(InputBoundary::Composing) == S_FALSE &&
+                        running.LookupExact(L"uvuv") == previous);
+        QIQI_TEST_CHECK(running.SynchronizeCrossProcessChanges(InputBoundary::NewInput));
+        QIQI_TEST_CHECK(running.LookupExact(L"uvuv") == std::vector<std::wstring>{L"共享主词"});
     } else {
-        QIQI_TEST_CHECK(snapshot.revision == 0 && snapshot.user_dict_sync_directory.empty());
+        QIQI_TEST_CHECK(snapshot.revision == 0 && snapshot.user_dict_sync_directory.empty() &&
+                        snapshot.primary_dict_sync_directory.empty());
     }
     WubiEngine engine;
     engine.SetUserDictPath(source);

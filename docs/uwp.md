@@ -113,6 +113,11 @@ registered Broker/proxy paths. It does not grant Everyone, FullControl, or a
 new package capability. The package must already carry the capability needed
 for COM/LPAC use.
 
+If the test host reports `create=0x80070005`, correlate the failure with a
+DistributedCOM event for this Broker before investigating dictionary files.
+`Diagnose` reports explicit package ACEs, not the effective permissions from
+all groups. Retest **Probe Config Access** before testing a published snapshot.
+
 Registry access for desktop maintenance remains separate from runtime access.
 Synchronization data grants read/traverse access, not write access. Other
 qualifying applications may therefore read shared dictionary phrases but do
@@ -157,8 +162,13 @@ path in the configuration snapshot; the `registryRead` route reads the same
 defaults. UWP/AppContainer readers never open the original external source path
 or write the shared channel. Missing, inaccessible or invalid
 snapshots retain the current mapping when reloading and otherwise fall back to
-the bundled Jidian dictionary. Uninstalling dictionary data removes only this
-managed snapshot directory, not the original selected file.
+the bundled Jidian dictionary. Settings and the shared directory can be
+published in separate revisions. A running AppContainer binds the directory
+from the later configuration snapshot even if its dictionary setting is
+unchanged, then reads the dictionary at the next new composition. Publishing
+a new snapshot to the same directory uses the existing versioned journal.
+Uninstalling dictionary data removes only this managed snapshot directory, not
+the original selected file.
 
 The user dictionary file and phrase-frequency file are authoritative Broker-owned
 stores in normal production. Desktop and `lpacCom` clients submit semantic

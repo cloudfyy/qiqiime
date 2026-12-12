@@ -463,7 +463,9 @@ public:
     const auto& MappedDictionaries() const noexcept {
         return dictionary_.MappedDictionaries();
     }
-    bool HasSharedPrimaryDictionary() const noexcept { return dictionary_.HasSharedPrimaryDictionary(); }
+    void SetSharedPrimaryDictionaryDirectory(std::filesystem::path directory) noexcept {
+        dictionary_.SetSharedPrimaryDictionaryDirectory(std::move(directory));
+    }
     bool HasModifiedPrimaryDictionary()
         const noexcept {
         return dictionary_

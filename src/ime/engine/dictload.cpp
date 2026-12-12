@@ -424,11 +424,7 @@ PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
                 if (AttachMappedDictionary(selected_dictionary)) {
                     dictionary_state_.PrimaryDictionary() = selected_dictionary;
                     primary_dict_is_custom_ = true;
-                    const auto next_shared_directory = shared_primary_sync_directory;
-                    if (primary_dict_sync_directory_ != next_shared_directory) {
-                        primary_dict_sync_directory_ = next_shared_directory;
-                        primary_dict_sync_version_ = {};
-                    }
+                    SetSharedPrimaryDictionaryDirectory(shared_primary_sync_directory);
                     summary.primary_dict = selected_dictionary;
                     summary.loaded_count = 1;
                     return summary;
@@ -530,6 +526,12 @@ PrimaryDictLoadSummary DictionaryRuntime::LoadConfiguredPrimaryDictionaries(
         ++summary.loaded_count;
     }
     return summary;
+}
+
+void DictionaryRuntime::SetSharedPrimaryDictionaryDirectory(std::filesystem::path directory) noexcept {
+    if (primary_dict_sync_directory_ == directory) return;
+    primary_dict_sync_directory_ = std::move(directory);
+    primary_dict_sync_version_ = {};
 }
 
 bool DictionaryRuntime::

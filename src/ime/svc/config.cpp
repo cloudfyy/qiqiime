@@ -1591,6 +1591,11 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
                 gsl::narrow_cast<unsigned long>(
                     snapshot_result));
         } else {
+            if (!same_revision && config_.primary_dict == PrimaryDict::Custom &&
+                !HasConfigRegistrySubKeyOverride() && IsProcessAppContainer()) {
+                // The Broker can publish the directory after the settings revision was applied.
+                engine_.SetSharedPrimaryDictionaryDirectory(std::move(snapshot.primary_dict_sync_directory));
+            }
             config_registry_sequence_ =
                 snapshot.revision;
             const std::optional<

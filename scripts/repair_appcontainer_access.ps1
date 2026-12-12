@@ -231,14 +231,12 @@ function Get-QiQiBrokerPaths {
         [Microsoft.Win32.RegistryView]::Registry32
     )
     foreach ($view in $views) {
-        foreach ($keyPath in @(
-                "SOFTWARE\Classes\CLSID\$brokerClsid\LocalServer32"
-                "SOFTWARE\Classes\CLSID\$brokerInterface\InprocServer32")) {
-            $command = Get-QiQiRegisteredCommand `
-                -View $view `
-                -RelativePath $keyPath
-            $path = ConvertFrom-QiQiCommandPath `
-                -Command $command
+        $command = Get-QiQiRegisteredCommand -View $view `
+            -RelativePath "SOFTWARE\Classes\CLSID\$brokerClsid\LocalServer32"
+        $server = ConvertFrom-QiQiCommandPath -Command $command
+        $proxy = Get-QiQiRegisteredCommand -View $view `
+            -RelativePath "SOFTWARE\Classes\CLSID\$brokerInterface\InprocServer32"
+        foreach ($path in @($server, $proxy)) {
             if ($path) {
                 [void]$paths.Add(
                     [IO.Path]::GetFullPath(
