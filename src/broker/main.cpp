@@ -570,17 +570,18 @@ HRESULT RunServer(
         qiqi::log::Keyword::Config,
         "Broker COM apartment initialized "
         "(model=MTA)");
+    // EOAC_APPID takes the AppID GUID in pSecDesc and reads its registered policy.
     GUID appid =
         qiqi::kAppIdQiQiConfigBroker;
     const HRESULT security_result =
         ::CoInitializeSecurity(
-            nullptr,
-            -1,
-            nullptr,
-            nullptr,
-            RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
             &appid,
+            0,
+            nullptr,
+            nullptr,
+            0,
+            0,
+            nullptr,
             EOAC_APPID,
             nullptr);
     if (FAILED(security_result)) {
@@ -594,8 +595,7 @@ HRESULT RunServer(
     QIQI_LOG_CAT_INFO(
         qiqi::log::Keyword::Config,
         "Broker COM security initialized "
-        "(authentication=PKT_PRIVACY, "
-        "impersonation=IMPERSONATE)");
+        "(mode=explicit-appid)");
 
     try {
         qiqi::broker::Runtime runtime(

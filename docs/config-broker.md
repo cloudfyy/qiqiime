@@ -252,6 +252,11 @@ including destruction of any callback captures.
   interactive non-AppContainer user, never as SYSTEM.
 - Broker registration writes valid self-relative Access and Launch security
   descriptors with owner/group and protected DACLs.
+- At COM startup, both automatically activated and replacement Brokers pass
+  the AppID GUID explicitly to `CoInitializeSecurity` with `EOAC_APPID`.
+  COM reads `AccessPermission` and `AuthenticationLevel` for this AppID
+  without relying on an executable-name mapping. Launch and activation checks
+  remain under the registered `LaunchPermission`.
 - The custom AccessPermission grants local execute rights (`0x03`) and the
   LaunchPermission grants local execute/activation rights (`0x0B`) to:
   - the interactive user session;

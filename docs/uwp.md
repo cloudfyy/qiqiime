@@ -113,10 +113,28 @@ registered Broker/proxy paths. It does not grant Everyone, FullControl, or a
 new package capability. The package must already carry the capability needed
 for COM/LPAC use.
 
+An MSI reinstall or upgrade re-registers the Broker and replaces its AppID
+DCOM ACLs. Re-run `Diagnose` after installation; if the manual entries are gone
+and the package still needs them, preview and reapply the package-only grant.
+Do not change machine-wide DCOM restrictions.
+
+On the tested machine, restarting only the Broker after a package grant did
+not restore activation; signing out of Windows and back in did. A later
+activation was denied again with the grants still present, so a successful
+probe immediately after sign-in is not enough to verify ongoing access.
+
 If the test host reports `create=0x80070005`, correlate the failure with a
 DistributedCOM event for this Broker before investigating dictionary files.
 `Diagnose` reports explicit package ACEs, not the effective permissions from
-all groups. Retest **Probe Config Access** before testing a published snapshot.
+all groups. In the UWP **Probe Config Access**, `create` and `read` must both
+succeed after publication, and `revision` should match the published
+configuration revision. `blanket=0x80004001` is expected because the UWP probe
+skips `CoSetProxyBlanket`. For a reload failure, start Verbose IME capture
+before saving the dictionary setting and keep capturing through publication,
+the probe, and the next composition in the same running host.
+If activation fails again while the package grants are still present, keep the
+ACLs unchanged and include Broker startup and any Low-to-Medium handoff in the
+trace. Compare the probes before and after the instance changes.
 
 Registry access for desktop maintenance remains separate from runtime access.
 Synchronization data grants read/traverse access, not write access. Other
