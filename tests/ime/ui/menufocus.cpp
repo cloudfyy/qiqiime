@@ -137,7 +137,7 @@ void TestQuickSettingsMenuFocusRestoration() {
         static HWND next_foreground = nullptr;
         next_foreground = activate_other ? other.Get() : nullptr;
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 15, [](HWND, UINT, UINT_PTR id, DWORD) {
-            const HWND menu = FindVisibleQuickSettingsMenu();
+            const auto* menu = FindVisibleQuickSettingsMenu();
             if (!menu) return;
             ::KillTimer(nullptr, id);
             QIQI_TEST_CHECK(::GetForegroundWindow() == menu);

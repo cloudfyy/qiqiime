@@ -192,15 +192,18 @@ class MockSettingsLaunchOperation final
     : public ComObjectBase<MockSettingsLaunchOperation, SettingsLaunchOperation> {
 public:
     STDMETHODIMP GetIids(ULONG* count, IID** ids) noexcept override {
+        if (!count || !ids) return E_POINTER;
         *count = 0;
         *ids = nullptr;
         return S_OK;
     }
     STDMETHODIMP GetRuntimeClassName(HSTRING* name) noexcept override {
+        if (!name) return E_POINTER;
         *name = nullptr;
         return S_OK;
     }
     STDMETHODIMP GetTrustLevel(TrustLevel* level) noexcept override {
+        if (!level) return E_POINTER;
         *level = BaseTrust;
         return S_OK;
     }
@@ -216,6 +219,7 @@ public:
         return handler_.CopyTo(handler);
     }
     STDMETHODIMP GetResults(boolean* result) noexcept override {
+        if (!result) return E_POINTER;
         *result = launched;
         return completion_result;
     }
@@ -239,6 +243,7 @@ thread_local ComPtr<MockSettingsLaunchOperation> settings_launch_operation;
 thread_local HRESULT settings_launch_request_result = S_OK;
 
 HRESULT LaunchSettingsProtocolForTest(SettingsLaunchOperation** operation) noexcept {
+    if (!operation) return E_POINTER;
     *operation = nullptr;
     return FAILED(settings_launch_request_result)
         ? settings_launch_request_result : settings_launch_operation.CopyTo(operation);

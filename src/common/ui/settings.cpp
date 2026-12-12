@@ -357,8 +357,10 @@ public:
     }
 
 private:
+    #pragma warning(suppress : 26461) // PFNCONTEXTCALL requires a mutable ComCallData pointer.
     static HRESULT __stdcall ShowFailure(ComCallData* data) noexcept {
-        const auto* language = static_cast<const UiLanguage*>(data->pUserDefined);
+        const gsl::not_null<const UiLanguage*> language(
+            static_cast<const UiLanguage*>(data->pUserDefined));
         ShowSettingsToast(*language, SettingsToastKind::LaunchFailure);
         return S_OK;
     }
