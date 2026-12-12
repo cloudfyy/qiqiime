@@ -14,6 +14,7 @@ namespace qiqi::metrics { struct Event; }
 
 namespace qiqi::log {
 
+// Identity of the installed provider used by external consumers.
 inline constexpr GUID kProviderId =
     {0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x99}};
 
@@ -155,6 +156,9 @@ void InitLogger() noexcept;
 
 // Register once per module, outside DllMain. Failure is diagnosed.
 bool EnsureInitialized() noexcept;
+
+// Identity of the TraceLogging provider compiled into this module.
+GUID ProviderId() noexcept;
 
 // Query registration without initializing or changing provider state.
 bool IsEtwProviderRegistered() noexcept;

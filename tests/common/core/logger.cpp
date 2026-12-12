@@ -214,7 +214,8 @@ void TestEtwLogger() {
     int formatted = 0;
     QIQI_LOG_INFO("No session {}", ReentrantLogValue{&formatted});
     QIQI_TEST_CHECK(formatted == 0);
-    const auto captured = CaptureLogEvents([&](TRACEHANDLE session) {
+    const auto exercise_filters = [&](TRACEHANDLE session) {
+        QIQI_TEST_CHECK(!log::IsLogSinkActive());
         SetLogCaptureFilter(session, TRACE_LEVEL_INFORMATION, log::Keyword::General);
         QIQI_TEST_CHECK(log::IsLogSinkActive() && log::ShouldLog(log::Level::info));
         QIQI_TEST_CHECK(!log::ShouldLog(log::Level::debug));
@@ -234,6 +235,10 @@ void TestEtwLogger() {
         QIQI_TEST_CHECK(!log::IsLogSinkActive() && !log::ShouldLog(log::Level::critical));
         QIQI_LOG_INFO("Disabled session {}", ReentrantLogValue{&formatted});
         QIQI_TEST_CHECK(formatted == 1);
+    };
+    const auto captured = CaptureLogEvents([&](TRACEHANDLE session) {
+        DisableLogCapture(session);
+        WithProductionLogCapture(session, [&] { exercise_filters(session); });
     });
     QIQI_TEST_CHECK(captured.size() == 5);
     constexpr std::array<std::string_view, 5> messages{

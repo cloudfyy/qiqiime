@@ -9,6 +9,11 @@ qiqi_forbid_link(qiqi_test_support qiqi_dictclient)
 qiqi_forbid_link(qiqi_test_support qiqi_cfgclient)
 qiqi_forbid_link(qiqi_test_support qiqi_ui)
 
+# Keep the test logger separate from core/logger.cpp in the MSVC dependency scan.
+add_library(qiqi_common_test_logger OBJECT "${PROJECT_SOURCE_DIR}/src/common/log/logger.cpp")
+target_compile_definitions(qiqi_common_test_logger PRIVATE QIQI_COMMON_TEST_LOGGER)
+target_link_libraries(qiqi_common_test_logger PRIVATE qiqi_log)
+
 set(QIQI_COMMON_TEST_SOURCES
     support.h
     common.cpp
@@ -34,6 +39,7 @@ add_executable(qiqi_common_test ${QIQI_COMMON_TEST_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_COMMON_TEST_SOURCES})
 target_include_directories(qiqi_common_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_common_test PRIVATE
+    qiqi_common_test_logger
     qiqi_backup
     qiqi_cfgclient
     qiqi_cfgjson

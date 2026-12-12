@@ -19,6 +19,7 @@ struct LogEvent {
 };
 void SetLogCaptureFilter(TRACEHANDLE session, UCHAR level, log::Keyword keywords = log::Keyword::Logs);
 void DisableLogCapture(TRACEHANDLE session);
+void WithProductionLogCapture(TRACEHANDLE session, const std::function<void()>& action);
 std::vector<LogEvent> CaptureLogEvents(const std::function<void(TRACEHANDLE)>& action);
 
 using MetricEventObserver = ULONG (*)(EVENT_RECORD&);

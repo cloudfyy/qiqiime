@@ -36,14 +36,20 @@ ULONG WINAPI QiQiWriteEtwEvent(
 #include <cstdio>
 #include <cwchar>
 
-// Windows ETW TraceLogging Provider for QiQiIME: {8E7B9D31-5A42-4C81-9F11-202610290099}
-// Works inside UWP/AppContainer/Low-Integrity sandboxes without filesystem permissions, with low idle overhead.
 #pragma warning(push)
 #pragma warning(disable : 26447 26477 26812)
+#ifdef QIQI_COMMON_TEST_LOGGER
+TRACELOGGING_DEFINE_PROVIDER(
+    g_qiqi_etw_provider,
+    "QiQiIME.CommonTest.TraceLogging",
+    (0xb09049b2, 0xd3d6, 0x404b, 0x90, 0x4d, 0xc5, 0xe2, 0x20, 0x31, 0x13, 0x92));
+#else
+// Works inside UWP/AppContainer/Low-Integrity sandboxes without filesystem permissions, with low idle overhead.
 TRACELOGGING_DEFINE_PROVIDER(
     g_qiqi_etw_provider,
     "QiQiIME.TraceLogging",
     (0x8e7b9d31, 0x5a42, 0x4c81, 0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x99));
+#endif
 #pragma warning(pop)
 
 namespace qiqi::log {
@@ -421,6 +427,10 @@ bool CheckHResult(int32_t hr, std::string_view operation, Level level, const Log
 
 void ReportLoggingFailure() noexcept {
     ::OutputDebugStringA("QiQiIME: logging failed with a formatting, allocation or encoding error\n");
+}
+
+GUID ProviderId() noexcept {
+    return ::TraceLoggingProviderId(g_qiqi_etw_provider);
 }
 
 bool IsEtwProviderRegistered() noexcept {

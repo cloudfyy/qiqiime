@@ -176,7 +176,7 @@ ULONG DecodeInstance(EVENT_RECORD& record, const TRACE_EVENT_INFO& info, std::sp
 }
 
 void WINAPI OnEvent(EVENT_RECORD* record) noexcept {
-    if (!record || record->EventHeader.ProviderId != log::kProviderId) return;
+    if (!record || record->EventHeader.ProviderId != log::ProviderId()) return;
     auto* capture = static_cast<Capture*>(record->UserContext);
     if (!capture || capture->error != ERROR_SUCCESS) return;
     try {
@@ -283,8 +283,9 @@ int CaptureEtw(const std::function<void(TRACEHANDLE)>& action, PEVENT_RECORD_CAL
 
 void ExerciseMetrics(TRACEHANDLE session, MetricCaptureAction action,
     metrics::InstanceIdentity& instance, metrics::Event& event) {
+    const GUID provider = log::ProviderId();
     const auto enable = [&](uint64_t keyword, ULONG control = EVENT_CONTROL_CODE_ENABLE_PROVIDER) {
-        CheckStatus(::EnableTraceEx2(session, &log::kProviderId, control, TRACE_LEVEL_VERBOSE,
+        CheckStatus(::EnableTraceEx2(session, &provider, control, TRACE_LEVEL_VERBOSE,
             keyword, 0, 1000, nullptr), "EnableTraceEx2");
     };
     enable(std::to_underlying(log::Keyword::Logs));
@@ -415,7 +416,7 @@ struct LogCapture {
 };
 
 void WINAPI OnLogEvent(EVENT_RECORD* record) noexcept {
-    if (!record || record->EventHeader.ProviderId != log::kProviderId) return;
+    if (!record || record->EventHeader.ProviderId != log::ProviderId()) return;
     auto* capture = static_cast<LogCapture*>(record->UserContext);
     if (!capture || capture->error != ERROR_SUCCESS) return;
     try {
@@ -456,13 +457,32 @@ void WINAPI OnLogEvent(EVENT_RECORD* record) noexcept {
 } // namespace
 
 void SetLogCaptureFilter(TRACEHANDLE session, UCHAR level, log::Keyword keywords) {
-    CheckStatus(::EnableTraceEx2(session, &log::kProviderId, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+    const GUID provider = log::ProviderId();
+    CheckStatus(::EnableTraceEx2(session, &provider, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
         level, std::to_underlying(keywords), 0, 1000, nullptr), "Enable log capture");
 }
 
 void DisableLogCapture(TRACEHANDLE session) {
-    CheckStatus(::EnableTraceEx2(session, &log::kProviderId, EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+    const GUID provider = log::ProviderId();
+    CheckStatus(::EnableTraceEx2(session, &provider, EVENT_CONTROL_CODE_DISABLE_PROVIDER,
         0, 0, 0, 1000, nullptr), "Disable log capture");
+}
+
+void WithProductionLogCapture(TRACEHANDLE session, const std::function<void()>& action) {
+    REGHANDLE provider = 0;
+    CheckStatus(::EventRegister(&log::kProviderId, nullptr, nullptr, &provider), "Register production test handle");
+    const auto unregister = gsl::finally([provider]() noexcept {
+        const ULONG error = ::EventUnregister(provider);
+        if (error != ERROR_SUCCESS) {
+            std::fprintf(stderr, "Production test handle cleanup failed (error=%lu)\n", error);
+        }
+    });
+    constexpr auto keywords = std::to_underlying(log::Keyword::Logs);
+    CheckStatus(::EnableTraceEx2(session, &log::kProviderId, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_VERBOSE, keywords, 0, 1000, nullptr), "Enable production provider in private capture");
+    Check(::EventProviderEnabled(provider, TRACE_LEVEL_VERBOSE, std::to_underlying(log::Keyword::General)) != FALSE,
+        "Production provider is enabled in the fixture");
+    action();
 }
 
 std::vector<LogEvent> CaptureLogEvents(const std::function<void(TRACEHANDLE)>& action) {

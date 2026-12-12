@@ -234,6 +234,12 @@ Repeat with the x86 preset and build directory. Use
 private registry key and `LOCALAPPDATA` before loading dictionaries. The
 auto-code checks use bundled Jidian regardless of the user's selected dictionary.
 
+`QiQiCommonTest` runs the real logger with a separate ETW provider identity so
+an active Log Monitor capture cannot affect its level, keyword, or no-listener
+checks. The regression enables the shipping provider in a private test session
+while exercising the test provider; neither the installed provider nor any
+other process's trace session is modified.
+
 `QiQiModuleCallbackTest` loads a small test DLL and verifies that queued work can run
 after the caller releases its own reference, and that the module unloads once
 the work returns. IME sound effects use the same lifetime guard: playback runs
