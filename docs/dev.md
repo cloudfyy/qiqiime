@@ -100,9 +100,14 @@ The TSF/skin runner establishes the shared private configuration environment
 before COM, disables automatic activation of the installed IME, and intercepts
 standalone TSF broadcasts locally. A Broker started with an isolated
 `--store-subkey` also suppresses desktop broadcasts; it must not activate the
-installed TIP while validating private data. Default production-store
-notifications are unchanged. These isolated tests do not certify real desktop
-broadcast delivery.
+installed TIP while validating private data. Production standalone broadcasts
+still increment the global configuration compartment, but initialize TSF on
+the notification thread with `TF_TMAE_NOACTIVATETIP` and
+`TF_TMAE_NOACTIVATEKEYBOARDLAYOUT`. Activating the installed TIP in the Broker
+while broadcasting can crash the Broker and break a pending RPC call.
+`QiQiComModuleLifetimeTest` checks a real increment on a fresh MTA thread
+using an isolated compartment GUID and verifies the installed IME is not
+loaded. It does not certify broadcast delivery to real desktop hosts.
 Popup test actions wait for a visible menu rather than assuming a timer cannot
 run during font/window initialization.
 The skin registry target owns AppContainer registry ACL refresh for config and

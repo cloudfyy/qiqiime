@@ -49,8 +49,13 @@
   已将替换系统主词库抽象为独立只读 `primary_dict.qdict.sync` 通道，
   与用户词库复用目录 ACL、Broker 发布、版本化 snapshot/journal 和只读读取；
   两者数据适配器分开：用户词条可增量修改，主词库只整份替换。
-  运行时验收需确认 UWP `lpacCom`、registryRead、缺权限回退和来源文件更新后
-  的 reload；卸载只删除受管快照，不删除外部原文件。
+  2026-12-12 用户实测：UWP `com`（`lpacCom`）和 `reg`（`registryRead`）
+  可读取已发布的主词库快照，`zero` 不能读取共享快照，符合零能力宿主使用内置词库
+  的预期。基础读取分流已验证；仍待确认来源文件更新并重新发布后，已运行宿主是否
+  加载新版快照。后续保存复测曾遇到配置已写入、快照发布返回 `0x800706BE`；
+  同期 Broker 在通知过程中激活了安装的 IME，随后在 `qiqiime.dll` 中崩溃。
+  改为不激活 TIP 的通知后，需先用更新的 Broker 复验保存及发布，再测宿主重载。
+  卸载只删除受管快照，不删除外部原文件。
 
 - [x] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**
   保留一份配置字段定义，先分出 `qiqi_win`、`qiqi_log`、`qiqi_ui` 和

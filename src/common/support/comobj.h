@@ -481,15 +481,14 @@ inline StandaloneCompartmentIncrementOverride SetStandaloneCompartmentIncrementO
     return detail::standalone_compartment_increment_override.exchange(callback, std::memory_order_acq_rel);
 }
 
-// Broadcast a global TSF compartment increment (e.g. kGuidCompartmentConfigVersion) from a standalone process
-// by temporarily activating an ITfThreadMgr instance.
+// Initialize TSF for the broadcast without activating text services on this worker.
 inline HRESULT BroadcastStandaloneGlobalCompartmentIncrementResult(
     REFGUID compartment_guid) noexcept {
     if (const auto callback =
             detail::standalone_compartment_increment_override.load(std::memory_order_acquire)) {
         return callback(compartment_guid);
     }
-    Microsoft::WRL::ComPtr<ITfThreadMgr> thread_mgr;
+    Microsoft::WRL::ComPtr<ITfThreadMgrEx> thread_mgr;
     const HRESULT create_result =
         ::CoCreateInstance(
             CLSID_TF_ThreadMgr,
@@ -498,7 +497,7 @@ inline HRESULT BroadcastStandaloneGlobalCompartmentIncrementResult(
             IID_PPV_ARGS(&thread_mgr));
     if (!log::CheckHResult(
             create_result,
-            "Broadcast::CoCreateInstance(ITfThreadMgr)") ||
+            "Broadcast::CoCreateInstance(ITfThreadMgrEx)") ||
         !thread_mgr) {
         return FAILED(create_result)
             ? create_result
@@ -507,10 +506,12 @@ inline HRESULT BroadcastStandaloneGlobalCompartmentIncrementResult(
 
     TfClientId client_id = TF_CLIENTID_NULL;
     const HRESULT activate_result =
-        thread_mgr->Activate(&client_id);
+        thread_mgr->ActivateEx(
+            &client_id,
+            TF_TMAE_NOACTIVATETIP | TF_TMAE_NOACTIVATEKEYBOARDLAYOUT);
     if (!log::CheckHResult(
             activate_result,
-            "Broadcast::ITfThreadMgr::Activate") ||
+            "Broadcast::ITfThreadMgrEx::ActivateEx") ||
         client_id == TF_CLIENTID_NULL) {
         return FAILED(activate_result)
             ? activate_result

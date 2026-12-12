@@ -17,6 +17,7 @@
 #include <olectl.h>
 #include <wrl/client.h>
 #include <memory>
+#include <thread>
 #include <vector>
 
 extern "C" BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) noexcept;
@@ -102,6 +103,45 @@ void TestCompartmentReadResults() {
     compartment->last_val_ = -5;
     compartment->get_value_callback_ = [&]() { compartment.Reset(); };
     QIQI_TEST_CHECK(TryReadCompartmentInt4(compartment.Get(), value) == S_OK && value == -5 && !compartment);
+}
+
+void TestStandaloneCompartmentBroadcast() {
+    const TsfTestCaseTrace trace(__func__);
+    std::jthread worker([]() noexcept {
+        const ScopedComInitialization com(COINIT_MULTITHREADED);
+        QIQI_TEST_CHECK(com.Result() == S_OK);
+        QIQI_TEST_CHECK(::GetModuleHandleW(L"qiqiime.dll") == nullptr);
+        GUID test_guid{};
+        QIQI_TEST_CHECK(::CoCreateGuid(&test_guid) == S_OK);
+        const auto previous = SetStandaloneCompartmentIncrementOverrideForTest(nullptr);
+        const auto restore = gsl::finally([previous]() noexcept {
+            std::ignore = SetStandaloneCompartmentIncrementOverrideForTest(previous);
+        });
+        const HRESULT result = BroadcastStandaloneGlobalCompartmentIncrementResult(test_guid);
+        QIQI_TEST_CHECK(::GetModuleHandleW(L"qiqiime.dll") == nullptr);
+        QIQI_TEST_CHECK(result == S_OK);
+
+        ComPtr<ITfThreadMgrEx> manager;
+        QIQI_TEST_CHECK(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER,
+                                          IID_PPV_ARGS(&manager)) == S_OK && manager);
+        TfClientId client = TF_CLIENTID_NULL;
+        QIQI_TEST_CHECK(manager->ActivateEx(
+            &client, TF_TMAE_NOACTIVATETIP | TF_TMAE_NOACTIVATEKEYBOARDLAYOUT) == S_OK &&
+            client != TF_CLIENTID_NULL);
+        const auto deactivate = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(manager->Deactivate() == S_OK);
+        });
+        ComPtr<ITfCompartmentMgr> global;
+        QIQI_TEST_CHECK(manager->GetGlobalCompartment(&global) == S_OK && global);
+        ScopedTfCompartment compartment;
+        QIQI_TEST_CHECK(compartment.Bind(global.Get(), test_guid));
+        LONG value = 0;
+        QIQI_TEST_CHECK(compartment.TryReadInt4(value) == S_OK && value == 1);
+        QIQI_TEST_CHECK(BroadcastStandaloneGlobalCompartmentIncrementResult(test_guid) == S_OK);
+        QIQI_TEST_CHECK(compartment.TryReadInt4(value) == S_OK && value == 2);
+        compartment.Reset();
+        QIQI_TEST_CHECK(global->ClearCompartment(client, test_guid) == S_OK);
+    });
 }
 
 void TestLambdaEditSession() {
@@ -564,6 +604,7 @@ void TestEnableCurrentUserProfile() {
 
 void RunTsfComTests() {
     TestCompartmentReadResults();
+    TestStandaloneCompartmentBroadcast();
     TestSinkConnectionReentrantReset();
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     RunCategoryManagerTests();
