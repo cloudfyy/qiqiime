@@ -1024,7 +1024,7 @@ STDMETHODIMP QiQiTextService::SetResult(
     return hr;
 }
 
-bool QiQiTextService::TurnCandidatePage(ITfContext* context, bool next) {
+bool QiQiTextService::TurnCandidatePage(const ITfContext* context, bool next) {
     const ComPtr<ITfContext> target = composition_lifecycle_.Context();
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
     if (!target || !composition_lifecycle_.IsCurrent(ticket) || !engine_.IsComposing()) return false;

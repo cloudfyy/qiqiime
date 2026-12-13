@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -279,7 +280,7 @@ private:
     bool EnsurePopupWindow() noexcept;
     void StartInputPaneTracking() noexcept;
     void StopInputPaneTracking() noexcept;
-    void RefreshInputPaneLayout(HWND window);
+    void RefreshInputPaneLayout(const std::remove_pointer_t<HWND>* window);
     HRESULT InvokeSelectionCallback(size_t index) noexcept;
     bool IsPageTurnAvailable(bool next_page) const noexcept;
     HRESULT InvokePageTurnCallback(bool next_page) noexcept;

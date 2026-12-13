@@ -213,7 +213,7 @@ private:
     void HandleTestKeyUp(ITfContext* context, uint32_t vk, gsl::not_null<BOOL*> eaten);
     void HandleKeyUp(ITfContext* context, uint32_t vk, LPARAM flags, gsl::not_null<BOOL*> eaten);
     std::optional<uint32_t> ReadTouchKeyboardPageKey(WPARAM key) const noexcept;
-    bool TurnCandidatePage(ITfContext* context, bool next);
+    bool TurnCandidatePage(const ITfContext* context, bool next);
     void HandlePreservedKey(ITfContext* context, REFGUID guid, gsl::not_null<BOOL*> eaten);
     void LogShiftTap(std::string_view stage, uint32_t vk, const ITfContext* context,
                      bool eaten, std::string_view reason) const noexcept;

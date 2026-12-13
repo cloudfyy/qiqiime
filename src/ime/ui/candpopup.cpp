@@ -119,7 +119,7 @@ void CandidateUI::StopInputPaneTracking() noexcept {
     }
 }
 
-void CandidateUI::RefreshInputPaneLayout(HWND window) {
+void CandidateUI::RefreshInputPaneLayout(const std::remove_pointer_t<HWND>* window) {
     if (input_pane_tracking_ == InputPaneTracking::Idle || hwnd_.Get() != window ||
         !::IsWindow(popup_owner_) || std::exchange(input_pane_read_in_progress_, true)) return;
     const auto finish = gsl::finally([this]() noexcept { input_pane_read_in_progress_ = false; });
