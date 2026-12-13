@@ -9,6 +9,17 @@ function Test-QiQiAdministrator {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Test-QiQiReaderCommand([string] $CommandLine) {
+    return $CommandLine -match '(?:^|\s)(?:--reader|"--reader")(?:\s|$)'
+}
+
+function Get-QiQiTestStoreSubkey([string] $CommandLine) {
+    if ($CommandLine -match '(?:^|\s)(?:"--store-subkey=(?<quoted>[^"]+)"|--store-subkey=(?:"(?<quoted>[^"]+)"|(?<plain>[^\s"]+)))(?:\s|$)') {
+        if ($Matches['quoted']) { return $Matches['quoted'] }
+        return $Matches['plain']
+    }
+}
+
 function Stop-QiQiExistingBroker {
     param(
         [int[]] $ExceptProcessId = @()
@@ -28,25 +39,21 @@ function Stop-QiQiExistingBroker {
                 $_.ProcessId -notin $ExceptProcessId
             })
     foreach ($broker in $brokers) {
-        if (-not $broker.ExecutablePath) {
+        if (-not $broker.ExecutablePath -or -not $broker.CommandLine) {
             throw (
-                'Running Broker path is unavailable ' +
+                'Running Broker path or command line is unavailable ' +
                 "for PID $($broker.ProcessId).")
         }
         $arguments =
             [Collections.Generic.List[string]]::new()
         $arguments.Add(
             '--shutdown')
-        if ($broker.CommandLine -match
-                '--store-subkey=(?:"([^"]+)"|([^\s]+))') {
-            $subkey =
-                if ($Matches[1]) {
-                    $Matches[1]
-                } else {
-                    $Matches[2]
-                }
-            $arguments.Add(
-                "--store-subkey=$subkey")
+        if (Test-QiQiReaderCommand $broker.CommandLine) {
+            $arguments.Add('--reader')
+        }
+        $subkey = Get-QiQiTestStoreSubkey $broker.CommandLine
+        if ($subkey) {
+            $arguments.Add(('"--store-subkey=' + $subkey + '"'))
         }
         $shutdown = Start-Process `
             -FilePath $broker.ExecutablePath `
@@ -93,6 +100,8 @@ function Assert-QiQiBrokerMachineRegistrationAbsent {
     $paths = @(
         'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000D}'
         'SOFTWARE\Classes\AppID\{8E7B9D31-5A42-4C81-9F11-20261029000E}'
+        'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}'
+        'SOFTWARE\Classes\AppID\{8E7B9D31-5A42-4C81-9F11-202610290010}'
         'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-202610290020}'
         'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290020}'
         'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290021}')
@@ -126,9 +135,9 @@ function Assert-QiQiBrokerMachineRegistrationAbsent {
 }
 
 function Test-QiQiBrokerMachineRegistrationPresent {
-    $path =
-        'SOFTWARE\Classes\CLSID\' +
-        '{8E7B9D31-5A42-4C81-9F11-20261029000D}'
+    $paths = @(
+        'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000D}'
+        'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}')
     $views =
         if ([Environment]::Is64BitOperatingSystem) {
             @(
@@ -143,10 +152,12 @@ function Test-QiQiBrokerMachineRegistrationPresent {
                 [Microsoft.Win32.RegistryHive]::LocalMachine,
                 $view)
         try {
-            $key = $base.OpenSubKey($path)
-            if ($key) {
-                $key.Dispose()
-                return $true
+            foreach ($path in $paths) {
+                $key = $base.OpenSubKey($path)
+                if ($key) {
+                    $key.Dispose()
+                    return $true
+                }
             }
         } finally {
             $base.Dispose()

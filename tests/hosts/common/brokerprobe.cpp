@@ -79,7 +79,7 @@ ProbeResult ProbeConfiguration() noexcept {
     ComPtr<IQiQiConfigBroker> proxy;
     result.create =
         ::CoCreateInstance(
-            qiqi::kClsidQiQiConfigBroker,
+            qiqi::kClsidQiQiConfigReader,
             nullptr,
             CLSCTX_LOCAL_SERVER,
             IID_PPV_ARGS(&proxy));

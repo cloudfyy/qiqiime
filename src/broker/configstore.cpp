@@ -91,7 +91,13 @@ HRESULT ConfigStore::Read(
         mutex_,
         "read",
         [&]() -> HRESULT {
-            return ReadLocked(output);
+            constexpr HRESULT changed = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                const HRESULT result = ReadLocked(output);
+                if (result != changed) return result;
+            }
+            QIQI_LOG_CAT_WARN(log::Keyword::Config, "ConfigStore snapshot changed during all read attempts");
+            return changed;
         });
 }
 
@@ -198,6 +204,13 @@ HRESULT ConfigStore::ReadLocked(
             HRESULT_FROM_WIN32(
                 ERROR_FILE_NOT_FOUND)) {
         return result;
+    }
+    // The Low reader and desktop writer have different locks in different processes.
+    uint64_t current_revision = 0;
+    result = CurrentRevision(subkey, current_revision);
+    if (FAILED(result)) return result;
+    if (current_revision != snapshot.revision) {
+        return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
     }
     if (snapshot.commit_revision >
         snapshot.revision) {

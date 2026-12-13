@@ -89,8 +89,10 @@
   服务（4096）；切到未提升的 Medium 服务（8192）后，桌面仍可读取同一进程，
   UWP 的 `CoCreateInstance` 返回 `0x80070005`，对应测试 CLSID 的 Windows 10016
   本地激活拒绝，未调用 `IStream::Read`。复现不依赖正式 Broker、词库或自定义代理。
-  待在隔离环境验证能否保持独立的 Low 只读 COM 入口和 Medium 写入端点，
-  激活稳定后再验收同一来源重新发布后的重载。
+  已将 `lpacCom` 配置读取走独立的 Low COM 入口；它和桌面写入端点共享同一正式存储与
+  x64/x86 代理，但各自有 CLSID、AppID 和生命周期。待在已安装的实机上验证桌面发布
+  后同一 Low 实例读取新版、重新发布同一词库来源，以及 Medium 仍运行时 Low 冷启动。
+  不新增 Low 到 Medium 的写入转发，UWP 持久写入单独验收。
   卸载只删除受管快照，不删除外部原文件。
 
 - [x] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**

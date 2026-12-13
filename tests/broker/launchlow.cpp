@@ -8,6 +8,7 @@
 #include <sddl.h>
 #include <gsl/gsl>
 
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -183,11 +184,15 @@ int LaunchLowBroker(
         return 1;
     }
 
+    const bool reader = std::ranges::any_of(arguments.subspan(3), [](const wchar_t* argument) {
+        return std::wstring_view(argument) == L"--reader";
+    });
     const std::wstring ready_name =
         qiqi::config::
             BrokerSessionObjectName(
                 L"ConfigBrokerReady",
-                SubkeyArgument(arguments));
+                SubkeyArgument(arguments),
+                reader ? qiqi::config::BrokerEndpoint::Reader : qiqi::config::BrokerEndpoint::Desktop);
     for (int attempt = 0;
          attempt < 300;
          ++attempt) {

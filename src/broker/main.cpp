@@ -35,6 +35,8 @@ std::atomic<long> g_com_object_count{0};
 
 namespace {
 
+using qiqi::config::BrokerEndpoint;
+
 constexpr DWORD kIdleWaitMs = 15'000;
 constexpr ULONGLONG kShutdownWaitMs = 15'000;
 constexpr DWORD kShutdownPollMs = 50;
@@ -42,7 +44,9 @@ constexpr DWORD kShutdownPollMs = 50;
 struct BrokerArguments {
     std::wstring store_subkey;
     bool embedding = false;
+    bool reader = false;
     bool shutdown_requested = false;
+    bool shutdown_all = false;
     bool register_requested = false;
     bool unregister_requested = false;
     bool help_requested = false;
@@ -87,11 +91,12 @@ void ShowHelp() noexcept {
         "\r\n"
         "Usage:\r\n"
         "  QiQiIMEConfigBroker.exe -Embedding|/Embedding "
-        "[--store-subkey=KEY]\r\n"
+        "[--reader] [--store-subkey=KEY]\r\n"
         "  QiQiIMEConfigBroker.exe --register|/RegisterServer\r\n"
         "  QiQiIMEConfigBroker.exe --unregister|/UnregisterServer\r\n"
         "  QiQiIMEConfigBroker.exe --shutdown|/Shutdown "
-        "[--store-subkey=KEY]\r\n"
+        "[--reader] [--store-subkey=KEY]\r\n"
+        "  QiQiIMEConfigBroker.exe --shutdown-all [--store-subkey=KEY]\r\n"
         "  QiQiIMEConfigBroker.exe --help\r\n"
         "\r\n"
         "Options:\r\n"
@@ -100,7 +105,9 @@ void ShowHelp() noexcept {
         "                            Register the Broker CLSID, AppID, and proxy.\r\n"
         "  --unregister, /UnregisterServer\r\n"
         "                            Remove Broker registration.\r\n"
-        "  --shutdown, /Shutdown     Stop the Broker for the current session.\r\n"
+        "  --reader                 Select the separate Low read-only endpoint.\r\n"
+        "  --shutdown, /Shutdown     Stop only the selected endpoint in this session.\r\n"
+        "  --shutdown-all            Stop both endpoints (installer maintenance).\r\n"
         "  --store-subkey=KEY        Use an isolated test registry subkey.\r\n"
         "                            /store-subkey=KEY is also accepted.\r\n"
         "  -h, --help, /Help, /?     Show this help.\r\n";
@@ -207,6 +214,8 @@ HRESULT ParseArguments(
                     value,
                     L"/Embedding")) {
                 output.embedding = true;
+            } else if (IsSwitch(value, L"--reader")) {
+                output.reader = true;
             } else if (
                 IsSwitch(
                     value,
@@ -216,6 +225,8 @@ HRESULT ParseArguments(
                     L"/Shutdown")) {
                 output.shutdown_requested =
                     true;
+            } else if (IsSwitch(value, L"--shutdown-all")) {
+                output.shutdown_all = true;
             } else if (
                 IsSwitch(
                     value,
@@ -247,6 +258,8 @@ HRESULT ParseArguments(
             gsl::narrow_cast<int>(
                 output.shutdown_requested) +
             gsl::narrow_cast<int>(
+                output.shutdown_all) +
+            gsl::narrow_cast<int>(
                 output.register_requested) +
             gsl::narrow_cast<int>(
                 output.unregister_requested);
@@ -257,7 +270,11 @@ HRESULT ParseArguments(
             !output.store_subkey.empty() &&
             !output.embedding &&
             !output.shutdown_requested &&
+            !output.shutdown_all &&
             !output.register_requested) {
+            output.invalid = true;
+        }
+        if (output.reader && !output.embedding && !output.shutdown_requested) {
             output.invalid = true;
         }
         if (output.invalid) {
@@ -275,6 +292,7 @@ HRESULT ParseArguments(
 
 HRESULT ServerInstanceMutex(
     std::wstring_view store_subkey,
+    BrokerEndpoint endpoint,
     qiqi::ScopedKernelHandle& mutex) noexcept {
     std::wstring name;
     try {
@@ -282,7 +300,8 @@ HRESULT ServerInstanceMutex(
             qiqi::config::
                 BrokerSessionObjectName(
                     L"ConfigBroker",
-                    store_subkey);
+                    store_subkey,
+                    endpoint);
     } catch (const std::system_error& error) {
         return qiqi::SystemErrorToHResult(
             error);
@@ -313,6 +332,7 @@ HRESULT ServerInstanceMutex(
 HRESULT CreateBrokerEvent(
     std::wstring_view prefix,
     std::wstring_view store_subkey,
+    BrokerEndpoint endpoint,
     qiqi::ScopedKernelHandle& output) noexcept {
     std::wstring name;
     try {
@@ -320,7 +340,8 @@ HRESULT CreateBrokerEvent(
             qiqi::config::
                 BrokerSessionObjectName(
                     prefix,
-                    store_subkey);
+                    store_subkey,
+                    endpoint);
     } catch (const std::system_error& error) {
         return qiqi::SystemErrorToHResult(
             error);
@@ -342,14 +363,16 @@ HRESULT CreateBrokerEvent(
 }
 
 HRESULT SignalStopEvent(
-    std::wstring_view store_subkey) noexcept {
+    std::wstring_view store_subkey,
+    BrokerEndpoint endpoint) noexcept {
     std::wstring name;
     try {
         name =
             qiqi::config::
                 BrokerSessionObjectName(
                     L"ConfigBrokerStop",
-                    store_subkey);
+                    store_subkey,
+                    endpoint);
     } catch (const std::system_error& error) {
         return qiqi::SystemErrorToHResult(
             error);
@@ -400,14 +423,16 @@ HRESULT SignalStopEvent(
 }
 
 HRESULT WaitForBrokerExit(
-    std::wstring_view store_subkey) noexcept {
+    std::wstring_view store_subkey,
+    BrokerEndpoint endpoint) noexcept {
     std::wstring name;
     try {
         name =
             qiqi::config::
                 BrokerSessionObjectName(
                     L"ConfigBroker",
-                    store_subkey);
+                    store_subkey,
+                    endpoint);
     } catch (const std::system_error& error) {
         return qiqi::SystemErrorToHResult(
             error);
@@ -457,20 +482,49 @@ HRESULT WaitForBrokerExit(
     }
 }
 
+HRESULT StopServer(std::wstring_view subkey, BrokerEndpoint endpoint) noexcept {
+    HRESULT result = SignalStopEvent(subkey, endpoint);
+    LogOperationResult("stop-event-command", result);
+    if (SUCCEEDED(result)) {
+        result = WaitForBrokerExit(subkey, endpoint);
+        LogOperationResult("shutdown-exit-wait", result);
+    }
+    return result;
+}
+
+HRESULT RequireLowIntegrity() noexcept {
+    qiqi::ScopedKernelHandle token;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put())) {
+        return qiqi::LastErrorToHResult();
+    }
+    DWORD integrity = 0;
+    const HRESULT result = qiqi::config::TokenIntegrityRid(token.Get(), integrity);
+    if (FAILED(result)) return result;
+    return integrity == SECURITY_MANDATORY_LOW_RID ? S_OK : E_ACCESSDENIED;
+}
+
 HRESULT RunServer(
-    std::wstring subkey) noexcept {
+    std::wstring subkey,
+    BrokerEndpoint endpoint) noexcept {
+    const bool reader = endpoint == BrokerEndpoint::Reader;
+    if (reader) {
+        const HRESULT result = RequireLowIntegrity();
+        if (!qiqi::log::CheckHResult(result, "Broker reader requires Low integrity")) return result;
+    }
     QIQI_LOG_CAT_INFO(
         qiqi::log::Keyword::Config,
         "Broker server startup requested "
         "(pid={}, apartment=MTA, "
-        "test_store={})",
+        "test_store={}, reader={})",
         ::GetCurrentProcessId(),
-        !subkey.empty());
+        !subkey.empty(),
+        reader);
     qiqi::ScopedKernelHandle
         instance_mutex;
     const HRESULT mutex_result =
         ServerInstanceMutex(
             subkey,
+            endpoint,
             instance_mutex);
     if (mutex_result == S_FALSE) {
         QIQI_LOG_INFO(
@@ -498,6 +552,7 @@ HRESULT RunServer(
         CreateBrokerEvent(
             L"ConfigBrokerStop",
             subkey,
+            endpoint,
             stop_event);
     if (FAILED(event_result)) {
         QIQI_LOG_ERROR(
@@ -517,6 +572,7 @@ HRESULT RunServer(
         CreateBrokerEvent(
             L"ConfigBrokerReady",
             subkey,
+            endpoint,
             ready_event);
     if (FAILED(ready_event_result)) {
         QIQI_LOG_ERROR(
@@ -527,11 +583,9 @@ HRESULT RunServer(
         return ready_event_result;
     }
     qiqi::ScopedKernelHandle writable_event;
-    const HRESULT writable_event_result =
-        CreateBrokerEvent(
-            L"ConfigBrokerWritable",
-            subkey,
-            writable_event);
+    const HRESULT writable_event_result = reader
+        ? S_OK
+        : CreateBrokerEvent(L"ConfigBrokerWritable", subkey, endpoint, writable_event);
     if (FAILED(writable_event_result)) {
         QIQI_LOG_ERROR(
             "Broker writable event failed "
@@ -571,8 +625,7 @@ HRESULT RunServer(
         "Broker COM apartment initialized "
         "(model=MTA)");
     // EOAC_APPID takes the AppID GUID in pSecDesc and reads its registered policy.
-    GUID appid =
-        qiqi::kAppIdQiQiConfigBroker;
+    GUID appid = reader ? qiqi::kAppIdQiQiConfigReader : qiqi::kAppIdQiQiConfigBroker;
     const HRESULT security_result =
         ::CoInitializeSecurity(
             &appid,
@@ -599,7 +652,7 @@ HRESULT RunServer(
 
     try {
         qiqi::broker::Runtime runtime(
-            std::move(subkey));
+            std::move(subkey), endpoint);
         const HRESULT initialize_result =
             runtime.InitializeConfiguration();
         if (FAILED(initialize_result)) {
@@ -630,8 +683,7 @@ HRESULT RunServer(
         DWORD cookie = 0;
         HRESULT result =
             ::CoRegisterClassObject(
-                qiqi::
-                    kClsidQiQiConfigBroker,
+                reader ? qiqi::kClsidQiQiConfigReader : qiqi::kClsidQiQiConfigBroker,
                 factory.Get(),
                 CLSCTX_LOCAL_SERVER,
                 REGCLS_MULTIPLEUSE |
@@ -695,9 +747,11 @@ HRESULT RunServer(
             "Broker started "
             "(provider={}, "
             "async_interface=true, "
+            "reader={}, "
             "integrity_rid={}, "
             "pid={})",
             "QiQiIME.ConfigBroker.TraceLogging",
+            reader,
             runtime.IntegrityRid(),
             ::GetCurrentProcessId());
 
@@ -814,22 +868,15 @@ int WINAPI wWinMain(
         arguments.unregister_requested,
         arguments.shutdown_requested,
         !arguments.store_subkey.empty());
-    if (arguments.shutdown_requested) {
+    const BrokerEndpoint endpoint = arguments.reader ? BrokerEndpoint::Reader : BrokerEndpoint::Desktop;
+    if (arguments.shutdown_requested || arguments.shutdown_all) {
         QIQI_LOG_CAT_INFO(
             qiqi::log::Keyword::Config,
             "Broker shutdown command started");
-        result = SignalStopEvent(
-            arguments.store_subkey);
-        LogOperationResult(
-            "stop-event-command",
-            result);
-        if (SUCCEEDED(result)) {
-            result =
-                WaitForBrokerExit(
-                    arguments.store_subkey);
-            LogOperationResult(
-                "shutdown-exit-wait",
-                result);
+        result = StopServer(arguments.store_subkey, endpoint);
+        if (arguments.shutdown_all) {
+            const HRESULT reader_result = StopServer(arguments.store_subkey, BrokerEndpoint::Reader);
+            if (SUCCEEDED(result)) result = reader_result;
         }
     } else if (
         arguments.register_requested) {
@@ -866,7 +913,8 @@ int WINAPI wWinMain(
         } else {
             result = RunServer(
                 std::move(
-                    arguments.store_subkey));
+                    arguments.store_subkey),
+                endpoint);
         }
     }
     QIQI_LOG_INFO(

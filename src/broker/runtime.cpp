@@ -251,8 +251,8 @@ HRESULT PublishSnapshot(
 
 } // namespace
 
-Runtime::Runtime(std::wstring subkey)
-    : store_(std::move(subkey)) {
+Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint)
+    : store_(std::move(subkey)), endpoint_(endpoint) {
     ScopedKernelHandle process_token;
     if (!::OpenProcessToken(
             ::GetCurrentProcess(),
@@ -299,6 +299,7 @@ HRESULT Runtime::InitializeConfiguration() noexcept {
 
 HRESULT Runtime::ValidateCaller(
     CallerAccess access) const noexcept {
+    if (IsReader() && access == CallerAccess::Mutation) return E_ACCESSDENIED;
     ImpersonationScope impersonation;
     if (FAILED(impersonation.Result())) {
         QIQI_LOG_CAT_WARN(
@@ -423,10 +424,7 @@ HRESULT Runtime::Save(
     const trace::Context& trace,
     std::vector<uint8_t>& payload,
     trace::Result& trace_result) noexcept {
-    if (!CanWriteConfiguration()) {
-        return config::
-            kBrokerMutationHandoffRequired;
-    }
+    if (const HRESULT writable = RequireWritable(); FAILED(writable)) return writable;
     return RunMutation(
         mutation_mutex_,
         "Runtime::Save",
@@ -459,10 +457,7 @@ HRESULT Runtime::Reset(
     const trace::Context& trace,
     std::vector<uint8_t>& payload,
     trace::Result& trace_result) noexcept {
-    if (!CanWriteConfiguration()) {
-        return config::
-            kBrokerMutationHandoffRequired;
-    }
+    if (const HRESULT writable = RequireWritable(); FAILED(writable)) return writable;
     return RunMutation(
         mutation_mutex_,
         "Runtime::Reset",
@@ -493,10 +488,7 @@ HRESULT Runtime::PublishSyncDirectory(
     const trace::Context& trace,
     std::vector<uint8_t>& payload,
     trace::Result& trace_result) noexcept {
-    if (!CanWriteConfiguration()) {
-        return config::
-            kBrokerMutationHandoffRequired;
-    }
+    if (const HRESULT writable = RequireWritable(); FAILED(writable)) return writable;
     return RunMutation(
         mutation_mutex_,
         "Runtime::PublishSyncDirectory",
@@ -533,10 +525,7 @@ HRESULT Runtime::ApplyDataMutations(
     const trace::Context& trace,
     data::Result& data_result,
     trace::Result& trace_result) noexcept {
-    if (!CanWriteConfiguration()) {
-        return config::
-            kBrokerMutationHandoffRequired;
-    }
+    if (const HRESULT writable = RequireWritable(); FAILED(writable)) return writable;
     return RunMutation(
         mutation_mutex_,
         "Runtime::ApplyDataMutations",
@@ -651,8 +640,13 @@ bool Runtime::ShouldExit() const noexcept {
 
 bool Runtime::CanWriteConfiguration()
     const noexcept {
-    return integrity_rid_ >=
+    return !IsReader() && integrity_rid_ >=
         SECURITY_MANDATORY_MEDIUM_RID;
+}
+
+HRESULT Runtime::RequireWritable() const noexcept {
+    if (IsReader()) return E_ACCESSDENIED;
+    return CanWriteConfiguration() ? S_OK : config::kBrokerMutationHandoffRequired;
 }
 
 DWORD Runtime::IntegrityRid()

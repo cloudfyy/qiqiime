@@ -20,6 +20,11 @@ enum class BrokerHandoffReason {
     ActivationUnavailable,
 };
 
+enum class BrokerEndpoint {
+    Desktop,
+    Reader,
+};
+
 BrokerHandoffReason SelectBrokerHandoff(
     bool mutation,
     HRESULT result,
@@ -28,7 +33,8 @@ BrokerHandoffReason SelectBrokerHandoff(
 
 std::wstring BrokerSessionObjectName(
     std::wstring_view prefix,
-    std::wstring_view store_subkey);
+    std::wstring_view store_subkey,
+    BrokerEndpoint endpoint = BrokerEndpoint::Desktop);
 
 HRESULT TokenIntegrityRid(
     HANDLE token,

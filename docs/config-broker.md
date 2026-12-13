@@ -6,6 +6,10 @@ Make a signed `QiQiIMEConfigBroker.exe` the only runtime authority for writing
 QiQiIME user configuration and authoritative user-data stores. Normal desktop
 clients and AppContainers with the `lpacCom` capability use a cached snapshot
 obtained from the broker.
+The executable registers two independent local COM classes: the desktop writer
+and a Low-integrity configuration reader for `lpacCom` hosts. Both read the
+same store; only the desktop endpoint at writable integrity can modify it.
+Neither endpoint has to be permanently running.
 AppContainers select their read route from token capabilities before attempting
 COM: `registryRead` without `lpacCom` reads the known config/skin registry schema
 with `KEY_READ`; a token with neither capability uses validated built-in defaults
@@ -26,6 +30,12 @@ away from the key/edit path while tools can wait for a structured result. Client
 exchange a bounded binary request/response envelope through a conformant
 `byte*` array plus a separate `ULONG` length. MIDL generates an architecture-specific COM
 proxy/stub DLL for x86 and x64; the interface itself is not `IDispatch`.
+Both classes reuse the same registered proxy for each architecture. The Low
+reader uses the existing config IID for synchronous and asynchronous `Read`,
+rejects every configuration mutation, and does not expose `IQiQiDataBroker`.
+AppContainer mutations still target the desktop endpoint, and failures stay
+visible. The split does not bridge or queue writes to a desktop endpoint that
+the host cannot activate.
 The unpublished v1 ABI is intentionally not retained. The traced v2 ABI uses
 new synchronous and asynchronous interface IIDs, so a stale v1 proxy cannot
 be mistaken for a compatible implementation.
@@ -162,11 +172,14 @@ successful local save.
 Read:
 
 1. Before the first transport call, the client checks the process token:
-   desktop or `lpacCom` selects Broker; otherwise `registryRead` selects the
-   read-only registry; no capability selects built-in defaults.
+   desktop selects the normal Broker; `lpacCom` config reads select the separate
+   Low reader. Otherwise `registryRead` selects the read-only registry; no
+   capability selects built-in defaults.
 2. A Broker read decodes one complete snapshot. A registry read validates the same
    complete schema locally. The built-in route creates a default `QiQiConfig`,
-   built-in skin catalog, empty sync-directory address, and revision zero.
+   built-in skin catalog, empty sync-directory address, and revision zero. The
+   Broker checks the committed revision before and after reading the store and
+   retries if the other process committed during that read.
 3. The selected snapshot is copied into the same local cache.
 4. A registry-only AppContainer never activates the Broker, and the no-capability
    route never opens the configuration registry.
@@ -277,8 +290,13 @@ including destruction of any callback captures.
   cross the reported COM impersonation session for reads and mutations.
   The broker must successfully leave the caller's impersonation context
   before reading or mutating the store. A failed revert fails the request.
-- A Broker first activated by a Low/less-privileged process remains usable for
-  reads when the caller is authorized. Mutations return the internal
+- The dedicated reader uses its own CLSID, AppID and session objects. Startup
+  refuses to register this class unless the process has Low integrity. Desktop
+  handoff or shutdown does not stop this reader; the installer stops both with
+  `--shutdown-all`. `--shutdown --reader` stops only the reader for diagnostics.
+- The desktop endpoint can still be first activated at Low integrity by other
+  callers. In that case reads remain available to authorized clients, and
+  mutations return the internal
   `ERROR_RETRY` handoff result instead of attempting a write with insufficient
   integrity. A desktop client also treats `REGDB_E_CLASSNOTREG` as an
   activation-time handoff trigger because a Low server's class object may be

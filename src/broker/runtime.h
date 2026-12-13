@@ -4,6 +4,7 @@
 #pragma once
 
 #include "broker/security.h"
+#include "common/platform/brokerctrl.h"
 
 #include "broker/configstore.h"
 #include "broker/datastore.h"
@@ -23,7 +24,8 @@ namespace qiqi::broker {
 class Runtime final {
 public:
     explicit Runtime(
-        std::wstring subkey);
+        std::wstring subkey,
+        config::BrokerEndpoint endpoint = config::BrokerEndpoint::Desktop);
     ~Runtime() = default;
 
     Runtime(const Runtime&) = delete;
@@ -66,10 +68,13 @@ public:
     void UnlockServer() noexcept;
     void Touch() noexcept;
     bool ShouldExit() const noexcept;
+    bool IsReader() const noexcept { return endpoint_ == config::BrokerEndpoint::Reader; }
     bool CanWriteConfiguration() const noexcept;
     DWORD IntegrityRid() const noexcept;
 
 private:
+    HRESULT RequireWritable() const noexcept;
+
     ConfigStore store_;
     DataStore data_store_;
     std::mutex mutation_mutex_;
@@ -80,6 +85,7 @@ private:
     std::vector<uint8_t> user_sid_;
     DWORD session_id_ = 0;
     DWORD integrity_rid_ = 0;
+    const config::BrokerEndpoint endpoint_;
 };
 
 } // namespace qiqi::broker

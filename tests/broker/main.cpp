@@ -5,11 +5,14 @@
 #include "broker/datastore.h"
 #include "broker/runtime.h"
 #include "broker/security.h"
+#include "broker/server.h"
 #include "common/platform/appcontainer.h"
 #include "common/support/comobj.h"
 #include "common/config/config.h"
 #include "common/platform/brokerctrl.h"
 #include "common/config/configclient.h"
+#include "common/config/configrpc.h"
+#include "common/config/configwire.h"
 #include "common/support/RAII.h"
 #include "common/support.h"
 #include "common/storage/datawire.h"
@@ -169,6 +172,24 @@ void CheckCallerSecurityPolicy() {
                 .session_match = true,
                 .app_container = true,
             }));
+}
+
+void CheckReaderInterface(qiqi::broker::Runtime& reader, uint64_t revision) {
+    const auto factory = qiqi::broker::CreateConfigBrokerFactory(reader);
+    QIQI_TEST_CHECK(factory);
+    Microsoft::WRL::ComPtr<IQiQiDataBroker> data;
+    QIQI_TEST_CHECK(factory->CreateInstance(nullptr, IID_PPV_ARGS(data.GetAddressOf())) == E_NOINTERFACE);
+    QIQI_TEST_CHECK(!data);
+
+    Microsoft::WRL::ComPtr<IQiQiConfigBroker> config;
+    QIQI_TEST_CHECK(factory->CreateInstance(nullptr, IID_PPV_ARGS(config.GetAddressOf())) == S_OK);
+    QIQI_TEST_CHECK(config);
+    auto request_trace = trace::CreateContext();
+    trace::Result result_trace;
+    ULONG size = 0;
+    byte* raw = nullptr;
+    QIQI_TEST_CHECK(config->Reset(revision, &request_trace, &size, &raw, &result_trace) == E_ACCESSDENIED);
+    QIQI_TEST_CHECK(size == 0 && raw == nullptr);
 }
 
 void CheckBrokerHandoffPolicy() {
@@ -865,6 +886,8 @@ int main() {
             });
 
     CheckCallerReversion(subkey);
+    qiqi::broker::Runtime reader(subkey, qiqi::config::BrokerEndpoint::Reader);
+    QIQI_TEST_CHECK(reader.InitializeConfiguration() == S_OK);
     qiqi::broker::ConfigStore store(
         subkey);
     qiqi::config::Snapshot first;
@@ -905,6 +928,9 @@ int main() {
     QIQI_TEST_CHECK(
         qiqi::ValidateImeSkinCatalog(
             first.skin_catalog) == S_OK);
+    std::vector<uint8_t> reader_payload;
+    trace::Result reader_trace;
+    QIQI_TEST_CHECK(reader.Read(first.revision, reader_payload, reader_trace) == S_FALSE);
 
     QiQiConfig changed =
         first.value;
@@ -934,6 +960,16 @@ int main() {
     QIQI_TEST_CHECK(
         saved.revision >
         first.revision);
+    QIQI_TEST_CHECK(reader.Read(first.revision, reader_payload, reader_trace) == S_OK);
+    qiqi::config::Snapshot reader_snapshot;
+    QIQI_TEST_CHECK(qiqi::config::DecodeSnapshot(reader_payload, reader_snapshot) == S_OK);
+    QIQI_TEST_CHECK(reader_snapshot.revision == saved.revision && reader_trace.revision == saved.revision);
+    CheckEqual(saved.value, reader_snapshot.value);
+    QIQI_TEST_CHECK(reader.Save({saved.revision, first.value}, save_trace, reader_payload, reader_trace) ==
+        E_ACCESSDENIED);
+    QIQI_TEST_CHECK(reader.Reset(saved.revision, save_trace, reader_payload, reader_trace) == E_ACCESSDENIED);
+    CheckReaderInterface(reader, saved.revision);
+    QIQI_TEST_CHECK(reader.Read(saved.revision, reader_payload, reader_trace) == S_FALSE);
     CheckEqual(saved.value, changed);
     QIQI_TEST_CHECK(
         saved.commit_trace_id ==

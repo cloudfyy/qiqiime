@@ -45,10 +45,12 @@ Check actual ACL results; location under Program Files does not prove access.
 
 Runtime configuration is no longer read from the host package's virtualized
 `HKCU` view. `QiQiIMEConfigBroker.exe` owns all configuration writes and the
-real desktop-user skin catalog. Ordinary AppContainer, Full Trust, and LPAC
-hosts receive a validated in-process snapshot through local DCOM when their
-token carries the required COM capability. Broker registration grants the
-package groups and `lpacCom` capability local DCOM access rights.
+real desktop-user skin catalog. Desktop hosts use the normal Broker.
+AppContainer and LPAC hosts with `lpacCom` obtain a validated configuration
+snapshot from a separate Low reader through local DCOM. Its class and lifecycle
+are independent of the desktop writer's, so saving in Settings does not stop it.
+Broker registration grants the package groups and `lpacCom` capability local
+DCOM access rights.
 
 Taskbar Search requires one narrow exception. Its SearchHost LPAC token carries
 `registryRead` but does not carry `lpacCom`, so its `CoCreateInstance` is denied
@@ -91,11 +93,13 @@ For an uncommon package identity that is not automatically discovered, use
 # Read-only diagnosis for one package.
 .\scripts\repair_appcontainer_access.ps1 `
   -Action Diagnose `
+  -Reader `
   -PackageFamilyName Contoso.App_1234567890abc
 
 # Preview the exact package-only ACL changes.
 .\scripts\repair_appcontainer_access.ps1 `
   -Action Grant `
+  -Reader `
   -PackageFamilyName Contoso.App_1234567890abc `
   -WhatIf
 
@@ -103,6 +107,7 @@ For an uncommon package identity that is not automatically discovered, use
 # explicitly include ancestor Traverse ACEs.
 .\scripts\repair_appcontainer_access.ps1 `
   -Action Grant `
+  -Reader `
   -PackageFamilyName Contoso.App_1234567890abc `
   -IncludeAncestors
 ```
@@ -111,7 +116,8 @@ Run `Grant` or `Revoke` from an elevated PowerShell. The tool modifies only the
 selected package SID: DCOM local access/activation and ReadAndExecute on the
 registered Broker/proxy paths. It does not grant Everyone, FullControl, or a
 new package capability. The package must already carry the capability needed
-for COM/LPAC use.
+for COM/LPAC use. `-Reader` selects the Low AppID for `lpacCom` configuration
+reads. Omit it to diagnose or repair the desktop AppID or an older installation.
 
 An MSI reinstall or upgrade re-registers the Broker and replaces its AppID
 DCOM ACLs. Re-run `Diagnose` after installation; if the manual entries are gone
@@ -145,6 +151,13 @@ also reproduced the denial with its own package, CLSID, AppID and a synthetic
 `IStream` response. The desktop probe read the same unelevated Medium process
 that the packaged probe could not activate. This verifies the result for the
 tested build and registration, not a general rule for all UWP COM servers.
+
+With both new endpoints installed, verify the same running `com` host can read
+a new configuration revision and use a newly published dictionary after a
+desktop save without restarting the Low reader. Then stop only the reader
+(`--shutdown --reader`) while the desktop writer remains running and verify a
+fresh Low reader starts and reads the same revision. These checks require the
+updated IME, Broker registration, and UWP probe.
 
 Registry access for desktop maintenance remains separate from runtime access.
 Synchronization data grants read/traverse access, not write access. Other
@@ -203,7 +216,9 @@ stores in normal production. Desktop and `lpacCom` clients submit semantic
 mutations to `IQiQiDataBroker`; input-time learning/pin/delete update memory
 immediately and persist later on the system thread pool. The Broker serializes
 the authoritative file write and its ChangeSync snapshot/journal. It does not
-accept a client destination path.
+accept a client destination path. Mutations target the desktop endpoint, not
+the Low reader. If the host cannot activate the desktop endpoint, that write
+still fails; the read-side split does not promise persistence of UWP edits.
 
 After the user-data mutation, the Broker publishes the absolute read-only
 channel address. It updates

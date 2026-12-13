@@ -60,6 +60,11 @@ public:
     STDMETHODIMP QueryInterface(
         REFIID iid,
         void** object) noexcept override {
+        if (runtime_.IsReader() && IsEqualIID(iid, __uuidof(IQiQiDataBroker))) {
+            if (!object) return E_POINTER;
+            *object = nullptr;
+            return E_NOINTERFACE;
+        }
         const HRESULT result =
             Base::QueryInterface(
                 iid,

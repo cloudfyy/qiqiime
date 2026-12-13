@@ -1,3 +1,32 @@
+# QiQiIME 1.5.0 Broker 读写分离（待发布）
+
+源码数字版本：`1.5.0`，尚未打发行标签。
+
+- `lpacCom` 宿主从独立的 Low COM 入口读取配置；桌面 Broker 仍是唯一正式写入方。
+  两个入口使用同一程序、同一存储和现有双架构代理，各自拥有独立的 COM 标识与
+  会话生命周期。桌面保存和交接不再停止 Low 入口。
+- 继续按配置修订、词库快照和版本日志刷新。不复制两份用户配置，不扩大 DCOM 权限。
+  `registryRead` 和无能力宿主的读取路径不变。
+- Low 入口拒绝修改。UWP 的学习、置顶和删除仍走原有的桌面写入端点；如果该端点
+  无法激活，写入仍失败。本次不新增 Low 到 Medium 的写入转发。
+- x64/x86 定向自动测试验证读取新修订、拒绝写入及独立停止和重新启动。
+  安装新版后仍需在同一 UWP 宿主中验收重载和 Low 冷启动。
+
+## English
+
+Source version `1.5.0`; not yet tagged for release.
+
+- `lpacCom` hosts read through a separate Low-integrity COM endpoint. The desktop
+  Broker remains the only authoritative writer. Both endpoints share the same
+  executable, store, and x64/x86 proxy binaries, but have separate COM identities
+  and lifetimes. A desktop save or handoff no longer stops the reader.
+- Retain versioned configuration and dictionary snapshots, the existing ACL policy,
+  and the registry-only and built-in read routes.
+- The Low endpoint rejects mutations. UWP writes still target the desktop endpoint
+  and can fail if it is not activatable; no new write bridge is included.
+- Focused x64/x86 tests cover updated revisions, mutation denial, and independent
+  restarts. Installed UWP reload and cold-start acceptance are still pending.
+
 # QiQiIME 1.4.8 受限功能通知与激活默认模式（2026-12-11）
 
 数字版本：`1.4.8`；发行标签：`v1.4.8`。本次补齐受限环境及词库失败提示，

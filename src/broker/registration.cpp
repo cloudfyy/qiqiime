@@ -4,6 +4,7 @@
 #include "broker/registration.h"
 
 #include "common/platform/appcontainer.h"
+#include "common/platform/brokerctrl.h"
 #include "common/support/comobj.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
@@ -738,17 +739,17 @@ HRESULT DeleteTree(
     return HRESULT_FROM_WIN32(status);
 }
 
-} // namespace
-
-HRESULT RegisterView(
+HRESULT RegisterEndpoint(
     const std::filesystem::path& executable,
-    const std::filesystem::path& proxy,
     const RegistryRoot& root,
-    std::wstring_view store_subkey) {
+    std::wstring_view store_subkey,
+    config::BrokerEndpoint endpoint) {
+    const bool reader = endpoint == config::BrokerEndpoint::Reader;
     const std::wstring clsid =
-        GuidString(kClsidQiQiConfigBroker);
+        GuidString(reader ? kClsidQiQiConfigReader : kClsidQiQiConfigBroker);
     const std::wstring appid =
-        GuidString(kAppIdQiQiConfigBroker);
+        GuidString(reader ? kAppIdQiQiConfigReader : kAppIdQiQiConfigBroker);
+    const wchar_t* const name = reader ? L"QiQiIME Configuration Reader" : L"QiQiIME Configuration Broker";
     const std::wstring clsid_key =
         L"CLSID\\" + clsid;
     const std::wstring local_server_key =
@@ -766,7 +767,7 @@ HRESULT RegisterView(
     result = SetString(
         clsid_reg.Get(),
         nullptr,
-        L"QiQiIME Configuration Broker");
+        name);
     if (FAILED(result)) return result;
     result = SetString(
         clsid_reg.Get(),
@@ -787,6 +788,7 @@ HRESULT RegisterView(
                 L"\"" +
                 executable.wstring() +
                 L"\" -Embedding";
+            if (reader) result += L" --reader";
             if (!store_subkey.empty()) {
                 result +=
                     L" --store-subkey=\"" +
@@ -812,7 +814,7 @@ HRESULT RegisterView(
     result = SetString(
         appid_reg.Get(),
         nullptr,
-        L"QiQiIME Configuration Broker");
+        name);
     if (FAILED(result)) return result;
     result = SetString(
         appid_reg.Get(),
@@ -840,15 +842,27 @@ HRESULT RegisterView(
         kLocalDcomLaunchRights,
         launch_dacl);
     if (FAILED(result)) return result;
-    result = SetSecurityValue(
+    return SetSecurityValue(
         appid_reg.Get(),
         L"LaunchPermission",
         launch_dacl);
-    if (FAILED(result)) return result;
+}
+
+HRESULT RegisterView(
+    const std::filesystem::path& executable,
+    const std::filesystem::path& proxy,
+    const RegistryRoot& root,
+    std::wstring_view store_subkey) {
+    for (const auto endpoint : {config::BrokerEndpoint::Desktop, config::BrokerEndpoint::Reader}) {
+        const HRESULT result = RegisterEndpoint(executable, root, store_subkey, endpoint);
+        if (FAILED(result)) return result;
+    }
     return RegisterProxy(
         proxy,
         root);
 }
+
+} // namespace
 
 HRESULT RegisterServer(
     HINSTANCE instance,
@@ -974,6 +988,8 @@ HRESULT UnregisterServer() noexcept {
         const std::array paths{
             clsid,
             appid,
+            L"CLSID\\" + GuidString(kClsidQiQiConfigReader),
+            L"AppID\\" + GuidString(kAppIdQiQiConfigReader),
             L"CLSID\\" +
                 GuidString(
                     kIIDQiQiConfigBroker),

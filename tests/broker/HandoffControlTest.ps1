@@ -52,6 +52,7 @@ $previousTestStoreSubkey =
         'Process')
 $lowBrokerProcess = $null
 $mediumBrokerProcess = $null
+$readerBrokerProcess = $null
 
 function Get-TestBroker {
     param([int[]] $ExceptProcessId = @())
@@ -62,8 +63,8 @@ function Get-TestBroker {
         -ErrorAction SilentlyContinue |
         Where-Object {
             $_.ProcessId -notin $ExceptProcessId -and
-            $_.CommandLine -like
-                "*--store-subkey=*$subkey*"
+            !(Test-QiQiReaderCommand $_.CommandLine) -and
+            (Get-QiQiTestStoreSubkey $_.CommandLine) -eq $subkey
         } |
         Select-Object -First 1
 }
@@ -121,20 +122,37 @@ function Assert-BrokerIntegrity {
 }
 
 function Stop-TestBroker {
+    param([switch] $Reader, [switch] $All)
+
+    $verb = if ($All) { '--shutdown-all' } else { '--shutdown' }
+    $arguments = @($verb, "--store-subkey=$subkey")
+    if ($Reader) { $arguments += '--reader' }
     $shutdown =
         Start-Process `
             -FilePath $broker `
-            -ArgumentList @(
-                '--shutdown',
-                "--store-subkey=$subkey") `
+            -ArgumentList $arguments `
             -WindowStyle Hidden `
             -Wait `
             -PassThru
-    if ($shutdown.ExitCode -ne 0) {
-        throw (
-            'Broker shutdown failed with exit code ' +
-            "$($shutdown.ExitCode).")
+    try {
+        if ($shutdown.ExitCode -ne 0) {
+            throw "Broker shutdown failed with exit code $($shutdown.ExitCode)."
+        }
+    } finally {
+        $shutdown.Dispose()
     }
+}
+
+function Start-TestLowBroker {
+    param([switch] $Reader)
+
+    $arguments = @('-Embedding', "--store-subkey=$subkey")
+    if ($Reader) { $arguments += '--reader' }
+    $output = & $launchLow $broker @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Low Broker launcher failed (reader=$Reader, exit $LASTEXITCODE)."
+    }
+    return Get-Process -Id ([int]($output | Select-Object -Last 1))
 }
 
 try {
@@ -142,22 +160,10 @@ try {
     $env:QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY =
         $subkey
 
-    $lowOutput =
-        & $launchLow `
-            $broker `
-            '-Embedding' `
-            "--store-subkey=$subkey"
-    if ($LASTEXITCODE -ne 0) {
-        throw (
-            'Low Broker launcher failed with exit code ' +
-            "$LASTEXITCODE.")
-    }
-    $lowPid =
-        [int]($lowOutput |
-            Select-Object -Last 1)
-    $lowBrokerProcess =
-        Get-Process `
-            -Id $lowPid
+    # The launcher verifies the Low token and the endpoint's Ready event, not file logging.
+    $readerBrokerProcess = Start-TestLowBroker -Reader
+    $lowBrokerProcess = Start-TestLowBroker
+    $lowPid = $lowBrokerProcess.Id
 
     & $probe '--handoff-control'
     if ($LASTEXITCODE -ne 0) {
@@ -183,6 +189,8 @@ try {
                 5000)) {
         throw 'Medium Broker did not stop.'
     }
+    $mediumBrokerProcess.Dispose()
+    $mediumBrokerProcess = $null
 
     & $probe '--handoff-control'
     if ($LASTEXITCODE -ne 0) {
@@ -213,26 +221,40 @@ try {
             'Writable-Broker fast path replaced ' +
             'the active Broker.')
     }
+    if ($readerBrokerProcess.HasExited) {
+        throw 'Desktop handoff or restart stopped the independent Low reader.'
+    }
+    $oldReaderPid = $readerBrokerProcess.Id
+    Stop-TestBroker -Reader
+    if (!$readerBrokerProcess.WaitForExit(5000) -or $mediumBrokerProcess.HasExited) {
+        throw 'Stopping the Low reader did not leave the Medium Broker running.'
+    }
+    $readerBrokerProcess.Dispose()
+    $readerBrokerProcess = $null
+    $readerBrokerProcess = Start-TestLowBroker -Reader
+    if ($readerBrokerProcess.Id -eq $oldReaderPid -or $mediumBrokerProcess.HasExited) {
+        throw 'A new Low reader did not start beside the running Medium Broker.'
+    }
 
     Write-Host (
         '[PASS] Broker control handoff covered ' +
-        'Low stop, missing start, and writable fast path.')
+        'Low stop, missing start, writable fast path and independent reader restart.')
 } finally {
-    Stop-TestBroker
-    if ($mediumBrokerProcess -and
-            -not $mediumBrokerProcess.HasExited) {
-        if (-not
-                $mediumBrokerProcess.WaitForExit(
-                    5000)) {
-            throw 'Replacement Broker did not exit in cleanup.'
+    Stop-TestBroker -All
+    if ($readerBrokerProcess) {
+        try {
+            if (!$readerBrokerProcess.WaitForExit(5000)) { throw 'Low reader did not exit in cleanup.' }
+        } finally {
+            $readerBrokerProcess.Dispose()
         }
     }
-    if ($lowBrokerProcess -and
-            -not $lowBrokerProcess.HasExited) {
-        if (-not
-                $lowBrokerProcess.WaitForExit(
-                    5000)) {
-            throw 'Low Broker did not exit in cleanup.'
+    foreach ($process in @($mediumBrokerProcess, $lowBrokerProcess)) {
+        if ($process) {
+            try {
+                if (!$process.WaitForExit(5000)) { throw "Broker PID $($process.Id) did not exit in cleanup." }
+            } finally {
+                $process.Dispose()
+            }
         }
     }
     if ($previousDiagnosticLog) {

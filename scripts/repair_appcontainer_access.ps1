@@ -14,16 +14,23 @@ param(
 
     [string] $PackageFamilyName,
     [string] $PackageName,
+    [switch] $Reader,
     [switch] $IncludeAncestors
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$brokerClsid =
+$brokerClsid = if ($Reader) {
+    '{8E7B9D31-5A42-4C81-9F11-20261029000F}'
+} else {
     '{8E7B9D31-5A42-4C81-9F11-20261029000D}'
-$brokerAppId =
+}
+$brokerAppId = if ($Reader) {
+    '{8E7B9D31-5A42-4C81-9F11-202610290010}'
+} else {
     '{8E7B9D31-5A42-4C81-9F11-20261029000E}'
+}
 $brokerInterface =
     '{8E7B9D31-5A42-4C81-9F11-202610290020}'
 $comAccessMask = 0x3

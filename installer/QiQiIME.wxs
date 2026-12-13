@@ -298,7 +298,7 @@
                   Directory="$(var.NativeDirectory)"
                   Execute="immediate"
                   Impersonate="yes"
-                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEConfigBroker.exe&quot; --shutdown"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEConfigBroker.exe&quot; --shutdown-all"
                   Return="check" />
     <CustomAction Id="UnregisterConfigBroker"
                   Directory="$(var.NativeDirectory)"

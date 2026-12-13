@@ -317,6 +317,12 @@ struct Request {
     AsyncCompletion completion;
 };
 
+const CLSID& ConfigBrokerClass(Operation operation) noexcept {
+    return operation == Operation::Read && IsProcessAppContainer()
+        ? kClsidQiQiConfigReader
+        : kClsidQiQiConfigBroker;
+}
+
 HRESULT ExecuteLocalConfigRequest(
     Operation operation,
     Snapshot& output,
@@ -359,13 +365,14 @@ HRESULT ExecuteLocalConfigRequest(
 }
 
 HRESULT CreateAsyncBroker(
+    REFCLSID clsid,
     ComPtr<AsyncIQiQiConfigBroker>& output,
     ComPtr<ISynchronize>& completion)
     noexcept {
     ComPtr<IQiQiConfigBroker> synchronous;
     const HRESULT result =
         ::CoCreateInstance(
-            kClsidQiQiConfigBroker,
+            clsid,
             nullptr,
             CLSCTX_LOCAL_SERVER,
             IID_PPV_ARGS(&synchronous));
@@ -514,11 +521,13 @@ HRESULT ExecuteAsync(
 
     bool handoff_attempted =
         false;
+    const CLSID& clsid = ConfigBrokerClass(request.operation);
     for (;;) {
         ComPtr<AsyncIQiQiConfigBroker>
             broker;
         ComPtr<ISynchronize> completion;
         result = CreateAsyncBroker(
+            clsid,
             broker,
             completion);
         if (FAILED(result)) {
@@ -765,12 +774,13 @@ HRESULT ExecuteSync(
     }
     bool handoff_attempted =
         false;
+    const CLSID& clsid = ConfigBrokerClass(operation_kind);
     for (;;) {
         ComPtr<IQiQiConfigBroker>
             broker;
         const HRESULT create_result =
             ::CoCreateInstance(
-                kClsidQiQiConfigBroker,
+                clsid,
                 nullptr,
                 CLSCTX_LOCAL_SERVER,
                 IID_PPV_ARGS(&broker));

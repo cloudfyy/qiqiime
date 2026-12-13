@@ -486,7 +486,8 @@ HRESULT StartReplacementBroker(
 
 std::wstring BrokerSessionObjectName(
     std::wstring_view prefix,
-    std::wstring_view store_subkey) {
+    std::wstring_view store_subkey,
+    BrokerEndpoint endpoint) {
     DWORD session_id = 0;
     if (!::ProcessIdToSessionId(
             ::GetCurrentProcessId(),
@@ -502,6 +503,9 @@ std::wstring BrokerSessionObjectName(
             L"Local\\QiQiIME.{}.{}",
             prefix,
             session_id);
+    if (endpoint == BrokerEndpoint::Reader) {
+        name += L".Reader";
+    }
     if (!store_subkey.empty()) {
         uint64_t hash =
             14695981039346656037ull;

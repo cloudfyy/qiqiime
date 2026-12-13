@@ -260,6 +260,21 @@ try {
         'Registry::HKEY_CURRENT_USER\Software\Classes'
     }
     $appidKey = "$appidRoot\AppID\$appid"
+    $readerAppId = '{8E7B9D31-5A42-4C81-9F11-202610290010}'
+    $readerClassKey = "$appidRoot\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}"
+    if ((Get-ItemPropertyValue -LiteralPath $readerClassKey -Name AppID) -ne $readerAppId) {
+        throw 'Reader class does not link to its own AppID.'
+    }
+    $readerServerKey = Get-Item -LiteralPath "$readerClassKey\LocalServer32"
+    try {
+        $readerCommand = [string]$readerServerKey.GetValue('')
+        if ($readerCommand -notmatch '(?:^|\s)--reader(?:\s|$)') {
+            throw 'Reader registration does not select the Low endpoint.'
+        }
+    } finally {
+        $readerServerKey.Dispose()
+    }
+    $readerAppKey = "$appidRoot\AppID\$readerAppId"
     $expectedMasks = @{
         AccessPermission = 0x3
         LaunchPermission = 0xB
@@ -274,6 +289,11 @@ try {
             [System.Security.AccessControl.RawSecurityDescriptor]::new(
                 $bytes,
                 0)
+        $readerBytes = [byte[]](Get-ItemPropertyValue -LiteralPath $readerAppKey -Name $permission)
+        $readerDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($readerBytes, 0)
+        if ($readerDescriptor.GetSddlForm('All') -ne $descriptor.GetSddlForm('All')) {
+            throw "The separate Reader AppID unexpectedly changes $permission."
+        }
         if ($descriptor.Owner.Value -ne
                 'S-1-5-18' -or
             $descriptor.Group.Value -ne

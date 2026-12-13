@@ -113,6 +113,8 @@ try {
             '/RegisterServer',
             '/UnregisterServer',
             '/Shutdown',
+            '--shutdown-all',
+            '--reader',
             '/store-subkey=KEY',
             '/Help')) {
         if ($help -notmatch
@@ -128,6 +130,11 @@ try {
     }
     if ($invalid.Output -notmatch 'Usage:') {
         throw 'Broker invalid-option path did not print usage.'
+    }
+    $invalidShutdown = Invoke-BrokerCli -Arguments @(
+        '--reader', '--shutdown-all', "--store-subkey=Software\QiQiIME_BrokerCli_$PID")
+    if ($invalidShutdown.ExitCode -eq 0) {
+        throw 'Broker accepted a single endpoint with an all-endpoint shutdown.'
     }
 } finally {
     Remove-Item `
