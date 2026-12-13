@@ -8,6 +8,8 @@
 #include <sddl.h>
 #include <gsl/gsl>
 
+#include <array>
+#include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -63,24 +65,71 @@ std::wstring CommandLine(
     return command;
 }
 
-int LaunchLowBroker(
-    std::span<wchar_t* const> arguments) {
+int LaunchLowProcess(
+    std::span<wchar_t* const> arguments,
+    bool reader_probe) {
     std::wstring command =
         CommandLine(arguments);
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(STARTUPINFOW);
+    DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW;
+    std::array<qiqi::ScopedKernelHandle, 2> output_handles;
+    std::array<HANDLE, 2> inherited{};
+    qiqi::ScopedLocalAlloc attribute_storage;
+    const auto release_attributes = gsl::finally([&]() noexcept {
+        if (startup.lpAttributeList) ::DeleteProcThreadAttributeList(startup.lpAttributeList);
+    });
+    if (reader_probe) {
+        constexpr std::array standard_handles{STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+        const HANDLE parent = ::GetCurrentProcess();
+        for (size_t i = 0; i < standard_handles.size(); ++i) {
+            if (!::DuplicateHandle(parent, ::GetStdHandle(standard_handles.at(i)), parent,
+                    output_handles.at(i).Put(), 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+                std::cerr << "DuplicateHandle for probe output error=" << ::GetLastError() << '\n';
+                return 1;
+            }
+            inherited.at(i) = output_handles.at(i).Get();
+        }
+        SIZE_T size = 0;
+        ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        const DWORD sizing_error = ::GetLastError();
+        if (sizing_error != ERROR_INSUFFICIENT_BUFFER || size == 0) {
+            std::cerr << "Probe attribute list sizing error=" << sizing_error << '\n';
+            return 1;
+        }
+        attribute_storage.Reset(::LocalAlloc(LMEM_FIXED, size));
+        if (!attribute_storage) {
+            std::cerr << "LocalAlloc for probe attributes error=" << ::GetLastError() << '\n';
+            return 1;
+        }
+        const auto attributes = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.Get());
+        if (!::InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+            std::cerr << "InitializeProcThreadAttributeList error=" << ::GetLastError() << '\n';
+            return 1;
+        }
+        startup.lpAttributeList = attributes;
+        if (!::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                inherited.data(), sizeof(inherited), nullptr, nullptr)) {
+            std::cerr << "UpdateProcThreadAttribute error=" << ::GetLastError() << '\n';
+            return 1;
+        }
+        startup.StartupInfo.cb = sizeof(startup);
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdOutput = inherited[0];
+        startup.StartupInfo.hStdError = inherited[1];
+        flags |= EXTENDED_STARTUPINFO_PRESENT;
+    }
     PROCESS_INFORMATION process{};
     if (!::CreateProcessW(
             gsl::at(arguments, 1),
             command.data(),
             nullptr,
             nullptr,
-            FALSE,
-            CREATE_SUSPENDED |
-                CREATE_NO_WINDOW,
+            reader_probe ? TRUE : FALSE,
+            flags,
             nullptr,
             nullptr,
-            &startup,
+            &startup.StartupInfo,
             &process)) {
         std::cerr
             << "CreateProcessW error="
@@ -92,6 +141,16 @@ int LaunchLowBroker(
         process_handle(process.hProcess);
     const qiqi::ScopedKernelHandle
         thread_handle(process.hThread);
+    bool leave_running_or_exited = false;
+    const auto stop_on_failure = gsl::finally([&]() noexcept {
+        if (!leave_running_or_exited && !::TerminateProcess(process_handle.Get(), 1)) {
+            const DWORD error = ::GetLastError();
+            if (::WaitForSingleObject(process_handle.Get(), 0) != WAIT_OBJECT_0) {
+                std::fprintf(stderr, "Test child cleanup failed (pid=%lu, error=%lu)\n",
+                    process.dwProcessId, error);
+            }
+        }
+    });
     qiqi::ScopedKernelHandle token;
     if (!::OpenProcessToken(
             process_handle.Get(),
@@ -102,9 +161,6 @@ int LaunchLowBroker(
             << "OpenProcessToken error="
             << ::GetLastError()
             << '\n';
-        ::TerminateProcess(
-            process_handle.Get(),
-            1);
         return 1;
     }
     PSID low_sid = nullptr;
@@ -115,9 +171,6 @@ int LaunchLowBroker(
             << "ConvertStringSidToSidW error="
             << ::GetLastError()
             << '\n';
-        ::TerminateProcess(
-            process_handle.Get(),
-            1);
         return 1;
     }
     const std::unique_ptr<
@@ -142,9 +195,6 @@ int LaunchLowBroker(
             << "SetTokenInformation error="
             << ::GetLastError()
             << '\n';
-        ::TerminateProcess(
-            process_handle.Get(),
-            1);
         return 1;
     }
     DWORD integrity_rid = 0;
@@ -166,9 +216,6 @@ int LaunchLowBroker(
             << " rid="
             << integrity_rid
             << '\n';
-        ::TerminateProcess(
-            process_handle.Get(),
-            1);
         return 1;
     }
     if (::ResumeThread(
@@ -178,10 +225,23 @@ int LaunchLowBroker(
             << "ResumeThread error="
             << ::GetLastError()
             << '\n';
-        ::TerminateProcess(
-            process_handle.Get(),
-            1);
         return 1;
+    }
+
+    if (reader_probe) {
+        const DWORD wait = ::WaitForSingleObject(process_handle.Get(), 15'000);
+        if (wait != WAIT_OBJECT_0) {
+            const DWORD error = wait == WAIT_FAILED ? ::GetLastError() : ERROR_TIMEOUT;
+            std::cerr << "Low Reader probe wait failed (wait=" << wait << ", error=" << error << ")\n";
+            return 1;
+        }
+        leave_running_or_exited = true;
+        DWORD exit_code = 0;
+        if (!::GetExitCodeProcess(process_handle.Get(), &exit_code)) {
+            std::cerr << "GetExitCodeProcess for Low Reader probe error=" << ::GetLastError() << '\n';
+            return 1;
+        }
+        return gsl::narrow_cast<int>(exit_code);
     }
 
     const auto executable = std::filesystem::path(gsl::at(arguments, 1)).filename();
@@ -207,6 +267,7 @@ int LaunchLowBroker(
                     ready.Get(),
                     0);
             if (wait == WAIT_OBJECT_0) {
+                leave_running_or_exited = true;
                 std::wcout
                     << process.dwProcessId
                     << L"\n";
@@ -218,9 +279,6 @@ int LaunchLowBroker(
                        "ready error="
                     << ::GetLastError()
                     << '\n';
-                ::TerminateProcess(
-                    process_handle.Get(),
-                    1);
                 return 1;
             }
         } else if (
@@ -230,9 +288,6 @@ int LaunchLowBroker(
                 << "OpenEventW error="
                 << ::GetLastError()
                 << '\n';
-            ::TerminateProcess(
-                process_handle.Get(),
-                1);
             return 1;
         }
         const DWORD process_wait =
@@ -241,6 +296,7 @@ int LaunchLowBroker(
                 0);
         if (process_wait ==
             WAIT_OBJECT_0) {
+            leave_running_or_exited = true;
             DWORD exit_code = 0;
             std::ignore =
                 ::GetExitCodeProcess(
@@ -260,19 +316,19 @@ int LaunchLowBroker(
                    "process error="
                 << ::GetLastError()
                 << '\n';
-            ::TerminateProcess(
-                process_handle.Get(),
-                1);
             return 1;
         }
         ::Sleep(50);
     }
     std::cerr
         << "Broker ready event timed out\n";
-    ::TerminateProcess(
-        process_handle.Get(),
-        1);
     return 1;
+}
+
+int PrintUsage() {
+    std::wcerr << L"usage: qiqi_broker_launchlow.exe Broker.exe -Embedding [--store-subkey=KEY]\n"
+                  L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision\n";
+    return 2;
 }
 
 } // namespace
@@ -282,37 +338,24 @@ int wmain(
     wchar_t** argv) {
     if (argc < 3 ||
         !argv) {
-        std::wcerr
-            << L"usage: "
-               L"qiqi_broker_launchlow.exe "
-               L"Broker.exe -Embedding "
-               L"[--store-subkey=KEY]\n";
-        return 2;
+        return PrintUsage();
     }
     const std::span<wchar_t* const>
         arguments(
             argv,
             gsl::narrow_cast<size_t>(
                 argc));
-    if (std::wstring_view(
-            gsl::at(
-                arguments,
-                2)) !=
-            L"-Embedding") {
-        std::wcerr
-            << L"usage: "
-               L"qiqi_broker_launchlow.exe "
-               L"Broker.exe -Embedding "
-               L"[--store-subkey=KEY]\n";
-        return 2;
-    }
     try {
-        return LaunchLowBroker(
-            arguments);
+        const std::wstring_view mode(gsl::at(arguments, 2));
+        const bool reader_probe = arguments.size() == 3 && mode == L"--reader-revision" &&
+            ::_wcsicmp(std::filesystem::path(gsl::at(arguments, 1)).filename().c_str(),
+                L"qiqi_broker_probe.exe") == 0;
+        if (mode != L"-Embedding" && !reader_probe) return PrintUsage();
+        return LaunchLowProcess(arguments, reader_probe);
     } catch (
         const std::exception& error) {
         std::cerr
-            << "Low Broker launch failed: "
+            << "Low test process launch failed: "
             << error.what()
             << '\n';
         return 1;

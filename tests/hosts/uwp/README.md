@@ -135,3 +135,24 @@ clipboard contents, window titles, or filesystem paths. Each app has its own
 `LocalState\qiqi-appcontainer-host.log`. The independent
 [`registryRead` regression](../../../docs/uwp.md#dictionaries-and-synchronization)
 and [permission hosts](../grpperm/README.md) remain available for comparison.
+
+### Installed Broker startup order
+
+Use the installed build with **both** Broker executable names and the updated
+`com` profile. Run as the normal desktop user. Before each arm close Settings
+and other clients that could activate a Broker, run the installed desktop EXE
+with `--shutdown-all`, and verify neither Broker is running. An unexpected
+activation during setup invalidates that arm.
+
+| Arm | First activation | Second activation |
+| --- | --- | --- |
+| Desktop first | Open QiQiIME Settings. Record the PID of `QiQiIMEConfigBroker.exe`; the Low EXE should not be running yet. | Launch the `com` host and click **Probe Config Access**. Record the new `QiQiIMEConfigBrokerLow.exe` PID; the desktop PID must not change. |
+| UWP first | Launch the `com` host and click **Probe Config Access**. Record the Low PID; the desktop EXE should not be running yet. | Open Settings. Record the desktop PID and check that the Low PID has not changed. |
+
+In both arms the UWP probe must report `create=0x00000000` and
+`read=0x00000000`. With both endpoints running, save a changed test setting in
+Settings and probe again in the **same UWP window**. The revision must advance
+to the desktop commit revision, and both PIDs must remain the same. Restore
+the original setting after testing. `blanket=0x80004001` is expected from this
+probe. The x86-to-x64 desktop DCOM test covers the same startup orders with
+isolated test processes; it is not a substitute for these packaged UWP runs.

@@ -53,6 +53,7 @@ target_link_libraries(qiqi_broker_probe PRIVATE
 )
 add_dependencies(qiqi_broker_probe
     QiQiIMEConfigBroker
+    QiQiIMEConfigBrokerLow
     QiQiIMEConfigProxy
 )
 
@@ -78,7 +79,9 @@ set_tests_properties(
     PROPERTIES TIMEOUT 30)
 
 set(QIQI_BROKER_HANDOFF_TEST_ARGUMENTS)
+set(QIQI_BROKER_REGISTRATION_VIEW Registry32)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(QIQI_BROKER_REGISTRATION_VIEW Registry64)
     list(APPEND QIQI_BROKER_HANDOFF_TEST_ARGUMENTS
         -LowBrokerHandoff)
 endif()
@@ -96,6 +99,8 @@ add_test(
         "${CMAKE_BINARY_DIR}"
         -Configuration
         "$<CONFIG>"
+        -RegistrationView
+        "${QIQI_BROKER_REGISTRATION_VIEW}"
         -LaunchLowPath
         "$<TARGET_FILE:qiqi_broker_launchlow>"
         ${QIQI_BROKER_HANDOFF_TEST_ARGUMENTS}
@@ -158,6 +163,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8
     set_tests_properties(
         QiQiConfigBrokerCrossArchTest
         PROPERTIES
-            TIMEOUT 60
-            RUN_SERIAL TRUE)
+            TIMEOUT 90
+            RUN_SERIAL TRUE
+            SKIP_RETURN_CODE 77)
 endif()

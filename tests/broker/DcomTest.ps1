@@ -12,6 +12,7 @@ param(
     [string] $BuildDirectory = (Join-Path `
             $PSScriptRoot `
             '..\..\build\x64'),
+    [Microsoft.Win32.RegistryView] $RegistrationView = [Microsoft.Win32.RegistryView]::Registry64,
     [switch] $AutomaticActivation,
     [Parameter(Mandatory = $true)]
     [string] $LaunchLowPath,
@@ -59,7 +60,7 @@ $previousTestStoreSubkey = [Environment]::GetEnvironmentVariable(
     'Process')
 $appid = '{8E7B9D31-5A42-4C81-9F11-20261029000E}'
 $installedMachineRegistration =
-    Test-QiQiBrokerMachineRegistrationPresent
+    Test-QiQiBrokerRegistrationPresent -Hive LocalMachine
 $isAdministrator =
     Test-QiQiAdministrator
 if ($AutomaticActivation -and
@@ -75,6 +76,13 @@ if ($installedMachineRegistration -and
         'SKIP: installed machine Broker registration ' +
         'owns the shared CLSID; clean CI runs the isolated ' +
         'DCOM and Low handoff fixture.')
+    exit 77
+}
+if (Test-QiQiBrokerRegistrationPresent -Hive CurrentUser) {
+    if ($AutomaticActivation) {
+        throw 'Automatic activation test refuses to shadow an existing per-user Broker registration.'
+    }
+    Write-Host 'SKIP: a per-user Broker registration already owns the shared CLSID.'
     exit 77
 }
 $useMachineRegistration =
@@ -231,8 +239,6 @@ function Stop-ManualBroker {
     }
 }
 
-Stop-QiQiExistingBroker
-
 try {
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
     if ($useMachineRegistration) {
@@ -256,42 +262,33 @@ try {
     if ($registration.ExitCode -ne 0) {
         throw "Broker registration failed with exit code $($registration.ExitCode)."
     }
-    $appidRoot = if ($useMachineRegistration) {
-        'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes'
-    } else {
-        'Registry::HKEY_CURRENT_USER\Software\Classes'
+    $registrationKey = @{
+        Hive = if ($useMachineRegistration) { 'LocalMachine' } else { 'CurrentUser' }
+        View = $RegistrationView
     }
-    $appidKey = "$appidRoot\AppID\$appid"
+    $appidKey = "AppID\$appid"
     $readerAppId = '{8E7B9D31-5A42-4C81-9F11-202610290010}'
-    $readerClassKey = "$appidRoot\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}"
-    if ((Get-ItemPropertyValue -LiteralPath $readerClassKey -Name AppID) -ne $readerAppId) {
+    $readerClassKey = 'CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}'
+    if ((Get-QiQiBrokerRegistryValue @registrationKey -Subkey $readerClassKey -Name AppID) -ne $readerAppId) {
         throw 'Reader class does not link to its own AppID.'
     }
-    $readerServerKey = Get-Item -LiteralPath "$readerClassKey\LocalServer32"
-    try {
-        $readerCommand = [string]$readerServerKey.GetValue('')
-        if ($readerCommand -ne ('"{0}" -Embedding --store-subkey="{1}"' -f $reader, $subkey)) {
-            throw 'Reader registration does not select the dedicated Low executable.'
-        }
-    } finally {
-        $readerServerKey.Dispose()
+    $readerCommand = Get-QiQiBrokerRegistryValue @registrationKey -Subkey "$readerClassKey\LocalServer32"
+    if ($readerCommand -ne ('"{0}" -Embedding --store-subkey="{1}"' -f $reader, $subkey)) {
+        throw 'Reader registration does not select the dedicated Low executable.'
     }
-    $readerAppKey = "$appidRoot\AppID\$readerAppId"
+    $readerAppKey = "AppID\$readerAppId"
     $expectedMasks = @{
         AccessPermission = 0x3
         LaunchPermission = 0xB
     }
     foreach ($permission in
         $expectedMasks.Keys) {
-        $bytes =
-            [byte[]](Get-ItemPropertyValue `
-                -LiteralPath $appidKey `
-                -Name $permission)
+        $bytes = [byte[]](Get-QiQiBrokerRegistryValue @registrationKey -Subkey $appidKey -Name $permission)
         $descriptor =
             [System.Security.AccessControl.RawSecurityDescriptor]::new(
                 $bytes,
                 0)
-        $readerBytes = [byte[]](Get-ItemPropertyValue -LiteralPath $readerAppKey -Name $permission)
+        $readerBytes = [byte[]](Get-QiQiBrokerRegistryValue @registrationKey -Subkey $readerAppKey -Name $permission)
         $readerDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($readerBytes, 0)
         if ($readerDescriptor.GetSddlForm('All') -ne $descriptor.GetSddlForm('All')) {
             throw "The separate Reader AppID unexpectedly changes $permission."
@@ -373,15 +370,6 @@ try {
                 'the discovered Windows Search package SID.')
         }
     }
-    $appidValueNames = (
-        Get-Item `
-            -LiteralPath $appidKey).GetValueNames()
-    if ($appidValueNames -notcontains
-            'LaunchPermission') {
-        throw (
-            'LaunchPermission is missing; AppContainer ' +
-            'callers require explicit local activation.')
-    }
     if ($AutomaticActivation) {
         & $probe
         if ($LASTEXITCODE -ne 0) {
@@ -453,24 +441,8 @@ try {
                 -Process $brokerProcess
             Grant-LowReadAccess `
                 -Subkey $subkey
-            $lowOutput =
-                & $launchLow `
-                    $broker `
-                    '-Embedding' `
-                    "--store-subkey=$subkey"
-            if ($LASTEXITCODE -ne 0) {
-                throw (
-                    'Low Broker launcher failed with ' +
-                    "exit code $LASTEXITCODE.")
-            }
-            $lowPid = [int](
-                $lowOutput |
-                    Select-Object -Last 1)
-            $lowBrokerProcess =
-                Get-Process `
-                    -Id $lowPid
-            Stop-QiQiExistingBroker `
-                -ExceptProcessId $lowPid
+            $lowBrokerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $broker -Subkey $subkey
+            Stop-QiQiExistingBroker -StoreSubkey $subkey -ExceptProcessId $lowBrokerProcess.Id
             & $probe '--mutation-handoff'
             if ($LASTEXITCODE -ne 0) {
                 throw (
@@ -550,7 +522,7 @@ try {
             }
         }
 } finally {
-    Stop-QiQiExistingBroker
+    Stop-QiQiExistingBroker -StoreSubkey $subkey
     $unregistration = Start-Process `
         -FilePath $broker `
         -ArgumentList '--unregister' `

@@ -146,29 +146,17 @@ function Stop-TestBroker {
     }
 }
 
-function Start-TestLowBroker {
-    param([switch] $Reader)
-
-    $arguments = @('-Embedding', "--store-subkey=$subkey")
-    $executable = if ($Reader) { $readerExecutable } else { $broker }
-    $output = & $launchLow $executable @arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Low Broker launcher failed (reader=$Reader, exit $LASTEXITCODE)."
-    }
-    return Get-Process -Id ([int]($output | Select-Object -Last 1))
-}
-
 try {
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
     $env:QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY =
         $subkey
 
     # The launcher verifies the Low token and the endpoint's Ready event, not file logging.
-    $readerBrokerProcess = Start-TestLowBroker -Reader
+    $readerBrokerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $readerExecutable -Subkey $subkey
     if ($readerBrokerProcess.ProcessName -ne 'QiQiIMEConfigBrokerLow') {
         throw 'The ready Low reader did not use the dedicated executable.'
     }
-    $lowBrokerProcess = Start-TestLowBroker
+    $lowBrokerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $broker -Subkey $subkey
     $lowPid = $lowBrokerProcess.Id
 
     & $probe '--handoff-control'
@@ -237,7 +225,7 @@ try {
     }
     $readerBrokerProcess.Dispose()
     $readerBrokerProcess = $null
-    $readerBrokerProcess = Start-TestLowBroker -Reader
+    $readerBrokerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $readerExecutable -Subkey $subkey
     if ($readerBrokerProcess.Id -eq $oldReaderPid -or $mediumBrokerProcess.HasExited) {
         throw 'A new Low reader did not start beside the running Medium Broker.'
     }

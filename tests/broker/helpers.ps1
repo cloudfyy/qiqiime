@@ -22,6 +22,9 @@ function Get-QiQiTestStoreSubkey([string] $CommandLine) {
 
 function Stop-QiQiExistingBroker {
     param(
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string] $StoreSubkey,
         [int[]] $ExceptProcessId = @()
     )
 
@@ -36,7 +39,8 @@ function Stop-QiQiExistingBroker {
             -ErrorAction SilentlyContinue |
             Where-Object {
                 $_.SessionId -eq $sessionId -and
-                $_.ProcessId -notin $ExceptProcessId
+                $_.ProcessId -notin $ExceptProcessId -and
+                (Get-QiQiTestStoreSubkey $_.CommandLine) -eq $StoreSubkey
             })
     foreach ($broker in $brokers) {
         if (-not $broker.ExecutablePath -or -not $broker.CommandLine) {
@@ -91,6 +95,54 @@ function Stop-QiQiExistingBroker {
     }
 }
 
+function Start-QiQiTestLowBroker {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $LaunchLowPath,
+        [Parameter(Mandatory = $true)]
+        [string] $BrokerPath,
+        [Parameter(Mandatory = $true)]
+        [string] $Subkey
+    )
+
+    $output = & $LaunchLowPath $BrokerPath '-Embedding' "--store-subkey=$Subkey"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Low Broker launcher failed for $BrokerPath (exit $LASTEXITCODE)."
+    }
+    return Get-Process -Id ([int]($output | Select-Object -Last 1))
+}
+
+function Get-QiQiBrokerRegistryValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [Microsoft.Win32.RegistryHive] $Hive,
+        [Parameter(Mandatory = $true)]
+        [Microsoft.Win32.RegistryView] $View,
+        [Parameter(Mandatory = $true)]
+        [string] $Subkey,
+        [string] $Name = ''
+    )
+
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Hive, $View)
+    try {
+        $key = $base.OpenSubKey("SOFTWARE\Classes\$Subkey")
+        if (-not $key) {
+            throw "Missing Broker registration in $Hive ($View): $Subkey."
+        }
+        try {
+            $value = $key.GetValue($Name)
+            if ($null -eq $value) {
+                throw "Missing Broker registration value '$Name' in $Hive ($View): $Subkey."
+            }
+            return ,$value
+        } finally {
+            $key.Dispose()
+        }
+    } finally {
+        $base.Dispose()
+    }
+}
+
 function Assert-QiQiBrokerMachineRegistrationAbsent {
     param(
         [Parameter(Mandatory = $true)]
@@ -134,7 +186,12 @@ function Assert-QiQiBrokerMachineRegistrationAbsent {
     }
 }
 
-function Test-QiQiBrokerMachineRegistrationPresent {
+function Test-QiQiBrokerRegistrationPresent {
+    param(
+        [Parameter(Mandatory = $true)]
+        [Microsoft.Win32.RegistryHive] $Hive
+    )
+
     $paths = @(
         'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000D}'
         'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-20261029000F}')
@@ -149,7 +206,7 @@ function Test-QiQiBrokerMachineRegistrationPresent {
     foreach ($view in $views) {
         $base =
             [Microsoft.Win32.RegistryKey]::OpenBaseKey(
-                [Microsoft.Win32.RegistryHive]::LocalMachine,
+                $Hive,
                 $view)
         try {
             foreach ($path in $paths) {

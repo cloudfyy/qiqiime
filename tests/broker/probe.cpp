@@ -9,6 +9,7 @@
 #include "common/support/wubicode.h"
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
+#include "common/support/RAII.h"
 #include "common/log/logger.h"
 #include "common/support.h"
 
@@ -64,14 +65,23 @@ int main(
         std::string_view(
             gsl::at(args, 1)) ==
             "--data-mutation";
+    const bool reader_revision =
+        args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--reader-revision";
+    const bool save_revision =
+        args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--save-revision";
     QIQI_TEST_CHECK(
         args.size() == 1 ||
         read_only ||
         mutation_handoff ||
         handoff_control ||
-        data_mutation);
+        data_mutation ||
+        reader_revision ||
+        save_revision);
     qiqi::log::SetExternalLogWriter(
         &WriteProbeLog);
+    const auto reset_log_writer = gsl::finally([]() noexcept {
+        qiqi::log::SetExternalLogWriter(nullptr);
+    });
     if (handoff_control) {
         const HRESULT result =
             qiqi::config::
@@ -85,9 +95,6 @@ int main(
             << '\n';
         QIQI_TEST_CHECK(
             SUCCEEDED(result));
-        qiqi::log::
-            SetExternalLogWriter(
-                nullptr);
         return 0;
     }
     const HRESULT com =
@@ -107,7 +114,7 @@ int main(
         IQiQiConfigBroker> direct;
     const HRESULT activation =
         ::CoCreateInstance(
-            qiqi::kClsidQiQiConfigBroker,
+            reader_revision ? qiqi::kClsidQiQiConfigReader : qiqi::kClsidQiQiConfigBroker,
             nullptr,
             CLSCTX_LOCAL_SERVER,
             IID_PPV_ARGS(&direct));
@@ -148,6 +155,25 @@ int main(
             SUCCEEDED(blanket));
     }
 
+    if (reader_revision) {
+        QIQI_CONFIG_TRACE_CONTEXT context{};
+        QIQI_CONFIG_TRACE_RESULT trace_result{};
+        ULONG size = 0;
+        byte* raw = nullptr;
+        const HRESULT result = direct->Read(0, &context, &size, &raw, &trace_result);
+        const qiqi::ScopedCoTaskMem payload(raw);
+        std::cerr << "Reader Read hr=0x" << std::hex << gsl::narrow_cast<unsigned long>(result)
+                  << std::dec << '\n';
+        QIQI_TEST_CHECK(result == S_OK);
+        std::vector<uint8_t> bytes;
+        qiqi::config::Snapshot snapshot;
+        QIQI_TEST_CHECK(qiqi::config::ReadRpcBuffer(size, raw, bytes) == S_OK);
+        QIQI_TEST_CHECK(qiqi::config::DecodeSnapshot(bytes, snapshot) == S_OK);
+        QIQI_TEST_CHECK(snapshot.revision != 0 && snapshot.revision == trace_result.revision);
+        std::cout << snapshot.revision << '\n';
+        return 0;
+    }
+
     qiqi::config::Snapshot initial;
     const trace::Context read_trace =
         trace::CreateContext();
@@ -184,8 +210,6 @@ int main(
                "retained broker commit "
                "lineage.\n";
         direct.Reset();
-        qiqi::log::SetExternalLogWriter(
-            nullptr);
         return 0;
     }
     if (data_mutation) {
@@ -277,9 +301,6 @@ int main(
             << "[PASS] Generic data "
                "Broker mutation succeeded.\n";
         direct.Reset();
-        qiqi::log::
-            SetExternalLogWriter(
-                nullptr);
         return 0;
     }
     if (mutation_handoff) {
@@ -313,8 +334,6 @@ int main(
                "handoff started a writable "
                "Broker.\n";
         direct.Reset();
-        qiqi::log::SetExternalLogWriter(
-            nullptr);
         return 0;
     }
 
@@ -347,6 +366,11 @@ int main(
     QIQI_TEST_CHECK(
         saved.commit_revision ==
         saved.revision);
+
+    if (save_revision) {
+        std::cout << saved.revision << '\n';
+        return 0;
+    }
 
     std::mutex mutex;
     std::condition_variable condition;
@@ -477,7 +501,5 @@ int main(
            "native-async DCOM broker "
            "calls succeeded.\n";
     direct.Reset();
-    qiqi::log::SetExternalLogWriter(
-        nullptr);
     return 0;
 }

@@ -30,6 +30,7 @@ $broker = Join-Path $x64Build "$Configuration\QiQiIMEConfigBroker.exe"
 $reader = Join-Path $x64Build "$Configuration\QiQiIMEConfigBrokerLow.exe"
 $proxy32 = Join-Path $x86Build "$Configuration\QiQiIMEConfigProxy.dll"
 $probe32 = Join-Path $x86Build "$Configuration\qiqi_broker_probe.exe"
+$launchLow = Join-Path $x64Build "$Configuration\qiqi_broker_launchlow.exe"
 $subkey = "Software\QiQiIME_CrossArchDcom_$PID"
 $dataDirectory = Join-Path `
     $env:TEMP `
@@ -37,8 +38,6 @@ $dataDirectory = Join-Path `
 $dataPath = Join-Path `
     $dataDirectory `
     'user-dict.txt'
-$server = $null
-$client = $null
 $diagnosticLog = Join-Path `
     $env:LOCALAPPDATA `
     'QiQiIME\ConfigBroker\broker-test.log'
@@ -50,13 +49,11 @@ $diagnosticLogStart = if (
     0
 }
 
-foreach ($file in @($broker, $reader, $proxy32, $probe32)) {
+foreach ($file in @($broker, $reader, $proxy32, $probe32, $launchLow)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Required cross-architecture file was not found: $file"
     }
 }
-
-Stop-QiQiExistingBroker
 
 $previousPerUser = [Environment]::GetEnvironmentVariable(
     'QIQI_CONFIG_BROKER_PER_USER',
@@ -67,21 +64,43 @@ $previousProxy32 = [Environment]::GetEnvironmentVariable(
 $previousDiagnosticLog = [Environment]::GetEnvironmentVariable(
     'QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG',
     'Process')
+$previousTestStore = [Environment]::GetEnvironmentVariable(
+    'QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY',
+    'Process')
 
-$installedMachineRegistration =
-    Test-QiQiBrokerMachineRegistrationPresent
-$useMachineRegistration =
-    (Test-QiQiAdministrator) -and
-    -not $installedMachineRegistration
+if ((Test-QiQiBrokerRegistrationPresent -Hive LocalMachine) -or
+    (Test-QiQiBrokerRegistrationPresent -Hive CurrentUser)) {
+    Write-Host 'SKIP: the shared Broker CLSID is already registered; the cross-architecture fixture needs both endpoints.'
+    exit 77
+}
+$useMachineRegistration = Test-QiQiAdministrator
 if ($useMachineRegistration) {
     Assert-QiQiBrokerMachineRegistrationAbsent `
         -FailurePrefix (
             'Elevated cross-architecture test refuses to ' +
             'overwrite an existing machine registration:')
-} elseif ($installedMachineRegistration) {
-    Write-Host (
-        'Installed machine Broker registration detected; ' +
-        'cross-architecture test will use an isolated per-user registration.')
+}
+
+function Get-TestRevision {
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('--reader-revision', '--save-revision')]
+        [string] $Mode
+    )
+
+    $output = if ($Mode -eq '--reader-revision') {
+        & $launchLow $probe32 $Mode
+    } else {
+        & $probe32 $Mode
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "x86 probe $Mode failed with exit code $LASTEXITCODE."
+    }
+    [uint64]$revision = 0
+    if (-not [uint64]::TryParse(($output -join "`n"), [ref]$revision) -or $revision -eq 0) {
+        throw "x86 probe $Mode did not report a valid revision: $output"
+    }
+    return $revision
 }
 
 try {
@@ -94,6 +113,7 @@ try {
     }
     $env:QIQI_CONFIG_BROKER_PROXY32_PATH = $proxy32
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
+    $env:QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY = $subkey
     $registration = Start-Process `
         -FilePath $broker `
         -ArgumentList @(
@@ -106,61 +126,64 @@ try {
         throw "Cross-view registration failed: $($registration.ExitCode)."
     }
 
-    $server = Start-Process `
-        -FilePath $broker `
-        -ArgumentList @(
-            '-Embedding',
-            "--store-subkey=$subkey") `
-        -WindowStyle Hidden `
-        -PassThru
-    Wait-QiQiBrokerReady `
-        -Process $server `
-        -DiagnosticLog $diagnosticLog `
-        -DiagnosticLogStart $diagnosticLogStart
+    $previousRevision = $null
+    foreach ($order in @('DesktopFirst', 'ReaderFirst')) {
+        $server = $null
+        $readerProcess = $null
+        try {
+            # The first arm seeds the private store; both endpoints stop before the second arm.
+            if ($order -eq 'ReaderFirst') {
+                $readerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $reader -Subkey $subkey
+                $before = Get-TestRevision -Mode '--reader-revision'
+                if ($before -ne $previousRevision) {
+                    throw "Low Reader returned $before with the desktop endpoint stopped; expected $previousRevision."
+                }
+            }
 
-    $stdout = Join-Path $env:TEMP "qiqi-cross-$PID.out.txt"
-    $stderr = Join-Path $env:TEMP "qiqi-cross-$PID.err.txt"
-    $client = Start-Process `
-        -FilePath $probe32 `
-        -ArgumentList @(
-            '--data-mutation'
-            $dataPath) `
-        -WindowStyle Hidden `
-        -RedirectStandardOutput $stdout `
-        -RedirectStandardError $stderr `
-        -PassThru
-    if (-not $client.WaitForExit(30000)) {
-        Stop-Process -Id $client.Id -Force
-        throw 'x86 client timed out while activating the x64 Broker.'
-    }
-    if ($client.ExitCode -ne 0) {
-        foreach ($log in $stdout, $stderr) {
-            if (Test-Path -LiteralPath $log -PathType Leaf) {
-                Get-Content -LiteralPath $log | Write-Host
+            $server = Start-Process `
+                -FilePath $broker `
+                -ArgumentList @(
+                    '-Embedding',
+                    "--store-subkey=$subkey") `
+                -WindowStyle Hidden `
+                -PassThru
+            Wait-QiQiBrokerReady -Process $server -DiagnosticLog $diagnosticLog -DiagnosticLogStart $diagnosticLogStart
+
+            if ($order -eq 'DesktopFirst') {
+                & $probe32 '--data-mutation' $dataPath
+                if ($LASTEXITCODE -ne 0) {
+                    throw "x86 data mutation failed with exit code $LASTEXITCODE."
+                }
+                $readerProcess = Start-QiQiTestLowBroker -LaunchLowPath $launchLow -BrokerPath $reader -Subkey $subkey
+                $before = Get-TestRevision -Mode '--reader-revision'
+            }
+
+            $expected = Get-TestRevision -Mode '--save-revision'
+            $observed = Get-TestRevision -Mode '--reader-revision'
+            if ($expected -le $before -or $observed -ne $expected) {
+                throw "${order}: config revision was $before, committed $expected, Low Reader returned $observed."
+            }
+            if ($server.HasExited -or $readerProcess.HasExited) {
+                throw "${order}: a Broker process exited during the write/read cycle."
+            }
+            $previousRevision = $expected
+            Write-Host "[PASS] ${order}: x86 client, x64 Desktop PID $($server.Id), x64 Low PID $($readerProcess.Id), revision $before -> $observed."
+        } finally {
+            try {
+                Stop-QiQiExistingBroker -StoreSubkey $subkey
+                foreach ($process in @($server, $readerProcess)) {
+                    if ($process -and -not $process.WaitForExit(5000)) {
+                        throw "Test Broker PID $($process.Id) did not exit."
+                    }
+                }
+            } finally {
+                foreach ($process in @($server, $readerProcess)) {
+                    if ($process) { $process.Dispose() }
+                }
             }
         }
-        throw "x86 client failed with exit code $($client.ExitCode)."
     }
-    Remove-Item $stdout, $stderr `
-        -Force `
-        -ErrorAction SilentlyContinue
-    Write-Host 'x64 Broker served the x86 native-async DCOM client.'
 } finally {
-    if ($server -and
-        -not $server.HasExited) {
-        $shutdown = Start-Process `
-            -FilePath $broker `
-            -ArgumentList @(
-                '--shutdown',
-                "--store-subkey=$subkey") `
-            -WindowStyle Hidden `
-            -Wait `
-            -PassThru
-        if ($shutdown.ExitCode -ne 0 -or
-            -not $server.WaitForExit(5000)) {
-            Stop-Process -Id $server.Id -Force
-        }
-    }
     $unregister = Start-Process `
         -FilePath $broker `
         -ArgumentList '--unregister' `
@@ -201,15 +224,13 @@ try {
         Remove-Item Env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG `
             -ErrorAction SilentlyContinue
     }
+    [Environment]::SetEnvironmentVariable('QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY', $previousTestStore, 'Process')
     if ($useMachineRegistration) {
         Assert-QiQiBrokerMachineRegistrationAbsent `
             -FailurePrefix (
                 'Broker unregister left a machine registration:')
-    } elseif ($installedMachineRegistration -and
-            -not (
-                Test-QiQiBrokerMachineRegistrationPresent)) {
-        throw (
-            'Cross-architecture cleanup removed the installed ' +
-            'machine Broker registration.')
+    }
+    if (Test-QiQiBrokerRegistrationPresent -Hive CurrentUser) {
+        throw 'Cross-architecture cleanup left a per-user Broker registration.'
     }
 }

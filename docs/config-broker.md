@@ -434,8 +434,6 @@ Implemented local tests cover:
 - skin catalog integrity;
 - registry shadow independence.
 
-Process tests cover:
-
 Implemented process tests cover:
 
 - Broker registration, direct-launch rejection, duplicate-instance shutdown,
@@ -445,7 +443,11 @@ Implemented process tests cover:
   missing-server restart and the already-writable fast path;
 - STA synchronous client use;
 - concurrent writers and stale expected revisions;
-- x86 callers through the architecture-specific proxy;
+- x86 callers through the architecture-specific proxy to both x64 endpoints:
+  desktop first and Low Reader first. A Low x86 client against the running Reader
+  must return the exact revision committed through the desktop endpoint without
+  restarting either process. The Reader-first arm also reads while the desktop
+  endpoint is stopped;
 - sync and native-async operation trace propagation, CAS preservation, and
   restart-persistent commit trace metadata;
 - Broker diagnostic Start/Stop pairing without configuration payload leakage;
@@ -456,13 +458,13 @@ Implemented process tests cover:
 When these DCOM process tests run without elevation, they register the Broker
 and architecture-specific proxies under `HKCU`. Elevated processes use a
 temporary `HKLM` registration because Windows does not reliably merge the
-per-user proxy entries into an elevated WOW64 `HKCR` view. The scripts refuse
-to overwrite any existing machine registration and verify all Broker,
-AppID, proxy, and interface keys are absent again during teardown.
-`QiQiConfigBrokerDcomTest` returns CTest skip code 77 when a real machine
-installation already owns the fixed CLSID; it cannot safely run the isolated
-Low-handoff fixture beside that installation. Clean development/CI machines
-run the fixture in full. Cross-architecture probing remains a separate test.
+per-user proxy entries into an elevated WOW64 `HKCR` view. The registration assertions open the target build's 32-bit or 64-bit view
+explicitly rather than using the PowerShell host's view.
+`QiQiConfigBrokerDcomTest` and `QiQiConfigBrokerCrossArchTest` return CTest skip
+code 77 when a machine or per-user registration already owns the fixed CLSID.
+They use a private store and stop only processes using that store. The cross-
+architecture test starts the servers deliberately; it does not exercise
+automatic AppContainer activation. See the [installed-host matrix](../tests/hosts/uwp/README.md#installed-broker-startup-order) for that check.
 
 Remaining real-host acceptance tests:
 
