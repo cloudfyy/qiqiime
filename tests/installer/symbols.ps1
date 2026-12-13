@@ -23,7 +23,9 @@ try {
     $destination = Join-Path $fixture "symbols"
     Copy-QiQiSymbols -Dlls $dlls -Destination $destination
     $files = @(Get-ChildItem -LiteralPath $destination -Recurse -File)
-    if ($files.Count -ne 16) { throw "Expected sixteen runtime/installer/broker PDB files." }
+    if ($files.Count -ne (2 * $runtimeBinaries.Count)) {
+        throw "Expected one PDB per runtime binary and architecture."
+    }
     foreach ($arch in @("x64", "x86")) {
         foreach ($binary in $runtimeBinaries) {
             $name = [System.IO.Path]::ChangeExtension($binary, ".pdb")

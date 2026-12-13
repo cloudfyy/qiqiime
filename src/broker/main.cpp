@@ -37,6 +37,12 @@ namespace {
 
 using qiqi::config::BrokerEndpoint;
 
+#ifdef QIQI_BROKER_LOW_READER
+constexpr BrokerEndpoint kExecutableEndpoint = BrokerEndpoint::Reader;
+#else
+constexpr BrokerEndpoint kExecutableEndpoint = BrokerEndpoint::Desktop;
+#endif
+
 constexpr DWORD kIdleWaitMs = 15'000;
 constexpr ULONGLONG kShutdownWaitMs = 15'000;
 constexpr DWORD kShutdownPollMs = 50;
@@ -86,12 +92,12 @@ bool IsSwitch(
 }
 
 void ShowHelp() noexcept {
-    constexpr std::string_view help =
+    constexpr std::string_view desktop_help =
         "QiQiIME Configuration Broker\r\n"
         "\r\n"
         "Usage:\r\n"
         "  QiQiIMEConfigBroker.exe -Embedding|/Embedding "
-        "[--reader] [--store-subkey=KEY]\r\n"
+        "[--store-subkey=KEY]\r\n"
         "  QiQiIMEConfigBroker.exe --register|/RegisterServer\r\n"
         "  QiQiIMEConfigBroker.exe --unregister|/UnregisterServer\r\n"
         "  QiQiIMEConfigBroker.exe --shutdown|/Shutdown "
@@ -105,12 +111,20 @@ void ShowHelp() noexcept {
         "                            Register the Broker CLSID, AppID, and proxy.\r\n"
         "  --unregister, /UnregisterServer\r\n"
         "                            Remove Broker registration.\r\n"
-        "  --reader                 Select the separate Low read-only endpoint.\r\n"
+        "  --reader                 With --shutdown, stop only the Low read-only endpoint.\r\n"
         "  --shutdown, /Shutdown     Stop only the selected endpoint in this session.\r\n"
         "  --shutdown-all            Stop both endpoints (installer maintenance).\r\n"
         "  --store-subkey=KEY        Use an isolated test registry subkey.\r\n"
         "                            /store-subkey=KEY is also accepted.\r\n"
         "  -h, --help, /Help, /?     Show this help.\r\n";
+    constexpr std::string_view reader_help =
+        "QiQiIME Configuration Broker (Low Reader)\r\n"
+        "\r\n"
+        "Usage:\r\n"
+        "  QiQiIMEConfigBrokerLow.exe -Embedding|/Embedding [--store-subkey=KEY]\r\n"
+        "  QiQiIMEConfigBrokerLow.exe --shutdown|/Shutdown [--store-subkey=KEY]\r\n"
+        "  QiQiIMEConfigBrokerLow.exe --help\r\n";
+    constexpr auto help = kExecutableEndpoint == BrokerEndpoint::Reader ? reader_help : desktop_help;
 
     HANDLE output =
         ::GetStdHandle(STD_OUTPUT_HANDLE);
@@ -274,7 +288,11 @@ HRESULT ParseArguments(
             !output.register_requested) {
             output.invalid = true;
         }
-        if (output.reader && !output.embedding && !output.shutdown_requested) {
+        if (output.reader && (!output.shutdown_requested || kExecutableEndpoint == BrokerEndpoint::Reader)) {
+            output.invalid = true;
+        }
+        if (kExecutableEndpoint == BrokerEndpoint::Reader &&
+            (output.register_requested || output.unregister_requested || output.shutdown_all)) {
             output.invalid = true;
         }
         if (output.invalid) {
@@ -819,7 +837,7 @@ int WINAPI wWinMain(
     int) {
     qiqi::g_dll_instance = instance;
     const HRESULT logging =
-        qiqi::broker::diag::Initialize();
+        qiqi::broker::diag::Initialize(kExecutableEndpoint);
     const auto shutdown_logging =
         gsl::finally(
             []() noexcept {
@@ -868,7 +886,7 @@ int WINAPI wWinMain(
         arguments.unregister_requested,
         arguments.shutdown_requested,
         !arguments.store_subkey.empty());
-    const BrokerEndpoint endpoint = arguments.reader ? BrokerEndpoint::Reader : BrokerEndpoint::Desktop;
+    const BrokerEndpoint endpoint = arguments.reader ? BrokerEndpoint::Reader : kExecutableEndpoint;
     if (arguments.shutdown_requested || arguments.shutdown_all) {
         QIQI_LOG_CAT_INFO(
             qiqi::log::Keyword::Config,

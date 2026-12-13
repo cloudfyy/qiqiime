@@ -5,7 +5,8 @@
 param(
     [Parameter(ParameterSetName = 'Ime')][switch]$ImeOnly,
     [Parameter(ParameterSetName = 'Settings')][switch]$SettingsOnly,
-    [Parameter(ParameterSetName = 'Broker')][switch]$BrokerOnly
+    [Parameter(ParameterSetName = 'Broker')][switch]$BrokerOnly,
+    [Parameter(ParameterSetName = 'BrokerLow')][switch]$BrokerLowOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,7 +110,25 @@ function Draw-QiQiBrokerGlyph([Drawing.Graphics]$Graphics, [Drawing.Brush]$Accen
     }
 }
 
-function Write-QiQiCardIcon([ValidateSet('settings', 'broker')][string]$Tool) {
+function Draw-QiQiBrokerLowGlyph(
+    [Drawing.Graphics]$Graphics, [Drawing.Brush]$Accent, [Drawing.Brush]$Background, [int]$Size
+) {
+    $shackle = [Drawing.Pen]::new($Accent, [single]($Size * 0.09))
+    try {
+        $Graphics.DrawArc($shackle, [single]($Size * 0.32), [single]($Size * 0.22),
+            [single]($Size * 0.36), [single]($Size * 0.48), 180, 180)
+        $Graphics.FillRectangle($Accent, [single]($Size * 0.24), [single]($Size * 0.45),
+            [single]($Size * 0.52), [single]($Size * 0.34))
+        $Graphics.FillEllipse($Background, [single]($Size * 0.44), [single]($Size * 0.52),
+            [single]($Size * 0.12), [single]($Size * 0.12))
+        $Graphics.FillRectangle($Background, [single]($Size * 0.47), [single]($Size * 0.60),
+            [single]($Size * 0.06), [single]($Size * 0.10))
+    } finally {
+        $shackle.Dispose()
+    }
+}
+
+function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low')][string]$Tool) {
     $frames = [Collections.Generic.List[byte[]]]::new()
     foreach ($size in $sizes) {
         $bitmap = [Drawing.Bitmap]::new($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -121,8 +140,12 @@ function Write-QiQiCardIcon([ValidateSet('settings', 'broker')][string]$Tool) {
             $end = [Drawing.PointF]::new($size, $size)
             $background = [Drawing.Drawing2D.LinearGradientBrush]::new($start, $end,
                 [Drawing.Color]::FromArgb(25, 54, 104), [Drawing.Color]::FromArgb(18, 29, 48))
-            $accent = [Drawing.Drawing2D.LinearGradientBrush]::new($start, $end,
-                [Drawing.Color]::FromArgb(67, 226, 247), [Drawing.Color]::FromArgb(46, 213, 182))
+            $accent = if ($Tool -eq 'broker-low') {
+                [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(255, 202, 97))
+            } else {
+                [Drawing.Drawing2D.LinearGradientBrush]::new($start, $end,
+                    [Drawing.Color]::FromArgb(67, 226, 247), [Drawing.Color]::FromArgb(46, 213, 182))
+            }
             $border = [Drawing.Pen]::new([Drawing.Color]::FromArgb(58, 134, 232),
                 [single][math]::Max(1.0, $size * 0.055))
             $stream = [IO.MemoryStream]::new()
@@ -134,10 +157,10 @@ function Write-QiQiCardIcon([ValidateSet('settings', 'broker')][string]$Tool) {
             $graphics.FillPath($background, $card)
             $graphics.DrawPath($border, $card)
 
-            if ($Tool -eq 'settings') {
-                Draw-QiQiSettingsGlyph $graphics $accent $size
-            } else {
-                Draw-QiQiBrokerGlyph $graphics $accent $size
+            switch ($Tool) {
+                'settings' { Draw-QiQiSettingsGlyph $graphics $accent $size }
+                'broker' { Draw-QiQiBrokerGlyph $graphics $accent $size }
+                'broker-low' { Draw-QiQiBrokerLowGlyph $graphics $accent $background $size }
             }
             $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             $frames.Add($stream.ToArray())
@@ -158,6 +181,10 @@ if ($SettingsOnly) {
 }
 if ($BrokerOnly) {
     Write-QiQiCardIcon 'broker'
+    return
+}
+if ($BrokerLowOnly) {
+    Write-QiQiCardIcon 'broker-low'
     return
 }
 
@@ -258,6 +285,7 @@ try {
     Write-Output "Generated $productOutput (native '奇' brand glyph outlines, 16..256 pixels)."
     Write-QiQiCardIcon 'settings'
     Write-QiQiCardIcon 'broker'
+    Write-QiQiCardIcon 'broker-low'
 
     # 2. Log Monitor Icon (data\qiqiime-monitor.ico): Dark diagnostic screen with teal pulse waveform & blue header (16..256 px)
     $monitorFrames = [Collections.Generic.List[byte[]]]::new()

@@ -78,6 +78,10 @@ try {
     Remove-Item -LiteralPath $tool
     Assert-MissingRuntime $dlls $false "Missing required runtime binary*"
     [System.IO.File]::WriteAllText($tool, "")
+    $reader = Join-Path $x86Dir "QiQiIMEConfigBrokerLow.exe"
+    Remove-Item -LiteralPath $reader
+    Assert-MissingRuntime $dlls $false "Missing required runtime binary*QiQiIMEConfigBrokerLow.exe*"
+    [System.IO.File]::WriteAllText($reader, "")
     $dataFile = Join-Path $dataDir $QiQiDataFileNames[0]
     Remove-Item -LiteralPath $dataFile
     Assert-MissingRuntime $dlls $false "Missing required data file*"

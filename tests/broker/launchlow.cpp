@@ -8,7 +8,7 @@
 #include <sddl.h>
 #include <gsl/gsl>
 
-#include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -184,9 +184,9 @@ int LaunchLowBroker(
         return 1;
     }
 
-    const bool reader = std::ranges::any_of(arguments.subspan(3), [](const wchar_t* argument) {
-        return std::wstring_view(argument) == L"--reader";
-    });
+    const auto executable = std::filesystem::path(gsl::at(arguments, 1)).filename();
+    const bool reader = ::_wcsicmp(executable.c_str(),
+        qiqi::config::BrokerExecutableName(qiqi::config::BrokerEndpoint::Reader)) == 0;
     const std::wstring ready_name =
         qiqi::config::
             BrokerSessionObjectName(

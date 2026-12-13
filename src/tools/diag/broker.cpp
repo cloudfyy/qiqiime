@@ -247,7 +247,9 @@ Json CollectBrokerRuntime() {
         return output;
     }
     do {
-        if (_wcsicmp(Win32StringView(process.szExeFile).data(), L"QiQiIMEConfigBroker.exe") == 0) {
+        const auto name = Win32StringView(process.szExeFile);
+        if (_wcsicmp(name.data(), config::BrokerExecutableName(config::BrokerEndpoint::Desktop)) == 0 ||
+            _wcsicmp(name.data(), config::BrokerExecutableName(config::BrokerEndpoint::Reader)) == 0) {
             output["processes"].push_back(ProcessDetails(process));
         }
     } while (::Process32NextW(snapshot.Get(), &process) != FALSE);

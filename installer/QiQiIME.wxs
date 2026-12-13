@@ -157,6 +157,9 @@
         <File Id="FileConfigBrokerExeX64" Source="$(var.StageDir)\x64\QiQiIMEConfigBroker.exe" />
         <File Id="FileConfigProxyDllX64" Source="$(var.StageDir)\x64\QiQiIMEConfigProxy.dll" />
       </Component>
+      <Component Id="CmpConfigBrokerLowX64" Directory="DirX64" Guid="8E7B9D31-5A42-4C81-9F11-202610290112">
+        <File Id="FileConfigBrokerLowExeX64" Source="$(var.StageDir)\x64\QiQiIMEConfigBrokerLow.exe" KeyPath="yes" />
+      </Component>
       <?endif?>
 
       <!-- Native x86 or WOW64 TSF DLL and standalone GUI tools -->
@@ -168,6 +171,9 @@
         <File Id="FileDiagExeX86" Source="$(var.StageDir)\x86\QiQiIMEDiag.exe" />
         <File Id="FileConfigBrokerExeX86" Source="$(var.StageDir)\x86\QiQiIMEConfigBroker.exe" />
         <File Id="FileConfigProxyDllX86" Source="$(var.StageDir)\x86\QiQiIMEConfigProxy.dll" />
+      </Component>
+      <Component Id="CmpConfigBrokerLowX86" Directory="DirX86" Guid="$(var.ComponentGuidPrefix)0113">
+        <File Id="FileConfigBrokerLowExeX86" Source="$(var.StageDir)\x86\QiQiIMEConfigBrokerLow.exe" KeyPath="yes" />
       </Component>
 
       <!-- Shared dictionaries (and cleanup rule for prebuilt .qdict binary caches generated during registration) -->

@@ -4,7 +4,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string] $BrokerPath
+    [string] $BrokerPath,
+    [Parameter(Mandatory = $true)]
+    [string] $ReaderPath
 )
 
 Set-StrictMode -Version Latest
@@ -12,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 
 $broker = (Resolve-Path `
         -LiteralPath $BrokerPath).Path
+$reader = (Resolve-Path -LiteralPath $ReaderPath).Path
 $temporary = [IO.Path]::GetFullPath(
     (Join-Path `
         $env:TEMP `
@@ -24,7 +27,8 @@ New-Item `
 
 function Invoke-BrokerCli {
     param(
-        [string[]] $Arguments = @()
+        [string[]] $Arguments = @(),
+        [switch] $LowReader
     )
 
     $sequence = [IO.Path]::GetFileNameWithoutExtension(
@@ -36,7 +40,7 @@ function Invoke-BrokerCli {
         $temporary `
         "$sequence.stderr.txt"
     $process = Start-Process `
-        -FilePath $broker `
+        -FilePath $(if ($LowReader) { $reader } else { $broker }) `
         -ArgumentList $Arguments `
         -RedirectStandardOutput $stdout `
         -RedirectStandardError $stderr `
@@ -135,6 +139,27 @@ try {
         '--reader', '--shutdown-all', "--store-subkey=Software\QiQiIME_BrokerCli_$PID")
     if ($invalidShutdown.ExitCode -eq 0) {
         throw 'Broker accepted a single endpoint with an all-endpoint shutdown.'
+    }
+
+    foreach ($path in @($broker, $reader)) {
+        $file = Get-Item -LiteralPath $path
+        if ($file.VersionInfo.OriginalFilename -ne $file.Name) {
+            throw "Executable resource name does not match $($file.Name)."
+        }
+    }
+    $readerHelp = Invoke-BrokerCli -LowReader -Arguments @('--help')
+    if ($readerHelp.ExitCode -ne 0 -or $readerHelp.Output -notmatch 'QiQiIMEConfigBrokerLow\.exe -Embedding' -or
+        $readerHelp.Output -match '--register|--shutdown-all') {
+        throw 'Reader help does not identify the dedicated executable and its restricted commands.'
+    }
+    $store = "--store-subkey=Software\QiQiIME_BrokerCli_$PID"
+    $invalidReaderShutdown = Invoke-BrokerCli -LowReader -Arguments @('--shutdown-all', $store)
+    if ($invalidReaderShutdown.ExitCode -eq 0 -or $invalidReaderShutdown.Output -notmatch 'Usage:') {
+        throw 'Reader accepted an all-endpoint shutdown.'
+    }
+    $invalidDesktopReader = Invoke-BrokerCli -Arguments @('-Embedding', '--reader', $store)
+    if ($invalidDesktopReader.ExitCode -eq 0 -or $invalidDesktopReader.Output -notmatch 'Usage:') {
+        throw 'Desktop executable accepted startup as the Low reader.'
     }
 } finally {
     Remove-Item `

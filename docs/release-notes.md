@@ -3,29 +3,34 @@
 源码数字版本：`1.5.0`，尚未打发行标签。
 
 - `lpacCom` 宿主从独立的 Low COM 入口读取配置；桌面 Broker 仍是唯一正式写入方。
-  两个入口使用同一程序、同一存储和现有双架构代理，各自拥有独立的 COM 标识与
-  会话生命周期。桌面保存和交接不再停止 Low 入口。
+  桌面使用 `QiQiIMEConfigBroker.exe`（蓝色节点图标），Low 使用
+  `QiQiIMEConfigBrokerLow.exe`（琥珀色锁形图标）。两者共用实现、存储和现有双架构代理，
+  各有独立的 COM 标识与生命周期。桌面保存和交接不再停止 Low 入口。
 - 继续按配置修订、词库快照和版本日志刷新。不复制两份用户配置，不扩大 DCOM 权限。
   `registryRead` 和无能力宿主的读取路径不变。
 - Low 入口拒绝修改。UWP 的学习、置顶和删除仍走原有的桌面写入端点；如果该端点
   无法激活，写入仍失败。本次不新增 Low 到 Medium 的写入转发。
 - x64/x86 定向自动测试验证读取新修订、拒绝写入及独立停止和重新启动。
-  安装新版后仍需在同一 UWP 宿主中验收重载和 Low 冷启动。
+  本地 x64 MSI 实测通过：桌面保存后，同一 UWP `com` 宿主通过原 Low 进程收到新版
+  自定义主词库；只重启 Low 时，运行中的 Medium 不受影响。
 
 ## English
 
 Source version `1.5.0`; not yet tagged for release.
 
 - `lpacCom` hosts read through a separate Low-integrity COM endpoint. The desktop
-  Broker remains the only authoritative writer. Both endpoints share the same
-  executable, store, and x64/x86 proxy binaries, but have separate COM identities
-  and lifetimes. A desktop save or handoff no longer stops the reader.
+  Broker (`QiQiIMEConfigBroker.exe`, blue hub icon) remains the only authoritative
+  writer. The reader runs as `QiQiIMEConfigBrokerLow.exe` with an amber lock icon.
+  Both share the implementation, store, and x64/x86 proxies but have separate COM
+  identities and lifetimes. A desktop save or handoff no longer stops the reader.
 - Retain versioned configuration and dictionary snapshots, the existing ACL policy,
   and the registry-only and built-in read routes.
 - The Low endpoint rejects mutations. UWP writes still target the desktop endpoint
   and can fail if it is not activatable; no new write bridge is included.
 - Focused x64/x86 tests cover updated revisions, mutation denial, and independent
-  restarts. Installed UWP reload and cold-start acceptance are still pending.
+  restarts. With the local x64 MSI, the running UWP `com` host picked up the new
+  custom dictionary through the same Low process after a desktop save. Restarting
+  only the Low reader left the running Medium Broker unchanged.
 
 # QiQiIME 1.4.8 受限功能通知与激活默认模式（2026-12-11）
 

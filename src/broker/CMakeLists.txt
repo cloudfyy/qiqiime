@@ -134,44 +134,23 @@ qiqi_forbid_link(qiqi_data_broker_store qiqi_config)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_dictclient)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_ui)
 
-set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
-set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
-set(QIQI_RESOURCE_FILENAME "QiQiIMEConfigBroker.exe")
-set(QIQI_RESOURCE_DESCRIPTION "QiQiIME Configuration Broker")
-set(QIQI_RESOURCE_COMMENTS "QiQiIME Configuration Broker - https://github.com/cloudfyy/qiqiime")
-set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-broker.ico")
-set(QIQI_BROKER_VERSION_RESOURCE
-    "${QIQIIME_GENERATED_DIR}/broker/version.rc")
-configure_file(
-    "${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in"
-    "${QIQI_BROKER_VERSION_RESOURCE}"
-    @ONLY
-)
-set_source_files_properties(
-    "${QIQI_BROKER_VERSION_RESOURCE}"
-    PROPERTIES OBJECT_DEPENDS
-        "${QIQI_RESOURCE_ICON}"
-)
-
-add_executable(QiQiIMEConfigBroker WIN32
+add_library(qiqi_broker_impl OBJECT
     logging.cpp
     logging.h
-    main.cpp
     registration.cpp
     registration.h
     runtime.cpp
     runtime.h
     server.cpp
     server.h
-    "${QIQI_BROKER_VERSION_RESOURCE}"
 )
 target_include_directories(
-    QiQiIMEConfigBroker PRIVATE
+    qiqi_broker_impl PUBLIC
     "${PROJECT_SOURCE_DIR}/src"
     "${QIQIIME_GENERATED_DIR}"
 )
 target_link_libraries(
-    QiQiIMEConfigBroker PRIVATE
+    qiqi_broker_impl PUBLIC
     qiqi_brokerctrl
     qiqi_datawire
     qiqi_log
@@ -188,11 +167,27 @@ target_link_libraries(
     shell32
     uuid
 )
-set_target_properties(
-    QiQiIMEConfigBroker PROPERTIES
-    OUTPUT_NAME "QiQiIMEConfigBroker"
-)
-qiqi_forbid_link(QiQiIMEConfigBroker qiqi_cfgclient)
-qiqi_forbid_link(QiQiIMEConfigBroker qiqi_config)
-qiqi_forbid_link(QiQiIMEConfigBroker qiqi_dictclient)
-qiqi_forbid_link(QiQiIMEConfigBroker qiqi_ui)
+set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
+set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
+foreach(target IN ITEMS QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
+    set(QIQI_RESOURCE_FILENAME "${target}.exe")
+    if(target STREQUAL "QiQiIMEConfigBrokerLow")
+        set(QIQI_RESOURCE_DESCRIPTION "QiQiIME Configuration Broker (Low Reader)")
+        set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-broker-low.ico")
+    else()
+        set(QIQI_RESOURCE_DESCRIPTION "QiQiIME Configuration Broker")
+        set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-broker.ico")
+    endif()
+    set(QIQI_RESOURCE_COMMENTS "${QIQI_RESOURCE_DESCRIPTION} - https://github.com/cloudfyy/qiqiime")
+    set(resource "${QIQIIME_GENERATED_DIR}/broker/${target}.rc")
+    configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${resource}" @ONLY)
+    set_source_files_properties("${resource}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
+
+    add_executable("${target}" WIN32 main.cpp "${resource}")
+    target_link_libraries("${target}" PRIVATE qiqi_broker_impl)
+    foreach(dependency IN ITEMS qiqi_cfgclient qiqi_config qiqi_dictclient qiqi_ui)
+        qiqi_forbid_link("${target}" "${dependency}")
+    endforeach()
+endforeach()
+target_compile_definitions(QiQiIMEConfigBrokerLow PRIVATE QIQI_BROKER_LOW_READER)
+add_dependencies(QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)

@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $BrokerPath,
     [Parameter(Mandatory = $true)]
+    [string] $ReaderPath,
+    [Parameter(Mandatory = $true)]
     [string] $LaunchLowPath,
     [Parameter(Mandatory = $true)]
     [string] $ProbePath
@@ -21,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 $broker =
     (Resolve-Path `
         -LiteralPath $BrokerPath).Path
+$readerExecutable = (Resolve-Path -LiteralPath $ReaderPath).Path
 $launchLow =
     (Resolve-Path `
         -LiteralPath $LaunchLowPath).Path
@@ -63,7 +66,7 @@ function Get-TestBroker {
         -ErrorAction SilentlyContinue |
         Where-Object {
             $_.ProcessId -notin $ExceptProcessId -and
-            !(Test-QiQiReaderCommand $_.CommandLine) -and
+            $_.ExecutablePath -eq $broker -and
             (Get-QiQiTestStoreSubkey $_.CommandLine) -eq $subkey
         } |
         Select-Object -First 1
@@ -147,8 +150,8 @@ function Start-TestLowBroker {
     param([switch] $Reader)
 
     $arguments = @('-Embedding', "--store-subkey=$subkey")
-    if ($Reader) { $arguments += '--reader' }
-    $output = & $launchLow $broker @arguments
+    $executable = if ($Reader) { $readerExecutable } else { $broker }
+    $output = & $launchLow $executable @arguments
     if ($LASTEXITCODE -ne 0) {
         throw "Low Broker launcher failed (reader=$Reader, exit $LASTEXITCODE)."
     }
@@ -162,6 +165,9 @@ try {
 
     # The launcher verifies the Low token and the endpoint's Ready event, not file logging.
     $readerBrokerProcess = Start-TestLowBroker -Reader
+    if ($readerBrokerProcess.ProcessName -ne 'QiQiIMEConfigBrokerLow') {
+        throw 'The ready Low reader did not use the dedicated executable.'
+    }
     $lowBrokerProcess = Start-TestLowBroker
     $lowPid = $lowBrokerProcess.Id
 

@@ -298,9 +298,8 @@ HRESULT StartReplacementBroker(
         std::filesystem::path(
             module_path.data())
             .parent_path();
-    auto broker_path =
-        module_directory /
-        L"QiQiIMEConfigBroker.exe";
+    constexpr auto* executable = BrokerExecutableName(BrokerEndpoint::Desktop);
+    auto broker_path = module_directory / executable;
     BOOL wow64 = FALSE;
     if (::IsWow64Process(
             ::GetCurrentProcess(),
@@ -310,7 +309,7 @@ HRESULT StartReplacementBroker(
             module_directory
                 .parent_path() /
             L"x64" /
-            L"QiQiIMEConfigBroker.exe";
+            executable;
         if (std::filesystem::exists(
                 native_broker)) {
             broker_path = native_broker;

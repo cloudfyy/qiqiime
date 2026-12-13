@@ -27,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 
 $build = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $broker = Join-Path $build "$Configuration\QiQiIMEConfigBroker.exe"
+$reader = Join-Path $build "$Configuration\QiQiIMEConfigBrokerLow.exe"
 $proxy = Join-Path $build "$Configuration\QiQiIMEConfigProxy.dll"
 $probe = Join-Path $build "$Configuration\qiqi_broker_probe.exe"
 $launchLow =
@@ -89,6 +90,7 @@ $runLowBrokerHandoff =
 
 foreach ($file in @(
         $broker,
+        $reader,
         $proxy,
         $probe,
         $launchLow)) {
@@ -268,8 +270,8 @@ try {
     $readerServerKey = Get-Item -LiteralPath "$readerClassKey\LocalServer32"
     try {
         $readerCommand = [string]$readerServerKey.GetValue('')
-        if ($readerCommand -notmatch '(?:^|\s)--reader(?:\s|$)') {
-            throw 'Reader registration does not select the Low endpoint.'
+        if ($readerCommand -ne ('"{0}" -Embedding --store-subkey="{1}"' -f $reader, $subkey)) {
+            throw 'Reader registration does not select the dedicated Low executable.'
         }
     } finally {
         $readerServerKey.Dispose()
@@ -330,12 +332,9 @@ try {
                 -Parent $broker) `
             -ExpectedSids $packageSids `
             -Directory
-        Assert-PackageFileAccess `
-            -Path $broker `
-            -ExpectedSids $packageSids
-        Assert-PackageFileAccess `
-            -Path $proxy `
-            -ExpectedSids $packageSids
+        foreach ($file in @($broker, $reader, $proxy)) {
+            Assert-PackageFileAccess -Path $file -ExpectedSids $packageSids
+        }
         $windowsDirectory =
             [Environment]::GetFolderPath(
                 [Environment+SpecialFolder]::Windows)

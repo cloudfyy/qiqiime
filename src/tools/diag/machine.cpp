@@ -130,7 +130,9 @@ bool IsRelevantProcessName(std::wstring_view name) noexcept {
     constexpr std::array names{
         L"QiQiIMESettings.exe",     L"QiQiIMELogMonitor.exe",
         L"QiQiIMEDictManager.exe",  L"QiQiIMEDiag.exe",
-        L"QiQiIMEConfigBroker.exe", L"Narrator.exe",
+        config::BrokerExecutableName(config::BrokerEndpoint::Desktop),
+        config::BrokerExecutableName(config::BrokerEndpoint::Reader),
+        L"Narrator.exe",
         L"TextInputHost.exe",       L"ctfmon.exe",
         L"SearchHost.exe",          L"StartMenuExperienceHost.exe",
         L"ShellExperienceHost.exe", L"ApplicationFrameHost.exe",

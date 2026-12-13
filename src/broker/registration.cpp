@@ -493,17 +493,11 @@ HRESULT GrantReadExecuteAcl(
 }
 
 HRESULT GrantBrokerAppContainerAccess(
-    const std::filesystem::path& executable,
-    const std::filesystem::path& proxy,
-    const std::filesystem::path* proxy32) {
-    if (!executable.is_absolute() ||
-        !proxy.is_absolute() ||
-        !std::filesystem::exists(
-            executable) ||
-        !std::filesystem::exists(
-            proxy)) {
-        return HRESULT_FROM_WIN32(
-            ERROR_FILE_NOT_FOUND);
+    std::span<const std::filesystem::path> files) {
+    for (const auto& file : files) {
+        if (!file.is_absolute() || !std::filesystem::is_regular_file(file)) {
+            return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        }
     }
 
     std::vector<PSID> sids;
@@ -513,18 +507,6 @@ HRESULT GrantBrokerAppContainerAccess(
             sids,
             owners);
     if (FAILED(result)) return result;
-
-    std::vector<std::filesystem::path>
-        files{executable, proxy};
-    if (proxy32) {
-        if (!proxy32->is_absolute() ||
-            !std::filesystem::exists(
-                *proxy32)) {
-            return HRESULT_FROM_WIN32(
-                ERROR_FILE_NOT_FOUND);
-        }
-        files.push_back(*proxy32);
-    }
 
     std::vector<std::filesystem::path>
         directories;
@@ -788,7 +770,6 @@ HRESULT RegisterEndpoint(
                 L"\"" +
                 executable.wstring() +
                 L"\" -Embedding";
-            if (reader) result += L" --reader";
             if (!store_subkey.empty()) {
                 result +=
                     L" --store-subkey=\"" +
@@ -850,11 +831,13 @@ HRESULT RegisterEndpoint(
 
 HRESULT RegisterView(
     const std::filesystem::path& executable,
+    const std::filesystem::path& reader_executable,
     const std::filesystem::path& proxy,
     const RegistryRoot& root,
     std::wstring_view store_subkey) {
     for (const auto endpoint : {config::BrokerEndpoint::Desktop, config::BrokerEndpoint::Reader}) {
-        const HRESULT result = RegisterEndpoint(executable, root, store_subkey, endpoint);
+        const auto& file = endpoint == config::BrokerEndpoint::Reader ? reader_executable : executable;
+        const HRESULT result = RegisterEndpoint(file, root, store_subkey, endpoint);
         if (FAILED(result)) return result;
     }
     return RegisterProxy(
@@ -883,23 +866,23 @@ HRESULT RegisterServer(
         }
         const auto [base_key, prefix] =
             RegistryBase();
+        const auto reader_executable = executable.parent_path() /
+            config::BrokerExecutableName(config::BrokerEndpoint::Reader);
         const std::filesystem::path proxy =
             executable.parent_path() /
             L"QiQiIMEConfigProxy.dll";
+        std::vector<std::filesystem::path> files{executable, reader_executable, proxy};
 #ifdef _WIN64
         const std::filesystem::path proxy32 =
             Proxy32Path(executable);
         const bool proxy32_exists =
             std::filesystem::exists(
                 proxy32);
-        HRESULT result =
-            GrantBrokerAppContainerAccess(
-                executable,
-                proxy,
-                proxy32_exists
-                    ? &proxy32
-                    : nullptr);
+        if (proxy32_exists) files.push_back(proxy32);
+#endif
+        HRESULT result = GrantBrokerAppContainerAccess(files);
         if (FAILED(result)) return result;
+#ifdef _WIN64
         RegistryRoot root{
             base_key,
             prefix,
@@ -907,6 +890,7 @@ HRESULT RegisterServer(
         };
         result = RegisterView(
             executable,
+            reader_executable,
             proxy,
             root,
             store_subkey);
@@ -914,6 +898,7 @@ HRESULT RegisterServer(
         if (proxy32_exists) {
             result = RegisterView(
                 executable,
+                reader_executable,
                 proxy32,
                 RegistryRoot{
                     base_key,
@@ -943,14 +928,9 @@ HRESULT RegisterServer(
             wow64 ? KEY_WOW64_32KEY
                   : REGSAM{0},
         };
-        HRESULT result =
-            GrantBrokerAppContainerAccess(
-                executable,
-                proxy,
-                nullptr);
-        if (FAILED(result)) return result;
         result = RegisterView(
             executable,
+            reader_executable,
             proxy,
             root,
             store_subkey);

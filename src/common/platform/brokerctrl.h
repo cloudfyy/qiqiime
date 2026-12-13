@@ -25,6 +25,10 @@ enum class BrokerEndpoint {
     Reader,
 };
 
+constexpr const wchar_t* BrokerExecutableName(BrokerEndpoint endpoint) noexcept {
+    return endpoint == BrokerEndpoint::Reader ? L"QiQiIMEConfigBrokerLow.exe" : L"QiQiIMEConfigBroker.exe";
+}
+
 BrokerHandoffReason SelectBrokerHandoff(
     bool mutation,
     HRESULT result,

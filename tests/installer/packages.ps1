@@ -101,6 +101,8 @@ try {
                         "CmpPinyinIndex" { "0109" }
                         "CmpConversionIndex" { "0110" }
                         "CmpCharacterSetIndex" { "0111" }
+                        "CmpConfigBrokerLowX64" { "0112" }
+                        "CmpConfigBrokerLowX86" { "0113" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
@@ -112,7 +114,7 @@ try {
                     "conv.idx" = "CmpConversionIndex"
                     "charset.idx" = "CmpCharacterSetIndex"
                 }
-                $expectedBaseFileCount = if ($arch -eq "x64") { 29 } else { 22 }
+                $expectedBaseFileCount = if ($arch -eq "x64") { 31 } else { 23 }
                 $expectedFileCount = $expectedBaseFileCount + $indexComponents.Count + $expectedLicenses.Count
                 Assert-True ($files.Count -eq $expectedFileCount) "Unexpected payload count in ${path}: expected $expectedFileCount, found $($files.Count)."
                 foreach ($name in $indexComponents.Keys) {
@@ -140,6 +142,11 @@ try {
                     foreach ($name in @("qiqiime.dll", "QiQiIMESettings.exe", "QiQiIMEDictManager.exe", "QiQiIMELogMonitor.exe", "QiQiIMEDiag.exe", "QiQiIMEConfigBroker.exe", "QiQiIMEConfigProxy.dll")) {
                         Assert-True ($name -in $names) "Missing $name in $path"
                     }
+                    $reader = @($files | Where-Object { $_.Component_ -eq "CmpConfigBrokerLow$payloadArch" })
+                    $readerComponent = @($components | Where-Object { $_.Component -eq "CmpConfigBrokerLow$payloadArch" })
+                    Assert-True ($reader.Count -eq 1 -and $reader[0].FileName.Split('|')[-1] -eq 'QiQiIMEConfigBrokerLow.exe' -and
+                        $readerComponent.Count -eq 1 -and $readerComponent[0].Directory_ -eq "Dir$payloadArch") `
+                        "Missing dedicated Low reader for $payloadArch in $path"
                 }
                 if ($arch -eq "x86") {
                     Assert-True (@($directories | Where-Object { $_.Directory -eq "DirX64" }).Count -eq 0) "x86 MSI contains x64 directory."

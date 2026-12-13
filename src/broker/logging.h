@@ -4,6 +4,7 @@
 #pragma once
 
 #include <windows.h>
+#include "common/platform/brokerctrl.h"
 #include "common/support/guids.h"
 
 namespace qiqi::broker::diag {
@@ -11,7 +12,7 @@ namespace qiqi::broker::diag {
 inline constexpr GUID kProviderId =
     kGuidConfigBrokerEtwProvider;
 
-HRESULT Initialize() noexcept;
+HRESULT Initialize(config::BrokerEndpoint endpoint) noexcept;
 void Shutdown() noexcept;
 
 } // namespace qiqi::broker::diag

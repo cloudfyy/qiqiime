@@ -30,8 +30,7 @@ TRACELOGGING_DEFINE_PROVIDER(
 namespace qiqi::broker::diag {
 namespace {
 
-constexpr std::string_view kProcessName =
-    "QiQiIMEConfigBroker.exe";
+constinit std::string_view g_process_name;
 constexpr uint64_t kConfigKeyword = 0x0080;
 bool g_registered = false;
 HANDLE g_diagnostic_log =
@@ -400,7 +399,7 @@ void WriteTraceEvent(
                     kConfigKeyword),
                 TraceLoggingOpcode(kOpcode),
                 TraceLoggingCountedString(
-                    kProcessName.data(),
+                    g_process_name.data(),
                     process_count,
                     "process"),
                 TraceLoggingCountedString(
@@ -423,7 +422,7 @@ void WriteTraceEvent(
                     kConfigKeyword),
                 TraceLoggingOpcode(kOpcode),
                 TraceLoggingCountedString(
-                    kProcessName.data(),
+                    g_process_name.data(),
                     process_count,
                     "process"),
                 TraceLoggingCountedString(
@@ -446,7 +445,7 @@ void WriteTraceEvent(
                     kConfigKeyword),
                 TraceLoggingOpcode(kOpcode),
                 TraceLoggingCountedString(
-                    kProcessName.data(),
+                    g_process_name.data(),
                     process_count,
                     "process"),
                 TraceLoggingCountedString(
@@ -470,7 +469,7 @@ void WriteTraceEvent(
                     kConfigKeyword),
                 TraceLoggingOpcode(kOpcode),
                 TraceLoggingCountedString(
-                    kProcessName.data(),
+                    g_process_name.data(),
                     process_count,
                     "process"),
                 TraceLoggingCountedString(
@@ -502,7 +501,7 @@ void WriteExternal(
     if (
         message.size() >
         gsl::narrow_cast<size_t>(USHRT_MAX) ||
-        kProcessName.size() >
+        g_process_name.size() >
         gsl::narrow_cast<size_t>(USHRT_MAX)) {
         return;
     }
@@ -511,7 +510,7 @@ void WriteExternal(
             message.size());
     const int process_count =
         gsl::narrow_cast<int>(
-            kProcessName.size());
+            g_process_name.size());
     const GUID* const activity =
         context.activity_id
         ? context.activity_id
@@ -569,7 +568,10 @@ void WriteExternal(
 
 } // namespace
 
-HRESULT Initialize() noexcept {
+HRESULT Initialize(config::BrokerEndpoint endpoint) noexcept {
+    g_process_name = endpoint == config::BrokerEndpoint::Reader
+        ? "QiQiIMEConfigBrokerLow.exe"
+        : "QiQiIMEConfigBroker.exe";
     const HRESULT diagnostic_result =
         OpenDiagnosticLog();
     const ULONG register_result =

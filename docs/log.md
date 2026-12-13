@@ -203,8 +203,10 @@ when failure reporting itself changes the thread's error state.
 The DLL runs inside the host, not a separate IME process. Identify the actual
 host PID: browsers and Electron applications can have multiple similar processes.
 The settings tool is a separate `QiQiIMESettings.exe` process.
-The configuration Broker is `QiQiIMEConfigBroker.exe`. Client Read/Save/Reset/
-Publish calls and Broker Start/Stop events use the same `trace_id`; the Broker
+Desktop configuration calls use `QiQiIMEConfigBroker.exe`; UWP `lpacCom` reads
+use `QiQiIMEConfigBrokerLow.exe`. Both executables use the same Broker ETW
+provider and report distinct process names. Client Read/Save/Reset/Publish
+calls and Broker Start/Stop events use the same `trace_id`; the Broker
 activity is related to the client operation activity. A later subscriber's
 snapshot application is related to the last durably committed activity. Trace
 metadata contains GUIDs and result revisions, not configuration values, paths,

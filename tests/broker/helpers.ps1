@@ -32,7 +32,7 @@ function Stop-QiQiExistingBroker {
     $brokers = @(
         Get-CimInstance `
             Win32_Process `
-            -Filter "Name = 'QiQiIMEConfigBroker.exe'" `
+            -Filter "Name = 'QiQiIMEConfigBroker.exe' OR Name = 'QiQiIMEConfigBrokerLow.exe'" `
             -ErrorAction SilentlyContinue |
             Where-Object {
                 $_.SessionId -eq $sessionId -and
@@ -48,7 +48,7 @@ function Stop-QiQiExistingBroker {
             [Collections.Generic.List[string]]::new()
         $arguments.Add(
             '--shutdown')
-        if (Test-QiQiReaderCommand $broker.CommandLine) {
+        if ($broker.Name -eq 'QiQiIMEConfigBroker.exe' -and (Test-QiQiReaderCommand $broker.CommandLine)) {
             $arguments.Add('--reader')
         }
         $subkey = Get-QiQiTestStoreSubkey $broker.CommandLine

@@ -6,10 +6,11 @@ Make a signed `QiQiIMEConfigBroker.exe` the only runtime authority for writing
 QiQiIME user configuration and authoritative user-data stores. Normal desktop
 clients and AppContainers with the `lpacCom` capability use a cached snapshot
 obtained from the broker.
-The executable registers two independent local COM classes: the desktop writer
-and a Low-integrity configuration reader for `lpacCom` hosts. Both read the
-same store; only the desktop endpoint at writable integrity can modify it.
-Neither endpoint has to be permanently running.
+Registration creates two independent local COM classes. The desktop writer
+runs as `QiQiIMEConfigBroker.exe`; the Low-integrity reader for `lpacCom` hosts
+runs as `QiQiIMEConfigBrokerLow.exe`. Both reuse the same implementation and
+read the same store; only the desktop endpoint at writable integrity can
+modify it. Neither endpoint has to be permanently running.
 AppContainers select their read route from token capabilities before attempting
 COM: `registryRead` without `lpacCom` reads the known config/skin registry schema
 with `KEY_READ`; a token with neither capability uses validated built-in defaults
@@ -332,12 +333,12 @@ constant.
 
 ## Lifetime and registration
 
-- The executable is a local COM server with a dedicated CLSID/AppID.
-- Its icon uses a cyan hub with three connected nodes on the same navy card as
-  Settings, without lettering. Run the
-  [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` to
-  regenerate only the Broker icon.
-- `-Embedding` runs the class factory; normal invocation performs no UI work.
+- Each executable has a dedicated CLSID/AppID. The writer has a cyan hub
+  icon, and the Low reader has an amber lock icon. Use the
+  [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` or
+  `-BrokerLowOnly` to regenerate the respective icon.
+- `-Embedding` runs that executable's class factory. `--register` and
+  `--unregister` on the desktop executable manage both classes.
 - The broker uses its own `QiQiIME.ConfigBroker.TraceLogging` provider GUID
   `{8E7B9D31-5A42-4C81-9F11-202610290011}`; it does not initialize or reuse
   the in-process `QiQiIME.TraceLogging` provider.
@@ -360,18 +361,19 @@ constant.
   `IQiQiConfigBroker` definition. Clients never query `IDispatch`.
 - `QiQiIMEConfigProxy.dll` is not a second server. It is an in-process
   architecture-specific marshalling library loaded by the calling process;
-  only `QiQiIMEConfigBroker.exe` owns configuration state.
+  only `QiQiIMEConfigBroker.exe` can write the authoritative configuration.
 - The broker uses per-user identity and idles out after a bounded inactivity
   interval once no objects or server locks remain.
-- A per-session named singleton prevents competing broker processes. MSI
-  shutdown signals the broker and waits for that singleton object to disappear
-  before continuing file replacement or unregistering COM.
+- A named singleton prevents duplicate processes for each endpoint in a
+  session. MSI shutdown stops both endpoints and waits for both singleton
+  objects to disappear before proceeding.
 - Runtime readiness, writability, handoff, stop, and singleton state use
   per-session named events/mutexes. Test-only registry subkeys hash into the
   same names so isolated Low-to-Medium regressions cannot signal the production
   instance.
-- Installation registers one native server path and replaces the AppID DACLs.
-- Uninstall removes the registration and broker file through the normal MSI
+- Installation registers both native executable paths and replaces their AppID
+  DACLs. Both classes use the existing proxy for each client architecture.
+- Uninstall removes both registrations and executables through the normal MSI
   flow.
 
 ## Implementation phases

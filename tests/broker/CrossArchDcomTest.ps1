@@ -27,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $x64Build = (Resolve-Path -LiteralPath $X64BuildDirectory).Path
 $x86Build = (Resolve-Path -LiteralPath $X86BuildDirectory).Path
 $broker = Join-Path $x64Build "$Configuration\QiQiIMEConfigBroker.exe"
+$reader = Join-Path $x64Build "$Configuration\QiQiIMEConfigBrokerLow.exe"
 $proxy32 = Join-Path $x86Build "$Configuration\QiQiIMEConfigProxy.dll"
 $probe32 = Join-Path $x86Build "$Configuration\qiqi_broker_probe.exe"
 $subkey = "Software\QiQiIME_CrossArchDcom_$PID"
@@ -49,7 +50,7 @@ $diagnosticLogStart = if (
     0
 }
 
-foreach ($file in @($broker, $proxy32, $probe32)) {
+foreach ($file in @($broker, $reader, $proxy32, $probe32)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Required cross-architecture file was not found: $file"
     }

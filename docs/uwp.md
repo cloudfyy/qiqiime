@@ -47,8 +47,9 @@ Runtime configuration is no longer read from the host package's virtualized
 `HKCU` view. `QiQiIMEConfigBroker.exe` owns all configuration writes and the
 real desktop-user skin catalog. Desktop hosts use the normal Broker.
 AppContainer and LPAC hosts with `lpacCom` obtain a validated configuration
-snapshot from a separate Low reader through local DCOM. Its class and lifecycle
-are independent of the desktop writer's, so saving in Settings does not stop it.
+snapshot from `QiQiIMEConfigBrokerLow.exe` (amber lock icon) through local DCOM.
+Its class and lifecycle are independent of the desktop writer's, so saving in
+Settings does not stop it.
 Broker registration grants the package groups and `lpacCom` capability local
 DCOM access rights.
 
@@ -156,8 +157,10 @@ With both new endpoints installed, verify the same running `com` host can read
 a new configuration revision and use a newly published dictionary after a
 desktop save without restarting the Low reader. Then stop only the reader
 (`--shutdown --reader`) while the desktop writer remains running and verify a
-fresh Low reader starts and reads the same revision. These checks require the
-updated IME, Broker registration, and UWP probe.
+fresh Low reader starts and reads the same revision. In Task Manager, record
+the PIDs of `QiQiIMEConfigBrokerLow.exe` and `QiQiIMEConfigBroker.exe`
+separately. These checks require the updated IME, Broker registration, and UWP
+probe.
 
 Registry access for desktop maintenance remains separate from runtime access.
 Synchronization data grants read/traverse access, not write access. Other

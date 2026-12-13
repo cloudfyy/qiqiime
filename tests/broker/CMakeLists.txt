@@ -70,6 +70,8 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/CliTest.ps1"
         -BrokerPath
         "$<TARGET_FILE:QiQiIMEConfigBroker>"
+        -ReaderPath
+        "$<TARGET_FILE:QiQiIMEConfigBrokerLow>"
 )
 set_tests_properties(
     QiQiConfigBrokerCliTest
@@ -116,6 +118,8 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/HandoffControlTest.ps1"
         -BrokerPath
         "$<TARGET_FILE:QiQiIMEConfigBroker>"
+        -ReaderPath
+        "$<TARGET_FILE:QiQiIMEConfigBrokerLow>"
         -LaunchLowPath
         "$<TARGET_FILE:qiqi_broker_launchlow>"
         -ProbePath
