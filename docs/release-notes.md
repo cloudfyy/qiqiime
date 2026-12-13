@@ -10,6 +10,8 @@
   `registryRead` 和无能力宿主的读取路径不变。
 - Low 入口拒绝修改。UWP 的学习、置顶和删除仍走原有的桌面写入端点；如果该端点
   无法激活，写入仍失败。本次不新增 Low 到 Medium 的写入转发。
+- MSI 拒绝另装同版本的中文、英文或重建包；同一安装仍可修复或卸载。新版可跨安装
+  语言升级，同架构升级继续保留用户数据。
 - x64/x86 定向自动测试验证读取新修订、拒绝写入及独立停止和重新启动。
   本地 x64 MSI 实测通过：桌面保存后，同一 UWP `com` 宿主通过原 Low 进程收到新版
   自定义主词库；只重启 Low 时，运行中的 Medium 不受影响。
@@ -27,6 +29,9 @@ Source version `1.5.0`; not yet tagged for release.
   and the registry-only and built-in read routes.
 - The Low endpoint rejects mutations. UWP writes still target the desktop endpoint
   and can fail if it is not activatable; no new write bridge is included.
+- MSI blocks a second package of the same version, regardless of language or
+  rebuild, while preserving repair and uninstall. Newer packages upgrade older
+  installations of the same architecture across installer languages.
 - Focused x64/x86 tests cover updated revisions, mutation denial, and independent
   restarts. With the local x64 MSI, the running UWP `com` host picked up the new
   custom dictionary through the same Low process after a desktop save. Restarting

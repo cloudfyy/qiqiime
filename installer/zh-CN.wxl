@@ -10,6 +10,7 @@
   <String Id="SummaryComments" Value="Copyright (C) 2026 cloudfyy. 开源许可: 主程序 GPL-3.0-or-later; 极点五笔词库 Apache-2.0; 海峰五笔词库 BSD-3-Clause." />
   <String Id="SummaryKeywords" Value="QiQi, 奇奇五笔, Wubi, 五笔输入法, TSF, Input Method, GPL-3.0-or-later" />
   <String Id="DowngradeErrorMessage" Value="已安装更新版本的 QiQi。" />
+  <String Id="SameVersionErrorMessage" Value="已安装相同版本的 QiQi。不能同时安装同版本的中文和英文包。如需更换安装包，请先卸载当前版本并保留用户数据。" />
   <String Id="FeatureTitle" Value="奇奇五笔输入法 (QiQi Wubi 86)" />
   <String Id="WizardTitle" Value="奇奇五笔卸载向导" />
   <String Id="UninstallDescription" Value="选择要删除的个人数据。" />

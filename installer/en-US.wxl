@@ -10,6 +10,7 @@
   <String Id="SummaryComments" Value="Copyright (C) 2026 cloudfyy. Licenses: Core GPL-3.0-or-later; Jidian Wubi Dict Apache-2.0; Haifeng Wubi Dict BSD-3-Clause." />
   <String Id="SummaryKeywords" Value="QiQi, QiQi Wubi, Wubi, TSF, Input Method, GPL-3.0-or-later" />
   <String Id="DowngradeErrorMessage" Value="A newer version of QiQi is already installed." />
+  <String Id="SameVersionErrorMessage" Value="This version of QiQi is already installed. To use a different package for this version, uninstall the current one and keep your user data." />
   <String Id="FeatureTitle" Value="QiQi Wubi 86 Input Method" />
   <String Id="WizardTitle" Value="QiQi Uninstall Wizard" />
   <String Id="UninstallDescription" Value="Choose personal data to delete." />

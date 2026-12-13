@@ -18,6 +18,18 @@ $ns.AddNamespace("w", "http://wixtoolset.org/schemas/v4/wxs")
 $package = $source.SelectSingleNode("/w:Wix/w:Package", $ns)
 Assert-True ($package.Scope -eq "perMachine") "Start menu entries must be installed for all users."
 Assert-True ($package.Name -eq '!(loc.ProductName)') "The installed app name must come from the package localization."
+$majorUpgrade = $package.SelectSingleNode("w:MajorUpgrade", $ns)
+Assert-True ($null -ne $majorUpgrade -and $majorUpgrade.GetAttribute("IgnoreLanguage") -eq "yes") `
+    "An upgrade must replace older installations regardless of their MSI language."
+$sameVersion = $package.SelectSingleNode("w:Upgrade/w:UpgradeVersion[@Property='QIQI_SAME_VERSION_DETECTED']", $ns)
+Assert-True ($null -ne $sameVersion -and $sameVersion.ParentNode.Id -eq $package.UpgradeCode -and
+    $sameVersion.Minimum -eq $package.Version -and $sameVersion.Maximum -eq $package.Version -and
+    $sameVersion.IncludeMinimum -eq "yes" -and $sameVersion.IncludeMaximum -eq "yes" -and
+    $sameVersion.OnlyDetect -eq "yes" -and !$sameVersion.HasAttribute("Language")) `
+    "An incoming package must detect, not remove, any installation of this version in its product family."
+$duplicateGate = $package.SelectSingleNode("w:Launch[@Condition='Installed OR NOT QIQI_SAME_VERSION_DETECTED']", $ns)
+Assert-True ($null -ne $duplicateGate -and $duplicateGate.Message -eq '!(loc.SameVersionErrorMessage)') `
+    "Duplicate packages must be blocked without preventing maintenance of the installed product."
 $folder = $package.SelectSingleNode("w:StandardDirectory[@Id='ProgramMenuFolder']/w:Directory[@Id='QiQiProgramMenuFolder']", $ns)
 Assert-True ($null -ne $folder -and $folder.Name -eq "QiQi") "Missing QiQi Start menu folder."
 $component = $package.SelectSingleNode("w:ComponentGroup[@Id='ProductComponents']/w:Component[@Id='CmpStartMenuShortcuts']", $ns)

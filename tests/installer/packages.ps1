@@ -69,6 +69,20 @@ try {
                 Assert-True ($properties.ProductCode -notin $productCodes) "ProductCode reused between packages."
                 $productCodes += $properties.ProductCode
                 $upgradeCodes[$arch] = $properties.UpgradeCode
+                $upgrades = @(Read-MsiTable $database "Upgrade" @("UpgradeCode", "VersionMin", "VersionMax", "Language", "Attributes", "ActionProperty"))
+                $sameVersion = @($upgrades | Where-Object ActionProperty -eq "QIQI_SAME_VERSION_DETECTED")
+                Assert-True ($sameVersion.Count -eq 1 -and $sameVersion[0].UpgradeCode -eq $properties.UpgradeCode -and
+                    $sameVersion[0].VersionMin -eq $Version -and $sameVersion[0].VersionMax -eq $Version -and
+                    !$sameVersion[0].Language -and [int]$sameVersion[0].Attributes -eq 0x302 -and
+                    $properties.SecureCustomProperties.Split(';') -contains "QIQI_SAME_VERSION_DETECTED") `
+                    "Same-version detection must be language-neutral, detect-only, and available to the execute sequence."
+                $older = @($upgrades | Where-Object ActionProperty -eq "WIX_UPGRADE_DETECTED")
+                Assert-True ($older.Count -eq 1 -and $older[0].UpgradeCode -eq $properties.UpgradeCode -and
+                    $older[0].VersionMax -eq $Version -and !$older[0].Language -and
+                    ([int]$older[0].Attributes -band 0x202) -eq 0) "Major upgrades must replace only older versions, in either language."
+                $launch = @(Read-MsiTable $database "LaunchCondition" @("Condition", "Description"))
+                Assert-True (@($launch | Where-Object { $_.Condition -eq "Installed OR NOT QIQI_SAME_VERSION_DETECTED" -and
+                    -not [string]::IsNullOrWhiteSpace($_.Description) }).Count -eq 1) "Duplicate-version gate must preserve maintenance."
                 $summary = $database.SummaryInformation(0)
                 try {
                     $platform = if ($arch -eq "x64") { "x64" } else { "Intel" }
@@ -205,6 +219,12 @@ try {
                 }
                 $ordered = @{}
                 foreach ($row in $sequence) { $ordered[$row.Action] = [int]$row.Sequence }
+                $uiOrdered = @{}
+                foreach ($row in $uiSequence) { $uiOrdered[$row.Action] = [int]$row.Sequence }
+                foreach ($order in @($ordered, $uiOrdered)) {
+                    Assert-True ($order.ContainsKey("FindRelatedProducts") -and $order.ContainsKey("LaunchConditions") -and
+                        $order.FindRelatedProducts -lt $order.LaunchConditions) "Duplicate products must be detected before launch conditions in both sequences."
+                }
                 Assert-True ($ordered.RemoveFiles -lt $ordered.ExecuteCleanup -and $ordered.ExecuteCleanup -lt $ordered.InstallFinalize) "Cleanup must be scheduled after file removal and before commit."
                 Assert-True ($ordered.InstallFinalize -lt $ordered.CompleteUninstall) "Cleanup results must be reported after commit."
                 Assert-True ($ordered.CheckInstallPendingCleanup -lt $ordered.FindRelatedProducts) "Restart gate must precede upgrade detection/removal."
@@ -221,7 +241,6 @@ try {
                 } else {
                     Assert-True (@($actions | Where-Object { $_.Action -in @("RegX64", "UnregX64") -or $_.Target -match 'System64Folder|DirX64' }).Count -eq 0) "x86 MSI contains x64 actions."
                     Assert-True (-not $ordered.ContainsKey("RegX64") -and -not $ordered.ContainsKey("UnregX64")) "x86 MSI schedules x64 actions."
-                    $launch = @(Read-MsiTable $database "LaunchCondition" @("Condition", "Description"))
                     Assert-True (@($launch | Where-Object { $_.Condition -eq "Installed OR NOT VersionNT64" -and -not [string]::IsNullOrWhiteSpace($_.Description) }).Count -eq 1) "x86 MSI must reject new installs on x64 Windows."
                 }
                 Write-Host "Verified MSI platform, payload, identities, shortcuts and registration: $path"

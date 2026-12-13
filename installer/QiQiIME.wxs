@@ -123,7 +123,13 @@
             Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallUISequence>
 
-    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" />
+    <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" />
+    <Upgrade Id="$(var.UpgradeCode)">
+      <UpgradeVersion Minimum="$(var.ProductVersion)" IncludeMinimum="yes"
+                      Maximum="$(var.ProductVersion)" IncludeMaximum="yes"
+                      OnlyDetect="yes" Property="QIQI_SAME_VERSION_DETECTED" />
+    </Upgrade>
+    <Launch Condition="Installed OR NOT QIQI_SAME_VERSION_DETECTED" Message="!(loc.SameVersionErrorMessage)" />
     <?if $(sys.BUILDARCH) = x86 ?>
       <Launch Condition="Installed OR NOT VersionNT64" Message="!(loc.X86Requires32BitWindows)" />
     <?endif?>
