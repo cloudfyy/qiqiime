@@ -26,6 +26,8 @@ enum class BrokerEndpoint {
 };
 
 inline constexpr std::wstring_view kBrokerWriteWakeSignal = L"ConfigBrokerWriteWake";
+inline constexpr std::wstring_view kBrokerWriteWorkSignal = L"ConfigBrokerWriteWork";
+inline constexpr std::wstring_view kBrokerWritePullTestPrefix = L"Software\\QiQiIME_BrokerPull_";
 
 constexpr const wchar_t* BrokerExecutableName(BrokerEndpoint endpoint) noexcept {
     return endpoint == BrokerEndpoint::Reader ? L"QiQiIMEConfigBrokerLow.exe" : L"QiQiIMEConfigBroker.exe";
@@ -45,9 +47,12 @@ std::wstring BrokerSessionObjectName(
 HRESULT TokenIntegrityRid(
     HANDLE token,
     DWORD& output) noexcept;
+HRESULT RequireUnelevatedDesktopToken(HANDLE token, DWORD integrity) noexcept;
 
 HRESULT RequestBrokerHandoff() noexcept;
 HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept;
+HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept;
+bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept;
 
 } // namespace qiqi::config

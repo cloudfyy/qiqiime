@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "broker/writewire.h"
+
+#include <filesystem>
+#include <string_view>
+
+namespace qiqi::broker {
+
+class Runtime;
+
+std::filesystem::path WritePullTestPhrasePath(std::wstring_view store_subkey);
+HRESULT RelayWriteRequest(std::wstring_view store_subkey, const writewire::Request& request,
+    writewire::Receipt& receipt) noexcept;
+HRESULT PullWriteRequest(std::wstring_view store_subkey, Runtime& writer) noexcept;
+
+// The return status describes framing. A valid request frame receives its commit status in a receipt.
+HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, std::vector<uint8_t>& response) noexcept;
+
+} // namespace qiqi::broker

@@ -38,6 +38,10 @@ namespace qiqi {
 std::atomic<long> g_com_object_count{0};
 } // namespace qiqi
 
+namespace qiqi::test {
+int RunWriteProbe(std::span<wchar_t* const> args);
+}
+
 namespace {
 
 using qiqi::QiQiConfig;
@@ -877,7 +881,12 @@ void CheckDataStore() {
 
 } // namespace
 
-int main() {
+int wmain(int argc, wchar_t** argv) {
+    if (argc > 1) {
+        QIQI_TEST_CHECK(argv);
+        const std::span<wchar_t* const> args(argv, gsl::narrow_cast<size_t>(argc));
+        return qiqi::test::RunWriteProbe(args.subspan<1>());
+    }
     CheckCallerSecurityPolicy();
     CheckBrokerHandoffPolicy();
     CheckDataStore();

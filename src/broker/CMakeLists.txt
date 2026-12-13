@@ -141,6 +141,10 @@ add_library(qiqi_broker_impl OBJECT
     runtime.h
     server.cpp
     server.h
+    writepull.cpp
+    writepull.h
+    writewire.cpp
+    writewire.h
 )
 target_include_directories(
     qiqi_broker_impl PUBLIC

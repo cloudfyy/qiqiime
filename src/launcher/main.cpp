@@ -50,15 +50,7 @@ HRESULT OpenWakeToken(ScopedKernelHandle& token) noexcept {
     if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
     if (session == 0) return E_ACCESSDENIED;
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put())) return LastErrorToHResult();
-    DWORD rid = 0;
-    const HRESULT result = config::TokenIntegrityRid(token.Get(), rid);
-    if (FAILED(result)) return result;
-    TOKEN_ELEVATION elevation{};
-    DWORD size = 0;
-    if (!::GetTokenInformation(token.Get(), TokenElevation, &elevation, sizeof(elevation), &size)) {
-        return LastErrorToHResult();
-    }
-    return rid == SECURITY_MANDATORY_MEDIUM_RID && !elevation.TokenIsElevated ? S_OK : E_ACCESSDENIED;
+    return config::RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID);
 }
 
 HRESULT CreateWakeEvent(HANDLE token, const std::wstring& name, ScopedKernelHandle& wake) {
@@ -131,7 +123,10 @@ HRESULT RunListener(std::wstring_view subkey) {
         if (wait == WAIT_FAILED) return LastErrorToHResult();
         if (wait != WAIT_OBJECT_0 + 1) return E_UNEXPECTED;
         result = config::RequestBrokerHandoff(subkey);
-        if (!log::CheckHResult(result, "Broker wake: start desktop writer")) {
+        const bool ready = log::CheckHResult(result, "Broker wake: start desktop writer");
+        const bool notified = ready && (!config::IsBrokerWritePullTestStore(subkey) ||
+            log::CheckHResult(config::SignalBrokerWriteWork(subkey), "Broker wake: notify desktop writer"));
+        if (!notified) {
             const DWORD delay = ::WaitForSingleObject(stop.Get(), 1000);
             if (delay == WAIT_OBJECT_0) return S_OK;
             if (delay == WAIT_FAILED) return LastErrorToHResult();

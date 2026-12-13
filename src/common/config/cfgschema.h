@@ -99,6 +99,9 @@ inline constexpr ConfigField
         2,
         true};
 
+inline constexpr ConfigField kPageSizeConfigField{
+    "page_size", L"PageSize", &QiQiConfig::page_size, 1, 9, true};
+
 inline constexpr auto kConfigFields =
     std::tuple{
         ConfigField{
@@ -116,13 +119,7 @@ inline constexpr auto kConfigFields =
             0,
             1,
             true},
-        ConfigField{
-            "page_size",
-            L"PageSize",
-            &QiQiConfig::page_size,
-            1,
-            9,
-            true},
+        kPageSizeConfigField,
         ConfigField{
             "candidate_layout",
             L"CandidateLayout",

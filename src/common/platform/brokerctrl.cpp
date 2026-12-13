@@ -573,6 +573,20 @@ HRESULT TokenIntegrityRid(
     }
 }
 
+HRESULT RequireUnelevatedDesktopToken(HANDLE token, DWORD integrity) noexcept {
+    DWORD rid = 0;
+    const HRESULT read = TokenIntegrityRid(token, rid);
+    if (FAILED(read)) return read;
+    DWORD app_container = 0;
+    TOKEN_ELEVATION elevation{};
+    DWORD length = 0;
+    if (!::GetTokenInformation(token, TokenIsAppContainer, &app_container, sizeof(app_container), &length) ||
+        !::GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &length)) {
+        return LastErrorToHResult();
+    }
+    return rid == integrity && app_container == 0 && !elevation.TokenIsElevated ? S_OK : E_ACCESSDENIED;
+}
+
 HRESULT RequestBrokerHandoff() noexcept {
     std::wstring test_store_subkey;
     const HRESULT result = BrokerTestStoreSubkey(test_store_subkey);
@@ -722,12 +736,14 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
     }
 }
 
-HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
+namespace {
+
+HRESULT SignalBrokerEvent(std::wstring_view signal, std::wstring_view store_subkey) noexcept {
     try {
-        const auto name = BrokerSessionObjectName(kBrokerWriteWakeSignal, store_subkey);
-        const ScopedKernelHandle wake(::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
-        if (!wake) return LastErrorToHResult();
-        return ::SetEvent(wake.Get()) ? S_OK : LastErrorToHResult();
+        const auto name = BrokerSessionObjectName(signal, store_subkey);
+        const ScopedKernelHandle event(::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
+        if (!event) return LastErrorToHResult();
+        return ::SetEvent(event.Get()) ? S_OK : LastErrorToHResult();
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     } catch (const std::length_error&) {
@@ -735,6 +751,25 @@ HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
     } catch (const std::system_error& error) {
         return SystemErrorToHResult(error);
     }
+}
+
+} // namespace
+
+HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
+    return SignalBrokerEvent(kBrokerWriteWakeSignal, store_subkey);
+}
+
+HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept {
+    return SignalBrokerEvent(kBrokerWriteWorkSignal, store_subkey);
+}
+
+bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept {
+    constexpr size_t kCompactGuidChars = 32;
+    return store_subkey.starts_with(kBrokerWritePullTestPrefix) &&
+        store_subkey.size() == kBrokerWritePullTestPrefix.size() + kCompactGuidChars &&
+        std::ranges::all_of(store_subkey.substr(kBrokerWritePullTestPrefix.size()), [](wchar_t value) noexcept {
+            return (value >= L'0' && value <= L'9') || (value >= L'a' && value <= L'f');
+        });
 }
 
 } // namespace qiqi::config

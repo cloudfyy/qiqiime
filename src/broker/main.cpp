@@ -4,6 +4,7 @@
 #include "broker/registration.h"
 #include "broker/runtime.h"
 #include "broker/server.h"
+#include "broker/writepull.h"
 
 #include "common/support/guids.h"
 #include "common/log/brokerdiag.h"
@@ -53,6 +54,7 @@ constexpr BrokerEndpoint kExecutableEndpoint = BrokerEndpoint::Desktop;
 constexpr DWORD kIdleWaitMs = 15'000;
 constexpr ULONGLONG kShutdownWaitMs = 15'000;
 constexpr DWORD kShutdownPollMs = 50;
+constexpr DWORD kWriteWorkSignaled = WAIT_OBJECT_0 + 1;
 
 struct BrokerArguments {
     std::wstring store_subkey;
@@ -652,8 +654,7 @@ HRESULT RunServer(
         "(mode=explicit-appid)");
 
     try {
-        qiqi::broker::Runtime runtime(
-            std::move(subkey), endpoint);
+        qiqi::broker::Runtime runtime(subkey, endpoint, qiqi::broker::WritePullTestPhrasePath(subkey));
         const HRESULT initialize_result =
             runtime.InitializeConfiguration();
         if (FAILED(initialize_result)) {
@@ -664,6 +665,16 @@ HRESULT RunServer(
                 gsl::narrow_cast<unsigned long>(
                     initialize_result));
             return initialize_result;
+        }
+        qiqi::ScopedKernelHandle work_event;
+        if (qiqi::config::IsBrokerWritePullTestStore(subkey) && runtime.CanWriteConfiguration()) {
+            const auto work_name = qiqi::config::BrokerSessionObjectName(qiqi::config::kBrokerWriteWorkSignal, subkey);
+            work_event.Reset(::CreateEventW(nullptr, FALSE, FALSE, work_name.c_str()));
+            if (!work_event) {
+                const HRESULT result = qiqi::LastErrorToHResult();
+                LogOperationResult("write-work-event-create", result);
+                return result;
+            }
         }
         const auto factory =
             qiqi::broker::
@@ -756,16 +767,20 @@ HRESULT RunServer(
             runtime.IntegrityRid(),
             ::GetCurrentProcessId());
 
+        const std::array events{stop_event.Get(), work_event.Get()};
         for (;;) {
-            const DWORD wait =
-                ::WaitForSingleObject(
-                    stop_event.Get(),
-                    kIdleWaitMs);
+            const DWORD wait = work_event
+                ? ::WaitForMultipleObjects(gsl::narrow_cast<DWORD>(events.size()), events.data(), FALSE, kIdleWaitMs)
+                : ::WaitForSingleObject(stop_event.Get(), kIdleWaitMs);
             if (wait == WAIT_OBJECT_0) {
                 QIQI_LOG_CAT_INFO(
                     qiqi::log::Keyword::Config,
                     "Broker stop event received");
                 break;
+            }
+            if (wait == kWriteWorkSignaled) {
+                std::ignore = qiqi::broker::PullWriteRequest(subkey, runtime);
+                continue;
             }
             if (wait == WAIT_FAILED) {
                 const HRESULT wait_result =

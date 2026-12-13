@@ -327,7 +327,9 @@ int LaunchLowProcess(
 
 int PrintUsage() {
     std::wcerr << L"usage: qiqi_broker_launchlow.exe Broker.exe -Embedding [--store-subkey=KEY]\n"
-                  L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision | --wake-writer KEY\n";
+                  L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision | --wake-writer KEY\n"
+                  L"       qiqi_broker_launchlow.exe <test producer> --relay-quick-settings KEY REVISION PAGE_SIZE [STATUS_BAR]\n"
+                  L"       qiqi_broker_launchlow.exe <test producer> --relay-phrase KEY CODE WORD\n";
     return 2;
 }
 
@@ -336,7 +338,13 @@ int PrintUsage() {
 int wmain(
     int argc,
     wchar_t** argv) {
-    if (argc < 3 ||
+    constexpr int kReadProbeArgCount = 3;
+    constexpr size_t kWakeProbeArgCount = 4;
+    constexpr size_t kWriteProbeArgCount = 6;
+    constexpr size_t kBatchWriteProbeArgCount = kWriteProbeArgCount + 1;
+    constexpr size_t kChildImageIndex = 1;
+    constexpr size_t kChildModeIndex = 2;
+    if (argc < kReadProbeArgCount ||
         !argv) {
         return PrintUsage();
     }
@@ -346,11 +354,17 @@ int wmain(
             gsl::narrow_cast<size_t>(
                 argc));
     try {
-        const std::wstring_view mode(gsl::at(arguments, 2));
-        const bool run_probe = ((arguments.size() == 3 && mode == L"--reader-revision") ||
-            (arguments.size() == 4 && mode == L"--wake-writer")) &&
-            ::_wcsicmp(std::filesystem::path(gsl::at(arguments, 1)).filename().c_str(),
-                L"qiqi_broker_probe.exe") == 0;
+        const std::wstring_view mode(gsl::at(arguments, kChildModeIndex));
+        const auto filename = std::filesystem::path(gsl::at(arguments, kChildImageIndex)).filename();
+        const bool read_probe = ((arguments.size() == kReadProbeArgCount && mode == L"--reader-revision") ||
+            (arguments.size() == kWakeProbeArgCount && mode == L"--wake-writer")) &&
+            ::_wcsicmp(filename.c_str(), L"qiqi_broker_probe.exe") == 0;
+        const bool quick_settings_probe = mode == L"--relay-quick-settings" &&
+            (arguments.size() == kWriteProbeArgCount || arguments.size() == kBatchWriteProbeArgCount);
+        const bool phrase_probe = mode == L"--relay-phrase" && arguments.size() == kWriteProbeArgCount;
+        const bool write_probe = (quick_settings_probe || phrase_probe) &&
+            ::_wcsicmp(filename.c_str(), qiqi::config::BrokerExecutableName(qiqi::config::BrokerEndpoint::Reader)) == 0;
+        const bool run_probe = read_probe || write_probe;
         if (mode != L"-Embedding" && !run_probe) return PrintUsage();
         return LaunchLowProcess(arguments, run_probe);
     } catch (

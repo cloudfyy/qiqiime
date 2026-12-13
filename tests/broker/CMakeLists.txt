@@ -3,8 +3,11 @@
 
 add_executable(qiqi_broker_test
     main.cpp
+    writeprobe.cpp
     "${PROJECT_SOURCE_DIR}/src/broker/runtime.cpp"
     "${PROJECT_SOURCE_DIR}/src/broker/server.cpp"
+    "${PROJECT_SOURCE_DIR}/src/broker/writepull.cpp"
+    "${PROJECT_SOURCE_DIR}/src/broker/writewire.cpp"
 )
 target_include_directories(qiqi_broker_test PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
@@ -140,6 +143,16 @@ set_tests_properties(
     PROPERTIES
         TIMEOUT 60
         RUN_SERIAL TRUE)
+
+add_test(NAME QiQiConfigBrokerWritePullTest
+    COMMAND "${QIQI_BROKER_CLI_POWERSHELL_EXECUTABLE}" -NoLogo -NoProfile -NonInteractive
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/WritePullTest.ps1"
+        -BrokerPath "$<TARGET_FILE:QiQiIMEConfigBroker>"
+        -LauncherPath "$<TARGET_FILE:QiQiIMEBrokerLauncher>"
+        -LowLauncherPath "$<TARGET_FILE:qiqi_broker_launchlow>"
+        -ProbePath "$<TARGET_FILE:qiqi_broker_test>")
+set_tests_properties(QiQiConfigBrokerWritePullTest PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 100 RUN_SERIAL TRUE)
 
 set(_x86_broker_build "${PROJECT_SOURCE_DIR}/build/x86")
 if(CMAKE_SIZEOF_VOID_P EQUAL 8

@@ -1,0 +1,298 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "broker/writepull.h"
+#include "broker/runtime.h"
+#include "common/log/logger.h"
+#include "common/platform/brokerctrl.h"
+#include "common/platform/datapath.h"
+#include "common/platform/fileutil.h"
+#include "common/support/RAII.h"
+
+#include <gsl/gsl>
+#include <sddl.h>
+#include <array>
+#include <filesystem>
+#include <new>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <tuple>
+#include <vector>
+
+namespace qiqi::broker {
+namespace {
+
+using config::BrokerEndpoint;
+constexpr DWORD kServiceSessionId = 0;
+constexpr DWORD kWin32ImagePathFlags = 0;
+constexpr DWORD kProcessCheckWaitMs = 0;
+constexpr DWORD kMaxPipeInstances = 1;
+constexpr DWORD kExclusivePipeShareMode = 0;
+constexpr DWORD kPullWaitMs = 20'000;
+constexpr DWORD kTransferWaitMs = 3'000;
+
+struct UserToken {
+    TOKEN_USER user{};
+    std::array<BYTE, SECURITY_MAX_SID_SIZE> storage{};
+};
+
+HRESULT ReadUser(HANDLE token, UserToken& user) noexcept {
+    DWORD written = 0;
+    if (!::GetTokenInformation(token, TokenUser, &user, sizeof(user), &written)) return LastErrorToHResult();
+    return ::IsValidSid(user.user.User.Sid) ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_SID);
+}
+
+std::wstring PipeName(std::wstring_view subkey) {
+    constexpr std::wstring_view local_prefix = L"Local\\";
+    const auto name = config::BrokerSessionObjectName(L"ConfigBrokerWritePull", subkey);
+    return L"\\\\.\\pipe\\" + name.substr(local_prefix.size());
+}
+
+HRESULT OpenCurrentToken(ScopedKernelHandle& token) noexcept {
+    return ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.Put()) ? S_OK : LastErrorToHResult();
+}
+
+HRESULT ValidatePeer(const ScopedFileHandle& pipe, BrokerEndpoint peer) {
+    ULONG pid = 0;
+    ULONG session = 0;
+    const bool writer = peer == BrokerEndpoint::Desktop;
+    if (!(writer ? ::GetNamedPipeClientProcessId(pipe.Get(), &pid) : ::GetNamedPipeServerProcessId(pipe.Get(), &pid)) ||
+        !(writer ? ::GetNamedPipeClientSessionId(pipe.Get(), &session) : ::GetNamedPipeServerSessionId(pipe.Get(), &session))) {
+        return LastErrorToHResult();
+    }
+    DWORD local_session = 0;
+    if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &local_session)) return LastErrorToHResult();
+    if (session != local_session || session == kServiceSessionId || pid == ::GetCurrentProcessId()) return E_ACCESSDENIED;
+
+    const ScopedKernelHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid));
+    if (!process) return LastErrorToHResult();
+    ScopedKernelHandle own_token, peer_token;
+    HRESULT result = OpenCurrentToken(own_token);
+    if (FAILED(result)) return result;
+    if (!::OpenProcessToken(process.Get(), TOKEN_QUERY, peer_token.Put())) return LastErrorToHResult();
+    result = config::RequireUnelevatedDesktopToken(peer_token.Get(),
+        writer ? SECURITY_MANDATORY_MEDIUM_RID : SECURITY_MANDATORY_LOW_RID);
+    if (FAILED(result)) return result;
+    UserToken own_user, peer_user;
+    if (FAILED(result = ReadUser(own_token.Get(), own_user))) return result;
+    if (FAILED(result = ReadUser(peer_token.Get(), peer_user))) return result;
+    if (!::EqualSid(own_user.user.User.Sid, peer_user.user.User.Sid)) return E_ACCESSDENIED;
+
+    std::wstring image(kWin32PathBufferChars, L'\0');
+    DWORD size = gsl::narrow_cast<DWORD>(image.size());
+    if (!::QueryFullProcessImageNameW(process.Get(), kWin32ImagePathFlags, image.data(), &size)) {
+        return LastErrorToHResult();
+    }
+    image.resize(size);
+    std::wstring own_image(kWin32PathBufferChars, L'\0');
+    size = ::GetModuleFileNameW(nullptr, own_image.data(), gsl::narrow_cast<DWORD>(own_image.size()));
+    if (size == 0) return LastErrorToHResult();
+    if (size >= own_image.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+    own_image.resize(size);
+    const auto expected = std::filesystem::path(own_image).parent_path() / config::BrokerExecutableName(peer);
+    const int compare = ::CompareStringOrdinal(image.data(), gsl::narrow_cast<int>(image.size()),
+        expected.c_str(), gsl::narrow_cast<int>(expected.native().size()), TRUE);
+    if (compare == 0) return LastErrorToHResult();
+    if (compare != CSTR_EQUAL) return E_ACCESSDENIED;
+    const DWORD alive = ::WaitForSingleObject(process.Get(), kProcessCheckWaitMs);
+    if (alive == WAIT_FAILED) return LastErrorToHResult();
+    return alive == WAIT_TIMEOUT ? S_OK : HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);
+}
+
+HRESULT CreatePullPipe(const std::wstring& name, ScopedFileHandle& pipe) {
+    ScopedKernelHandle token;
+    HRESULT result = OpenCurrentToken(token);
+    if (FAILED(result)) return result;
+    if (FAILED(result = config::RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_LOW_RID))) return result;
+    UserToken owner;
+    if (FAILED(result = ReadUser(token.Get(), owner))) return result;
+    LPWSTR raw_sid = nullptr;
+    if (!::ConvertSidToStringSidW(owner.user.User.Sid, &raw_sid)) return LastErrorToHResult();
+    const ScopedLocalAlloc sid(raw_sid);
+    const std::wstring sddl = std::wstring(L"D:P(A;;GA;;;SY)(A;;GA;;;") + raw_sid + L")";
+    PSECURITY_DESCRIPTOR raw = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &raw, nullptr)) {
+        return LastErrorToHResult();
+    }
+    const ScopedLocalAlloc descriptor(raw);
+    SECURITY_ATTRIBUTES attributes{sizeof(attributes), raw, FALSE};
+    pipe.Reset(::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS,
+        kMaxPipeInstances, gsl::narrow_cast<DWORD>(writewire::kMaxFrameBytes),
+        gsl::narrow_cast<DWORD>(writewire::kMaxReceiptBytes), kTransferWaitMs, &attributes));
+    return pipe ? S_OK : LastErrorToHResult();
+}
+
+HRESULT WaitForIo(const ScopedFileHandle& pipe, DWORD timeout, DWORD& transferred, const auto& start) noexcept {
+    const ScopedKernelHandle event(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!event) return LastErrorToHResult();
+    OVERLAPPED pending{};
+    pending.hEvent = event.Get();
+    if (start(&pending)) {
+        return ::GetOverlappedResult(pipe.Get(), &pending, &transferred, FALSE) ? S_OK : LastErrorToHResult();
+    }
+    const DWORD error = ::GetLastError();
+    if (error != ERROR_IO_PENDING) return Win32ErrorToHResult(error, E_UNEXPECTED);
+    const DWORD wait = ::WaitForSingleObject(event.Get(), timeout);
+    if (wait == WAIT_OBJECT_0) {
+        return ::GetOverlappedResult(pipe.Get(), &pending, &transferred, FALSE) ? S_OK : LastErrorToHResult();
+    }
+    const HRESULT result = wait == WAIT_FAILED ? LastErrorToHResult()
+        : wait == WAIT_TIMEOUT ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : E_UNEXPECTED;
+    if (!::CancelIoEx(pipe.Get(), &pending)) {
+        const DWORD cancel = ::GetLastError();
+        if (cancel != ERROR_NOT_FOUND) {
+            std::ignore = log::CheckHResult(Win32ErrorToHResult(cancel, E_UNEXPECTED), "Write pull: CancelIoEx");
+        }
+    }
+    // The overlapped operation must finish before its buffer and event go out of scope.
+    if (!::GetOverlappedResult(pipe.Get(), &pending, &transferred, TRUE)) {
+        const DWORD completion = ::GetLastError();
+        if (completion != ERROR_OPERATION_ABORTED) {
+            std::ignore = log::CheckHResult(Win32ErrorToHResult(completion, E_UNEXPECTED), "Write pull: cancelled I/O");
+        }
+    }
+    return result;
+}
+
+HRESULT ReadFrame(const ScopedFileHandle& pipe, std::span<uint8_t> frame, size_t& received) noexcept {
+    received = 0;
+    DWORD transferred = 0;
+    const auto size = gsl::narrow_cast<DWORD>(frame.size());
+    const HRESULT result = WaitForIo(pipe, kTransferWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {
+        return ::ReadFile(pipe.Get(), frame.data(), size, nullptr, pending);
+    });
+    if (FAILED(result)) return result;
+    if (transferred == 0 || transferred > size) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    received = transferred;
+    return S_OK;
+}
+
+HRESULT WriteFrame(const ScopedFileHandle& pipe, std::span<const uint8_t> frame) noexcept {
+    DWORD transferred = 0;
+    const auto size = gsl::narrow_cast<DWORD>(frame.size());
+    const HRESULT result = WaitForIo(pipe, kTransferWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {
+        return ::WriteFile(pipe.Get(), frame.data(), size, nullptr, pending);
+    });
+    return FAILED(result) || transferred == size ? result : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+}
+
+HRESULT CommitWrite(const writewire::Request& request, Runtime& writer, writewire::Receipt& receipt) noexcept {
+    if (const auto* quick = std::get_if<writewire::QuickSettingsChange>(&request.value)) {
+        writewire::QuickSettingReceipt saved;
+        const HRESULT result = writer.ApplyQuickSettings(*quick, request.trace, saved);
+        if (result == S_OK) receipt = saved;
+        return result;
+    }
+    const auto* learning = std::get_if<data::Request>(&request.value);
+    if (!learning) return E_UNEXPECTED;
+    trace::Result trace_result;
+    trace::OperationSpan operation("DataBroker", "apply-phrase-learning", trace::Endpoint::Broker,
+        0, request.trace, trace_result);
+    if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
+    data::Result saved;
+    const HRESULT result = writer.ApplyDataMutations(*learning, operation.GetContext(), saved, trace_result);
+    if (result == S_OK) {
+        receipt = writewire::PhraseLearningReceipt{saved.phrase_frequency_baseline, saved.phrase_frequency_sequence};
+    }
+    return operation.Finish(result);
+}
+
+HRESULT Checked(std::string_view operation, const auto& call) noexcept {
+    HRESULT result = E_UNEXPECTED;
+    try {
+        result = call();
+    } catch (const std::bad_alloc&) {
+        result = E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        result = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error& error) {
+        result = SystemErrorToHResult(error);
+    }
+    std::ignore = log::CheckHResult(result, operation);
+    return result;
+}
+
+} // namespace
+
+std::filesystem::path WritePullTestPhrasePath(std::wstring_view store_subkey) {
+    if (!config::IsBrokerWritePullTestStore(store_subkey)) return {};
+    const auto default_path = GetDefaultPhraseFreqPath();
+    return default_path.parent_path() / L"broker-pull-fixtures" /
+        store_subkey.substr(config::kBrokerWritePullTestPrefix.size()) / default_path.filename();
+}
+
+HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, std::vector<uint8_t>& response) noexcept {
+    response.clear();
+    return Checked("Write pull: frame", [&]() -> HRESULT {
+        writewire::Frame header;
+        const HRESULT framing = writewire::DecodeFrame(frame, writewire::FrameKind::Request, header);
+        if (FAILED(framing)) return framing;
+
+        response.reserve(writewire::kMaxReceiptBytes);
+        writewire::Receipt receipt;
+        writewire::Request request;
+        HRESULT commit = writewire::DecodeRequest(header, request);
+        if (commit == S_OK) commit = CommitWrite(request, writer, receipt);
+        std::ignore = log::CheckHResult(commit, "Write pull: apply operation");
+        return writewire::EncodeReceipt(header, commit, receipt, response);
+    });
+}
+
+HRESULT RelayWriteRequest(std::wstring_view store_subkey, const writewire::Request& request,
+    writewire::Receipt& receipt) noexcept {
+    receipt = {};
+    return Checked("Write pull: relay", [&]() -> HRESULT {
+        if (!config::IsBrokerWritePullTestStore(store_subkey)) return E_ACCESSDENIED;
+        std::vector<uint8_t> frame;
+        HRESULT result = writewire::EncodeRequest(request, frame);
+        if (FAILED(result)) return result;
+        ScopedFileHandle pipe;
+        result = CreatePullPipe(PipeName(store_subkey), pipe);
+        if (FAILED(result)) return result;
+        result = config::SignalBrokerWriteWake(store_subkey);
+        if (FAILED(result)) return result;
+        DWORD transferred = 0;
+        result = WaitForIo(pipe, kPullWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {
+            return ::ConnectNamedPipe(pipe.Get(), pending);
+        });
+        if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_PIPE_CONNECTED)) return result;
+        if (FAILED(result = ValidatePeer(pipe, BrokerEndpoint::Desktop))) return result;
+        if (FAILED(result = WriteFrame(pipe, frame))) return result;
+        std::array<uint8_t, writewire::kMaxReceiptBytes> response{};
+        size_t received = 0;
+        if (FAILED(result = ReadFrame(pipe, response, received))) return result;
+        return writewire::DecodeReceipt(std::span(response).first(received), request, receipt);
+    });
+}
+
+HRESULT PullWriteRequest(std::wstring_view store_subkey, Runtime& writer) noexcept {
+    return Checked("Write pull: commit", [&]() -> HRESULT {
+        if (!config::IsBrokerWritePullTestStore(store_subkey) || !writer.CanWriteConfiguration()) return E_ACCESSDENIED;
+        ScopedKernelHandle token;
+        HRESULT result = OpenCurrentToken(token);
+        if (FAILED(result)) return result;
+        if (FAILED(result = config::RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID))) return result;
+        const auto name = PipeName(store_subkey);
+        const ScopedFileHandle pipe(::CreateFileW(name.c_str(), GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES,
+            kExclusivePipeShareMode, nullptr, OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
+        if (!pipe) {
+            const DWORD error = ::GetLastError();
+            return error == ERROR_FILE_NOT_FOUND ? S_FALSE : Win32ErrorToHResult(error, E_UNEXPECTED);
+        }
+        if (FAILED(result = ValidatePeer(pipe, BrokerEndpoint::Reader))) return result;
+        DWORD mode = PIPE_READMODE_MESSAGE;
+        if (!::SetNamedPipeHandleState(pipe.Get(), &mode, nullptr, nullptr)) return LastErrorToHResult();
+        std::vector<uint8_t> frame(writewire::kMaxFrameBytes);
+        size_t received = 0;
+        if (FAILED(result = ReadFrame(pipe, frame, received))) return result;
+        std::vector<uint8_t> response;
+        if (FAILED(result = ProcessWritePullFrame(std::span(frame).first(received), writer, response))) return result;
+        return WriteFrame(pipe, response);
+    });
+}
+
+} // namespace qiqi::broker

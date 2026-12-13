@@ -349,6 +349,42 @@ constant.
   requests startup of the existing writer; it does not authorize an operation.
   Until a validated write channel is connected, this path is exercised only
   in an isolated test and is not installed as a login startup entry.
+  `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch
+  and a phrase-learning operation from a synthetic Low producer against
+  the real, unelevated desktop writer.
+  The writer initiates the local named-pipe connection. Both sides check the
+  peer's session, user SID, integrity, elevation and executable path before
+  transferring a typed request. The writer acknowledges success only after
+  the relevant private store commits.
+
+  Write-pull wire version 3 replaces the unpublished single-field payload.
+  It uses one little-endian message per request or receipt with a 32-byte common header:
+  magic, version, operation code, payload byte count, and request GUID.
+  The message is bounded to 64 KiB; the decoder checks the actual received size
+  before dispatch. Request payloads begin with the existing trace context.
+  Receipts echo the operation code and request GUID and start with a commit
+  HRESULT; a failure has no operation-specific result.
+
+  | Operation | Request after trace context | Result after successful commit HRESULT |
+  | --- | --- | --- |
+  | 1: Quick settings | Expected configuration revision (`u64`), field count (`u32`), then `(field ID, value)` pairs (two `u32` values per pair) | Committed configuration revision, notification HRESULT |
+  | 2: Phrase learning | Existing data request encoding, limited to one phrase-frequency reorder | Phrase-frequency baseline GUID and sequence |
+
+  Quick settings allow one or two different fields: candidate page size (ID 1)
+  and show status bar (ID 2, value 0 or 1). The writer checks the batch and
+  revision before one configuration save. Duplicate fields, invalid values,
+  and stale revisions leave all settings unchanged.
+
+  New operations get new codes and use the same framing. Unsupported versions
+  and malformed lengths fail before dispatch; an unknown operation or a
+  disallowed data mutation gets an explicit rejection receipt. No operation
+  accepts a destination path or a whole dictionary. A request GUID correlates
+  receipts, not retries: a missing receipt leaves the outcome unknown, so
+  inspect the relevant store before resubmitting.
+  The pilot requires its own GUID-suffixed test subkey, does not register an
+  additional COM interface, and uses a separate phrase file under
+  `broker-pull-fixtures`. It cannot change the production store and is not
+  installed-host or UWP persistence acceptance.
 - `-Embedding` runs that executable's class factory. `--register` and
   `--unregister` on the desktop executable manage both classes.
 - The broker uses its own `QiQiIME.ConfigBroker.TraceLogging` provider GUID

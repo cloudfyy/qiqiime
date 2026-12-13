@@ -21,11 +21,17 @@
 
 namespace qiqi::broker {
 
+namespace writewire {
+struct QuickSettingsChange;
+struct QuickSettingReceipt;
+}
+
 class Runtime final {
 public:
     explicit Runtime(
         std::wstring subkey,
-        config::BrokerEndpoint endpoint = config::BrokerEndpoint::Desktop);
+        config::BrokerEndpoint endpoint = config::BrokerEndpoint::Desktop,
+        std::filesystem::path test_phrase_path = {});
     ~Runtime() = default;
 
     Runtime(const Runtime&) = delete;
@@ -61,6 +67,8 @@ public:
         const trace::Context& trace,
         data::Result& result,
         trace::Result& trace_result) noexcept;
+    HRESULT ApplyQuickSettings(const writewire::QuickSettingsChange& request, const trace::Context& trace,
+        writewire::QuickSettingReceipt& receipt) noexcept;
 
     void AddObject() noexcept;
     void RemoveObject() noexcept;

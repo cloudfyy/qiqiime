@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/runtime.h"
+#include "broker/writewire.h"
+#include "common/config/cfgschema.h"
 
 #include "common/support/comobj.h"
 #include "common/config/configwire.h"
@@ -195,11 +197,10 @@ HRESULT ReadTokenIdentity(
         : S_OK;
 }
 
-HRESULT PublishSnapshot(
+void PrepareSnapshotResponse(
     config::Snapshot& snapshot,
     bool notify,
     const trace::Context& trace,
-    std::vector<uint8_t>& payload,
     trace::Result& trace_result) noexcept {
     snapshot.notification_result = S_OK;
     if (notify) {
@@ -244,6 +245,15 @@ HRESULT PublishSnapshot(
         snapshot.commit_revision;
     trace_result.revision =
         snapshot.revision;
+}
+
+HRESULT PublishSnapshot(
+    config::Snapshot& snapshot,
+    bool notify,
+    const trace::Context& trace,
+    std::vector<uint8_t>& payload,
+    trace::Result& trace_result) noexcept {
+    PrepareSnapshotResponse(snapshot, notify, trace, trace_result);
     return config::EncodeSnapshot(
         snapshot,
         payload);
@@ -251,8 +261,8 @@ HRESULT PublishSnapshot(
 
 } // namespace
 
-Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint)
-    : store_(std::move(subkey)), endpoint_(endpoint) {
+Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint, std::filesystem::path test_phrase_path)
+    : store_(std::move(subkey)), data_store_(std::move(test_phrase_path)), endpoint_(endpoint) {
     ScopedKernelHandle process_token;
     if (!::OpenProcessToken(
             ::GetCurrentProcess(),
@@ -450,6 +460,46 @@ HRESULT Runtime::Save(
                 payload,
                 trace_result);
         });
+}
+
+HRESULT Runtime::ApplyQuickSettings(const writewire::QuickSettingsChange& request, const trace::Context& trace,
+    writewire::QuickSettingReceipt& receipt) noexcept {
+    receipt = {};
+    trace::Result result_trace;
+    trace::OperationSpan operation("ConfigBroker", "apply-quick-settings", trace::Endpoint::Broker,
+        request.expected_revision, trace, result_trace);
+    if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
+    if (const HRESULT writable = RequireWritable(); FAILED(writable)) return operation.Finish(writable);
+    if (const HRESULT validated = writewire::ValidateQuickBatch(request); FAILED(validated)) return operation.Finish(validated);
+    return operation.Finish(RunMutation(mutation_mutex_, "Runtime::ApplyQuickSettings", [&]() -> HRESULT {
+        config::Snapshot current;
+        const HRESULT read = store_.Read(current);
+        if (FAILED(read)) return read;
+        if (current.revision != request.expected_revision) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        for (const auto& update : request.fields) {
+            switch (update.field) {
+            case writewire::QuickField::PageSize:
+                if (!kPageSizeConfigField.Assign(current.value, update.value)) return E_INVALIDARG;
+                break;
+            case writewire::QuickField::ShowStatusBar: {
+                constexpr uint32_t kWireTrue = 1;
+                if (update.value > kWireTrue) return E_INVALIDARG;
+                current.value.show_status_bar = update.value == kWireTrue;
+                break;
+            }
+            default:
+                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            }
+        }
+        config::Snapshot saved;
+        const HRESULT result = store_.Save(current.revision, current.value, operation.GetContext(),
+            result_trace.broker_activity_id, saved);
+        if (FAILED(result)) return result;
+        PrepareSnapshotResponse(saved, true, operation.GetContext(), result_trace);
+        receipt = {saved.revision, saved.notification_result};
+        Touch();
+        return S_OK;
+    }));
 }
 
 HRESULT Runtime::Reset(
