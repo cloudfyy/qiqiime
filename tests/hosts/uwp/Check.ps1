@@ -3,7 +3,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('zero', 'com', 'reg')]
+    [ValidateSet('zero', 'com', 'reg', 'activation')]
     [string] $Profile = 'zero',
     [string] $PackagePath,
     [string] $ExpectedSignerThumbprint,
@@ -73,8 +73,9 @@ function Assert-QiQiUwpManifest {
         ) 'Unexpected restricted capability.'
     }
     Assert-HostCondition (
-        $Manifest.SelectNodes("//*[local-name()='Extension' and @Category='windows.search']").Count -eq 1
-    ) 'The AppContainer host must declare exactly one windows.search extension.'
+        $Manifest.SelectNodes("//*[local-name()='Extension' and @Category='windows.search']").Count -eq
+        [int] $App.SearchContract
+    ) 'The windows.search extensions do not match this profile.'
     $entry = $Manifest.SelectSingleNode("//*[local-name()='Application']")
     Assert-HostCondition (
         $entry -and $entry.GetAttribute('Executable') -ceq "$($App.Binary).exe" -and
@@ -193,8 +194,8 @@ if ($PackagePath) {
             Test-Path -LiteralPath $packagedExecutable -PathType Leaf
         ) "The package does not contain $($app.Binary).exe."
         Assert-HostCondition (
-            Test-Path -LiteralPath $packagedFixture -PathType Leaf
-        ) 'The package does not contain Assets\TestData.json.'
+            (Test-Path -LiteralPath $packagedFixture -PathType Leaf) -eq $app.SearchContract
+        ) 'The presence of Assets\TestData.json does not match this profile.'
 
         $packageManifest = [xml](Get-Content -LiteralPath (
             Join-Path $unpackedRoot 'AppxManifest.xml') -Raw)

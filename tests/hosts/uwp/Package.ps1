@@ -3,7 +3,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'zero', 'com', 'reg')]
+    [ValidateSet('all', 'zero', 'com', 'reg', 'activation')]
     [string] $Profile = 'all',
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Release',
@@ -49,8 +49,10 @@ $generator = switch (($vsVersion -split '\.')[0]) {
 }
 
 Invoke-HostTool cmake @('-S', $PSScriptRoot, '-B', $build, '-G', $generator, '-A', 'x64')
+$targets = @($profiles.Binary)
+if ($Profile -eq 'activation') { $targets += 'QiQiUwpActivationServer' }
 Invoke-HostTool cmake (@('--build', $build, '--config', $Configuration, '--parallel', '3', '--target') +
-    @($profiles.Binary))
+    $targets)
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 
 $certificate = $null
@@ -92,9 +94,11 @@ try {
     foreach ($app in $profiles) {
         $stage = Join-Path $work $app.Name
         $assets = Join-Path $stage 'Assets'
-        New-QiQiHostPackageAssets -OutputDirectory $assets -IconPath (Join-Path $build "generated\icon\$($app.Name).ico")
+        New-QiQiHostPackageAssets -OutputDirectory $assets -IconPath (Join-Path $build "generated\icon\$($app.Icon).ico")
         Copy-Item -LiteralPath (Join-Path $build "$Configuration\$($app.Binary).exe") -Destination $stage
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'TestData.json') -Destination $assets
+        if ($app.SearchContract) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'TestData.json') -Destination $assets
+        }
         $manifest = New-QiQiUwpManifest -Profile $app -Version $PackageVersion
         if ($certificate) {
             $manifest.SelectSingleNode("//*[local-name()='Identity']").SetAttribute('Publisher', $certificate.Subject)

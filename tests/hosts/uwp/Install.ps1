@@ -3,7 +3,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'zero', 'com', 'reg')]
+    [ValidateSet('all', 'zero', 'com', 'reg', 'activation')]
     [string] $Profile = 'all',
     [string] $PackagePath,
     [string] $CertificatePath = (Join-Path $PSScriptRoot 'dev.cer')
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Profile.ps1')
 if ($Profile -eq 'all' -and $PackagePath) {
-    throw 'Use -Profile zero, com, or reg with -PackagePath.'
+    throw 'Use an explicit UWP profile with -PackagePath.'
 }
 
 $names = if ($Profile -eq 'all') { 'zero', 'com', 'reg' } else { $Profile }

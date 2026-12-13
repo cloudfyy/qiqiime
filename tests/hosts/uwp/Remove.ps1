@@ -3,7 +3,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('zero', 'com', 'reg')]
+    [ValidateSet('zero', 'com', 'reg', 'activation')]
     [string] $Profile = 'zero'
 )
 

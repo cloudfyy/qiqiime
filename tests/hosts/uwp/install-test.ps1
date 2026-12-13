@@ -88,7 +88,7 @@ try {
     foreach ($name in 'Install.ps1', 'Profile.ps1', 'dev.cer') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts
     }
-    foreach ($name in 'zero', 'com', 'reg') {
+    foreach ($name in 'zero', 'com', 'reg', 'activation') {
         $directory = Join-Path $scripts $name
         New-Item -ItemType Directory -Path $directory | Out-Null
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "$name\app.psd1") -Destination $directory
@@ -121,6 +121,11 @@ if ($Profile -eq $testState.RejectProfile) { throw 'Synthetic package validation
     Assert-True ($testState.Installed.Count -eq 1 -and $testState.Checked[0] -eq 'com') `
         'An explicit profile must install only that app.'
 
+    Reset-TestState @('activation')
+    & $installer -Profile activation
+    Assert-True ($testState.Installed.Count -eq 1 -and $testState.Checked[0] -eq 'activation') `
+        'The standalone activation host must be explicitly selected.'
+
     $customPackage = Join-Path $fixture 'custom-reg.msix'
     [IO.File]::WriteAllText($customPackage, '')
     Reset-TestState @('reg')
@@ -129,7 +134,7 @@ if ($Profile -eq $testState.RejectProfile) { throw 'Synthetic package validation
         'An individual profile must retain its explicit package path.'
 
     Reset-TestState @('zero', 'com', 'reg')
-    Assert-Rejected { & $installer -PackagePath $customPackage } 'Use -Profile zero, com, or reg with -PackagePath.'
+    Assert-Rejected { & $installer -PackagePath $customPackage } 'Use an explicit UWP profile with -PackagePath.'
     Assert-True ($testState.Checked.Count -eq 0 -and $testState.TrustQueries -eq 0 -and $testState.Installed.Count -eq 0) `
         'An ambiguous package path must fail without side effects.'
 

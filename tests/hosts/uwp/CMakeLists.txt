@@ -58,22 +58,23 @@ add_library(uwp-core OBJECT
     hostapp.cpp
     main.cpp
 )
-add_dependencies(uwp-core
+add_library(uwp-host-options INTERFACE)
+add_dependencies(uwp-host-options
     qiqi_generate_appcontainer_search_projection)
 
-target_include_directories(uwp-core PUBLIC
+target_include_directories(uwp-host-options INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../common"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../src"
     "${QIQI_WINRT_PROJECTION}")
-target_compile_definitions(uwp-core PUBLIC
+target_compile_definitions(uwp-host-options INTERFACE
     UNICODE
     _UNICODE
     WIN32_LEAN_AND_MEAN
     WINRT_LEAN_AND_MEAN
     NOMINMAX
     WINAPI_FAMILY=WINAPI_FAMILY_APP)
-target_compile_options(uwp-core PUBLIC
+target_compile_options(uwp-host-options INTERFACE
     /W4
     /permissive-
     /EHsc
@@ -81,12 +82,13 @@ target_compile_options(uwp-core PUBLIC
     /utf-8
     "$<$<CONFIG:Debug>:/Od>"
     "$<$<NOT:$<CONFIG:Debug>>:/O1;/Gy;/Gw;/GL>")
-target_link_options(uwp-core INTERFACE
+target_link_options(uwp-host-options INTERFACE
     /APPCONTAINER
     /SUBSYSTEM:WINDOWS
     /MANIFEST:NO
     "$<$<NOT:$<CONFIG:Debug>>:/LTCG;/OPT:REF;/OPT:ICF>")
-target_link_libraries(uwp-core PUBLIC WindowsApp.lib)
+target_link_libraries(uwp-host-options INTERFACE WindowsApp.lib)
+target_link_libraries(uwp-core PUBLIC uwp-host-options)
 set_property(TARGET uwp-core PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
@@ -100,3 +102,20 @@ foreach(profile IN ITEMS zero com reg)
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     qiqi_add_host_window_icon(TARGET "${target}" KIND "${profile}")
 endforeach()
+
+add_executable(uwp-activation WIN32 EXCLUDE_FROM_ALL
+    activation/client.cpp
+    ../common/tokeninfo.cpp)
+target_link_libraries(uwp-activation PRIVATE uwp-host-options)
+set_property(TARGET uwp-activation PROPERTY
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+add_dependencies(uwp-activation uwp-com-window-icon)
+
+add_executable(QiQiUwpActivationServer EXCLUDE_FROM_ALL activation/server.cpp)
+add_dependencies(QiQiUwpActivationServer qiqi_generate_appcontainer_search_projection)
+target_include_directories(QiQiUwpActivationServer PRIVATE "${QIQI_WINRT_PROJECTION}")
+target_compile_definitions(QiQiUwpActivationServer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(QiQiUwpActivationServer PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_link_libraries(QiQiUwpActivationServer PRIVATE ole32 runtimeobject)
+set_property(TARGET QiQiUwpActivationServer PROPERTY
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

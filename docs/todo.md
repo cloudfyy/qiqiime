@@ -71,7 +71,26 @@
   拒绝首次恢复的时间与另一 Broker 实例启动相邻，尚未证实是交接所致。
   已修正 Broker 的 COM 初始化，显式传入 AppID；独立进程验证旧传参读取了机器默认
   访问策略，修正后按 AppID 读取认证级别和访问权限，未改变 DCOM 权限条目。
-  待对照 COM 自动启动与桌面交接后的激活，再验收同一来源重新发布后的重载。
+  安装包含修复的版本并重启后，系统自动启动的 Broker 已运行，`com` 启动探针仍被拒绝
+  本地激活，说明桌面交接不是复现的必要条件。重装已移除手工包级权限；当前宿主令牌的
+  静态 `AccessCheck` 仍通过 AppID 和机器级 ACL，不能替代实际激活结果。
+  恢复包级授权后，`com` 首次启动 Broker 时成功读取修订 858；换成另一 PID 后，同一
+  `com` 进程在本地激活时报 `0x80070005`，包级授权仍在。后一个 Broker 的完整性为
+  Medium（8192），但 `TokenElevation` 为真，且父进程是已提升的 Windows Terminal。
+  随后的未提升对照中，`com` 通过 DCOM 启动 Low Broker 并读到修订 860；普通打开
+  Settings 后 PID 不变，探针仍成功。保存时 Settings 直接启动未提升的 Medium Broker，
+  发布成功至修订 862，但同一 `com` 进程随后在创建 Broker 时返回 `0x80070005`，
+  对应新的 Windows DCOM 10016；包级授权未变。管理员提升不是复现的必要条件。
+  相同授权下，从普通 Settings 首次读取时由 DCOM 启动的未提升 Medium Broker
+  也复现了本地激活拒绝；绕开交接的直接启动仍不能解决。该结论限于实测 Windows
+  11 `26300.10188` 和当前 Broker 注册，不能单凭结果确定 Windows 内部拒绝规则。
+  [独立 COM 激活夹具](../tests/hosts/uwp/README.md#standalone-lowmedium-com-activation-test)
+  已复现：保持独立测试 AppID 和包级授权不变，UWP 可激活和读取未提升的 Low
+  服务（4096）；切到未提升的 Medium 服务（8192）后，桌面仍可读取同一进程，
+  UWP 的 `CoCreateInstance` 返回 `0x80070005`，对应测试 CLSID 的 Windows 10016
+  本地激活拒绝，未调用 `IStream::Read`。复现不依赖正式 Broker、词库或自定义代理。
+  待在隔离环境验证能否保持独立的 Low 只读 COM 入口和 Medium 写入端点，
+  激活稳定后再验收同一来源重新发布后的重载。
   卸载只删除受管快照，不删除外部原文件。
 
 - [x] <a id="common-module-boundaries"></a> **拆分 `common`，先建立依赖边界再移动目录。**

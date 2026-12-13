@@ -135,6 +135,16 @@ the probe, and the next composition in the same running host.
 If activation fails again while the package grants are still present, keep the
 ACLs unchanged and include Broker startup and any Low-to-Medium handoff in the
 trace. Compare the probes before and after the instance changes.
+On Windows 11 build `26300.10188`, the same `com` host and package grants
+permitted a read from the Low Broker but not activation of an unelevated
+Medium Broker. This reproduced both after a desktop write handoff and when
+DCOM itself started the Medium Broker for Settings. Changing the handoff
+launcher alone does not address this case.
+The [standalone activation fixture](../tests/hosts/uwp/README.md#standalone-lowmedium-com-activation-test)
+also reproduced the denial with its own package, CLSID, AppID and a synthetic
+`IStream` response. The desktop probe read the same unelevated Medium process
+that the packaged probe could not activate. This verifies the result for the
+tested build and registration, not a general rule for all UWP COM servers.
 
 Registry access for desktop maintenance remains separate from runtime access.
 Synchronization data grants read/traverse access, not write access. Other

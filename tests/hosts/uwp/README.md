@@ -62,6 +62,58 @@ The isolated `QiQiUwpInstallScriptTest` checks defaults, single-profile/custom-p
 installation and all-package preflight failure without trusting certificates or
 registering real apps.
 
+## Standalone Low/Medium COM activation test
+
+The opt-in `activation` profile uses a separate `lpacCom` package, CLSID and
+AppID. Neither side probes or modifies the installed IME Broker, its store, or
+machine-wide DCOM restrictions. The test server returns only a synthetic
+record containing its PID, integrity RID and elevation state over `IStream`.
+There is no custom proxy or IME input field.
+
+Build and install just the activation client from the repository root:
+
+```powershell
+.\tests\hosts\uwp\Package.ps1 -Profile activation
+.\tests\hosts\uwp\Install.ps1 -Profile activation
+```
+
+From an elevated PowerShell for the same account, preview and register the
+dedicated test server. It stages the executable under its own Program Files
+directory and grants local access/activation and file read/execute to this
+test package only, in addition to the normal desktop principals.
+
+```powershell
+.\tests\hosts\uwp\activation\Setup.ps1 -Action Register -WhatIf
+.\tests\hosts\uwp\activation\Setup.ps1 -Action Register
+```
+
+Run both arms unelevated with that registration unchanged:
+
+1. **UWP first:** Start **QiQi UWP Activation Test**, verify `token match=true`,
+   and click **Probe Test Server**. Record `create`, `read`, PID and integrity
+   RID. The Low control requires a successful read from an unelevated server
+   with RID `4096`.
+2. **Desktop first:** Keep that UWP window open. In normal PowerShell run:
+
+   ```powershell
+   .\tests\hosts\uwp\activation\Setup.ps1 -Action Stop
+   & "$env:ProgramFiles\QiQi UWP Activation Test\QiQiUwpActivationServer.exe" --probe
+   ```
+
+   The desktop command must report `create=0x00000000`, `read=0x00000000`
+   and `integrity_rid=8192`. Click **Probe Test Server** again before the
+   five-minute test-server timeout. Success on the **same Medium PID**
+   demonstrates that this packaged client can activate a Medium server.
+   If `create=0x80070005` after a valid Low control, record the matching
+   Windows DistributedCOM event for the test class. If both arms fail,
+   or the second arm reaches a different PID, do not infer a Medium policy
+   from those results.
+
+Close the activation client and run `Setup.ps1 -Action Stop` before running
+`Setup.ps1 -Action Unregister` from the elevated shell. Remove only the test
+package with `.\tests\hosts\uwp\Remove.ps1 -Profile activation`. The default
+build and install still select only `zero`, `com`, and `reg`.
+
 ## Runtime acceptance
 
 For each application launched from Start:
