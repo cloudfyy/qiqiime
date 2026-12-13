@@ -337,6 +337,14 @@ constant.
   icon, and the Low reader has an amber lock icon. Use the
   [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` or
   `-BrokerLowOnly` to regenerate the respective icon.
+- `QiQiIMEBrokerLauncher.exe` is a separate, unelevated desktop wake listener
+  with no COM class or write API. Its green lightning icon is generated with
+  `-BrokerLauncherOnly`. Omit arguments to listen; use `--shutdown` to stop only
+  the listener, `--help` for the version and commands, or `--version` for the
+  version alone. The per-session wake event carries no payload and only
+  requests startup of the existing writer; it does not authorize an operation.
+  Until a validated write channel is connected, this path is exercised only
+  in an isolated test and is not installed as a login startup entry.
 - `-Embedding` runs that executable's class factory. `--register` and
   `--unregister` on the desktop executable manage both classes.
 - The broker uses its own `QiQiIME.ConfigBroker.TraceLogging` provider GUID
@@ -441,6 +449,8 @@ Implemented process tests cover:
 - synchronous and native asynchronous DCOM;
 - process-control Low-to-Medium handoff without COM registration, including a
   missing-server restart and the already-writable fast path;
+- signal-only cold startup from an actual Low token, without restarting the
+  Reader, when the test launcher is run from an unelevated desktop session;
 - STA synchronous client use;
 - concurrent writers and stale expected revisions;
 - x86 callers through the architecture-specific proxy to both x64 endpoints:

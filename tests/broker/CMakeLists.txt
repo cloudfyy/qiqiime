@@ -55,6 +55,7 @@ add_dependencies(qiqi_broker_probe
     QiQiIMEConfigBroker
     QiQiIMEConfigBrokerLow
     QiQiIMEConfigProxy
+    QiQiIMEBrokerLauncher
 )
 
 find_program(QIQI_BROKER_CLI_POWERSHELL_EXECUTABLE
@@ -73,6 +74,8 @@ add_test(
         "$<TARGET_FILE:QiQiIMEConfigBroker>"
         -ReaderPath
         "$<TARGET_FILE:QiQiIMEConfigBrokerLow>"
+        -LauncherPath
+        "$<TARGET_FILE:QiQiIMEBrokerLauncher>"
 )
 set_tests_properties(
     QiQiConfigBrokerCliTest
@@ -125,6 +128,8 @@ add_test(
         "$<TARGET_FILE:QiQiIMEConfigBroker>"
         -ReaderPath
         "$<TARGET_FILE:QiQiIMEConfigBrokerLow>"
+        -WakePath
+        "$<TARGET_FILE:QiQiIMEBrokerLauncher>"
         -LaunchLowPath
         "$<TARGET_FILE:qiqi_broker_launchlow>"
         -ProbePath

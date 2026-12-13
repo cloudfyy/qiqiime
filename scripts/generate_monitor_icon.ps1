@@ -6,7 +6,8 @@ param(
     [Parameter(ParameterSetName = 'Ime')][switch]$ImeOnly,
     [Parameter(ParameterSetName = 'Settings')][switch]$SettingsOnly,
     [Parameter(ParameterSetName = 'Broker')][switch]$BrokerOnly,
-    [Parameter(ParameterSetName = 'BrokerLow')][switch]$BrokerLowOnly
+    [Parameter(ParameterSetName = 'BrokerLow')][switch]$BrokerLowOnly,
+    [Parameter(ParameterSetName = 'BrokerLauncher')][switch]$BrokerLauncherOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,7 +129,19 @@ function Draw-QiQiBrokerLowGlyph(
     }
 }
 
-function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low')][string]$Tool) {
+function Draw-QiQiBrokerLauncherGlyph([Drawing.Graphics]$Graphics, [Drawing.Brush]$Accent, [int]$Size) {
+    $bolt = [Drawing.PointF[]]@(
+        [Drawing.PointF]::new(($Size * 0.56), ($Size * 0.16))
+        [Drawing.PointF]::new(($Size * 0.25), ($Size * 0.56))
+        [Drawing.PointF]::new(($Size * 0.46), ($Size * 0.56))
+        [Drawing.PointF]::new(($Size * 0.41), ($Size * 0.84))
+        [Drawing.PointF]::new(($Size * 0.75), ($Size * 0.41))
+        [Drawing.PointF]::new(($Size * 0.54), ($Size * 0.41))
+    )
+    $Graphics.FillPolygon($Accent, $bolt)
+}
+
+function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low', 'broker-launcher')][string]$Tool) {
     $frames = [Collections.Generic.List[byte[]]]::new()
     foreach ($size in $sizes) {
         $bitmap = [Drawing.Bitmap]::new($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -142,6 +155,8 @@ function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low')][st
                 [Drawing.Color]::FromArgb(25, 54, 104), [Drawing.Color]::FromArgb(18, 29, 48))
             $accent = if ($Tool -eq 'broker-low') {
                 [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(255, 202, 97))
+            } elseif ($Tool -eq 'broker-launcher') {
+                [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(171, 246, 145))
             } else {
                 [Drawing.Drawing2D.LinearGradientBrush]::new($start, $end,
                     [Drawing.Color]::FromArgb(67, 226, 247), [Drawing.Color]::FromArgb(46, 213, 182))
@@ -161,6 +176,7 @@ function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low')][st
                 'settings' { Draw-QiQiSettingsGlyph $graphics $accent $size }
                 'broker' { Draw-QiQiBrokerGlyph $graphics $accent $size }
                 'broker-low' { Draw-QiQiBrokerLowGlyph $graphics $accent $background $size }
+                'broker-launcher' { Draw-QiQiBrokerLauncherGlyph $graphics $accent $size }
             }
             $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             $frames.Add($stream.ToArray())
@@ -185,6 +201,10 @@ if ($BrokerOnly) {
 }
 if ($BrokerLowOnly) {
     Write-QiQiCardIcon 'broker-low'
+    return
+}
+if ($BrokerLauncherOnly) {
+    Write-QiQiCardIcon 'broker-launcher'
     return
 }
 

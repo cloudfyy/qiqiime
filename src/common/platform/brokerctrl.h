@@ -25,6 +25,8 @@ enum class BrokerEndpoint {
     Reader,
 };
 
+inline constexpr std::wstring_view kBrokerWriteWakeSignal = L"ConfigBrokerWriteWake";
+
 constexpr const wchar_t* BrokerExecutableName(BrokerEndpoint endpoint) noexcept {
     return endpoint == BrokerEndpoint::Reader ? L"QiQiIMEConfigBrokerLow.exe" : L"QiQiIMEConfigBroker.exe";
 }
@@ -45,5 +47,7 @@ HRESULT TokenIntegrityRid(
     DWORD& output) noexcept;
 
 HRESULT RequestBrokerHandoff() noexcept;
+HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept;
+HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept;
 
 } // namespace qiqi::config

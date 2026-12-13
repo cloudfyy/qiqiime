@@ -588,6 +588,16 @@ HRESULT TokenIntegrityRid(
 }
 
 HRESULT RequestBrokerHandoff() noexcept {
+    std::wstring test_store_subkey;
+    const HRESULT result = BrokerTestStoreSubkey(test_store_subkey);
+    return FAILED(result) ? result : RequestBrokerHandoff(test_store_subkey);
+}
+
+HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
+    if (test_store_subkey.find_first_of(L"\"\r\n") != std::wstring_view::npos ||
+        test_store_subkey.find(L'\0') != std::wstring_view::npos) {
+        return E_INVALIDARG;
+    }
     ScopedKernelHandle token;
     HRESULT result =
         OpenCurrentProcessToken(token);
@@ -604,12 +614,6 @@ HRESULT RequestBrokerHandoff() noexcept {
     if (integrity_rid <
         SECURITY_MANDATORY_MEDIUM_RID) {
         return E_ACCESSDENIED;
-    }
-    std::wstring test_store_subkey;
-    result = BrokerTestStoreSubkey(
-        test_store_subkey);
-    if (FAILED(result)) {
-        return result;
     }
     try {
         const std::wstring handoff_name =
@@ -721,6 +725,21 @@ HRESULT RequestBrokerHandoff() noexcept {
     } catch (const std::system_error& error) {
         return SystemErrorToHResult(
             error);
+    }
+}
+
+HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
+    try {
+        const auto name = BrokerSessionObjectName(kBrokerWriteWakeSignal, store_subkey);
+        const ScopedKernelHandle wake(::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
+        if (!wake) return LastErrorToHResult();
+        return ::SetEvent(wake.Get()) ? S_OK : LastErrorToHResult();
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error& error) {
+        return SystemErrorToHResult(error);
     }
 }
 

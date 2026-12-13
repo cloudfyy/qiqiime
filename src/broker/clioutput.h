@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "common/support/RAII.h"
+
+#include <gsl/gsl>
+#include <string_view>
+
+namespace qiqi::broker {
+
+inline HRESULT WriteConsoleOutput(std::string_view text) noexcept {
+    HANDLE output = ::GetStdHandle(STD_OUTPUT_HANDLE);
+    bool attached = false;
+    if (!output || output == INVALID_HANDLE_VALUE) {
+        if (!::AttachConsole(ATTACH_PARENT_PROCESS)) return LastErrorToHResult();
+        attached = true;
+        output = ::GetStdHandle(STD_OUTPUT_HANDLE);
+    }
+    const auto detach = gsl::finally([attached]() noexcept {
+        if (attached) ::FreeConsole();
+    });
+    if (!output || output == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
+    if (text.size() > MAXDWORD) return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    const auto size = gsl::narrow_cast<DWORD>(text.size());
+    DWORD written = 0;
+    if (!::WriteFile(output, text.data(), size, &written, nullptr)) return LastErrorToHResult();
+    return written == size ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+}
+
+} // namespace qiqi::broker

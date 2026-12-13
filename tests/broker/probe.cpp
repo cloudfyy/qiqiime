@@ -69,6 +69,8 @@ int main(
         args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--reader-revision";
     const bool save_revision =
         args.size() == 2 && std::string_view(gsl::at(args, 1)) == "--save-revision";
+    const bool wake_writer =
+        args.size() == 3 && std::string_view(gsl::at(args, 1)) == "--wake-writer";
     QIQI_TEST_CHECK(
         args.size() == 1 ||
         read_only ||
@@ -76,12 +78,18 @@ int main(
         handoff_control ||
         data_mutation ||
         reader_revision ||
-        save_revision);
+        save_revision ||
+        wake_writer);
     qiqi::log::SetExternalLogWriter(
         &WriteProbeLog);
     const auto reset_log_writer = gsl::finally([]() noexcept {
         qiqi::log::SetExternalLogWriter(nullptr);
     });
+    if (wake_writer) {
+        const HRESULT result = qiqi::config::SignalBrokerWriteWake(qiqi::Utf8ToWide(gsl::at(args, 2)));
+        std::cerr << "Wake writer hr=0x" << std::hex << gsl::narrow_cast<unsigned long>(result) << std::dec << '\n';
+        return result == S_OK ? 0 : 1;
+    }
     if (handoff_control) {
         const HRESULT result =
             qiqi::config::

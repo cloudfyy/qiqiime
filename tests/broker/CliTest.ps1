@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $BrokerPath,
     [Parameter(Mandatory = $true)]
-    [string] $ReaderPath
+    [string] $ReaderPath,
+    [Parameter(Mandatory = $true)]
+    [string] $LauncherPath
 )
 
 Set-StrictMode -Version Latest
@@ -15,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $broker = (Resolve-Path `
         -LiteralPath $BrokerPath).Path
 $reader = (Resolve-Path -LiteralPath $ReaderPath).Path
+$launcher = (Resolve-Path -LiteralPath $LauncherPath).Path
 $temporary = [IO.Path]::GetFullPath(
     (Join-Path `
         $env:TEMP `
@@ -28,7 +31,7 @@ New-Item `
 function Invoke-BrokerCli {
     param(
         [string[]] $Arguments = @(),
-        [switch] $LowReader
+        [string] $Executable = $broker
     )
 
     $sequence = [IO.Path]::GetFileNameWithoutExtension(
@@ -40,7 +43,7 @@ function Invoke-BrokerCli {
         $temporary `
         "$sequence.stderr.txt"
     $process = Start-Process `
-        -FilePath $(if ($LowReader) { $reader } else { $broker }) `
+        -FilePath $Executable `
         -ArgumentList $Arguments `
         -RedirectStandardOutput $stdout `
         -RedirectStandardError $stderr `
@@ -141,19 +144,19 @@ try {
         throw 'Broker accepted a single endpoint with an all-endpoint shutdown.'
     }
 
-    foreach ($path in @($broker, $reader)) {
+    foreach ($path in @($broker, $reader, $launcher)) {
         $file = Get-Item -LiteralPath $path
         if ($file.VersionInfo.OriginalFilename -ne $file.Name) {
             throw "Executable resource name does not match $($file.Name)."
         }
     }
-    $readerHelp = Invoke-BrokerCli -LowReader -Arguments @('--help')
+    $readerHelp = Invoke-BrokerCli -Executable $reader -Arguments @('--help')
     if ($readerHelp.ExitCode -ne 0 -or $readerHelp.Output -notmatch 'QiQiIMEConfigBrokerLow\.exe -Embedding' -or
         $readerHelp.Output -match '--register|--shutdown-all') {
         throw 'Reader help does not identify the dedicated executable and its restricted commands.'
     }
     $store = "--store-subkey=Software\QiQiIME_BrokerCli_$PID"
-    $invalidReaderShutdown = Invoke-BrokerCli -LowReader -Arguments @('--shutdown-all', $store)
+    $invalidReaderShutdown = Invoke-BrokerCli -Executable $reader -Arguments @('--shutdown-all', $store)
     if ($invalidReaderShutdown.ExitCode -eq 0 -or $invalidReaderShutdown.Output -notmatch 'Usage:') {
         throw 'Reader accepted an all-endpoint shutdown.'
     }
@@ -161,6 +164,20 @@ try {
     if ($invalidDesktopReader.ExitCode -eq 0 -or $invalidDesktopReader.Output -notmatch 'Usage:') {
         throw 'Desktop executable accepted startup as the Low reader.'
     }
+    $launcherVersion = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
+    $launcherHelp = Invoke-BrokerCli -Executable $launcher -Arguments @('--help')
+    if ($launcherHelp.ExitCode -ne 0 -or $launcherHelp.Output -notmatch 'Usage:' -or
+        $launcherHelp.Output -notmatch '--shutdown' -or
+        $launcherHelp.Output -notmatch [regex]::Escape($launcherVersion)) {
+        throw 'Launcher help did not print the executable version and shutdown command.'
+    }
+    $versionOnly = Invoke-BrokerCli -Executable $launcher -Arguments @('--version')
+    if ($versionOnly.ExitCode -ne 0 -or $versionOnly.Output -match 'Usage:' -or
+        $versionOnly.Output -notmatch [regex]::Escape($launcherVersion)) {
+        throw 'Launcher version output was missing or included usage.'
+    }
+    $missingLauncher = Invoke-BrokerCli -Executable $launcher -Arguments @('--shutdown', $store)
+    if ($missingLauncher.ExitCode -ne 0) { throw 'Launcher shutdown is not safe to repeat.' }
 } finally {
     Remove-Item `
         -LiteralPath $temporary `

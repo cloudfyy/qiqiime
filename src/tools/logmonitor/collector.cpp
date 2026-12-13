@@ -45,14 +45,21 @@ ULONG RegisterDiagnostics() noexcept { return ::TraceLoggingRegister(g_monitor_p
 void UnregisterDiagnostics() noexcept { ::TraceLoggingUnregister(g_monitor_provider); }
 constinit log::detail::EtwRegistration diagnostic_registration{RegisterDiagnostics, UnregisterDiagnostics};
 
-inline bool IsLogProvider(
-    REFGUID provider) noexcept {
-    return IsEqualGUID(
-               provider,
-               kImeProvider) ||
-        IsEqualGUID(
-            provider,
-            kBrokerProvider);
+struct LogProvider {
+    GUID id;
+    std::wstring_view enable_operation;
+};
+
+constexpr std::array kLogProviders{
+    LogProvider{kImeProvider, L"EnableTraceEx2(QiQiIME.TraceLogging)"},
+    LogProvider{kBrokerProvider, L"EnableTraceEx2(QiQiIME.ConfigBroker.TraceLogging)"},
+    LogProvider{kGuidBrokerLauncherEtwProvider, L"EnableTraceEx2(QiQiIME.BrokerLauncher.TraceLogging)"},
+};
+
+bool IsLogProvider(REFGUID provider) noexcept {
+    return std::ranges::any_of(kLogProviders, [&provider](const LogProvider& source) noexcept {
+        return IsEqualGUID(provider, source.id);
+    });
 }
 
 struct TraceProperties {
@@ -462,26 +469,13 @@ bool Collector::Start(bool collect_metrics) {
     });
     lost_baseline_ = events_lost.load();
     buffers_baseline_ = buffers_lost.load();
-    error = api_.enable_trace(session_, &kImeProvider, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-        TRACE_LEVEL_VERBOSE, std::to_underlying(collect_metrics ? log::Keyword::All : log::Keyword::Logs),
-        0, kProviderEnableTimeoutMs, nullptr);
-    if (error != ERROR_SUCCESS) {
-        return FailStart(L"EnableTraceEx2(QiQiIME.TraceLogging)", error);
-    }
-    error = api_.enable_trace(
-        session_,
-        &kBrokerProvider,
-        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-        TRACE_LEVEL_VERBOSE,
-        std::to_underlying(
-            log::Keyword::Logs),
-        0,
-        kProviderEnableTimeoutMs,
-        nullptr);
-    if (error != ERROR_SUCCESS) {
-        return FailStart(
-            L"EnableTraceEx2(QiQiIME.ConfigBroker.TraceLogging)",
-            error);
+    for (const auto& source : kLogProviders) {
+        const auto keywords = collect_metrics && IsEqualGUID(source.id, kImeProvider)
+            ? log::Keyword::All
+            : log::Keyword::Logs;
+        error = api_.enable_trace(session_, &source.id, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+            TRACE_LEVEL_VERBOSE, std::to_underlying(keywords), 0, kProviderEnableTimeoutMs, nullptr);
+        if (error != ERROR_SUCCESS) return FailStart(source.enable_operation, error);
     }
 #pragma warning(push)
 #pragma warning(disable : 26476) // ETW chooses EventRecordCallback through ProcessTraceMode.
@@ -522,7 +516,8 @@ bool Collector::Start(bool collect_metrics) {
         std::format(
             L"Capture started: {}, "
             L"QiQiIME.TraceLogging + "
-            L"QiQiIME.ConfigBroker.TraceLogging, "
+            L"QiQiIME.ConfigBroker.TraceLogging + "
+            L"QiQiIME.BrokerLauncher.TraceLogging, "
             L"all ETW levels",
             name_));
     started = true;

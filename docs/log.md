@@ -186,6 +186,8 @@ and stops only that session; a failed stop retains ownership for retry.
 | IME provider GUID | `{8E7B9D31-5A42-4C81-9F11-202610290099}` |
 | Broker provider | `QiQiIME.ConfigBroker.TraceLogging` |
 | Broker provider GUID | `{8E7B9D31-5A42-4C81-9F11-202610290011}` |
+| Launcher provider | `QiQiIME.BrokerLauncher.TraceLogging` |
+| Launcher provider GUID | `{8E7B9D31-5A42-4C81-9F11-202610290012}` |
 | Ordinary payload | `process`, `message`, `trace_id` |
 | Event metadata | Time, PID/TID, level, keyword, opcode, activity/related activity |
 | Ordinary keywords | `Logs = 0x00FF` |
@@ -211,6 +213,9 @@ activity is related to the client operation activity. A later subscriber's
 snapshot application is related to the last durably committed activity. Trace
 metadata contains GUIDs and result revisions, not configuration values, paths,
 SIDs, or command lines.
+`QiQiIMEBrokerLauncher.exe` uses its own provider and process name. Log Monitor
+subscribes to its ordinary diagnostic events in both capture modes; only the IME
+provider emits typed Metrics.
 
 ## Capture level and categories
 

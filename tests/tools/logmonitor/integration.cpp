@@ -39,6 +39,21 @@ void CheckMetricsCaptureState(const MonitorWindow& window, std::wstring_view exp
     QIQI_TEST_CHECK(ControlText(Child(window, Status)).starts_with(expected));
 }
 
+DWORD RunLogEmitter(const std::filesystem::path& executable, std::wstring_view arguments) {
+    auto command = std::format(L"\"{}\" {}", executable.native(), arguments);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    QIQI_TEST_CHECK(::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
+        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process));
+    const ScopedKernelHandle child(process.hProcess);
+    const ScopedKernelHandle thread(process.hThread);
+    QIQI_TEST_CHECK(::WaitForSingleObject(child.Get(), 10'000) == WAIT_OBJECT_0);
+    DWORD exit = 1;
+    QIQI_TEST_CHECK(::GetExitCodeProcess(child.Get(), &exit) && exit == 0);
+    return process.dwProcessId;
+}
+
 void TestCaptureFailureUnwind(EventQueue& queue, Diagnostics& diagnostics) {
     Collector independent(queue, diagnostics);
     QIQI_TEST_CHECK(independent.Start());
@@ -102,18 +117,16 @@ int Integration(const wchar_t* peer) try {
     QIQI_TEST_CHECK(log::EnsureInitialized());
     log::WriteLogMessage(log::Level::warn, "after provider re-registration");
 
-    const auto executable = peer ? std::filesystem::path(peer) : GetModuleFilePath(nullptr);
-    std::wstring command = L"\"" + executable.wstring() + L"\" --emit";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    QIQI_TEST_CHECK(::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process));
-    const ScopedKernelHandle child(process.hProcess);
-    const ScopedKernelHandle thread(process.hThread);
-    QIQI_TEST_CHECK(::WaitForSingleObject(child.Get(), 10'000) == WAIT_OBJECT_0);
-    DWORD exit = 1;
-    QIQI_TEST_CHECK(::GetExitCodeProcess(child.Get(), &exit) && exit == 0);
+    const auto executable = GetModuleFilePath(nullptr);
+    const auto emitter = peer ? std::filesystem::path(peer) : executable;
+    const DWORD emitter_pid = RunLogEmitter(emitter, L"--emit");
+    const DWORD launcher_pid = RunLogEmitter(executable.parent_path() / L"QiQiIMEBrokerLauncher.exe",
+        std::format(L"--shutdown --store-subkey=Software\\QiQiIME_LauncherEtw_{}", ::GetCurrentProcessId()));
+    const auto is_launcher_event = [launcher_pid](const Event& event) {
+        return event.pid == launcher_pid && event.process == L"QiQiIMEBrokerLauncher.exe" &&
+            event.message.contains(L"provider=QiQiIME.BrokerLauncher.TraceLogging") &&
+            event.keyword == std::to_underlying(log::Keyword::Config);
+    };
     std::vector<Event> received;
     for (int i = 0; i < 60; ++i) {
         auto batch = queue.Take();
@@ -125,12 +138,13 @@ int Integration(const wchar_t* peer) try {
             return event.message == L"monitor-session-verbose" && event.level == 5;
         });
         const bool remote = std::any_of(received.begin(), received.end(), [&](const Event& event) {
-            return event.pid == process.dwProcessId && event.message == L"child-emitter";
+            return event.pid == emitter_pid && event.message == L"child-emitter";
         });
         const bool remote_verbose = std::any_of(received.begin(), received.end(), [&](const Event& event) {
-            return event.pid == process.dwProcessId && event.message == L"child-debug-session-controlled" && event.level == 5;
+            return event.pid == emitter_pid && event.message == L"child-debug-session-controlled" && event.level == 5;
         });
-        if (own && own_verbose && remote && remote_verbose) break;
+        if (own && own_verbose && remote && remote_verbose &&
+            std::ranges::any_of(received, is_launcher_event)) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     collector.PollLoss();
@@ -141,6 +155,7 @@ int Integration(const wchar_t* peer) try {
                   << ", buffers_lost=" << collector.buffers_lost.load() << "\n";
     }
     QIQI_TEST_CHECK(!collector.Running() && collector.decode_errors == 0 && collector.events_lost == 0);
+    QIQI_TEST_CHECK(std::ranges::any_of(received, is_launcher_event));
     const auto own = std::find_if(received.begin(), received.end(), [&](const Event& event) {
         return event.message == Utf8ToWide(marker);
     });
@@ -164,13 +179,13 @@ int Integration(const wchar_t* peer) try {
                event.name == L"QiQiLogVerbose";
     }));
     QIQI_TEST_CHECK(std::any_of(received.begin(), received.end(), [&](const Event& event) {
-        return event.pid == process.dwProcessId && event.message == L"child-emitter" &&
+        return event.pid == emitter_pid && event.message == L"child-emitter" &&
                event.keyword == std::to_underlying(log::Keyword::General) &&
                event.opcode == std::to_underlying(log::Opcode::Info) &&
                event.activity_id == GUID_NULL;
     }));
     QIQI_TEST_CHECK(std::any_of(received.begin(), received.end(), [&](const Event& event) {
-        return event.pid == process.dwProcessId && event.message == L"child-debug-session-controlled" &&
+        return event.pid == emitter_pid && event.message == L"child-debug-session-controlled" &&
                event.level == 5 && event.keyword == std::to_underlying(log::Keyword::Lifecycle) &&
                event.name == L"QiQiLogVerbose";
     }));
@@ -256,14 +271,7 @@ int Integration(const wchar_t* peer) try {
         const auto restore_dropdown = gsl::finally([=]() noexcept {
             ::RemoveWindowSubclass(process_combo, SimulateOpenDropdown, 92);
         });
-        PROCESS_INFORMATION second_child{};
-        QIQI_TEST_CHECK(::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-            CREATE_NO_WINDOW, nullptr, nullptr, &startup, &second_child));
-        const ScopedKernelHandle second_process(second_child.hProcess);
-        const ScopedKernelHandle second_thread(second_child.hThread);
-        QIQI_TEST_CHECK(::WaitForSingleObject(second_process.Get(), 10'000) == WAIT_OBJECT_0);
-        DWORD second_exit = 1;
-        QIQI_TEST_CHECK(::GetExitCodeProcess(second_process.Get(), &second_exit) && second_exit == 0);
+        const DWORD second_pid = RunLogEmitter(emitter, L"--emit");
         // Drain captured child events while refresh is deferred; no new events are needed on close.
         for (int i = 0; i < 30; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -280,7 +288,7 @@ int Integration(const wchar_t* peer) try {
         QIQI_TEST_CHECK(::IsWindowEnabled(Child(window, Pid)));
         QIQI_TEST_CHECK(::SendMessageW(Child(window, Pid), CB_GETCOUNT, 0, 0) == 3);
         QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == L"All");
-        SelectPid(window, second_child.dwProcessId);
+        SelectPid(window, second_pid);
         QIQI_TEST_CHECK(ListView_GetItemCount(Child(window, List)) == 2);
         ::SendMessageW(Child(window, Category), CB_SETCURSEL, 2, 0); // Lifecycle
         ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Category), CBN_SELCHANGE), 0);
@@ -293,9 +301,9 @@ int Integration(const wchar_t* peer) try {
         QIQI_TEST_CHECK(::SendMessageW(Child(window, Pid), CB_GETCOUNT, 0, 0) == 3);
         SelectLanguage(window, UiLanguage::ZhCn);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"停止采集 (Logs)");
-        QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == std::to_wstring(second_child.dwProcessId));
+        QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == std::to_wstring(second_pid));
         ::SendMessageW(window.Handle(), WM_TIMER, 1, 0);
-        QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == std::to_wstring(second_child.dwProcessId));
+        QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == std::to_wstring(second_pid));
         SelectLanguage(window, UiLanguage::EnUs);
         ::SetWindowTextW(Child(window, Search), L"");
         ::SendMessageW(Child(window, Process), CB_SETCURSEL, 0, 0);
@@ -304,7 +312,7 @@ int Integration(const wchar_t* peer) try {
         QIQI_TEST_CHECK(ControlText(Child(window, Process)) == L"All");
         SetProcessFilter(window, L"");
         QIQI_TEST_CHECK(ControlText(Child(window, Pid)) == L"All");
-        SelectPid(window, second_child.dwProcessId);
+        SelectPid(window, second_pid);
         QIQI_TEST_CHECK(ListView_GetItemCount(Child(window, List)) == 2);
         Click(window, Start);
         QIQI_TEST_CHECK(CommandName(window, Start) == L"Start capture (Logs)");

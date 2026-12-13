@@ -4,15 +4,10 @@
 #pragma once
 
 #include <windows.h>
-#include "common/platform/brokerctrl.h"
-#include "common/support/guids.h"
 
 namespace qiqi::broker::diag {
 
-inline constexpr GUID kProviderId =
-    kGuidConfigBrokerEtwProvider;
-
-HRESULT Initialize(config::BrokerEndpoint endpoint) noexcept;
+HRESULT Initialize(const char* process_name) noexcept;
 void Shutdown() noexcept;
 
 } // namespace qiqi::broker::diag

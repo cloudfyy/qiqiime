@@ -17,7 +17,7 @@ add_executable(qiqi_log_monitor_test
 )
 target_include_directories(qiqi_log_monitor_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_log_monitor_test PRIVATE qiqi_log_monitor version uiautomationcore)
-add_dependencies(qiqi_log_monitor_test QiQiIMELogMonitor)
+add_dependencies(qiqi_log_monitor_test QiQiIMELogMonitor QiQiIMEBrokerLauncher)
 add_test(NAME QiQiLogMonitorTest COMMAND qiqi_log_monitor_test)
 add_test(NAME QiQiLogMonitorStartupTest COMMAND qiqi_log_monitor_test --startup)
 set_tests_properties(QiQiLogMonitorStartupTest PROPERTIES TIMEOUT 45)

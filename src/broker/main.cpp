@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "broker/clioutput.h"
 #include "broker/logging.h"
 #include "broker/registration.h"
 #include "broker/runtime.h"
@@ -126,33 +127,7 @@ void ShowHelp() noexcept {
         "  QiQiIMEConfigBrokerLow.exe --help\r\n";
     constexpr auto help = kExecutableEndpoint == BrokerEndpoint::Reader ? reader_help : desktop_help;
 
-    HANDLE output =
-        ::GetStdHandle(STD_OUTPUT_HANDLE);
-    bool attached = false;
-    if (!output ||
-        output == INVALID_HANDLE_VALUE) {
-        attached =
-            ::AttachConsole(
-                ATTACH_PARENT_PROCESS);
-        output =
-            ::GetStdHandle(
-                STD_OUTPUT_HANDLE);
-    }
-    DWORD written = 0;
-    std::ignore =
-        output &&
-        output != INVALID_HANDLE_VALUE &&
-        ::WriteFile(
-            output,
-            help.data(),
-            gsl::narrow_cast<DWORD>(
-                help.size()),
-            &written,
-            nullptr);
-    if (attached) {
-        std::ignore =
-            ::FreeConsole();
-    }
+    std::ignore = qiqi::log::CheckHResult(qiqi::broker::WriteConsoleOutput(help), "Broker help output");
 }
 
 HRESULT ParseArguments(
@@ -836,8 +811,9 @@ int WINAPI wWinMain(
     PWSTR,
     int) {
     qiqi::g_dll_instance = instance;
-    const HRESULT logging =
-        qiqi::broker::diag::Initialize(kExecutableEndpoint);
+    const HRESULT logging = qiqi::broker::diag::Initialize(kExecutableEndpoint == BrokerEndpoint::Reader
+        ? "QiQiIMEConfigBrokerLow.exe"
+        : "QiQiIMEConfigBroker.exe");
     const auto shutdown_logging =
         gsl::finally(
             []() noexcept {

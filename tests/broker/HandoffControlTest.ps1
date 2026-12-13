@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $ReaderPath,
     [Parameter(Mandatory = $true)]
+    [string] $WakePath,
+    [Parameter(Mandatory = $true)]
     [string] $LaunchLowPath,
     [Parameter(Mandatory = $true)]
     [string] $ProbePath
@@ -24,6 +26,7 @@ $broker =
     (Resolve-Path `
         -LiteralPath $BrokerPath).Path
 $readerExecutable = (Resolve-Path -LiteralPath $ReaderPath).Path
+$wakeExecutable = (Resolve-Path -LiteralPath $WakePath).Path
 $launchLow =
     (Resolve-Path `
         -LiteralPath $LaunchLowPath).Path
@@ -56,6 +59,7 @@ $previousTestStoreSubkey =
 $lowBrokerProcess = $null
 $mediumBrokerProcess = $null
 $readerBrokerProcess = $null
+$wakeProcess = $null
 
 function Get-TestBroker {
     param([int[]] $ExceptProcessId = @())
@@ -146,6 +150,31 @@ function Stop-TestBroker {
     }
 }
 
+function Wait-TestWakeListener {
+    param([Diagnostics.Process] $Process)
+
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($Process.HasExited) { throw "Broker launcher exited during startup: $($Process.ExitCode)." }
+        $tail = Read-QiQiBrokerLogTail -Path $diagnosticLog -Start $diagnosticLogStart
+        if ($tail -match "Broker wake listener ready \(pid=$($Process.Id)\)") { return }
+        Start-Sleep -Milliseconds 50
+    }
+    throw 'Broker launcher did not create its wake event.'
+}
+
+function Stop-TestWakeListener {
+    param([Diagnostics.Process] $Process)
+
+    $shutdown = Start-Process -FilePath $wakeExecutable -ArgumentList @('--shutdown', "--store-subkey=$subkey") `
+        -WindowStyle Hidden -Wait -PassThru
+    try {
+        if ($shutdown.ExitCode -ne 0 -or !$Process.WaitForExit(5000)) {
+            throw 'Broker launcher did not shut down cleanly.'
+        }
+    } finally { $shutdown.Dispose() }
+}
+
 try {
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
     $env:QIQI_CONFIG_BROKER_TEST_STORE_SUBKEY =
@@ -230,11 +259,44 @@ try {
         throw 'A new Low reader did not start beside the running Medium Broker.'
     }
 
+    if ((Test-QiQiAdministrator) -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+        Write-Host 'SKIP wake arm: the Broker launcher requires an unelevated interactive desktop session.'
+    } else {
+        Stop-TestBroker
+        if (!$mediumBrokerProcess.WaitForExit(5000)) { throw 'Medium did not stop before the wake arm.' }
+        $mediumBrokerProcess.Dispose()
+        $mediumBrokerProcess = $null
+        $wakeProcess = Start-Process -FilePath $wakeExecutable -ArgumentList "--store-subkey=$subkey" `
+            -WindowStyle Hidden -PassThru
+        Wait-TestWakeListener -Process $wakeProcess
+        if (Get-TestBroker) { throw 'The launcher started the desktop writer before a wake signal.' }
+        & $launchLow $probe '--wake-writer' $subkey
+        if ($LASTEXITCODE -ne 0) { throw "Low wake probe failed: $LASTEXITCODE." }
+        $mediumBrokerProcess = Wait-TestBroker
+        Assert-BrokerIntegrity -ProcessId $mediumBrokerProcess.Id -IntegrityRid 8192
+        if ($readerBrokerProcess.HasExited) { throw 'Cold wake stopped the Low Reader.' }
+        Stop-TestWakeListener -Process $wakeProcess
+        $wakeProcess.Dispose()
+        $wakeProcess = $null
+        if ($mediumBrokerProcess.HasExited -or $readerBrokerProcess.HasExited) {
+            throw 'Launcher shutdown also stopped a Broker endpoint.'
+        }
+        Write-Host '[PASS] Low wake started a separate Medium writer, while leaving the Reader running.'
+    }
+
     Write-Host (
         '[PASS] Broker control handoff covered ' +
         'Low stop, missing start, writable fast path and independent reader restart.')
 } finally {
-    Stop-TestBroker -All
+    try {
+        if ($wakeProcess) {
+            try {
+                Stop-TestWakeListener -Process $wakeProcess
+            } finally { $wakeProcess.Dispose() }
+        }
+    } finally {
+        Stop-TestBroker -All
+    }
     if ($readerBrokerProcess) {
         try {
             if (!$readerBrokerProcess.WaitForExit(5000)) { throw 'Low reader did not exit in cleanup.' }

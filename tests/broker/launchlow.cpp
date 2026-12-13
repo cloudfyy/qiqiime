@@ -67,7 +67,7 @@ std::wstring CommandLine(
 
 int LaunchLowProcess(
     std::span<wchar_t* const> arguments,
-    bool reader_probe) {
+    bool run_probe) {
     std::wstring command =
         CommandLine(arguments);
     STARTUPINFOEXW startup{};
@@ -79,7 +79,7 @@ int LaunchLowProcess(
     const auto release_attributes = gsl::finally([&]() noexcept {
         if (startup.lpAttributeList) ::DeleteProcThreadAttributeList(startup.lpAttributeList);
     });
-    if (reader_probe) {
+    if (run_probe) {
         constexpr std::array standard_handles{STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
         const HANDLE parent = ::GetCurrentProcess();
         for (size_t i = 0; i < standard_handles.size(); ++i) {
@@ -125,7 +125,7 @@ int LaunchLowProcess(
             command.data(),
             nullptr,
             nullptr,
-            reader_probe ? TRUE : FALSE,
+            run_probe ? TRUE : FALSE,
             flags,
             nullptr,
             nullptr,
@@ -228,17 +228,17 @@ int LaunchLowProcess(
         return 1;
     }
 
-    if (reader_probe) {
+    if (run_probe) {
         const DWORD wait = ::WaitForSingleObject(process_handle.Get(), 15'000);
         if (wait != WAIT_OBJECT_0) {
             const DWORD error = wait == WAIT_FAILED ? ::GetLastError() : ERROR_TIMEOUT;
-            std::cerr << "Low Reader probe wait failed (wait=" << wait << ", error=" << error << ")\n";
+            std::cerr << "Low probe wait failed (wait=" << wait << ", error=" << error << ")\n";
             return 1;
         }
         leave_running_or_exited = true;
         DWORD exit_code = 0;
         if (!::GetExitCodeProcess(process_handle.Get(), &exit_code)) {
-            std::cerr << "GetExitCodeProcess for Low Reader probe error=" << ::GetLastError() << '\n';
+            std::cerr << "GetExitCodeProcess for Low probe error=" << ::GetLastError() << '\n';
             return 1;
         }
         return gsl::narrow_cast<int>(exit_code);
@@ -327,7 +327,7 @@ int LaunchLowProcess(
 
 int PrintUsage() {
     std::wcerr << L"usage: qiqi_broker_launchlow.exe Broker.exe -Embedding [--store-subkey=KEY]\n"
-                  L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision\n";
+                  L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision | --wake-writer KEY\n";
     return 2;
 }
 
@@ -347,11 +347,12 @@ int wmain(
                 argc));
     try {
         const std::wstring_view mode(gsl::at(arguments, 2));
-        const bool reader_probe = arguments.size() == 3 && mode == L"--reader-revision" &&
+        const bool run_probe = ((arguments.size() == 3 && mode == L"--reader-revision") ||
+            (arguments.size() == 4 && mode == L"--wake-writer")) &&
             ::_wcsicmp(std::filesystem::path(gsl::at(arguments, 1)).filename().c_str(),
                 L"qiqi_broker_probe.exe") == 0;
-        if (mode != L"-Embedding" && !reader_probe) return PrintUsage();
-        return LaunchLowProcess(arguments, reader_probe);
+        if (mode != L"-Embedding" && !run_probe) return PrintUsage();
+        return LaunchLowProcess(arguments, run_probe);
     } catch (
         const std::exception& error) {
         std::cerr
