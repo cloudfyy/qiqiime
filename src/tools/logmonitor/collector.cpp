@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/logmonitor/collector.h"
-#include "tools/logmonitor/permissions.h"
+#include "tools/logmonitor/capture.h"
 #include "common/log/etwreg.h"
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"

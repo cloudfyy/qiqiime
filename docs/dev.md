@@ -80,8 +80,12 @@ Pending persistence batches capture their writer so later configuration cannot
 reroute already queued work. `qiqi_dictclient` owns complete-backup/configuration
 orchestration and the production directory/Broker adapters; only IME/tool
 coordinators and their integration tests link it, not Broker Store.
+`qiqi_backup` exposes dictionary import metadata in its archive API and links
+`qiqi_dictimports` publicly so archive consumers need no separate import dependency.
 Data request/result types and writer contracts stay in `datawire.h`; active
 client operations and test overrides are declared in `config/dataclient.h`.
+Log Monitor metrics and capture code stays below the window and elevation UI
+and does not include its headers.
 Link-boundary validation runs after all production targets exist and checks
 transitive paths, including static-library `LINK_ONLY` edges.
 `QiQiDependencyBoundaryTest` covers direct/indirect/private violations and valid

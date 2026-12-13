@@ -475,6 +475,7 @@ target_link_libraries(
     qiqi_backup
     PUBLIC
         qiqi_cfgjson
+        qiqi_dictimports
         qiqi_log
         qiqi_win
         qiqi_zip)
