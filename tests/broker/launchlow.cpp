@@ -115,8 +115,8 @@ int LaunchLowProcess(
         }
         startup.StartupInfo.cb = sizeof(startup);
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdOutput = inherited[0];
-        startup.StartupInfo.hStdError = inherited[1];
+        startup.StartupInfo.hStdOutput = gsl::at(inherited, 0);
+        startup.StartupInfo.hStdError = gsl::at(inherited, 1);
         flags |= EXTENDED_STARTUPINFO_PRESENT;
     }
     PROCESS_INFORMATION process{};
