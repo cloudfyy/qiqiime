@@ -259,7 +259,9 @@ try {
         throw 'A new Low reader did not start beside the running Medium Broker.'
     }
 
-    if ((Test-QiQiAdministrator) -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+    $currentProcess = [Diagnostics.Process]::GetCurrentProcess()
+    try { $interactive = $currentProcess.SessionId -ne 0 } finally { $currentProcess.Dispose() }
+    if ((Test-QiQiAdministrator) -or -not $interactive) {
         Write-Host 'SKIP wake arm: the Broker launcher requires an unelevated interactive desktop session.'
     } else {
         Stop-TestBroker

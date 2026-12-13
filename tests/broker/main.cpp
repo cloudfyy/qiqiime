@@ -267,6 +267,19 @@ void CheckBrokerHandoffPolicy() {
         BrokerHandoffReason::None);
 }
 
+void CheckBrokerHandoffReleasesMutex(std::wstring_view subkey) {
+    const auto handoff_name = qiqi::config::BrokerSessionObjectName(L"ConfigBrokerHandoff", subkey);
+    const auto writable_name = qiqi::config::BrokerSessionObjectName(L"ConfigBrokerWritable", subkey);
+    const qiqi::ScopedKernelHandle handoff(::CreateMutexW(nullptr, FALSE, handoff_name.c_str()));
+    const qiqi::ScopedKernelHandle writable(::CreateEventW(nullptr, TRUE, TRUE, writable_name.c_str()));
+    QIQI_TEST_CHECK(handoff && writable);
+    QIQI_TEST_CHECK(qiqi::config::RequestBrokerHandoff(subkey) == S_OK);
+    const std::jthread waiter([handle = handoff.Get()] {
+        QIQI_TEST_CHECK(::WaitForSingleObject(handle, 0) == WAIT_OBJECT_0);
+        QIQI_TEST_CHECK(::ReleaseMutex(handle));
+    });
+}
+
 void CheckWindowsSearchPackageAccess(
     const std::wstring& subkey) {
     std::vector<std::wstring> sid_texts;
@@ -872,6 +885,7 @@ int main() {
         L"Software\\QiQiIME_BrokerStore_" +
         std::to_wstring(
             ::GetCurrentProcessId());
+    CheckBrokerHandoffReleasesMutex(subkey);
     const auto cleanup =
         gsl::finally(
             [&]() noexcept {

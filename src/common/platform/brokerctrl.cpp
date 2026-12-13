@@ -414,6 +414,7 @@ HRESULT StartReplacementBroker(
     const ULONGLONG deadline =
         ::GetTickCount64() +
         kHandoffWaitMs;
+    bool child_completed = false;
     for (;;) {
         ScopedKernelHandle writable(
             ::OpenEventW(
@@ -436,36 +437,21 @@ HRESULT StartReplacementBroker(
             ERROR_FILE_NOT_FOUND) {
             return LastErrorToHResult();
         }
-        const DWORD child_wait =
-            ::WaitForSingleObject(
-                child.Get(),
-                0);
-        if (child_wait == WAIT_OBJECT_0) {
-            DWORD exit_code = 0;
-            if (!::GetExitCodeProcess(
-                    child.Get(),
-                    &exit_code)) {
-                return LastErrorToHResult();
+        if (!child_completed) {
+            const DWORD child_wait = ::WaitForSingleObject(child.Get(), 0);
+            if (child_wait == WAIT_FAILED) return LastErrorToHResult();
+            if (child_wait == WAIT_OBJECT_0) {
+                DWORD exit_code = 0;
+                if (!::GetExitCodeProcess(child.Get(), &exit_code)) return LastErrorToHResult();
+                if (exit_code != 0) {
+                    QIQI_LOG_CAT_ERROR(log::Keyword::Config,
+                        "Replacement Broker exited during startup (exit_code={})", exit_code);
+                    return E_FAIL;
+                }
+                child_completed = true;
+                QIQI_LOG_CAT_INFO(log::Keyword::Config,
+                    "Replacement Broker completed without owning the class factory");
             }
-            if (exit_code != 0) {
-                QIQI_LOG_CAT_ERROR(
-                    log::Keyword::Config,
-                    "Replacement Broker "
-                    "exited during startup "
-                    "(exit_code={})",
-                    exit_code);
-                return E_FAIL;
-            }
-            QIQI_LOG_CAT_INFO(
-                log::Keyword::Config,
-                "Replacement Broker "
-                "completed without owning "
-                "the class factory");
-            ::Sleep(kHandoffPollMs);
-            continue;
-        }
-        if (child_wait == WAIT_FAILED) {
-            return LastErrorToHResult();
         }
         const ULONGLONG now =
             ::GetTickCount64();
@@ -633,6 +619,7 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
                 handoff.Get(),
                 gsl::narrow_cast<DWORD>(
                     kHandoffWaitMs));
+        if (handoff_wait == WAIT_FAILED) return LastErrorToHResult();
         if (handoff_wait ==
             WAIT_TIMEOUT) {
             return HRESULT_FROM_WIN32(
@@ -645,6 +632,13 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
             return HRESULT_FROM_WIN32(
                 ERROR_INVALID_STATE);
         }
+        const auto release_handoff = gsl::finally([&handoff]() noexcept {
+            if (!::ReleaseMutex(handoff.Get())) {
+                const DWORD error = ::GetLastError();
+                QIQI_LOG_CAT_ERROR(log::Keyword::Config,
+                    "Could not release Broker handoff mutex (error={})", error);
+            }
+        });
         const std::wstring writable_name =
             BrokerSessionObjectName(
                 L"ConfigBrokerWritable",

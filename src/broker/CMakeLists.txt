@@ -135,8 +135,6 @@ qiqi_forbid_link(qiqi_data_broker_store qiqi_dictclient)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_ui)
 
 add_library(qiqi_broker_impl OBJECT
-    logging.cpp
-    logging.h
     registration.cpp
     registration.h
     runtime.cpp
@@ -184,21 +182,10 @@ foreach(target IN ITEMS QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
     set_source_files_properties("${resource}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 
     add_executable("${target}" WIN32 main.cpp "${resource}")
-    target_link_libraries("${target}" PRIVATE qiqi_broker_impl)
+    target_link_libraries("${target}" PRIVATE qiqi_broker_impl qiqi_brokerdiag)
     foreach(dependency IN ITEMS qiqi_cfgclient qiqi_config qiqi_dictclient qiqi_ui)
         qiqi_forbid_link("${target}" "${dependency}")
     endforeach()
 endforeach()
 target_compile_definitions(QiQiIMEConfigBrokerLow PRIVATE QIQI_BROKER_LOW_READER)
 add_dependencies(QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
-
-set(QIQI_RESOURCE_FILENAME "QiQiIMEBrokerLauncher.exe")
-set(QIQI_RESOURCE_DESCRIPTION "QiQiIME Broker Launcher (${QIQIIME_ARCH_NAME})")
-set(QIQI_RESOURCE_COMMENTS "Starts the configuration writer on demand")
-set(QIQI_RESOURCE_ICON "${PROJECT_SOURCE_DIR}/data/qiqiime-broker-launcher.ico")
-set(resource "${QIQIIME_GENERATED_DIR}/broker/QiQiIMEBrokerLauncher.rc")
-configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${resource}" @ONLY)
-set_source_files_properties("${resource}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
-add_executable(QiQiIMEBrokerLauncher WIN32 launcher.cpp logging.cpp "${resource}")
-target_compile_definitions(QiQiIMEBrokerLauncher PRIVATE QIQI_BROKER_LAUNCHER)
-target_link_libraries(QiQiIMEBrokerLauncher PRIVATE qiqi_brokerctrl qiqi_support shell32)

@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/clioutput.h"
-#include "broker/logging.h"
 #include "broker/registration.h"
 #include "broker/runtime.h"
 #include "broker/server.h"
 
 #include "common/support/guids.h"
+#include "common/log/brokerdiag.h"
 #include "common/log/logger.h"
 #include "common/support/RAII.h"
 #include "common/support/comobj.h"
+#include "common/support/clioutput.h"
 #include "common/platform/brokerctrl.h"
 
 #include <objbase.h>
@@ -33,6 +33,12 @@ HINSTANCE g_dll_instance = nullptr;
 std::atomic<long> g_com_object_count{0};
 
 } // namespace qiqi
+
+#pragma warning(push)
+#pragma warning(disable : 26447 26477 26812)
+TRACELOGGING_DEFINE_PROVIDER(g_config_broker_provider, "QiQiIME.ConfigBroker.TraceLogging",
+    (0x8e7b9d31, 0x5a42, 0x4c81, 0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x11));
+#pragma warning(pop)
 
 namespace {
 
@@ -92,7 +98,7 @@ bool IsSwitch(
         CSTR_EQUAL;
 }
 
-void ShowHelp() noexcept {
+HRESULT ShowHelp() noexcept {
     constexpr std::string_view desktop_help =
         "QiQiIME Configuration Broker\r\n"
         "\r\n"
@@ -127,7 +133,9 @@ void ShowHelp() noexcept {
         "  QiQiIMEConfigBrokerLow.exe --help\r\n";
     constexpr auto help = kExecutableEndpoint == BrokerEndpoint::Reader ? reader_help : desktop_help;
 
-    std::ignore = qiqi::log::CheckHResult(qiqi::broker::WriteConsoleOutput(help), "Broker help output");
+    const HRESULT result = qiqi::WriteConsoleOutput(help);
+    std::ignore = qiqi::log::CheckHResult(result, "Broker help output");
+    return result;
 }
 
 HRESULT ParseArguments(
@@ -811,13 +819,14 @@ int WINAPI wWinMain(
     PWSTR,
     int) {
     qiqi::g_dll_instance = instance;
-    const HRESULT logging = qiqi::broker::diag::Initialize(kExecutableEndpoint == BrokerEndpoint::Reader
-        ? "QiQiIMEConfigBrokerLow.exe"
-        : "QiQiIMEConfigBroker.exe");
+    const HRESULT logging = qiqi::log::brokerdiag::Initialize(g_config_broker_provider,
+        kExecutableEndpoint == BrokerEndpoint::Reader
+            ? qiqi::log::brokerdiag::ProcessRole::Reader
+            : qiqi::log::brokerdiag::ProcessRole::Desktop);
     const auto shutdown_logging =
         gsl::finally(
             []() noexcept {
-                qiqi::broker::diag::
+                qiqi::log::brokerdiag::
                     Shutdown();
             });
 
@@ -836,8 +845,7 @@ int WINAPI wWinMain(
         "argument-parse",
         result);
     if (arguments.help_requested) {
-        ShowHelp();
-        return 0;
+        return SUCCEEDED(ShowHelp()) ? 0 : 1;
     }
     if (FAILED(result)) {
         QIQI_LOG_CAT_ERROR(
@@ -847,7 +855,7 @@ int WINAPI wWinMain(
             gsl::narrow_cast<unsigned long>(
                 result));
         if (result == E_INVALIDARG) {
-            ShowHelp();
+            std::ignore = ShowHelp();
         }
         return SUCCEEDED(result) ? 0 : 1;
     }

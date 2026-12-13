@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/logging.h"
+#include "common/log/brokerdiag.h"
 #include "common/log/logger.h"
 #include "common/support/RAII.h"
 
-#include <TraceLoggingProvider.h>
 #include <winmeta.h>
 #include <gsl/gsl>
 #include <algorithm>
@@ -17,27 +16,10 @@
 #include <stdexcept>
 #include <string>
 
-#ifdef QIQI_BROKER_LAUNCHER
-#define QIQI_LOG_PROVIDER_NAME "QiQiIME.BrokerLauncher.TraceLogging"
-#define QIQI_LOG_PROVIDER_ID (0x8e7b9d31, 0x5a42, 0x4c81, 0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x12)
-#else
-#define QIQI_LOG_PROVIDER_NAME "QiQiIME.ConfigBroker.TraceLogging"
-#define QIQI_LOG_PROVIDER_ID (0x8e7b9d31, 0x5a42, 0x4c81, 0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x11)
-#endif
-
-#pragma warning(push)
-#pragma warning(disable : 26447 26477 26812)
-TRACELOGGING_DEFINE_PROVIDER(
-    g_qiqi_broker_provider, QIQI_LOG_PROVIDER_NAME, QIQI_LOG_PROVIDER_ID);
-#pragma warning(pop)
-
-namespace qiqi::broker::diag {
+namespace qiqi::log::brokerdiag {
 namespace {
 
-constexpr std::string_view kProviderName = QIQI_LOG_PROVIDER_NAME;
-#undef QIQI_LOG_PROVIDER_ID
-#undef QIQI_LOG_PROVIDER_NAME
-
+constinit TraceLoggingHProvider g_provider = nullptr;
 constinit std::string_view g_process_name;
 constexpr uint64_t kConfigKeyword = 0x0080;
 bool g_registered = false;
@@ -397,7 +379,7 @@ void WriteTraceEvent(
         case log::Level::trace:
         case log::Level::debug:
             TraceLoggingWriteActivity(
-                g_qiqi_broker_provider,
+                g_provider,
                 "QiQiConfigBrokerVerbose",
                 activity,
                 related,
@@ -420,7 +402,7 @@ void WriteTraceEvent(
             break;
         case log::Level::info:
             TraceLoggingWriteActivity(
-                g_qiqi_broker_provider,
+                g_provider,
                 "QiQiConfigBrokerInfo",
                 activity,
                 related,
@@ -443,7 +425,7 @@ void WriteTraceEvent(
             break;
         case log::Level::warn:
             TraceLoggingWriteActivity(
-                g_qiqi_broker_provider,
+                g_provider,
                 "QiQiConfigBrokerWarning",
                 activity,
                 related,
@@ -467,7 +449,7 @@ void WriteTraceEvent(
         case log::Level::err:
         case log::Level::critical:
             TraceLoggingWriteActivity(
-                g_qiqi_broker_provider,
+                g_provider,
                 "QiQiConfigBrokerError",
                 activity,
                 related,
@@ -576,13 +558,20 @@ void WriteExternal(
 
 } // namespace
 
-HRESULT Initialize(const char* process_name) noexcept {
-    g_process_name = process_name;
+HRESULT Initialize(TraceLoggingHProvider provider, ProcessRole role) noexcept {
+    if (!provider) return E_INVALIDARG;
+    switch (role) {
+        case ProcessRole::Desktop: g_process_name = "QiQiIMEConfigBroker.exe"; break;
+        case ProcessRole::Reader: g_process_name = "QiQiIMEConfigBrokerLow.exe"; break;
+        case ProcessRole::Launcher: g_process_name = "QiQiIMEBrokerLauncher.exe"; break;
+        default: return E_INVALIDARG;
+    }
+    g_provider = provider;
     const HRESULT diagnostic_result =
         OpenDiagnosticLog();
     const ULONG register_result =
         ::TraceLoggingRegister(
-            g_qiqi_broker_provider);
+            g_provider);
     g_registered =
         register_result == ERROR_SUCCESS;
     log::SetExternalLogWriter(
@@ -604,7 +593,7 @@ HRESULT Initialize(const char* process_name) noexcept {
             "%s: "
             "TraceLoggingRegister failed "
             "(error=%lu)\n",
-            process_name,
+            g_process_name.data(),
             gsl::narrow_cast<unsigned long>(
                 register_result));
         ::OutputDebugStringA(message.data());
@@ -623,7 +612,7 @@ HRESULT Initialize(const char* process_name) noexcept {
         log::Keyword::Config,
         "Broker logging initialized "
         "(provider={}, diagnostic_file={})",
-        kProviderName,
+        role == ProcessRole::Launcher ? "QiQiIME.BrokerLauncher.TraceLogging" : "QiQiIME.ConfigBroker.TraceLogging",
         diagnostic_result == S_OK);
     return S_OK;
 }
@@ -643,9 +632,9 @@ void Shutdown() noexcept {
     }
     if (g_registered) {
         ::TraceLoggingUnregister(
-            g_qiqi_broker_provider);
+            g_provider);
         g_registered = false;
     }
 }
 
-} // namespace qiqi::broker::diag
+} // namespace qiqi::log::brokerdiag

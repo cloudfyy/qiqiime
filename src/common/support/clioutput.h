@@ -8,7 +8,7 @@
 #include <gsl/gsl>
 #include <string_view>
 
-namespace qiqi::broker {
+namespace qiqi {
 
 inline HRESULT WriteConsoleOutput(std::string_view text) noexcept {
     HANDLE output = ::GetStdHandle(STD_OUTPUT_HANDLE);
@@ -21,7 +21,8 @@ inline HRESULT WriteConsoleOutput(std::string_view text) noexcept {
     const auto detach = gsl::finally([attached]() noexcept {
         if (attached) ::FreeConsole();
     });
-    if (!output || output == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
+    if (output == INVALID_HANDLE_VALUE) return LastErrorToHResult();
+    if (!output) return HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE);
     if (text.size() > MAXDWORD) return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
     const auto size = gsl::narrow_cast<DWORD>(text.size());
     DWORD written = 0;
@@ -29,4 +30,4 @@ inline HRESULT WriteConsoleOutput(std::string_view text) noexcept {
     return written == size ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
-} // namespace qiqi::broker
+} // namespace qiqi

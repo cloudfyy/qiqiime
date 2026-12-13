@@ -7,6 +7,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/linkrules.cmake")
 
 add_subdirectory(common)
 add_subdirectory(broker)
+add_subdirectory(launcher)
 add_subdirectory(ime)
 add_subdirectory(tools)
 

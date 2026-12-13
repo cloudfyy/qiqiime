@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/clioutput.h"
-#include "broker/logging.h"
+#include "common/log/brokerdiag.h"
 #include "common/log/logger.h"
 #include "common/platform/brokerctrl.h"
 #include "common/support/RAII.h"
+#include "common/support/clioutput.h"
 #include "common/version.h"
 
 #include <array>
@@ -19,6 +19,12 @@
 #include <string>
 #include <system_error>
 #include <tuple>
+
+#pragma warning(push)
+#pragma warning(disable : 26447 26477 26812)
+TRACELOGGING_DEFINE_PROVIDER(g_launcher_provider, "QiQiIME.BrokerLauncher.TraceLogging",
+    (0x8e7b9d31, 0x5a42, 0x4c81, 0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x12));
+#pragma warning(pop)
 
 namespace {
 
@@ -35,7 +41,7 @@ constexpr std::string_view kHelp =
 enum class Command { Listen, Shutdown, Help, Version };
 
 HRESULT PrintVersion(bool help) {
-    return broker::WriteConsoleOutput(std::format("{} {} ({})\r\n{}",
+    return WriteConsoleOutput(std::format("{} {} ({})\r\n{}",
         kLauncherName, version::kFullVersion, version::kArch, help ? kHelp : std::string_view{}));
 }
 
@@ -56,14 +62,16 @@ HRESULT OpenWakeToken(ScopedKernelHandle& token) noexcept {
 }
 
 HRESULT CreateWakeEvent(HANDLE token, const std::wstring& name, ScopedKernelHandle& wake) {
-    alignas(TOKEN_USER) std::array<uint8_t, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE> user_bytes{};
+    struct {
+        TOKEN_USER user{};
+        std::array<BYTE, SECURITY_MAX_SID_SIZE> sid_storage{};
+    } token_user;
     DWORD size = 0;
-    if (!::GetTokenInformation(token, TokenUser, user_bytes.data(), gsl::narrow_cast<DWORD>(user_bytes.size()), &size)) {
+    if (!::GetTokenInformation(token, TokenUser, &token_user, sizeof(token_user), &size)) {
         return LastErrorToHResult();
     }
-    const auto* user = reinterpret_cast<const TOKEN_USER*>(user_bytes.data());
     LPWSTR raw_sid = nullptr;
-    if (!::ConvertSidToStringSidW(user->User.Sid, &raw_sid)) return LastErrorToHResult();
+    if (!::ConvertSidToStringSidW(token_user.user.User.Sid, &raw_sid)) return LastErrorToHResult();
     const ScopedLocalAlloc sid(raw_sid);
     // The Low label permits only a signal, not access to the writer or its store.
     const std::wstring sddl = std::wstring(L"D:P(A;;GA;;;SY)(A;;0x100002;;;") + raw_sid +
@@ -91,11 +99,12 @@ HRESULT StopListener(const std::wstring& name) noexcept {
     }
     const ULONGLONG deadline = ::GetTickCount64() + 16'000;
     for (;;) {
-        const ScopedKernelHandle running(::OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
+        ScopedKernelHandle running(::OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
         if (!running) {
             const DWORD error = ::GetLastError();
             return error == ERROR_FILE_NOT_FOUND ? S_OK : Win32ErrorToHResult(error, E_UNEXPECTED);
         }
+        running.Reset();
         if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         ::Sleep(50);
     }
@@ -136,6 +145,7 @@ HRESULT Run() noexcept {
     auto* const arguments = ::CommandLineToArgvW(::GetCommandLineW(), &count);
     if (!arguments) return LastErrorToHResult();
     const ScopedLocalAlloc argv(arguments);
+    if (count < 1) return E_UNEXPECTED;
     const std::span<wchar_t* const> args(arguments, gsl::narrow_cast<size_t>(count));
     Command command = Command::Listen;
     std::wstring_view subkey;
@@ -175,8 +185,8 @@ HRESULT Run() noexcept {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    std::ignore = qiqi::broker::diag::Initialize(kLauncherName.data());
-    const auto shutdown_logging = gsl::finally([]() noexcept { qiqi::broker::diag::Shutdown(); });
+    std::ignore = qiqi::log::brokerdiag::Initialize(g_launcher_provider, qiqi::log::brokerdiag::ProcessRole::Launcher);
+    const auto shutdown_logging = gsl::finally([]() noexcept { qiqi::log::brokerdiag::Shutdown(); });
     const HRESULT result = Run();
     return qiqi::log::CheckHResult(result, "Broker wake listener") ? 0 : 1;
 }

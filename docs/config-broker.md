@@ -312,6 +312,8 @@ including destruction of any callback captures.
   `SeChangeNotifyPrivilege` is retained when available. Its absence is reported
   as `ERROR_NOT_ALL_ASSIGNED` and is nonfatal. The launch token is queried to
   verify RID 8192, then the primary thread is resumed.
+  The handoff releases its session mutex on every exit path. Startup waits
+  for Writable within a fixed budget even if a duplicate child exits first.
   This path does not depend on linked-token APIs or
   `SeAssignPrimaryToken`. AppContainer clients do not perform this process
   handoff.
@@ -337,8 +339,10 @@ constant.
   icon, and the Low reader has an amber lock icon. Use the
   [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` or
   `-BrokerLowOnly` to regenerate the respective icon.
-- `QiQiIMEBrokerLauncher.exe` is a separate, unelevated desktop wake listener
-  with no COM class or write API. Its green lightning icon is generated with
+- `QiQiIMEBrokerLauncher.exe` is an unelevated desktop wake listener built in
+  [src/launcher](../src/launcher). It has no COM class or write API and links
+  only shared process-control and diagnostic support, not the Broker server
+  or either store. Its green lightning icon is generated with
   `-BrokerLauncherOnly`. Omit arguments to listen; use `--shutdown` to stop only
   the listener, `--help` for the version and commands, or `--version` for the
   version alone. The per-session wake event carries no payload and only

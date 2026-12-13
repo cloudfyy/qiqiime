@@ -50,28 +50,14 @@ function Invoke-BrokerCli {
         -WindowStyle Hidden `
         -Wait `
         -PassThru
-    return [pscustomobject]@{
-        ExitCode = $process.ExitCode
-        Output = if (
-            Test-Path `
-                -LiteralPath $stdout `
-                -PathType Leaf) {
-            Get-Content `
-                -LiteralPath $stdout `
-                -Raw
-        } else {
-            ''
+    try {
+        return [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            Output = Get-Content -LiteralPath $stdout -Raw
+            Error = Get-Content -LiteralPath $stderr -Raw
         }
-        Error = if (
-            Test-Path `
-                -LiteralPath $stderr `
-                -PathType Leaf) {
-            Get-Content `
-                -LiteralPath $stderr `
-                -Raw
-        } else {
-            ''
-        }
+    } finally {
+        $process.Dispose()
     }
 }
 

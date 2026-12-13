@@ -49,6 +49,9 @@ if(QIQI_METRICS_BENCHMARK_BASELINE)
         QIQI_METRICS_BENCHMARK_BASELINE)
 endif()
 
+add_library(qiqi_brokerdiag STATIC log/brokerdiag.cpp log/brokerdiag.h)
+target_link_libraries(qiqi_brokerdiag PUBLIC qiqi_log)
+
 set(QIQI_CFGMODEL_SOURCES
     config/cfgmodel.cpp
     config/cfgschema.h
@@ -538,6 +541,7 @@ set(QIQI_SUPPORT_SOURCES
     support/wubicode.h
     support/dictfiles.h
     support/comobj.h
+    support/clioutput.h
     support/guids.h
     support/i18n.h
     support/RAII.h
