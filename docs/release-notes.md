@@ -1,41 +1,54 @@
-# QiQiIME 1.5.0 Broker 读写分离（待发布）
+# QiQiIME 1.5.0 受限应用保存与候选窗修复
 
-源码数字版本：`1.5.0`，尚未打发行标签。
+数字版本：`1.5.0`；发行标签：`v1.5.0`。
 
-- `lpacCom` 宿主从独立的 Low COM 入口读取配置；桌面 Broker 仍是唯一正式写入方。
-  桌面使用 `QiQiIMEConfigBroker.exe`（蓝色节点图标），Low 使用
-  `QiQiIMEConfigBrokerLow.exe`（琥珀色锁形图标）。两者共用实现、存储和现有双架构代理，
-  各有独立的 COM 标识与生命周期。桌面保存和交接不再停止 Low 入口。
-- 继续按配置修订、词库快照和版本日志刷新。不复制两份用户配置，不扩大 DCOM 权限。
-  `registryRead` 和无能力宿主的读取路径不变。
-- Low 入口拒绝修改。UWP 的学习、置顶和删除仍走原有的桌面写入端点；如果该端点
-  无法激活，写入仍失败。本次不新增 Low 到 Medium 的写入转发。
-- MSI 拒绝另装同版本的中文、英文或重建包；同一安装仍可修复或卸载。新版可跨安装
-  语言升级，同架构升级继续保留用户数据。
-- x64/x86 定向自动测试验证读取新修订、拒绝写入及独立停止和重新启动。
-  本地 x64 MSI 实测通过：桌面保存后，同一 UWP `com` 宿主通过原 Low 进程收到新版
-  自定义主词库；只重启 Low 时，运行中的 Medium 不受影响。
+- **受限应用保存（默认关闭）**：在桌面设置的「输入习惯」勾选「在受限应用中保存设置和词库」。
+  具备 `lpacCom` 能力的宿主可保存快捷设置、置顶、删除、屏蔽和词频学习。
+  Launcher 按用户启用，登录后以普通权限运行，按需启动写入 Broker。关闭后停止写入并撤销
+  自启，不删除已保存的数据；`registryRead` 和无能力宿主的读取路径不变。
+- **Broker 读写分离**：`QiQiIMEConfigBrokerLow.exe`（琥珀色锁形图标）读取配置并校验、转发
+  受限写入请求；`QiQiIMEConfigBroker.exe`（蓝色节点图标）仍是唯一正式写入方。
+  两者共用实现和双架构代理，COM 标识与生命周期独立；桌面保存或交接不停止 Low。
+- **候选窗与共享词库**：当跨进程根窗口被拒绝作为候选窗的 owner 时，优先尝试 TSF 提供的
+  本进程窗口。已打开的受限宿主会接上新发布的用户词库共享目录，在下一轮输入时切换，
+  不打断正在进行的选词。
+- **备份和安装**：完整 ZIP 保存开关状态，不保存启动命令或程序路径；旧备份缺少开关时按
+  关闭恢复。MSI 拒绝另装同版本的不同语言包或重建包，保留原安装的修复和卸载；
+  同架构新版可跨语言升级，默认保留用户数据。
+- **验证范围**：Win10 x64 安装测试覆盖 COM 宿主候选窗、冷启动快捷设置写入、词库编辑与学习、
+  关闭、备份恢复和卸载。双架构构建、测试和发行附件由 Release 工作流执行；
+  不将这轮宿主结果外推到 Win11 或所有受限应用。
 
 ## English
 
-Source version `1.5.0`; not yet tagged for release.
+Source version `1.5.0`; release tag `v1.5.0`.
 
-- `lpacCom` hosts read through a separate Low-integrity COM endpoint. The desktop
-  Broker (`QiQiIMEConfigBroker.exe`, blue hub icon) remains the only authoritative
-  writer. The reader runs as `QiQiIMEConfigBrokerLow.exe` with an amber lock icon.
-  Both share the implementation, store, and x64/x86 proxies but have separate COM
-  identities and lifetimes. A desktop save or handoff no longer stops the reader.
-- Retain versioned configuration and dictionary snapshots, the existing ACL policy,
-  and the registry-only and built-in read routes.
-- The Low endpoint rejects mutations. UWP writes still target the desktop endpoint
-  and can fail if it is not activatable; no new write bridge is included.
-- MSI blocks a second package of the same version, regardless of language or
-  rebuild, while preserving repair and uninstall. Newer packages upgrade older
-  installations of the same architecture across installer languages.
-- Focused x64/x86 tests cover updated revisions, mutation denial, and independent
-  restarts. With the local x64 MSI, the running UWP `com` host picked up the new
-  custom dictionary through the same Low process after a desktop save. Restarting
-  only the Low reader left the running Medium Broker unchanged.
+- **Restricted-app persistence (off by default):** Enable **Save settings and
+  dictionaries in restricted apps** on the desktop Settings Input page.
+  Hosts with `lpacCom` can then save quick settings, pin and delete entries,
+  block system words, and learn phrase ordering. The unelevated Launcher
+  starts at sign-in for users who opt in and starts the writer on demand.
+  Opting out removes startup and stops new writes without deleting saved
+  data. The registry-only and built-in read routes are unchanged.
+- **Separate Broker endpoints:** The Low reader (`QiQiIMEConfigBrokerLow.exe`,
+  amber lock icon) reads settings and validates and relays limited writes.
+  The desktop Broker (`QiQiIMEConfigBroker.exe`, blue hub icon) remains
+  the only authoritative writer. They share server code and architecture-specific
+  proxies but have separate COM identities and lifetimes.
+- **Candidate windows and shared dictionaries:** If the external root is
+  rejected as a popup owner, try the same-process window supplied by TSF.
+  Running restricted hosts adopt newly published user dictionary directories at
+  the next input boundary without changing an active composition.
+- **Backup and MSI:** A full ZIP carries the preference, not a startup command
+  or executable path. Restoring an older backup without the field leaves it off.
+  MSI blocks a second install of the same version across languages and rebuilds,
+  without blocking repair or uninstall. Same-architecture upgrades can change
+  installer language and retain user data by default.
+- **Validation scope:** The Windows 10 x64 installed COM host was tested for
+  candidate visibility, cold quick-setting writes, dictionary edits and
+  learning, opt-out, backup restoration, and uninstall. Release CI builds,
+  tests, and packages both architectures. The host result does not certify
+  Windows 11 or every restricted application.
 
 # QiQiIME 1.4.8 受限功能通知与激活默认模式（2026-12-11）
 
