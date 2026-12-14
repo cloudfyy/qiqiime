@@ -238,9 +238,12 @@ channel address. It updates
 its registry transaction, then returns the address in the configuration
 snapshot. AppContainer readers with `lpacCom` obtain that snapshot through DCOM;
 the `registryRead` route reads the published address from the granted schema;
-the no-capability route has no shared dictionary address. Readers still consume
-published increments rather than opening the desktop source file or creating a
-separate local channel.
+the no-capability route has no shared dictionary address. A running reader
+applies a newly published, replaced, or cleared address even if the preferences
+did not change. If it already has an active composition, it switches at the
+next new input instead of changing the current candidates. Readers still
+consume published increments rather than opening the desktop source file or
+creating a separate local channel.
 
 Self-selected file transfer remains local only at the UI boundary: Settings or
 Dictionary Manager may read an explicitly selected backup/import source and

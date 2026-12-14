@@ -1557,8 +1557,6 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             primary_publish_scheduled =
                 true;
         }
-    } else {
-        result.Observe(engine_.SynchronizeUserDictionary());
     }
     if (config_.dynamic_phrase_freq) {
         result.Observe(engine_.SynchronizePhraseFrequencies());
@@ -1639,6 +1637,20 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
     const bool same_value =
         snapshot_result == S_OK &&
         snapshot.value == config_;
+    const bool refresh_shared_directories = same_value && !same_revision &&
+        !HasConfigRegistrySubKeyOverride() && IsProcessAppContainer();
+    if (refresh_shared_directories) {
+        // Publishing a channel advances the snapshot without changing any user preferences.
+        const HRESULT sharing = engine_.InitializeUserDictionarySharing(
+            std::move(snapshot.user_dict_sync_directory), snapshot.revision != 0 ? S_OK : S_FALSE);
+        std::ignore = log::CheckHResult(sharing, "Refresh shared user dictionary directory");
+        result.Observe(sharing);
+        if (config_.primary_dict == PrimaryDict::Custom) {
+            engine_.SetSharedPrimaryDictionaryDirectory(std::move(snapshot.primary_dict_sync_directory));
+        }
+    } else if (!dictionary_modified) {
+        result.Observe(engine_.SynchronizeUserDictionary());
+    }
     checked_revision =
         snapshot_result == S_OK
             ? snapshot.revision
@@ -1664,11 +1676,6 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
                 gsl::narrow_cast<unsigned long>(
                     snapshot_result));
         } else {
-            if (!same_revision && config_.primary_dict == PrimaryDict::Custom &&
-                !HasConfigRegistrySubKeyOverride() && IsProcessAppContainer()) {
-                // The Broker can publish the directory after the settings revision was applied.
-                engine_.SetSharedPrimaryDictionaryDirectory(std::move(snapshot.primary_dict_sync_directory));
-            }
             config_registry_sequence_ =
                 snapshot.revision;
             const std::optional<

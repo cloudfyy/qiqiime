@@ -3,11 +3,13 @@
 
 #include "ime/engine/engine.h"
 
+#include <utility>
+
 namespace qiqi {
 
-HRESULT WubiEngine::InitializeUserDictionarySharing(
-    const std::filesystem::path& directory, HRESULT status) {
-    return dictionary_.InitializeUserDictionarySharing(directory, status);
+HRESULT WubiEngine::InitializeUserDictionarySharing(std::filesystem::path directory, HRESULT status) {
+    const auto boundary = IsComposing() ? sync::InputBoundary::Composing : sync::InputBoundary::NewInput;
+    return dictionary_.InitializeUserDictionarySharing(std::move(directory), status, boundary);
 }
 
 bool WubiEngine::AddUserPhrase(

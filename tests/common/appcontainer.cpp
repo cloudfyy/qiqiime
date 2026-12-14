@@ -97,13 +97,26 @@ void ProbeDictionaryOrder(const std::filesystem::path& directory, const wchar_t*
     }
     WubiEngine engine;
     engine.SetUserDictPath(source);
-    const HRESULT shared = dictionary_publish::InitializeUserSharing(engine);
-    if (FAILED(shared)) std::cerr << "Dictionary order synchronization hr=" << std::hex << shared << "\n";
-    QIQI_TEST_CHECK(shared == (registry_read ? S_OK : S_FALSE));
-    QIQI_TEST_CHECK(engine.UserDictSnapshotSyncCount() == (registry_read ? 1u : 0u));
     engine.SetAutoCommit4Code(false);
-    KeyProcessResult candidates;
-    for (const uint32_t key : {'K', 'H', 'L', 'G'}) candidates = engine.ProcessKey(key);
+    const auto type_probe_code = [&engine]() {
+        KeyProcessResult candidates;
+        for (const uint32_t key : {'K', 'H', 'L', 'G'}) candidates = engine.ProcessKey(key);
+        return candidates;
+    };
+    if (registry_read) {
+        QIQI_TEST_CHECK(engine.InitializeUserDictionarySharing({}) == S_OK);
+        const auto before = type_probe_code();
+        QIQI_TEST_CHECK(engine.IsComposing() && !before.page_candidates.empty() &&
+            before.page_candidates.front() == kBuiltinWord);
+        const HRESULT shared = engine.InitializeUserDictionarySharing(std::move(snapshot.user_dict_sync_directory));
+        QIQI_TEST_CHECK(shared == S_FALSE && engine.UserDictSnapshotSyncCount() == 0);
+        QIQI_TEST_CHECK(engine.CommitCandidate(0).committed_text == kBuiltinWord);
+        QIQI_TEST_CHECK(engine.SynchronizeUserDictionary() == S_OK && engine.UserDictSnapshotSyncCount() == 1);
+    } else {
+        QIQI_TEST_CHECK(dictionary_publish::InitializeUserSharing(engine) == S_FALSE &&
+            engine.UserDictSnapshotSyncCount() == 0);
+    }
+    const auto candidates = type_probe_code();
     QIQI_TEST_CHECK(candidates.action == KeyActionType::UpdateState && !candidates.page_candidates.empty() &&
         candidates.page_candidates.front() == (registry_read ? kPinnedWord : kBuiltinWord));
     QIQI_TEST_CHECK(engine.CommitCandidate(0).committed_text == (registry_read ? kPinnedWord : kBuiltinWord));

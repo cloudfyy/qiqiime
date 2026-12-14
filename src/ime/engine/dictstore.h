@@ -47,8 +47,9 @@ public:
     void SetUserDictPath(std::filesystem::path path) noexcept;
     const std::filesystem::path& UserDictPath() const noexcept { return user_dict_path_; }
     HRESULT InitializeUserDictionarySharing(
-        const std::filesystem::path& shared_directory = {},
-        HRESULT shared_status = S_OK);
+        std::filesystem::path shared_directory = {},
+        HRESULT shared_status = S_OK,
+        sync::InputBoundary boundary = sync::InputBoundary::NewInput);
     HRESULT SynchronizeUserDictionary(sync::InputBoundary boundary);
     uint64_t UserDictIncrementalSyncCount() const noexcept { return user_dict_incremental_syncs_; }
     uint64_t UserDictSnapshotSyncCount() const noexcept { return user_dict_snapshot_syncs_; }
@@ -288,6 +289,7 @@ protected:
     std::filesystem::path user_dict_path_;
     std::filesystem::path shared_user_dict_directory_;
     bool user_dict_sharing_ = false;
+    bool shared_user_dict_rebind_pending_ = false;
     HRESULT shared_user_dict_status_ = S_OK;
     std::filesystem::path phrase_freq_path_;
     sync::Version user_dict_sync_version_{};

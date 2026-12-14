@@ -13,6 +13,7 @@
 
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 namespace qiqi::dictionary_publish {
 
@@ -114,14 +115,14 @@ HRESULT InitializeUserSharing(DictionaryRuntime& runtime) {
     if (IsProcessAppContainer()) {
         shared_status = LoadUserDictSyncDirectory(shared_directory);
     }
-    return runtime.InitializeUserDictionarySharing(shared_directory, shared_status);
+    return runtime.InitializeUserDictionarySharing(std::move(shared_directory), shared_status);
 }
 
 HRESULT InitializeUserSharing(WubiEngine& engine) {
     ConfigurePublishers(engine);
     std::filesystem::path directory;
     const HRESULT status = IsProcessAppContainer() ? LoadUserDictSyncDirectory(directory) : S_OK;
-    return engine.InitializeUserDictionarySharing(directory, status);
+    return engine.InitializeUserDictionarySharing(std::move(directory), status);
 }
 
 } // namespace qiqi::dictionary_publish

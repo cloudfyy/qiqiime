@@ -182,18 +182,18 @@ void DictionaryStore::ClearUserDictionaryEntries() noexcept {
 }
 
 HRESULT DictionaryStore::InitializeUserDictionarySharing(
-    const std::filesystem::path& shared_directory,
-    HRESULT shared_status) {
+    std::filesystem::path shared_directory,
+    HRESULT shared_status,
+    sync::InputBoundary boundary) {
     user_dict_sharing_ = true;
     if (IsProcessAppContainer()) {
         shared_user_dict_status_ = shared_status;
         if (shared_directory != shared_user_dict_directory_) {
-            shared_user_dict_directory_ = shared_directory;
-            user_dict_sync_version_ = {};
-            ClearUserDictionaryEntries();
+            shared_user_dict_directory_ = std::move(shared_directory);
+            shared_user_dict_rebind_pending_ = true;
         }
         if (FAILED(shared_status)) return shared_status;
-        return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
+        return SynchronizeUserDictionary(boundary);
     }
     return SynchronizeUserDictionary(sync::InputBoundary::NewInput);
 }
@@ -205,7 +205,13 @@ HRESULT DictionaryStore::SynchronizeUserDictionary(sync::InputBoundary boundary)
     const bool shared_reader = user_dict_sharing_ && IsProcessAppContainer();
     const std::filesystem::path dict_path =
         shared_reader ? std::filesystem::path{} : user_dict_path_;
-    if (shared_reader && shared_user_dict_directory_.empty()) return shared_user_dict_status_;
+    if (shared_reader) {
+        if (std::exchange(shared_user_dict_rebind_pending_, false)) {
+            user_dict_sync_version_ = {};
+            ClearUserDictionaryEntries();
+        }
+        if (FAILED(shared_user_dict_status_) || shared_user_dict_directory_.empty()) return shared_user_dict_status_;
+    }
     if (!shared_reader && dict_path.empty()) {
         return S_OK;
     }
