@@ -6,6 +6,7 @@
 #include "common/log/logger.h"
 #include <gsl/gsl>
 #include <dwmapi.h>
+#include <string_view>
 #include <utility>
 
 namespace qiqi {
@@ -13,6 +14,26 @@ namespace {
 constexpr UINT kCandidateInputPaneRefreshMessage = WM_APP + 0x3f;
 constexpr UINT_PTR kCandidateInputPaneTimer = 1;
 constexpr UINT kCandidateInputPanePollMs = 150;
+
+DWORD WindowProcessId(HWND window) noexcept {
+    DWORD process = 0;
+    return window && ::GetWindowThreadProcessId(window, &process) != 0 ? process : 0;
+}
+
+std::string_view WindowProcessScope(HWND window, DWORD current_process) noexcept {
+    if (!window) return "none";
+    const DWORD process = WindowProcessId(window);
+    if (process == 0) return "unknown";
+    return process == current_process ? "current-process" : "other-process";
+}
+
+bool CanRetryWithContextOwner(HWND context, HWND root) noexcept {
+    if (!context || context == root) return false;
+    const DWORD process = ::GetCurrentProcessId();
+    const DWORD root_process = WindowProcessId(root);
+    return root_process != 0 && root_process != process &&
+        WindowProcessId(context) == process && ::GetAncestor(context, GA_ROOT) == root;
+}
 
 void UnbindCandidateWindow(HWND hwnd) noexcept {
     const ScopedLastErrorRestore preserve_error;
@@ -146,6 +167,14 @@ void CandidateUI::MoveWindowTo(
     const HWND owner = (host_window && ::IsWindow(host_window))
         ? ::GetAncestor(host_window, GA_ROOT)
         : nullptr;
+    const bool root_changed = owner != popup_owner_;
+    const bool context_changed = require_owned_window && host_window != popup_context_window_;
+    if ((root_changed || context_changed) && log::ShouldLog(log::Level::debug, log::Keyword::UI)) {
+        const DWORD process = ::GetCurrentProcessId();
+        QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
+            "CandidateOwner(stage=resolve, host_scope={}, root_scope={}, same_window={})",
+            WindowProcessScope(host_window, process), WindowProcessScope(owner, process), host_window == owner);
+    }
     if (require_owned_window && (!host_window || !::IsWindow(host_window) || !owner || !::IsWindow(owner))) {
         QIQI_LOG_WARN(
             "CandidateUI::MoveWindowTo owner unavailable (require_owned={}, host_valid={}, root_valid={}); presentation deferred",
@@ -162,17 +191,19 @@ void CandidateUI::MoveWindowTo(
             show_requested_ = retry;
         }
         popup_owner_ = nullptr;
+        popup_context_window_ = nullptr;
         text_rect_ = text_rect;
         RefreshPopupLayout();
         return;
     }
-    if (owner != popup_owner_ && hwnd_) {
+    if (hwnd_ && (root_changed || (context_changed && ::GetWindow(hwnd_.Get(), GW_OWNER) != popup_owner_))) {
         // Establish the host relationship at creation, including for immersive hosts.
         const bool retry = show_requested_;
         if (!DestroyPopupWindow()) return;
         show_requested_ = retry;
     }
     popup_owner_ = owner;
+    popup_context_window_ = require_owned_window ? host_window : nullptr;
     text_rect_ = text_rect;
     RefreshPopupLayout();
     if (show_requested_ && !is_shown_) {
@@ -211,27 +242,38 @@ bool CandidateUI::EnsurePopupWindow() noexcept {
         return false;
     }
     const auto create_popup = [this](HWND owner) noexcept {
-        return ::CreateWindowExW(
+        ::SetLastError(ERROR_SUCCESS);
+        const HWND window = ::CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             kCandidateWndClass,
             L"",
             WS_POPUP | (content_height_ > popup_height_ ? WS_VSCROLL : 0),
             popup_pos_.x, popup_pos_.y, popup_width_, popup_height_,
             owner, nullptr, instance_, this);
+        const DWORD error = window ? ERROR_SUCCESS : ::GetLastError();
+        hwnd_.Reset(window);
+        return error;
     };
 
-    ::SetLastError(ERROR_SUCCESS);
-    hwnd_.Reset(create_popup(popup_owner_));
-    DWORD create_error = ::GetLastError();
-    const bool ownerless_retry =
+    const HWND root = popup_owner_;
+    const auto context = popup_context_window_;
+    const DWORD create_error = create_popup(root);
+    const bool retry_denied_owner =
         !hwnd_ &&
         detail::ShouldRetryCandidatePopupWithoutOwner(
             IsProcessAppContainer(), require_owned_window_,
-            popup_owner_ != nullptr, create_error);
+            root != nullptr, create_error);
+    HWND requested_owner = root;
+    if (retry_denied_owner && CanRetryWithContextOwner(context, root)) {
+        const DWORD context_error = create_popup(context);
+        if (hwnd_) requested_owner = context;
+        QIQI_LOG_CTX(hwnd_ ? log::Level::debug : log::Level::warn, (log::LogContext{log::Keyword::UI}),
+            "CandidateOwner(stage=context-retry, created={}, root_error={}, error={})",
+            hwnd_.IsValid(), create_error, context_error);
+    }
+    const bool ownerless_retry = retry_denied_owner && !hwnd_;
     if (ownerless_retry) {
-        ::SetLastError(ERROR_SUCCESS);
-        hwnd_.Reset(create_popup(nullptr));
-        const DWORD ownerless_error = ::GetLastError();
+        const DWORD ownerless_error = create_popup(nullptr);
         if (hwnd_) {
             QIQI_LOG_WARN(
                 "CandidateUI::EnsurePopupWindow owned CreateWindowExW failed (error={}); ownerless AppContainer fallback succeeded",
@@ -250,6 +292,12 @@ bool CandidateUI::EnsurePopupWindow() noexcept {
                 create_error);
         }
     } else {
+        if (log::ShouldLog(log::Level::debug, log::Keyword::UI)) {
+            const HWND actual = ::GetWindow(hwnd_.Get(), GW_OWNER);
+            QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
+                "CandidateOwner(stage=created, requested={}, actual={}, matches_request={}, ownerless_retry={}, first_error={})",
+                requested_owner != nullptr, actual != nullptr, actual == requested_owner, ownerless_retry, create_error);
+        }
         ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
         UpdateScrollBar();
         QIQI_LOG_DEBUG("CandidateUI popup window created (pos=({}, {}), size={}x{}, dpi={})",
@@ -360,6 +408,7 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                 std::ignore = self->hwnd_.Detach();
                 self->is_shown_ = FALSE;
                 self->popup_owner_ = nullptr;
+                self->popup_context_window_ = nullptr;
                 // Clear the map for this HWND even if UIA only saw raised events.
                 std::ignore = ::UiaReturnRawElementProvider(hwnd, 0, 0, nullptr);
                 self->NotifyPopupWindowState(hwnd, true);

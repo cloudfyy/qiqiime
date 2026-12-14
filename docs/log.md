@@ -427,9 +427,20 @@ shows that selection and display extents can already be stale before any text
 write. No key value, input or candidate text is included in this stage record.
 
 `visible`, `topmost`, and `has_owner` do not prove that the user can see the window.
-`cloaked=-1` denotes a failed DWM query; inspect `cloak_hr`. Respect the host's
-UILess decision. A layout notification returning unchanged coordinates is not
-proof that the candidate followed scrolling.
+`cloaked=-1` denotes a failed DWM query; inspect `cloak_hr`. On first creation,
+`CandidateOwner(stage=resolve)` compares the supplied host window and the
+selected root by process scope, without logging handles or process identifiers.
+`stage=created` compares the requested and actual owner and records whether
+creation retried without an owner and the original error. If an AppContainer
+cannot create an owned popup using an external root (`ERROR_ACCESS_DENIED`),
+`stage=context-retry` records an attempt with the original same-process context
+window from that root before the ownerless fallback. A successful retry needs
+both a real owner and visible output with `cloaked=0`; Windows may resolve the
+supplied window back to its root. Capture from before opening the host to
+include these events. `cloaked=2` means the Shell hid the window even if
+`CandidateVisibility` reports `visible=true`.
+Respect the host's UILess decision. A layout notification returning unchanged
+coordinates is not proof that the candidate followed scrolling.
 
 ### Shift and input mode
 

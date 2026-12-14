@@ -60,7 +60,9 @@ bool NeedsPostEditLayoutRefresh(const CandidateUI& ui) noexcept {
         return false;
     }
     const auto* const focus_root = gui.hwndFocus ? ::GetAncestor(gui.hwndFocus, GA_ROOT) : nullptr;
-    const bool owner_matches_focus = focus_root && focus_root == ::GetWindow(popup, GW_OWNER);
+    const HWND owner = ::GetWindow(popup, GW_OWNER);
+    const bool owner_matches_focus = focus_root && owner &&
+        (focus_root == owner || focus_root == ::GetAncestor(owner, GA_ROOT));
     QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
         "CandidatePosition(stage=initial-layout-eligibility, has_native_caret={}, owner_matches_focus={})",
         gui.hwndCaret != nullptr, owner_matches_focus);

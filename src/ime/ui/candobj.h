@@ -339,6 +339,7 @@ private:
     bool presentation_enabled_ = true;
     bool destroying_window_ = false;
     HWND popup_owner_ = nullptr; // Borrowed; only hwnd_ owns a window.
+    HWND popup_context_window_ = nullptr;
     CandidateUiElementLifecycle ui_element_lifecycle_;
 
     std::wstring raw_code_;
