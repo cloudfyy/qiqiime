@@ -134,6 +134,9 @@ qiqi_forbid_link(qiqi_data_broker_store qiqi_config)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_dictclient)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_ui)
 
+add_library(qiqi_cfgproto STATIC cfgproto.cpp cfgproto.h)
+target_link_libraries(qiqi_cfgproto PUBLIC qiqi_datawire PRIVATE qiqi_win)
+
 add_library(qiqi_broker_impl OBJECT
     registration.cpp
     registration.h
@@ -143,8 +146,6 @@ add_library(qiqi_broker_impl OBJECT
     server.h
     cfgnotify.cpp
     cfgnotify.h
-    cfgproto.cpp
-    cfgproto.h
 )
 target_include_directories(
     qiqi_broker_impl PUBLIC
@@ -154,6 +155,7 @@ target_include_directories(
 target_link_libraries(
     qiqi_broker_impl PUBLIC
     qiqi_brokerctrl
+    qiqi_cfgproto
     qiqi_datawire
     qiqi_log
     qiqi_engine

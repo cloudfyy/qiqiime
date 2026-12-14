@@ -347,21 +347,27 @@ constant.
   the listener, `--help` for the version and commands, or `--version` for the
   version alone. The per-session wake event carries no payload and only
   requests startup of the existing writer; it does not authorize an operation.
-  Until a validated write channel is connected, this path is exercised only
-  in an isolated test and is not installed as a login startup entry.
-  `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch
-  and a phrase-learning operation through `Submit` in a Low process,
+  MSI installs one native Launcher and a component-owned machine `Run` entry.
+  The listener starts at the next interactive sign-in, not under the elevated
+  installer account. A ZIP deployment can start it from a normal user session.
+  The Launcher waits for relay-specific readiness from an unelevated Medium
+  writer; a generic writable desktop Broker is not sufficient.
+  `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch,
+  a phrase-learning operation, and single user dictionary edits through
+  `Submit` in a Low process,
   using an OS-created `lpacCom` token and a local COM security fixture.
   It uses the real, unelevated desktop writer and checks both the delivered
   commit status and the re-read private stores. It also checks the request
   size boundary and verifies that the Low endpoint rejects unknown operations
   with a correlated receipt before it tries to wake the writer. A missing
   Launcher instead produces a transport failure with no receipt. These tests
-  do not exercise packaged UWP activation or DCOM marshaling.
+  do not exercise packaged UWP activation or DCOM marshaling. The separate
+  [packaged write-relay acceptance](../tests/hosts/uwp/README.md#packaged-write-relay-acceptance)
+  reuses the same v3 request and receipt codec on the desktop side.
   The writer initiates the local named-pipe connection. Both sides check the
   peer's session, user SID, integrity, elevation and executable path before
   transferring a typed request. The writer acknowledges success only after
-  the relevant private store commits.
+  the relevant store commits.
 
   [cfgnotify](../src/broker/cfgnotify.h) owns the local wake/pull transport;
   [cfgproto](../src/broker/cfgproto.h) defines its wire protocol.
@@ -372,16 +378,30 @@ constant.
   before dispatch. Request payloads begin with the existing trace context.
   Receipts echo the operation code and request GUID and start with a commit
   HRESULT; a failure has no operation-specific result.
+  Installed and isolated requests/receipts have different magic values. Both
+  the Low relay and the writer check the domain, so the packaged fixture's
+  staged requests cannot change the installed store even though it uses the
+  same COM class ID.
 
   | Operation | Request after trace context | Result after successful commit HRESULT |
   | --- | --- | --- |
   | 1: Quick settings | Expected configuration revision (`u64`), field count (`u32`), then `(field ID, value)` pairs (two `u32` values per pair) | Committed configuration revision, notification HRESULT |
   | 2: Phrase learning | Existing data request encoding, limited to one phrase-frequency reorder | Phrase-frequency baseline GUID and sequence |
+  | 3: User dictionary edit | Existing data request encoding, limited to one pin, unpin, delete, or block | None; the commit HRESULT is sufficient |
 
-  Quick settings allow one or two different fields: candidate page size (ID 1)
-  and show status bar (ID 2, value 0 or 1). The writer checks the batch and
-  revision before one configuration save. Duplicate fields, invalid values,
-  and stale revisions leave all settings unchanged.
+  Quick settings accept distinct fields from this allowlist: candidate page
+  size (ID 1), show status bar (ID 2), built-in primary dictionary (ID 3:
+  Jidian or Haifeng), Jidian extra dictionary (ID 4), and UI language (ID 5:
+  Chinese or English). The two boolean fields use `0` or `1`. The client
+  uses the revision already applied to its menu, and sends the write off the
+  UI thread. The writer validates the batch and revision before one save.
+  Duplicate fields, invalid values, and stale revisions leave all settings
+  unchanged. The app refreshes its snapshot separately after completion.
+
+  User dictionary edits allow only Add of `^word` (pin) or `!word` (block),
+  and Remove of `^word` (unpin) or `word` (delete). Unpin keeps the entry as
+  an ordinary user word. The relay rejects batches, other mutation kinds,
+  and operands that cannot round-trip as one dictionary token.
 
   New operations get new codes and use the same framing. Unsupported versions
   and malformed lengths fail before dispatch; an unknown operation or a
@@ -389,13 +409,12 @@ constant.
   accepts a destination path or a whole dictionary. A request GUID correlates
   receipts, not retries: a missing receipt leaves the outcome unknown, so
   inspect the relevant store before resubmitting.
-  Only a Low Reader bound to the GUID-suffixed test subkey can expose
-  `IQiQiWriteRelay`. The server checks the impersonated caller's real user,
-  session, AppContainer state, and enabled `lpacCom` capability, then reverts
-  impersonation before parsing or relaying. The ordinary Reader and the desktop
-  endpoint do not expose this interface. Registration maps the new IID to the
-  existing architecture-specific proxy only for the isolated test subkey; the
-  normal installer does not enable this route.
+  Only a Low Reader bound to the installed store or a GUID-suffixed pull test
+  store can expose `IQiQiWriteRelay`. It does not expose `IQiQiDataBroker`. The
+  server verifies the impersonated caller's real user, session, AppContainer
+  state, and enabled `lpacCom`, then reverts before parsing or relaying. The
+  desktop endpoint does not expose this interface. Registration maps its IID
+  to the existing architecture-specific proxy.
 
   `Submit` returns a transport/admission HRESULT. On receipt delivery its
   return value is `S_OK`; clients must also check the commit HRESULT in the
@@ -405,8 +424,10 @@ constant.
   trace events; the closing event reports the actual commit HRESULT, even when
   `Submit` successfully delivered a rejection receipt. Admission and framing
   failures are logged without any request payload or caller identifiers.
-  The test uses a separate phrase file under
-  `broker-pull-fixtures`; the installed UWP client does not use this interface.
+  The test uses separate phrase and user dictionary files under
+  `broker-pull-fixtures\<fixture GUID>`, regardless of the configured user
+  dictionary path. The installed client keeps restricted writes as single
+  requests and does not queue failed relay operations for automatic replay.
 - `-Embedding` runs that executable's class factory. `--register` and
   `--unregister` on the desktop executable manage both classes.
 - The broker uses its own `QiQiIME.ConfigBroker.TraceLogging` provider GUID
@@ -435,16 +456,17 @@ constant.
 - The broker uses per-user identity and idles out after a bounded inactivity
   interval once no objects or server locks remain.
 - A named singleton prevents duplicate processes for each endpoint in a
-  session. MSI shutdown stops both endpoints and waits for both singleton
-  objects to disappear before proceeding.
+  session. MSI maintenance stops the installed Launcher before stopping both
+  endpoints and waits for their shutdown before proceeding. Sign in again
+  after install, repair or upgrade to start the listener.
 - Runtime readiness, writability, handoff, stop, and singleton state use
   per-session named events/mutexes. Test-only registry subkeys hash into the
   same names so isolated Low-to-Medium regressions cannot signal the production
   instance.
 - Installation registers both native executable paths and replaces their AppID
   DACLs. Both classes use the existing proxy for each client architecture.
-- Uninstall removes both registrations and executables through the normal MSI
-  flow.
+- Uninstall removes both registrations, the Launcher login entry and the
+  executables through the normal MSI flow.
 
 ## Implementation phases
 

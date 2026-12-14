@@ -181,6 +181,11 @@
       <Component Id="CmpConfigBrokerLowX86" Directory="DirX86" Guid="$(var.ComponentGuidPrefix)0113">
         <File Id="FileConfigBrokerLowExeX86" Source="$(var.StageDir)\x86\QiQiIMEConfigBrokerLow.exe" KeyPath="yes" />
       </Component>
+      <Component Id="CmpBrokerLauncher" Directory="$(var.NativeDirectory)" Guid="$(var.ComponentGuidPrefix)0114">
+        <File Id="FileBrokerLauncher" Source="$(var.StageDir)\$(var.NativeFileSuffix)\QiQiIMEBrokerLauncher.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="QiQiIMEBrokerLauncher" Type="string" Value="&quot;[#FileBrokerLauncher]&quot;" />
+      </Component>
 
       <!-- Shared dictionaries (and cleanup rule for prebuilt .qdict binary caches generated during registration) -->
       <Component Id="CmpSharedData" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0103">
@@ -312,6 +317,12 @@
                   Impersonate="yes"
                   ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEConfigBroker.exe&quot; --shutdown-all"
                   Return="check" />
+    <CustomAction Id="ShutdownBrokerLauncher"
+                  Directory="$(var.NativeDirectory)"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --shutdown"
+                  Return="check" />
     <CustomAction Id="UnregisterConfigBroker"
                   Directory="$(var.NativeDirectory)"
                   Execute="deferred"
@@ -389,6 +400,8 @@
       <Custom Action="DeactivateUserProfile" Before="InstallValidate" Condition="REMOVE=&quot;ALL&quot;" />
       <Custom Action="ShutdownConfigBroker" Before="DeactivateUserProfile"
               Condition="Installed AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
+      <Custom Action="ShutdownBrokerLauncher" Before="ShutdownConfigBroker"
+              Condition="Installed AND (?CmpBrokerLauncher=3) AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
       <Custom Action="GrantAppContainerAcl" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
       <?if $(sys.BUILDARCH) = x64 ?>
         <Custom Action="RegX64" After="GrantAppContainerAcl" Condition="NOT Installed OR REINSTALL" />

@@ -14,9 +14,12 @@
 
 namespace qiqi::broker::cfgproto {
 
-enum class Operation : uint32_t { QuickSettings = 1, PhraseLearning = 2 };
-enum class QuickField : uint32_t { PageSize = 1, ShowStatusBar = 2 };
+enum class Operation : uint32_t { QuickSettings = 1, PhraseLearning = 2, UserDictionaryEdit = 3 };
+enum class QuickField : uint32_t {
+    PageSize = 1, ShowStatusBar = 2, PrimaryDictionary = 3, JidianExtra = 4, UiLanguage = 5,
+};
 enum class FrameKind { Request, Receipt };
+enum class FrameDomain { Isolated, Installed };
 
 struct QuickSettingUpdate {
     QuickField field = QuickField::PageSize;
@@ -42,6 +45,7 @@ struct Request {
     GUID id = GUID_NULL;
     trace::Context trace;
     std::variant<QuickSettingsChange, data::Request> value;
+    FrameDomain domain = FrameDomain::Isolated;
 };
 
 using Receipt = std::variant<std::monostate, QuickSettingReceipt, PhraseLearningReceipt>;
@@ -50,6 +54,7 @@ struct Frame {
     Operation operation{};
     GUID id = GUID_NULL;
     std::span<const uint8_t> payload;
+    FrameDomain domain = FrameDomain::Isolated;
 };
 
 inline constexpr uint32_t kWireVersion = 3;
@@ -59,7 +64,9 @@ inline constexpr size_t kPayloadLengthOffset = kOperationOffset + sizeof(Operati
 inline constexpr size_t kRequestIdOffset = kPayloadLengthOffset + sizeof(uint32_t);
 inline constexpr size_t kHeaderBytes = kRequestIdOffset + sizeof(GUID);
 inline constexpr size_t kMaxFrameBytes = 64 * 1024;
-inline constexpr std::array kSupportedQuickFields{QuickField::PageSize, QuickField::ShowStatusBar};
+inline constexpr std::array kSupportedQuickFields{
+    QuickField::PageSize, QuickField::ShowStatusBar, QuickField::PrimaryDictionary, QuickField::JidianExtra, QuickField::UiLanguage,
+};
 inline constexpr size_t kMaxQuickFields = kSupportedQuickFields.size();
 inline constexpr size_t kQuickSettingUpdateBytes =
     sizeof(QuickSettingUpdate::field) + sizeof(QuickSettingUpdate::value);
@@ -68,7 +75,8 @@ inline constexpr size_t kQuickReceiptBytes =
 inline constexpr size_t kPhraseReceiptBytes = sizeof(PhraseLearningReceipt::baseline) + sizeof(PhraseLearningReceipt::sequence);
 inline constexpr size_t kMaxReceiptBytes = kHeaderBytes + sizeof(HRESULT) + std::max(kQuickReceiptBytes, kPhraseReceiptBytes);
 
-HRESULT DecodeFrame(std::span<const uint8_t> bytes, FrameKind kind, Frame& frame) noexcept;
+HRESULT DecodeFrame(std::span<const uint8_t> bytes, FrameKind kind, Frame& frame,
+    FrameDomain domain = FrameDomain::Isolated) noexcept;
 HRESULT ValidateQuickBatch(const QuickSettingsChange& change) noexcept;
 HRESULT EncodeRequest(const Request& request, std::vector<uint8_t>& bytes);
 HRESULT DecodeRequest(const Frame& frame, Request& request);

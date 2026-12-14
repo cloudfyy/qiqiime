@@ -11,6 +11,11 @@
 #include <functional>
 #include <optional>
 
+namespace qiqi::broker::cfgproto {
+struct QuickSettingsChange;
+struct QuickSettingReceipt;
+}
+
 namespace qiqi::config {
 
 enum class ConfigReadRoute : uint8_t {
@@ -101,6 +106,8 @@ HRESULT SaveSnapshot(
     const SaveRequest& request,
     const trace::Context& trace,
     Snapshot& output) noexcept;
+HRESULT SaveQuickSettings(const broker::cfgproto::QuickSettingsChange& request, const trace::Context& trace,
+    broker::cfgproto::QuickSettingReceipt& receipt) noexcept;
 HRESULT ResetSnapshot(
     uint64_t expected_revision,
     Snapshot& output) noexcept;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/runtime.h"
+#include "broker/cfgnotify.h"
 #include "broker/cfgproto.h"
 #include "common/config/cfgschema.h"
 
@@ -262,10 +263,11 @@ HRESULT PublishSnapshot(
 
 } // namespace
 
-Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint, std::filesystem::path test_phrase_path)
-    : store_(subkey), data_store_(std::move(test_phrase_path)), endpoint_(endpoint),
-      write_relay_store_(endpoint == config::BrokerEndpoint::Reader && config::IsBrokerWritePullTestStore(subkey)
-          ? std::move(subkey) : std::wstring{}) {
+Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint)
+    : store_(subkey), data_store_(WritePullTestPhrasePath(subkey), WritePullTestUserDictionaryPath(subkey)),
+      endpoint_(endpoint), installed_store_(subkey.empty()),
+      write_relay_store_(endpoint == config::BrokerEndpoint::Reader && config::SupportsBrokerWriteRelay(subkey)
+          ? std::optional{std::move(subkey)} : std::nullopt) {
     ScopedKernelHandle process_token;
     if (!::OpenProcessToken(
             ::GetCurrentProcess(),
@@ -313,7 +315,7 @@ HRESULT Runtime::InitializeConfiguration() noexcept {
 HRESULT Runtime::ValidateCaller(
     CallerAccess access) const noexcept {
     if (IsReader() && access == CallerAccess::Mutation) return E_ACCESSDENIED;
-    if (access == CallerAccess::SubmitWrite && WriteRelayStore().empty()) return E_ACCESSDENIED;
+    if (access == CallerAccess::SubmitWrite && !HasWriteRelay()) return E_ACCESSDENIED;
     ImpersonationScope impersonation;
     if (FAILED(impersonation.Result())) {
         QIQI_LOG_CAT_WARN(
@@ -472,6 +474,15 @@ HRESULT Runtime::Save(
         });
 }
 
+HRESULT Runtime::SubmitWrite(std::span<const uint8_t> request, std::span<uint8_t> response, size_t& received) noexcept {
+    received = 0;
+    if (!write_relay_store_) return E_ACCESSDENIED;
+    // The Low process shares one pull pipe across all callers in the session.
+    return RunMutation(mutation_mutex_, "Runtime::SubmitWrite", [&]() {
+        return RelayWriteFrame(*write_relay_store_, request, response, received);
+    });
+}
+
 HRESULT Runtime::ApplyQuickSettings(const cfgproto::QuickSettingsChange& request, const trace::Context& trace,
     cfgproto::QuickSettingReceipt& receipt) noexcept {
     receipt = {};
@@ -491,12 +502,31 @@ HRESULT Runtime::ApplyQuickSettings(const cfgproto::QuickSettingsChange& request
             case cfgproto::QuickField::PageSize:
                 if (!kPageSizeConfigField.Assign(current.value, update.value)) return E_INVALIDARG;
                 break;
-            case cfgproto::QuickField::ShowStatusBar: {
+            case cfgproto::QuickField::ShowStatusBar:
+            case cfgproto::QuickField::JidianExtra: {
                 constexpr uint32_t kWireTrue = 1;
                 if (update.value > kWireTrue) return E_INVALIDARG;
-                current.value.show_status_bar = update.value == kWireTrue;
+                if (update.field == cfgproto::QuickField::ShowStatusBar) {
+                    current.value.show_status_bar = update.value == kWireTrue;
+                } else {
+                    current.value.enable_jidian_extra = update.value == kWireTrue;
+                }
                 break;
             }
+            case cfgproto::QuickField::PrimaryDictionary:
+                switch (update.value) {
+                case static_cast<uint32_t>(PrimaryDict::Jidian): current.value.primary_dict = PrimaryDict::Jidian; break;
+                case static_cast<uint32_t>(PrimaryDict::Haifeng): current.value.primary_dict = PrimaryDict::Haifeng; break;
+                default: return E_INVALIDARG;
+                }
+                break;
+            case cfgproto::QuickField::UiLanguage:
+                switch (update.value) {
+                case static_cast<uint32_t>(UiLanguage::ZhCn): current.value.ui_language = UiLanguage::ZhCn; break;
+                case static_cast<uint32_t>(UiLanguage::EnUs): current.value.ui_language = UiLanguage::EnUs; break;
+                default: return E_INVALIDARG;
+                }
+                break;
             default:
                 return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
             }

@@ -49,7 +49,12 @@ real desktop-user skin catalog. Desktop hosts use the normal Broker.
 AppContainer and LPAC hosts with `lpacCom` obtain a validated configuration
 snapshot from `QiQiIMEConfigBrokerLow.exe` (amber lock icon) through local DCOM.
 Its class and lifecycle are independent of the desktop writer's, so saving in
-Settings does not stop it.
+Settings does not stop it. The same Low endpoint relays only allowlisted quick
+settings and single dictionary edits from `lpacCom` callers; it does not open
+the authoritative stores for writing. The native launcher runs at user sign-in
+after MSI installation and wakes an unelevated Medium Broker when needed.
+Sign out and in once after installation or maintenance before testing a
+restricted write. There is no elevation or read-only fallback for a failed write.
 Broker registration grants the package groups and `lpacCom` capability local
 DCOM access rights.
 
@@ -215,13 +220,14 @@ Uninstalling dictionary data removes only this managed snapshot directory, not
 the original selected file.
 
 The user dictionary file and phrase-frequency file are authoritative Broker-owned
-stores in normal production. Desktop and `lpacCom` clients submit semantic
-mutations to `IQiQiDataBroker`; input-time learning/pin/delete update memory
-immediately and persist later on the system thread pool. The Broker serializes
-the authoritative file write and its ChangeSync snapshot/journal. It does not
-accept a client destination path. Mutations target the desktop endpoint, not
-the Low reader. If the host cannot activate the desktop endpoint, that write
-still fails; the read-side split does not promise persistence of UWP edits.
+stores in normal production. Desktop clients still use `IQiQiDataBroker`.
+`lpacCom` clients use `IQiQiWriteRelay` on the Low Reader for learning, pin,
+unpin, delete and block. Input-time learning and candidate edits update memory
+as before and persist later on the system thread pool. The Medium writer
+serializes the authoritative file and ChangeSync snapshot/journal updates.
+Neither a client destination path nor a bulk import is accepted by the Low
+relay. Missing receipts are reported without automatic resubmission. The
+`registryRead` and built-in routes still cannot persist writes.
 
 After the user-data mutation, the Broker publishes the absolute read-only
 channel address. It updates

@@ -3,6 +3,7 @@
 
 #include "common/config/configclient.h"
 
+#include "broker/cfgproto.h"
 #include "common/platform/appcontainer.h"
 #include "common/config/dataclient.h"
 #include "common/config/cfgreg.h"
@@ -31,6 +32,7 @@ namespace qiqi::config {
 namespace {
 
 using Microsoft::WRL::ComPtr;
+namespace wire = broker::cfgproto;
 
 std::atomic<int> g_config_read_route_override{-1};
 
@@ -273,6 +275,44 @@ HRESULT RequireBrokerRoute() noexcept {
         : E_ACCESSDENIED;
 }
 
+HRESULT SubmitWriteRelay(const auto& change, const trace::Context& trace, wire::Receipt& receipt) noexcept {
+    try {
+        wire::Request request;
+        HRESULT result = ::CoCreateGuid(&request.id);
+        if (FAILED(result)) return result;
+        request.trace = trace;
+        request.value = change;
+        request.domain = wire::FrameDomain::Installed;
+        std::vector<uint8_t> input;
+        result = wire::EncodeRequest(request, input);
+        if (FAILED(result)) return result;
+
+        const ScopedComInitialization com(COINIT_MULTITHREADED, ComChangedApartmentMode::ReuseExisting);
+        if (FAILED(com.Result())) return com.Result();
+        ComPtr<IQiQiWriteRelay> relay;
+        result = ::CoCreateInstance(kClsidQiQiConfigReader, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&relay));
+        if (FAILED(result)) return result;
+        if (!relay) return E_UNEXPECTED;
+        ULONG size = 0;
+        byte* raw = nullptr;
+        // AppContainer uses its default COM proxy security, just like the packaged probe.
+        result = relay->Submit(gsl::narrow_cast<ULONG>(input.size()), input.data(), &size, &raw);
+        const ScopedCoTaskMem free_receipt(raw);
+        if (result != S_OK) return FAILED(result) ? result : E_UNEXPECTED;
+
+        std::vector<uint8_t> bytes;
+        result = ReadRpcBuffer(size, raw, bytes, wire::kMaxReceiptBytes);
+        if (FAILED(result)) return result;
+        HRESULT commit = E_PENDING;
+        result = wire::DecodeReceipt(bytes, request, commit, receipt);
+        return FAILED(result) ? result : commit;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
 constexpr bool IsMutation(
     Operation operation) noexcept {
     return operation !=
@@ -388,9 +428,7 @@ HRESULT CreateAsyncBroker(
             ? result
             : E_UNEXPECTED;
     }
-    HRESULT security =
-        SetProxySecurity(
-            synchronous.Get());
+    HRESULT security = IsEqualGUID(clsid, kClsidQiQiConfigReader) ? S_OK : SetProxySecurity(synchronous.Get());
     if (FAILED(security)) {
         return security;
     }
@@ -809,9 +847,7 @@ HRESULT ExecuteSync(
             return operation.Finish(
                 activation_result);
         }
-        result =
-            SetProxySecurity(
-                broker.Get());
+        result = IsEqualGUID(clsid, kClsidQiQiConfigReader) ? S_OK : SetProxySecurity(broker.Get());
         if (FAILED(result)) {
             return operation.Finish(
                 result);
@@ -1147,6 +1183,30 @@ HRESULT ResetSnapshot(
         output);
 }
 
+HRESULT SaveQuickSettings(const wire::QuickSettingsChange& request, const trace::Context& trace,
+    wire::QuickSettingReceipt& receipt) noexcept {
+    receipt = {};
+    const ScopedComModuleCall module_call;
+    trace::Result trace_result;
+    trace::OperationSpan operation("ConfigClient", "save-quick-settings", trace::Endpoint::Client,
+        request.expected_revision, trace, trace_result);
+    if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
+    if (FAILED(module_call.Result())) return operation.Finish(module_call.Result());
+    if (!IsProcessAppContainer()) return operation.Finish(E_ACCESSDENIED);
+    const HRESULT route = RequireBrokerRoute();
+    if (FAILED(route)) return operation.Finish(route);
+
+    wire::Receipt reply;
+    const HRESULT result = SubmitWriteRelay(request, operation.GetContext(), reply);
+    if (FAILED(result)) return operation.Finish(result);
+    const auto* saved = std::get_if<wire::QuickSettingReceipt>(&reply);
+    if (!saved) return operation.Finish(HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    receipt = *saved;
+    trace_result.revision = saved->committed_revision;
+    trace_result.commit_revision = saved->committed_revision;
+    return operation.Finish(S_OK);
+}
+
 HRESULT ResetSnapshot(
     uint64_t expected_revision,
     const trace::Context& trace,
@@ -1338,6 +1398,18 @@ HRESULT ApplyDataMutations(
     if (FAILED(result)) {
         return operation.Finish(
             result);
+    }
+    if (IsProcessAppContainer()) {
+        wire::Receipt receipt;
+        result = SubmitWriteRelay(request, operation.GetContext(), receipt);
+        if (result == S_OK) {
+            output = {};
+            if (const auto* saved = std::get_if<wire::PhraseLearningReceipt>(&receipt)) {
+                output.phrase_frequency_baseline = saved->baseline;
+                output.phrase_frequency_sequence = saved->sequence;
+            }
+        }
+        return operation.Finish(result);
     }
     std::vector<uint8_t> input;
     result =

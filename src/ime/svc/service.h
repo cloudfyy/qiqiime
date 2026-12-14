@@ -223,6 +223,8 @@ private:
     bool HandleShiftTapKeyUp(std::string_view stage, uint32_t vk, const ITfContext* context,
                              bool test_only) noexcept;
     bool PersistAndSyncQuickConfigChange(QiQiConfig updated_config, bool reload_dicts);
+    HRESULT QueueQuickSettingsRelay(const QiQiConfig& updated_config, const trace::Context& trace) noexcept;
+    void HandleQuickSettingsSaveResult(HRESULT result, bool notification_failed) noexcept;
     void SyncSavedConfigChange(bool reload_dicts);
     ReloadResult LoadExternalDictionaryNextToDll();
 
@@ -352,6 +354,7 @@ private:
     std::unique_ptr<StatusBarUI> status_bar_;
     QiQiConfig config_{};
     uint64_t config_registry_sequence_ = 0;
+    std::atomic_bool quick_settings_save_inflight_{false};
     std::atomic<HWND> config_async_window_{};
     std::atomic<bool> config_refresh_requested_{false};
     std::atomic<bool> config_refresh_inflight_{false};

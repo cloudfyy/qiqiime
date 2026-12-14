@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "broker/cfgproto.h"
 #include "common/config/config.h"
 #include "common/ui/dialog.h"
 #include "common/config/configclient.h"
@@ -17,6 +18,7 @@
 #include <oleauto.h>
 #include <exception>
 #include <filesystem>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -350,6 +352,10 @@ LRESULT CALLBACK QiQiTextService::ConfigAsyncWndProc(
             }
             if (message == kDictionaryFailureMessage) {
                 self->HandleDictionaryFailures();
+                return 0;
+            }
+            if (message == kQuickSettingsSaveResultMessage) {
+                self->HandleQuickSettingsSaveResult(config::DecodeAsyncResult(wparam), lparam != 0);
                 return 0;
             }
             if (message == WM_TIMER &&
@@ -1292,10 +1298,15 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
     const trace::Context config_trace =
         trace::CreateContext(
             &current_lifecycle_activity_);
-    const HRESULT save_result =
-        SaveConfigResult(
-            updated_config,
-            config_trace);
+    bool relay = false;
+    HRESULT save_result = S_OK;
+    if (IsProcessAppContainer() && !HasConfigRegistrySubKeyOverride()) {
+        save_result = config::QueryProcessCanUseBroker(relay);
+    }
+    if (SUCCEEDED(save_result)) {
+        save_result = relay ? QueueQuickSettingsRelay(updated_config, config_trace)
+            : SaveConfigResult(updated_config, config_trace);
+    }
     if (FAILED(save_result)) {
         QIQI_LOG_ERROR(
             "Quick settings broker save "
@@ -1307,6 +1318,7 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
         ShowSettingsToast(config_.ui_language, SettingsToastKind::SaveFailure);
         return false;
     }
+    if (relay) return true;
 
     config_ = std::move(updated_config);
     SetSettingsToastCooldown(
@@ -1321,6 +1333,63 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
         ShowSettingsToast(config_.ui_language, SettingsToastKind::NotificationFailure);
     }
     return true;
+}
+
+HRESULT QiQiTextService::QueueQuickSettingsRelay(const QiQiConfig& updated_config, const trace::Context& trace) noexcept {
+    if (!config_async_window_.load(std::memory_order_acquire) || config_registry_sequence_ == 0) {
+        RequestAsyncConfigRefresh();
+        return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    }
+    if (quick_settings_save_inflight_.exchange(true, std::memory_order_acq_rel)) {
+        return HRESULT_FROM_WIN32(ERROR_BUSY);
+    }
+
+    namespace wire = broker::cfgproto;
+    HRESULT queued = E_UNEXPECTED;
+    try {
+        wire::QuickSettingsChange change{config_registry_sequence_, {}};
+        if (updated_config.primary_dict != config_.primary_dict) {
+            change.fields.push_back({wire::QuickField::PrimaryDictionary, static_cast<uint32_t>(updated_config.primary_dict)});
+        }
+        if (updated_config.enable_jidian_extra != config_.enable_jidian_extra) {
+            change.fields.push_back({wire::QuickField::JidianExtra, updated_config.enable_jidian_extra ? 1u : 0u});
+        }
+        if (updated_config.show_status_bar != config_.show_status_bar) {
+            change.fields.push_back({wire::QuickField::ShowStatusBar, updated_config.show_status_bar ? 1u : 0u});
+        }
+        if (updated_config.ui_language != config_.ui_language) {
+            change.fields.push_back({wire::QuickField::UiLanguage, static_cast<uint32_t>(updated_config.ui_language)});
+        }
+        const ComPtr<QiQiTextService> self(this);
+        queued = SubmitModuleCallback([self, change = std::move(change), trace]() noexcept {
+            wire::QuickSettingReceipt receipt;
+            const HRESULT result = config::SaveQuickSettings(change, trace, receipt);
+            std::ignore = log::CheckHResult(receipt.notification_result, "Quick settings relay notification");
+            self->quick_settings_save_inflight_.store(false, std::memory_order_release);
+            const HWND window = self->config_async_window_.load(std::memory_order_acquire);
+            if (!window || !::PostMessageW(window, kQuickSettingsSaveResultMessage, config::EncodeAsyncResult(result),
+                    FAILED(receipt.notification_result) ? 1 : 0)) {
+                QIQI_LOG_ERROR("Quick settings relay completion could not be posted (error={})",
+                    window ? ::GetLastError() : ERROR_NOT_READY);
+            }
+        });
+    } catch (const std::bad_alloc&) {
+        queued = E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        queued = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
+    if (FAILED(queued)) quick_settings_save_inflight_.store(false, std::memory_order_release);
+    return queued;
+}
+
+void QiQiTextService::HandleQuickSettingsSaveResult(HRESULT result, bool notification_failed) noexcept {
+    const ComPtr<QiQiTextService> self_holder(this);
+    if (!log::CheckHResult(result, "Quick settings relay save")) {
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::SaveFailure);
+    } else if (notification_failed) {
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::NotificationFailure);
+    }
+    RequestAsyncConfigRefresh();
 }
 
 void QiQiTextService::SyncSavedConfigChange(bool reload_dicts) {

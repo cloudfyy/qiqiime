@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -53,11 +54,10 @@ HRESULT ApplyUserMutation(
             mutation.word,
             path);
     case data::Operation::Remove: {
-        const HRESULT removed =
-            runtime.RemoveUserEntryResult(
-                code,
-                mutation.word,
-                path);
+        const std::wstring_view word = mutation.word;
+        const HRESULT removed = word.starts_with(L'^')
+            ? runtime.UnpinUserEntryResult(code, word.substr(1), path)
+            : runtime.RemoveUserEntryResult(code, word, path);
         return removed ==
                        HRESULT_FROM_WIN32(
                            ERROR_NOT_FOUND)
@@ -246,10 +246,8 @@ HRESULT DataStore::Apply(
         const auto module_directory =
             GetModuleFilePath(nullptr)
                 .parent_path();
-        const auto user_path =
-            UserDictionaryPath(
-                snapshot,
-                module_directory);
+        const auto user_path = user_dictionary_path_.empty()
+            ? UserDictionaryPath(snapshot, module_directory) : user_dictionary_path_;
         if (request.mutations.front().kind ==
             data::Kind::
                 UserDictionary) {

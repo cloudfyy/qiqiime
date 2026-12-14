@@ -105,6 +105,7 @@ endforeach()
 
 add_executable(uwp-activation WIN32 EXCLUDE_FROM_ALL
     activation/client.cpp
+    activation/writeprobe.cpp
     ../common/tokeninfo.cpp)
 target_link_libraries(uwp-activation PRIVATE uwp-host-options)
 set_property(TARGET uwp-activation PROPERTY

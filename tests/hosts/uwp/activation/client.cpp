@@ -3,6 +3,7 @@
 
 #include "probe.h"
 #include "tokeninfo.h"
+#include "writeprobe.h"
 
 #include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.Foundation.h>
@@ -16,6 +17,13 @@ namespace {
 
 namespace xaml = winrt::Windows::UI::Xaml;
 namespace activation = qiqi::host::activation;
+
+winrt::fire_and_forget ShowWriteResult(xaml::Controls::Button button, xaml::Controls::TextBlock result) {
+    button.IsEnabled(false);
+    result.Text(L"Submitting the staged test request...");
+    result.Text(co_await activation::ProbeWriteRelayAsync());
+    button.IsEnabled(true);
+}
 
 struct ActivationApp : xaml::ApplicationT<ActivationApp> {
     void OnLaunched(
@@ -56,6 +64,19 @@ struct ActivationApp : xaml::ApplicationT<ActivationApp> {
             panel.Children().Append(result);
             probe.Click([result](auto&&, auto&&) {
                 result.Text(activation::FormatResult(activation::Probe()));
+            });
+
+            xaml::Controls::Button write_probe;
+            write_probe.Content(winrt::box_value(L"Probe Write Relay (clean VM)"));
+            write_probe.IsEnabled(valid);
+            panel.Children().Append(write_probe);
+            xaml::Controls::TextBlock write_result;
+            write_result.TextWrapping(xaml::TextWrapping::Wrap);
+            write_result.IsTextSelectionEnabled(true);
+            write_result.Text(L"Requires the isolated write-relay registration and a staged test request.");
+            panel.Children().Append(write_result);
+            write_probe.Click([write_result](auto const& sender, auto const&) {
+                ShowWriteResult(sender.template as<xaml::Controls::Button>(), write_result);
             });
             window.Content(panel);
         }

@@ -908,22 +908,19 @@ void CheckDataStore() {
 
 namespace qiqi::test {
 
-void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> unsupported) {
+void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> isolated, std::span<const byte> installed) {
     const ScopedComInitialization com(COINIT_MULTITHREADED);
     QIQI_TEST_CHECK(SUCCEEDED(com.Result()));
     broker::Runtime desktop(subkey);
-    broker::Runtime read_only(L"", config::BrokerEndpoint::Reader);
+    broker::Runtime read_only(L"Software\\QiQiIME_BrokerWithoutRelay", config::BrokerEndpoint::Reader);
     broker::Runtime relay_reader(subkey, config::BrokerEndpoint::Reader);
+    broker::Runtime installed_reader(L"", config::BrokerEndpoint::Reader);
     Microsoft::WRL::ComPtr<IQiQiWriteRelay> relay;
     for (auto* runtime : {&desktop, &read_only}) {
         const auto factory = broker::CreateConfigBrokerFactory(*runtime);
         QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == E_NOINTERFACE);
         QIQI_TEST_CHECK(!relay);
     }
-    const auto factory = broker::CreateConfigBrokerFactory(relay_reader);
-    QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == S_OK);
-    QIQI_TEST_CHECK(relay);
-
     constexpr std::array<byte, 1> truncated{};
     const auto check = [&](HANDLE token, HRESULT revert, std::span<const byte> frame, HRESULT expected) {
         WithTestCaller(revert, token, [&] {
@@ -937,39 +934,49 @@ void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> 
             QIQI_TEST_CHECK(result == expected && size == 0 && !data);
         });
     };
-    check(nullptr, S_OK, truncated, E_ACCESSDENIED);
     const auto zero = CaptureLpacTestToken();
     QIQI_TEST_CHECK(zero);
-    check(zero.Get(), S_OK, truncated, E_ACCESSDENIED);
     const auto registry = CaptureLpacTestToken(L"registryRead");
     QIQI_TEST_CHECK(registry);
-    check(registry.Get(), S_OK, truncated, E_ACCESSDENIED);
     const auto lpac = CaptureLpacTestToken(L"lpacCom");
     QIQI_TEST_CHECK(lpac);
-    check(lpac.Get(), S_OK, truncated, HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
-    check(lpac.Get(), E_UNEXPECTED, truncated, E_UNEXPECTED);
-    check(lpac.Get(), S_OK, {}, E_POINTER);
     const std::vector<byte> oversized(broker::cfgproto::kMaxFrameBytes + 1);
-    check(lpac.Get(), S_OK, oversized, HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW));
 
     namespace wire = broker::cfgproto;
-    wire::Frame request;
-    QIQI_TEST_CHECK(wire::DecodeFrame(unsupported, wire::FrameKind::Request, request) == S_OK);
-    WithTestCaller(S_OK, lpac.Get(), [&] {
-        ULONG size = 0;
-        byte* raw = nullptr;
-        const HRESULT result = relay->Submit(gsl::narrow_cast<ULONG>(unsupported.size()), unsupported.data(), &size, &raw);
-        const ScopedCoTaskMem free(raw);
-        QIQI_TEST_CHECK(result == S_OK && raw && size <= wire::kMaxReceiptBytes);
-        wire::Frame receipt;
-        QIQI_TEST_CHECK(wire::DecodeFrame(std::span(raw, size), wire::FrameKind::Receipt, receipt) == S_OK);
-        QIQI_TEST_CHECK(receipt.id == request.id && receipt.operation == request.operation);
-        codec::BinarySpanReader body(receipt.payload);
-        QIQI_TEST_CHECK(std::bit_cast<HRESULT>(body.ReadLe32()) == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED) &&
-            body.Valid() && body.Empty());
-    });
-    std::cout << "[PASS] Only the lpacCom token reached frame validation; production Reader and desktop hide the relay.\n";
-    std::cout << "[PASS] Submit checked input bounds and returned a correlated rejection for an unknown operation without a writer.\n";
+    for (auto* runtime : {&relay_reader, &installed_reader}) {
+        const bool installed_store = runtime->UsesInstalledStore();
+        const auto expected = installed_store ? installed : isolated;
+        const auto wrong_domain = installed_store ? isolated : installed;
+        const auto domain = installed_store ? wire::FrameDomain::Installed : wire::FrameDomain::Isolated;
+        wire::Frame request;
+        QIQI_TEST_CHECK(wire::DecodeFrame(expected, wire::FrameKind::Request, request, domain) == S_OK);
+        const auto factory = broker::CreateConfigBrokerFactory(*runtime);
+        QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == S_OK && relay);
+        check(nullptr, S_OK, truncated, E_ACCESSDENIED);
+        check(zero.Get(), S_OK, truncated, E_ACCESSDENIED);
+        check(registry.Get(), S_OK, truncated, E_ACCESSDENIED);
+        check(lpac.Get(), S_OK, truncated, HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+        check(lpac.Get(), E_UNEXPECTED, truncated, E_UNEXPECTED);
+        check(lpac.Get(), S_OK, {}, E_POINTER);
+        check(lpac.Get(), S_OK, oversized, HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW));
+        check(lpac.Get(), S_OK, wrong_domain, HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+        WithTestCaller(S_OK, lpac.Get(), [&] {
+            ULONG size = 0;
+            byte* raw = nullptr;
+            const HRESULT result = relay->Submit(gsl::narrow_cast<ULONG>(expected.size()), expected.data(), &size, &raw);
+            const ScopedCoTaskMem free(raw);
+            QIQI_TEST_CHECK(result == S_OK && raw && size <= wire::kMaxReceiptBytes);
+            wire::Frame receipt;
+            QIQI_TEST_CHECK(wire::DecodeFrame(std::span(raw, size), wire::FrameKind::Receipt, receipt, domain) == S_OK);
+            QIQI_TEST_CHECK(receipt.id == request.id && receipt.operation == request.operation);
+            codec::BinarySpanReader body(receipt.payload);
+            QIQI_TEST_CHECK(std::bit_cast<HRESULT>(body.ReadLe32()) == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED) &&
+                body.Valid() && body.Empty());
+        });
+        ResetComPtrNoThrow(relay);
+    }
+    std::cout << "[PASS] Only lpacCom reached frame validation on installed and isolated Low Readers; desktop and other stores hide the relay.\n";
+    std::cout << "[PASS] Submit checked frame domain and bounds before wake and returned a correlated rejection for an unknown operation.\n";
 }
 
 HRESULT SubmitWriteProbe(std::wstring_view subkey, HANDLE token, std::span<const byte> frame,

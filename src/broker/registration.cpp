@@ -848,7 +848,7 @@ HRESULT RegisterView(
     return RegisterProxy(
         proxy,
         root,
-        config::IsBrokerWritePullTestStore(store_subkey));
+        config::SupportsBrokerWriteRelay(store_subkey));
 }
 
 } // namespace

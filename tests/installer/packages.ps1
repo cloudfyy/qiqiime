@@ -117,6 +117,7 @@ try {
                         "CmpCharacterSetIndex" { "0111" }
                         "CmpConfigBrokerLowX64" { "0112" }
                         "CmpConfigBrokerLowX86" { "0113" }
+                        "CmpBrokerLauncher" { "0114" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
@@ -128,7 +129,7 @@ try {
                     "conv.idx" = "CmpConversionIndex"
                     "charset.idx" = "CmpCharacterSetIndex"
                 }
-                $expectedBaseFileCount = if ($arch -eq "x64") { 31 } else { 23 }
+                $expectedBaseFileCount = if ($arch -eq "x64") { 32 } else { 24 }
                 $expectedFileCount = $expectedBaseFileCount + $indexComponents.Count + $expectedLicenses.Count
                 Assert-True ($files.Count -eq $expectedFileCount) "Unexpected payload count in ${path}: expected $expectedFileCount, found $($files.Count)."
                 foreach ($name in $indexComponents.Keys) {
@@ -165,6 +166,17 @@ try {
                 if ($arch -eq "x86") {
                     Assert-True (@($directories | Where-Object { $_.Directory -eq "DirX64" }).Count -eq 0) "x86 MSI contains x64 directory."
                 }
+                $launcher = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq 'QiQiIMEBrokerLauncher.exe' })
+                $launcherComponent = @($components | Where-Object Component -eq 'CmpBrokerLauncher')
+                $runEntry = @(Read-MsiTable $database "Registry" @("Root", "Key", "Name", "Value", "Component_") |
+                    Where-Object Name -eq 'QiQiIMEBrokerLauncher')
+                Assert-True ($launcher.Count -eq 1 -and $launcher[0].Component_ -eq 'CmpBrokerLauncher' -and
+                    $launcherComponent.Count -eq 1 -and $launcherComponent[0].Directory_ -eq $nativeDirectory) `
+                    "Only the native Launcher belongs in the MSI."
+                Assert-True ($runEntry.Count -eq 1 -and [int]$runEntry[0].Root -eq 2 -and
+                    $runEntry[0].Key -eq 'Software\Microsoft\Windows\CurrentVersion\Run' -and
+                    $runEntry[0].Value -eq '"[#FileBrokerLauncher]"' -and $runEntry[0].Component_ -eq 'CmpBrokerLauncher') `
+                    "The login entry must follow the Launcher component's install and removal."
                 $shortcuts = @(Read-MsiTable $database "Shortcut" @("Shortcut", "Target", "WkDir", "Component_"))
                 Assert-True ($shortcuts.Count -eq 4) "Incorrect shortcut count in $path"
                 foreach ($shortcut in $shortcuts) {
@@ -232,6 +244,14 @@ try {
                 Assert-True ($ordered.RegX86 -lt $ordered.RegisterConfigBroker) "Broker must register after the native TSF COM registration in $path"
                 Assert-True ($ordered.DeactivateUserProfile -lt $ordered.InstallValidate) "Profile must deactivate before lock checks."
                 Assert-True ($ordered.ShutdownConfigBroker -lt $ordered.DeactivateUserProfile) "Broker must stop before uninstall lock checks in $path"
+                $launcherShutdown = @($actions | Where-Object Action -eq 'ShutdownBrokerLauncher')
+                $launcherSequence = @($sequence | Where-Object Action -eq 'ShutdownBrokerLauncher')
+                Assert-True ($launcherShutdown.Count -eq 1 -and [int]$launcherShutdown[0].Type -eq 34 -and
+                    $launcherShutdown[0].Source -eq $nativeDirectory -and
+                    $launcherShutdown[0].Target -eq "`"[$nativeDirectory]QiQiIMEBrokerLauncher.exe`" --shutdown" -and
+                    $launcherSequence.Count -eq 1 -and $ordered.ShutdownBrokerLauncher -lt $ordered.ShutdownConfigBroker -and
+                    $launcherSequence[0].Condition -eq 'Installed AND (?CmpBrokerLauncher=3) AND (REMOVE="ALL" OR REINSTALL)') `
+                    "Maintenance must stop the installed Launcher before stopping the Broker."
                 Assert-True ($ordered.ChooseUninstallData -lt $ordered.PrepareUninstall -and $ordered.PrepareUninstall -lt $ordered.DeactivateUserProfile) "Ask before changing the user's active input profile."
                 Assert-True ($ordered.InstallInitialize -lt $ordered.UnregX86) "Unregister must run inside the install transaction."
                 Assert-True ($ordered.InstallInitialize -lt $ordered.UnregisterConfigBroker) "Broker unregister must run inside the install transaction in $path."

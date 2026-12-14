@@ -654,7 +654,7 @@ HRESULT RunServer(
         "(mode=explicit-appid)");
 
     try {
-        qiqi::broker::Runtime runtime(subkey, endpoint, qiqi::broker::WritePullTestPhrasePath(subkey));
+        qiqi::broker::Runtime runtime(subkey, endpoint);
         const HRESULT initialize_result =
             runtime.InitializeConfiguration();
         if (FAILED(initialize_result)) {
@@ -666,14 +666,24 @@ HRESULT RunServer(
                     initialize_result));
             return initialize_result;
         }
-        qiqi::ScopedKernelHandle work_event;
-        if (qiqi::config::IsBrokerWritePullTestStore(subkey) && runtime.CanWriteConfiguration()) {
-            const auto work_name = qiqi::config::BrokerSessionObjectName(qiqi::config::kBrokerWriteWorkSignal, subkey);
-            work_event.Reset(::CreateEventW(nullptr, FALSE, FALSE, work_name.c_str()));
-            if (!work_event) {
-                const HRESULT result = qiqi::LastErrorToHResult();
-                LogOperationResult("write-work-event-create", result);
-                return result;
+        qiqi::ScopedKernelHandle work_event, write_ready_event;
+        if (qiqi::config::SupportsBrokerWriteRelay(subkey) && runtime.CanWriteConfiguration()) {
+            const HRESULT eligible = qiqi::broker::RequireWritePullWriter(subkey, runtime);
+            LogOperationResult("write-pull-writer-token", eligible);
+            if (eligible == S_OK) {
+                const auto work_name = qiqi::config::BrokerSessionObjectName(qiqi::config::kBrokerWriteWorkSignal, subkey);
+                work_event.Reset(::CreateEventW(nullptr, FALSE, FALSE, work_name.c_str()));
+                if (!work_event) {
+                    const HRESULT result = qiqi::LastErrorToHResult();
+                    LogOperationResult("write-work-event-create", result);
+                    return result;
+                }
+                const HRESULT result = CreateBrokerEvent(qiqi::config::kBrokerWriteReadySignal, subkey, endpoint,
+                    write_ready_event);
+                if (FAILED(result)) {
+                    LogOperationResult("write-ready-event-create", result);
+                    return result;
+                }
             }
         }
         const auto factory =
@@ -753,6 +763,11 @@ HRESULT RunServer(
                 gsl::narrow_cast<unsigned long>(
                     writable_result));
             return writable_result;
+        }
+        if (write_ready_event && !::SetEvent(write_ready_event.Get())) {
+            const HRESULT signal_failure = qiqi::LastErrorToHResult();
+            LogOperationResult("write-ready-event-signal", signal_failure);
+            return signal_failure;
         }
         runtime.Touch();
         QIQI_LOG_INFO(

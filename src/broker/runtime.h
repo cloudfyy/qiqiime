@@ -14,8 +14,9 @@
 #include "common/storage/datawire.h"
 
 #include <atomic>
-#include <filesystem>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,8 +32,7 @@ class Runtime final {
 public:
     explicit Runtime(
         std::wstring subkey,
-        config::BrokerEndpoint endpoint = config::BrokerEndpoint::Desktop,
-        std::filesystem::path test_phrase_path = {});
+        config::BrokerEndpoint endpoint = config::BrokerEndpoint::Desktop);
     ~Runtime() = default;
 
     Runtime(const Runtime&) = delete;
@@ -70,6 +70,7 @@ public:
         trace::Result& trace_result) noexcept;
     HRESULT ApplyQuickSettings(const cfgproto::QuickSettingsChange& request, const trace::Context& trace,
         cfgproto::QuickSettingReceipt& receipt) noexcept;
+    HRESULT SubmitWrite(std::span<const uint8_t> request, std::span<uint8_t> response, size_t& received) noexcept;
 
     void AddObject() noexcept;
     void RemoveObject() noexcept;
@@ -78,7 +79,8 @@ public:
     void Touch() noexcept;
     bool ShouldExit() const noexcept;
     bool IsReader() const noexcept { return endpoint_ == config::BrokerEndpoint::Reader; }
-    std::wstring_view WriteRelayStore() const noexcept { return write_relay_store_; }
+    bool UsesInstalledStore() const noexcept { return installed_store_; }
+    bool HasWriteRelay() const noexcept { return write_relay_store_.has_value(); }
     bool CanWriteConfiguration() const noexcept;
     DWORD IntegrityRid() const noexcept;
 
@@ -96,7 +98,8 @@ private:
     DWORD session_id_ = 0;
     DWORD integrity_rid_ = 0;
     const config::BrokerEndpoint endpoint_;
-    const std::wstring write_relay_store_;
+    const bool installed_store_;
+    const std::optional<std::wstring> write_relay_store_;
 };
 
 } // namespace qiqi::broker

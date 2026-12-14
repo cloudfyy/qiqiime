@@ -17,12 +17,10 @@ class DataStore final {
 public:
     DataStore() = default;
     explicit DataStore(
-        std::filesystem::path
-            phrase_frequency_path)
-        noexcept
-        : phrase_frequency_path_(
-              std::move(
-                  phrase_frequency_path)) {
+        std::filesystem::path phrase_frequency_path,
+        std::filesystem::path user_dictionary_path = {}) noexcept
+        : phrase_frequency_path_(std::move(phrase_frequency_path)),
+          user_dictionary_path_(std::move(user_dictionary_path)) {
     }
     ~DataStore() = default;
 
@@ -49,6 +47,7 @@ private:
     std::mutex mutex_;
     std::filesystem::path
         phrase_frequency_path_;
+    std::filesystem::path user_dictionary_path_;
 };
 
 } // namespace qiqi::broker

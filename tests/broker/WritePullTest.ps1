@@ -179,6 +179,30 @@ try {
         $afterSingle.StatusBar -ne $current.StatusBar -or $afterSingle.PhraseSelection -ne $current.PhraseSelection) {
         throw 'Single-field quick settings did not preserve other fields.'
     }
+
+    $localState = Join-Path $root 'packaged-probe-files'
+    New-Item -ItemType Directory -Path $localState | Out-Null
+    foreach ($action in @('', 'learn', 'pin', 'unpin', 'delete', 'block', 'menu')) {
+        $stageArgs = @('--stage-uwp-write', $subkey, $localState)
+        $checks = @('--verify-uwp-write')
+        if ($action) { $stageArgs += $action }
+        else { $checks += '--verify-uwp-stale' }
+        & $ProbePath @stageArgs
+        if ($LASTEXITCODE -ne 0) { throw "Could not stage the packaged probe request ($action): $LASTEXITCODE." }
+        foreach ($check in $checks) {
+            $relay = Start-Process -FilePath $LowLauncherPath `
+                -ArgumentList @("`"$producer`"", '--relay-uwp-files', $subkey, "`"$localState`"") `
+                -RedirectStandardOutput (Join-Path $localState 'write-relay.receipt') -Wait -PassThru -NoNewWindow
+            try {
+                if ($relay.ExitCode -ne 0) { throw "No receipt for the staged request ($action): $($relay.ExitCode)." }
+            } finally { $relay.Dispose() }
+            & $ProbePath $check $subkey $localState
+            if ($LASTEXITCODE -ne 0) { throw "The packaged probe file verifier failed ($action $check): $LASTEXITCODE." }
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'QiQiIME\user_dict.txt')) {
+        throw 'User dictionary edits escaped the pull fixture directory.'
+    }
     Write-Host "[PASS] Submit committed both quick settings in one revision ($($before.Revision) -> $($committed.Revision))."
     Write-Host '[PASS] Submit returned transport status separately from the rejection receipts; invalid batches did not change the store.'
     Write-Host "[PASS] The same wire protocol persisted phrase learning and returned $learned without a config revision change."

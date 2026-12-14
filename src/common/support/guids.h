@@ -36,6 +36,7 @@ inline constexpr UINT kPrimaryDictionaryPublishResultMessage =
     WM_APP + 0x106;
 inline constexpr UINT kDictionaryFailureMessage =
     WM_APP + 0x107;
+inline constexpr UINT kQuickSettingsSaveResultMessage = WM_APP + 0x108;
 inline constexpr UINT kConfigAsyncRefreshRequestMessage =
     WM_APP + 0x102;
 inline constexpr const wchar_t* kSettingsSingleInstanceMutexName = L"Local\\QiQiIMESettingsSingleInstanceMutex";

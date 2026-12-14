@@ -155,8 +155,10 @@ public:
         std::wstring_view word,
         const trace::Context&
             persistence_trace);
-    void SetDataBrokerWriter(data::MutationWriter writer) noexcept {
+    enum class DataWritePolicy { Batch, SingleAttempt };
+    void SetDataBrokerWriter(data::MutationWriter writer, DataWritePolicy policy = DataWritePolicy::Batch) noexcept {
         data_writer_ = writer;
+        data_write_policy_ = policy;
     }
     bool DataBrokerEnabled() const noexcept {
         return data_writer_ != nullptr;
@@ -305,6 +307,7 @@ protected:
         data_persistence_;
     std::shared_ptr<DictionaryFailureObserver> dictionary_failure_observer_;
     data::MutationWriter data_writer_ = nullptr;
+    DataWritePolicy data_write_policy_ = DataWritePolicy::Batch;
 };
 
 } // namespace qiqi

@@ -284,6 +284,7 @@ target_link_libraries(
     qiqi_cfgclient
     PUBLIC
         qiqi_brokerctrl
+        qiqi_cfgproto
         qiqi_cfgreg
         qiqi_cfgwire
         qiqi_datawire

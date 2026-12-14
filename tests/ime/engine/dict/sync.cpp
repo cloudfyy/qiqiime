@@ -948,6 +948,26 @@ void TestPhraseFrequencySaveFailures() {
         edit_observer->result.load() == E_ACCESSDENIED);
     captured_data_result = S_OK;
     QIQI_TEST_CHECK(failed_edit.FlushDataPersistence(5'000) == S_OK);
+
+    DictionaryRuntime relay;
+    relay.SetDataBrokerWriter(&data::Apply, DictionaryStore::DataWritePolicy::SingleAttempt);
+    relay.SetDynamicPhraseFreq(true);
+    relay.SetPhraseFreqPath(directory / L"relay-input.qfreq");
+    QIQI_TEST_CHECK(relay.SetDataPersistencePausedForTest(true) == S_OK);
+    ResetCapturedDataApply();
+    relay.PromotePhraseForCode(L"abcd", L"first");
+    relay.PromotePhraseForCode(L"abcd", L"second");
+    QIQI_TEST_CHECK(relay.PendingDataMutations() == 2);
+    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == S_OK);
+    QIQI_TEST_CHECK(captured_data_requests == 2 && captured_data_mutations == 2 &&
+        relay.PendingDataMutations() == 0);
+
+    constexpr HRESULT no_receipt = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    captured_data_result = no_receipt;
+    relay.PromotePhraseForCode(L"abcd", L"third");
+    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && relay.PendingDataMutations() == 0);
+    captured_data_result = S_OK;
+    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && captured_data_requests == 3);
 }
 
 } // namespace qiqi::test::dict_cases

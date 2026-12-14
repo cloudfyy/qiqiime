@@ -65,7 +65,7 @@ public:
         REFIID iid,
         void** object) noexcept override {
         if ((runtime_.IsReader() && IsEqualIID(iid, __uuidof(IQiQiDataBroker))) ||
-            (runtime_.WriteRelayStore().empty() && IsEqualIID(iid, __uuidof(IQiQiWriteRelay)))) {
+            (!runtime_.HasWriteRelay() && IsEqualIID(iid, __uuidof(IQiQiWriteRelay)))) {
             if (!object) return E_POINTER;
             *object = nullptr;
             return E_NOINTERFACE;
@@ -445,7 +445,7 @@ public:
        }
        const std::span response(static_cast<byte*>(buffer.Get()), cfgproto::kMaxReceiptBytes);
        size_t received = 0;
-       const HRESULT result = RelayWriteFrame(runtime_.WriteRelayStore(), std::span(request, request_size),
+       const HRESULT result = runtime_.SubmitWrite(std::span(request, request_size),
            response, received);
        if (FAILED(result)) return result;
        *receipt_size = gsl::narrow_cast<ULONG>(received);

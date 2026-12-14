@@ -112,6 +112,7 @@ struct PendingDataMutation {
         data_mutation;
     trace::Context
         persistence_trace;
+    DictionaryStore::DataWritePolicy policy = DictionaryStore::DataWritePolicy::Batch;
 };
 
 HRESULT LoadPhraseFrequencySnapshot(
@@ -413,6 +414,8 @@ HRESULT RestorePhraseFrequencySnapshot(
 class DataPersistenceWorker final
     : public std::enable_shared_from_this<
           DataPersistenceWorker> {
+    using DataWritePolicy = DictionaryStore::DataWritePolicy;
+
 public:
     explicit DataPersistenceWorker(
         std::shared_ptr<DictionaryFailureObserver> observer) noexcept
@@ -429,8 +432,8 @@ public:
         uint32_t packed_code,
         std::wstring_view word,
         data::MutationWriter writer,
-        const trace::Context&
-            persistence_trace) noexcept {
+        const trace::Context& persistence_trace,
+        DataWritePolicy policy) noexcept {
         try {
             {
                 std::lock_guard lock(mutex_);
@@ -442,6 +445,7 @@ public:
                     writer,
                     std::nullopt,
                     persistence_trace,
+                    policy,
                 });
             }
             return Start(false, false);
@@ -455,8 +459,8 @@ public:
     HRESULT Enqueue(
         data::Mutation mutation,
         data::MutationWriter writer,
-        const trace::Context&
-            persistence_trace)
+        const trace::Context& persistence_trace,
+        DataWritePolicy policy)
         noexcept {
         try {
             {
@@ -470,6 +474,7 @@ public:
                     writer,
                     std::move(mutation),
                     persistence_trace,
+                    policy,
                 });
             }
             return Start(false, false);
@@ -712,13 +717,12 @@ private:
                         completed_.notify_all();
                         return;
                     }
-                    const auto& path =
-                        pending_.front().path;
+                    const auto& first = pending_.front();
+                    const size_t limit = first.policy == DataWritePolicy::SingleAttempt ? 1 : sync::Channel::kMaxRecords;
                     batch.reserve(
                         std::min(
                             pending_.size(),
-                            sync::Channel::
-                                kMaxRecords));
+                            limit));
                     auto promotion =
                         pending_.begin();
                     const bool batch_phrase =
@@ -731,15 +735,10 @@ private:
                                 PhraseFrequency;
                     while (promotion !=
                                pending_.end() &&
-                           batch.size() <
-                               sync::Channel::
-                                   kMaxRecords &&
+                           batch.size() < limit &&
                            promotion->path ==
-                               path) {
-                        if (promotion
-                                ->writer !=
-                            pending_.front()
-                                .writer) {
+                               first.path) {
+                        if (promotion->writer != first.writer || promotion->policy != first.policy) {
                             break;
                         }
                         if (!batch_phrase &&
@@ -835,7 +834,7 @@ private:
                 if (FAILED(persisted)) {
                     std::ignore = log::CheckHResult(
                         persisted, "DataPersistenceWorker::Persist");
-                    FailWorker(persisted);
+                    FailWorker(persisted, batch.front().policy == DataWritePolicy::SingleAttempt);
                     return;
                 }
                 {
@@ -858,7 +857,7 @@ private:
         }
     }
 
-    void FailWorker(HRESULT error)
+    void FailWorker(HRESULT error, bool discard_failed_request = false)
         noexcept {
         std::shared_ptr<DictionaryFailureObserver> observer;
         DictionaryFailureKind kind = DictionaryFailureKind::Persistence;
@@ -870,6 +869,10 @@ private:
             if (!pending_.empty() && pending_.front().data_mutation &&
                 pending_.front().data_mutation->kind == data::Kind::UserDictionary) {
                 kind = DictionaryFailureKind::UserDictionaryEdit;
+            }
+            if (discard_failed_request && !pending_.empty()) {
+                // A lost relay receipt cannot establish that the mutation did not commit.
+                pending_.pop_front();
             }
             completed_.notify_all();
         } catch (
@@ -960,7 +963,8 @@ HRESULT DictionaryStore::QueuePhraseFrequencyPromotion(
                 packed_code,
                 word,
                 data_writer_,
-                persistence_trace);
+                persistence_trace,
+                data_write_policy_);
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     } catch (...) {
@@ -986,7 +990,8 @@ HRESULT DictionaryStore::
             ->Enqueue(
                 std::move(mutation),
                 data_writer_,
-                persistence_trace);
+                persistence_trace,
+                data_write_policy_);
     } catch (const std::bad_alloc&) {
         ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
         return E_OUTOFMEMORY;

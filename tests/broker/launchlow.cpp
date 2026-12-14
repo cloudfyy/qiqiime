@@ -343,7 +343,8 @@ int PrintUsage() {
     std::wcerr << L"usage: qiqi_broker_launchlow.exe Broker.exe -Embedding [--store-subkey=KEY]\n"
                   L"       qiqi_broker_launchlow.exe qiqi_broker_probe.exe --reader-revision | --wake-writer KEY\n"
                   L"       qiqi_broker_launchlow.exe <test producer> --relay-quick-settings KEY REVISION PAGE_SIZE [STATUS_BAR]\n"
-                  L"       qiqi_broker_launchlow.exe <test producer> --relay-phrase KEY CODE WORD\n";
+                  L"       qiqi_broker_launchlow.exe <test producer> --relay-phrase KEY CODE WORD\n"
+                  L"       qiqi_broker_launchlow.exe <test producer> --relay-uwp-files KEY DIRECTORY\n";
     return 2;
 }
 
@@ -354,6 +355,7 @@ int wmain(
     wchar_t** argv) {
     constexpr int kReadProbeArgCount = 3;
     constexpr size_t kWakeProbeArgCount = 4;
+    constexpr size_t kFileProbeArgCount = 5;
     constexpr size_t kWriteProbeArgCount = 6;
     constexpr size_t kBatchWriteProbeArgCount = kWriteProbeArgCount + 1;
     constexpr size_t kChildImageIndex = 1;
@@ -376,7 +378,8 @@ int wmain(
         const bool quick_settings_probe = mode == L"--relay-quick-settings" &&
             (arguments.size() == kWriteProbeArgCount || arguments.size() == kBatchWriteProbeArgCount);
         const bool phrase_probe = mode == L"--relay-phrase" && arguments.size() == kWriteProbeArgCount;
-        const bool write_probe = (quick_settings_probe || phrase_probe) &&
+        const bool file_probe = mode == L"--relay-uwp-files" && arguments.size() == kFileProbeArgCount;
+        const bool write_probe = (quick_settings_probe || phrase_probe || file_probe) &&
             ::_wcsicmp(filename.c_str(), qiqi::config::BrokerExecutableName(qiqi::config::BrokerEndpoint::Reader)) == 0;
         const bool run_probe = read_probe || write_probe;
         if (mode != L"-Embedding" && !run_probe) return PrintUsage();

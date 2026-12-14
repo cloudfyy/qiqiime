@@ -204,15 +204,17 @@ HRESULT CommitWrite(const cfgproto::Request& request, Runtime& writer, cfgproto:
         if (result == S_OK) receipt = saved;
         return result;
     }
-    const auto* learning = std::get_if<data::Request>(&request.value);
-    if (!learning) return E_UNEXPECTED;
+    const auto* mutation = std::get_if<data::Request>(&request.value);
+    if (!mutation) return E_UNEXPECTED;
+    const bool learning = mutation->mutations.front().kind == data::Kind::PhraseFrequency;
     trace::Result trace_result;
-    trace::OperationSpan operation("DataBroker", "apply-phrase-learning", trace::Endpoint::Broker,
+    trace::OperationSpan operation("DataBroker", learning ? "apply-phrase-learning" : "apply-user-dictionary-edit",
+        trace::Endpoint::Broker,
         0, request.trace, trace_result);
     if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
     data::Result saved;
-    const HRESULT result = writer.ApplyDataMutations(*learning, operation.GetContext(), saved, trace_result);
-    if (result == S_OK) {
+    const HRESULT result = writer.ApplyDataMutations(*mutation, operation.GetContext(), saved, trace_result);
+    if (result == S_OK && learning) {
         receipt = cfgproto::PhraseLearningReceipt{saved.phrase_frequency_baseline, saved.phrase_frequency_sequence};
     }
     return operation.Finish(result);
@@ -233,20 +235,32 @@ HRESULT Checked(std::string_view operation, const auto& call) noexcept {
     return result;
 }
 
+std::filesystem::path TestDataPath(std::wstring_view store_subkey, const std::filesystem::path& default_path) {
+    if (!default_path.is_absolute()) {
+        throw std::system_error(ERROR_PATH_NOT_FOUND, std::system_category(), "Write pull: test store path");
+    }
+    return default_path.parent_path() / L"broker-pull-fixtures" /
+        store_subkey.substr(config::kBrokerWritePullTestPrefix.size()) / default_path.filename();
+}
+
 } // namespace
 
 std::filesystem::path WritePullTestPhrasePath(std::wstring_view store_subkey) {
     if (!config::IsBrokerWritePullTestStore(store_subkey)) return {};
-    const auto default_path = GetDefaultPhraseFreqPath();
-    return default_path.parent_path() / L"broker-pull-fixtures" /
-        store_subkey.substr(config::kBrokerWritePullTestPrefix.size()) / default_path.filename();
+    return TestDataPath(store_subkey, GetDefaultPhraseFreqPath());
+}
+
+std::filesystem::path WritePullTestUserDictionaryPath(std::wstring_view store_subkey) {
+    if (!config::IsBrokerWritePullTestStore(store_subkey)) return {};
+    return TestDataPath(store_subkey, GetDefaultUserDictPath());
 }
 
 HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, std::vector<uint8_t>& response) noexcept {
     response.clear();
     return Checked("Write pull: frame", [&]() -> HRESULT {
         cfgproto::Frame header;
-        const HRESULT framing = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header);
+        const auto domain = writer.UsesInstalledStore() ? cfgproto::FrameDomain::Installed : cfgproto::FrameDomain::Isolated;
+        const HRESULT framing = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header, domain);
         if (FAILED(framing)) return framing;
 
         response.reserve(cfgproto::kMaxReceiptBytes);
@@ -263,10 +277,11 @@ HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t>
     std::span<uint8_t> response, size_t& received) noexcept {
     received = 0;
     return Checked("Write pull: submit", [&]() -> HRESULT {
-        if (!config::IsBrokerWritePullTestStore(store_subkey)) return E_ACCESSDENIED;
+        if (!config::SupportsBrokerWriteRelay(store_subkey)) return E_ACCESSDENIED;
         if (response.size() != cfgproto::kMaxReceiptBytes) return E_INVALIDARG;
         cfgproto::Frame header;
-        HRESULT result = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header);
+        const auto domain = store_subkey.empty() ? cfgproto::FrameDomain::Installed : cfgproto::FrameDomain::Isolated;
+        HRESULT result = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header, domain);
         if (FAILED(result)) return result;
 
         cfgproto::Request request;
@@ -304,13 +319,17 @@ HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t>
     });
 }
 
+HRESULT RequireWritePullWriter(std::wstring_view store_subkey, const Runtime& writer) noexcept {
+    if (!config::SupportsBrokerWriteRelay(store_subkey) || !writer.CanWriteConfiguration()) return E_ACCESSDENIED;
+    ScopedKernelHandle token;
+    const HRESULT opened = OpenCurrentToken(token);
+    return FAILED(opened) ? opened : config::RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID);
+}
+
 HRESULT PullWriteRequest(std::wstring_view store_subkey, Runtime& writer) noexcept {
     return Checked("Write pull: commit", [&]() -> HRESULT {
-        if (!config::IsBrokerWritePullTestStore(store_subkey) || !writer.CanWriteConfiguration()) return E_ACCESSDENIED;
-        ScopedKernelHandle token;
-        HRESULT result = OpenCurrentToken(token);
+        HRESULT result = RequireWritePullWriter(store_subkey, writer);
         if (FAILED(result)) return result;
-        if (FAILED(result = config::RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID))) return result;
         const auto name = PipeName(store_subkey);
         const ScopedFileHandle pipe(::CreateFileW(name.c_str(), GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES,
             kExclusivePipeShareMode, nullptr, OPEN_EXISTING,

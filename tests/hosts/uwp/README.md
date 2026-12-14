@@ -114,6 +114,111 @@ Close the activation client and run `Setup.ps1 -Action Stop` before running
 package with `.\tests\hosts\uwp\Remove.ps1 -Profile activation`. The default
 build and install still select only `zero`, `com`, and `reg`.
 
+### Packaged write-relay acceptance
+
+Use a **disposable Windows VM with no QiQiIME installation or Broker
+registration**. The experimental registration uses the normal Broker CLSIDs
+with a private test subkey; it must not replace an installed Broker. This is a
+separate check from **Probe Test Server**, which still exercises only the
+independent `IStream` server. Do not invoke that server's setup for this check.
+Staged write requests use the isolated frame domain. An installed Broker
+rejects them rather than applying the probe to the real user store.
+
+Build the root x64 Release targets `qiqi_broker_test` and `qiqi_broker_probe`
+and install the updated `activation` profile using the commands above. If an
+older copy of that profile is present, package it with a higher `-PackageVersion`.
+From the repository root in an elevated PowerShell for the same VM user:
+
+```powershell
+. .\tests\broker\helpers.ps1
+Assert-QiQiBrokerMachineRegistrationAbsent -FailurePrefix 'Clean VM required:'
+if (Test-QiQiBrokerRegistrationPresent -Hive CurrentUser) {
+    throw 'Clean VM required: per-user Broker registration exists.'
+}
+$fixture = Join-Path $env:ProgramFiles 'QiQi UWP Write Relay Test'
+if (Test-Path -LiteralPath $fixture) { throw 'Fixture directory already exists.' }
+$null = New-Item -ItemType Directory -Path $fixture
+$release = Join-Path (Get-Location) 'build\x64\Release'
+foreach ($name in 'QiQiIMEConfigBroker.exe', 'QiQiIMEConfigBrokerLow.exe',
+    'QiQiIMEConfigProxy.dll', 'QiQiIMEBrokerLauncher.exe') {
+    Copy-Item -LiteralPath (Join-Path $release $name) -Destination $fixture
+}
+$key = 'Software\QiQiIME_BrokerPull_' + [guid]::NewGuid().ToString('N')
+$register = Start-Process -FilePath (Join-Path $fixture 'QiQiIMEConfigBroker.exe') `
+    -ArgumentList @('--register', "--store-subkey=$key") -Wait -PassThru
+if ($register.ExitCode -ne 0) { throw "Fixture registration failed: $($register.ExitCode)." }
+$key # Copy this exact subkey to the unelevated shell.
+```
+
+Launch the updated activation app once before staging. If `LocalState` does not
+exist yet, click the write probe once without a request: opening its test
+`LocalState` creates it, and the missing request stops the probe before COM.
+In normal, unelevated PowerShell, set `$key` to the printed value and run:
+
+```powershell
+$package = Get-AppxPackage -Name 'Cloudfyy.QiQiUwp.activation'
+if (!$package) { throw 'Install the activation test package first.' }
+$localState = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalState"
+if (!(Test-Path -LiteralPath $localState -PathType Container)) { throw 'Launch the test app first.' }
+$probe = '.\build\x64\Release\qiqi_broker_test.exe'
+& $probe '--stage-uwp-write' $key $localState
+if ($LASTEXITCODE -ne 0) { throw 'Could not stage the test request.' }
+$fixture = Join-Path $env:ProgramFiles 'QiQi UWP Write Relay Test'
+Start-Process -FilePath (Join-Path $fixture 'QiQiIMEBrokerLauncher.exe') `
+    -ArgumentList "--store-subkey=$key"
+```
+
+1. Before submitting, verify that the desktop `QiQiIMEConfigBroker.exe` is not
+   running. Open **QiQi UWP Activation Test**, confirm `token match=true`, and
+   click **Probe Write Relay (clean VM)**. It reads only the staged request in
+   the test package's `LocalState`. It reports the actual COM `create` and
+   `submit` HRESULTs and, when delivered, saves a bounded receipt. A successful
+   `submit` alone does not establish that a write committed.
+2. Run `& $probe '--verify-uwp-write' $key $localState`. It must validate the
+   request ID, operation and commit result, and independently read back both
+   changed fields at exactly one new revision. This also checks that the cold
+   writer started and persisted the batch.
+3. Without re-staging, click the button again and run
+   `& $probe '--verify-uwp-stale' $key $localState`. The fresh receipt must
+   report `ERROR_REVISION_MISMATCH` and the store must be unchanged. The app
+   clears the previous receipt before each attempt, so a failed COM call cannot
+   accidentally verify against an old reply.
+
+### Packaged dictionary write checks
+
+Use the updated native test tool and both Broker executables from the same
+build. The activation package forwards the staged bytes unchanged, so an
+installed activation test app with **Probe Write Relay (clean VM)** does not
+need repackaging for these operations. Start the isolated Launcher as above.
+
+Run the following sequence with the final argument set to `learn`, `pin`,
+`unpin`, `delete`, then `block` (in that order). Stage, click **Probe Write
+Relay (clean VM)** once, and verify the receipt before staging the next case:
+
+```powershell
+& $probe '--stage-uwp-write' $key $localState 'learn'
+if ($LASTEXITCODE -ne 0) { throw 'Could not stage the dictionary request.' }
+# Click Probe Write Relay (clean VM) and wait for Receipt saved.
+& $probe '--verify-uwp-write' $key $localState
+if ($LASTEXITCODE -ne 0) { throw 'Dictionary receipt or persisted state did not match.' }
+```
+
+The verifier reopens the private store. `learn` must match the returned phrase
+frequency version; the edits must respectively leave a pinned entry, preserve
+it without the pin, remove it, and leave a block marker. `--verify-uwp-stale`
+is only for the quick-settings replay. These checks never use the configured
+user dictionary or the default phrase frequency file.
+
+The optional `menu` staging argument checks all five allowlisted quick-setting
+fields in a single revision. Submit and verify it like the original two-field
+request. It uses the same private store and does not touch the installed IME.
+
+Keep the `create`/`submit` HRESULTs and Broker trace for any failure; do not
+loosen AppID, package, or machine-wide permissions to make the fixture pass.
+Restore the disposable VM snapshot when finished. The desktop
+`QiQiConfigBrokerWritePullTest` exercises the same staged bytes and verifier
+with the native Low fixture; it is **not** proof of packaged DCOM.
+
 ## Runtime acceptance
 
 For each application launched from Start:

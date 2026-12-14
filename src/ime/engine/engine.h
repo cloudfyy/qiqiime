@@ -235,8 +235,9 @@ public:
             .SetDataPersistencePausedForTest(
                 paused);
     }
-    void SetDataBrokerWriter(data::MutationWriter writer) noexcept {
-        dictionary_.SetDataBrokerWriter(writer);
+    void SetDataBrokerWriter(data::MutationWriter writer,
+        DictionaryStore::DataWritePolicy policy = DictionaryStore::DataWritePolicy::Batch) noexcept {
+        dictionary_.SetDataBrokerWriter(writer, policy);
     }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code,

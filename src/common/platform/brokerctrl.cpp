@@ -277,7 +277,7 @@ HRESULT PrepareBrokerProcessToken(
 }
 
 HRESULT StartReplacementBroker(
-    std::wstring_view store_subkey) {
+    std::wstring_view store_subkey, std::wstring_view writable_signal) {
     std::array<wchar_t, 32768> module_path{};
     const DWORD module_length =
         ::GetModuleFileNameW(
@@ -409,7 +409,7 @@ HRESULT StartReplacementBroker(
     resumed = true;
     const std::wstring writable_name =
         BrokerSessionObjectName(
-            L"ConfigBrokerWritable",
+            writable_signal,
             store_subkey);
     const ULONGLONG deadline =
         ::GetTickCount64() +
@@ -593,7 +593,9 @@ HRESULT RequestBrokerHandoff() noexcept {
     return FAILED(result) ? result : RequestBrokerHandoff(test_store_subkey);
 }
 
-HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
+namespace {
+
+HRESULT RequestHandoff(std::wstring_view test_store_subkey, std::wstring_view writable_signal) noexcept {
     if (test_store_subkey.find_first_of(L"\"\r\n") != std::wstring_view::npos ||
         test_store_subkey.find(L'\0') != std::wstring_view::npos) {
         return E_INVALIDARG;
@@ -655,7 +657,7 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
         });
         const std::wstring writable_name =
             BrokerSessionObjectName(
-                L"ConfigBrokerWritable",
+                writable_signal,
                 test_store_subkey);
         ScopedKernelHandle writable(
             ::OpenEventW(
@@ -699,8 +701,7 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
                 ::GetLastError();
             if (error ==
                 ERROR_FILE_NOT_FOUND) {
-                return StartReplacementBroker(
-                    test_store_subkey);
+                return StartReplacementBroker(test_store_subkey, writable_signal);
             }
             return HRESULT_FROM_WIN32(
                 error);
@@ -723,8 +724,7 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
         if (FAILED(result)) {
             return result;
         }
-        return StartReplacementBroker(
-            test_store_subkey);
+        return StartReplacementBroker(test_store_subkey, writable_signal);
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     } catch (const std::length_error&) {
@@ -735,8 +735,6 @@ HRESULT RequestBrokerHandoff(std::wstring_view test_store_subkey) noexcept {
             error);
     }
 }
-
-namespace {
 
 HRESULT SignalBrokerEvent(std::wstring_view signal, std::wstring_view store_subkey) noexcept {
     try {
@@ -755,6 +753,15 @@ HRESULT SignalBrokerEvent(std::wstring_view signal, std::wstring_view store_subk
 
 } // namespace
 
+HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept {
+    return RequestHandoff(store_subkey, L"ConfigBrokerWritable");
+}
+
+HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept {
+    if (!SupportsBrokerWriteRelay(store_subkey)) return E_ACCESSDENIED;
+    return RequestHandoff(store_subkey, kBrokerWriteReadySignal);
+}
+
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
     return SignalBrokerEvent(kBrokerWriteWakeSignal, store_subkey);
 }
@@ -770,6 +777,10 @@ bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept {
         std::ranges::all_of(store_subkey.substr(kBrokerWritePullTestPrefix.size()), [](wchar_t value) noexcept {
             return (value >= L'0' && value <= L'9') || (value >= L'a' && value <= L'f');
         });
+}
+
+bool SupportsBrokerWriteRelay(std::wstring_view store_subkey) noexcept {
+    return store_subkey.empty() || IsBrokerWritePullTestStore(store_subkey);
 }
 
 } // namespace qiqi::config

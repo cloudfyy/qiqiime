@@ -42,7 +42,10 @@ HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled) noexcept {
     bool available = false;
     const HRESULT queried = data::CanApply(available);
     if (FAILED(queried)) return queried;
-    if (available) engine.SetDataBrokerWriter(&data::Apply);
+    if (available) {
+        engine.SetDataBrokerWriter(&data::Apply, IsProcessAppContainer()
+            ? DictionaryStore::DataWritePolicy::SingleAttempt : DictionaryStore::DataWritePolicy::Batch);
+    }
     return S_OK;
 }
 

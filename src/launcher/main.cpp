@@ -122,9 +122,10 @@ HRESULT RunListener(std::wstring_view subkey) {
         if (wait == WAIT_OBJECT_0) return S_OK;
         if (wait == WAIT_FAILED) return LastErrorToHResult();
         if (wait != WAIT_OBJECT_0 + 1) return E_UNEXPECTED;
-        result = config::RequestBrokerHandoff(subkey);
+        const bool relay = config::SupportsBrokerWriteRelay(subkey);
+        result = relay ? config::RequestBrokerWriteHandoff(subkey) : config::RequestBrokerHandoff(subkey);
         const bool ready = log::CheckHResult(result, "Broker wake: start desktop writer");
-        const bool notified = ready && (!config::IsBrokerWritePullTestStore(subkey) ||
+        const bool notified = ready && (!relay ||
             log::CheckHResult(config::SignalBrokerWriteWork(subkey), "Broker wake: notify desktop writer"));
         if (!notified) {
             const DWORD delay = ::WaitForSingleObject(stop.Get(), 1000);
