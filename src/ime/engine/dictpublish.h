@@ -18,7 +18,7 @@ HRESULT UserSyncDirectory(const std::filesystem::path& directory);
 HRESULT PrimarySyncDirectory(const std::filesystem::path& directory) noexcept;
 void ConfigurePublishers(DictionaryRuntime& runtime) noexcept;
 void ConfigurePublishers(WubiEngine& engine) noexcept;
-HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled) noexcept;
+HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled, bool restricted_app_persistence) noexcept;
 void ConfigureDataBroker(DictionaryRuntime& runtime, bool enabled) noexcept;
 HRESULT InitializeUserSharing(DictionaryRuntime& runtime);
 HRESULT InitializeUserSharing(WubiEngine& engine);

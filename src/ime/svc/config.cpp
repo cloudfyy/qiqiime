@@ -1304,8 +1304,12 @@ bool QiQiTextService::PersistAndSyncQuickConfigChange(QiQiConfig updated_config,
         save_result = config::QueryProcessCanUseBroker(relay);
     }
     if (SUCCEEDED(save_result)) {
-        save_result = relay ? QueueQuickSettingsRelay(updated_config, config_trace)
-            : SaveConfigResult(updated_config, config_trace);
+        if (relay) {
+            save_result = config_.restricted_app_persistence
+                ? QueueQuickSettingsRelay(updated_config, config_trace) : kRestrictedAppPersistenceDisabled;
+        } else {
+            save_result = SaveConfigResult(updated_config, config_trace);
+        }
     }
     if (FAILED(save_result)) {
         QIQI_LOG_ERROR(
@@ -1715,6 +1719,7 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
     const bool pinyin_hint_changed =
         snapshot.value.show_pinyin_hint !=
         config_.show_pinyin_hint;
+    const bool persistence_changed = snapshot.value.restricted_app_persistence != config_.restricted_app_persistence;
     QiQiConfig updated =
         std::move(snapshot.value);
     config_status =
@@ -1726,6 +1731,11 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             snapshot.revision;
         config_status = "loaded";
         config_ = std::move(updated);
+        if (persistence_changed && IsProcessAppContainer()) {
+            const HRESULT configured = dictionary_publish::ConfigureDataBroker(engine_,
+                ShouldUseDataBrokerForAuthoritativeWrites(), config_.restricted_app_persistence);
+            if (!log::CheckHResult(configured, "IME::RefreshDataBrokerPolicy")) result.Fail(configured);
+        }
         SetSettingsToastCooldown(
             config_.toast_notice_cooldown);
         UpdateSettingsToastLanguage(config_.ui_language);

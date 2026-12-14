@@ -168,15 +168,16 @@ try {
                 }
                 $launcher = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq 'QiQiIMEBrokerLauncher.exe' })
                 $launcherComponent = @($components | Where-Object Component -eq 'CmpBrokerLauncher')
-                $runEntry = @(Read-MsiTable $database "Registry" @("Root", "Key", "Name", "Value", "Component_") |
-                    Where-Object Name -eq 'QiQiIMEBrokerLauncher')
                 Assert-True ($launcher.Count -eq 1 -and $launcher[0].Component_ -eq 'CmpBrokerLauncher' -and
                     $launcherComponent.Count -eq 1 -and $launcherComponent[0].Directory_ -eq $nativeDirectory) `
                     "Only the native Launcher belongs in the MSI."
-                Assert-True ($runEntry.Count -eq 1 -and [int]$runEntry[0].Root -eq 2 -and
-                    $runEntry[0].Key -eq 'Software\Microsoft\Windows\CurrentVersion\Run' -and
-                    $runEntry[0].Value -eq '"[#FileBrokerLauncher]"' -and $runEntry[0].Component_ -eq 'CmpBrokerLauncher') `
-                    "The login entry must follow the Launcher component's install and removal."
+                $runEntry = @(Read-MsiTable $database "Registry" @("Name", "Component_") |
+                    Where-Object { $_.Name -eq 'QiQiIMEBrokerLauncher' -or $_.Component_ -eq 'CmpBrokerLauncher' })
+                Assert-True ($runEntry.Count -eq 0) "MSI must not register unconditional Launcher startup."
+                $logonSearch = @(Read-MsiTable $database "RegLocator" @("Root", "Key", "Name") |
+                    Where-Object Name -eq 'RestrictedAppPersistence')
+                Assert-True ($logonSearch.Count -eq 1 -and [int]$logonSearch[0].Root -eq 1 -and
+                    $logonSearch[0].Key -eq 'Software\QiQiIME') "Launcher repair must read the initiating user's preference."
                 $shortcuts = @(Read-MsiTable $database "Shortcut" @("Shortcut", "Target", "WkDir", "Component_"))
                 Assert-True ($shortcuts.Count -eq 4) "Incorrect shortcut count in $path"
                 foreach ($shortcut in $shortcuts) {
@@ -252,6 +253,20 @@ try {
                     $launcherSequence.Count -eq 1 -and $ordered.ShutdownBrokerLauncher -lt $ordered.ShutdownConfigBroker -and
                     $launcherSequence[0].Condition -eq 'Installed AND (?CmpBrokerLauncher=3) AND (REMOVE="ALL" OR REINSTALL)') `
                     "Maintenance must stop the installed Launcher before stopping the Broker."
+                $syncLogon = @($sequence | Where-Object Action -eq 'SyncLauncherLogon')
+                $syncAction = @($actions | Where-Object Action -eq 'SyncLauncherLogon')
+                $removeLogon = @($sequence | Where-Object Action -eq 'RemoveLauncherLogon')
+                $rollbackLogon = @($sequence | Where-Object Action -eq 'RestoreLauncherLogonOnRollback')
+                $fullRemoval = 'Installed AND (?CmpBrokerLauncher=3) AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
+                Assert-True ($syncAction.Count -eq 1 -and ([int]$syncAction[0].Type -band 3584) -eq 1536 -and
+                    $syncLogon.Count -eq 1 -and $ordered.InstallFiles -lt $ordered.SyncLauncherLogon -and
+                    $syncLogon[0].Condition -eq '(NOT Installed OR REINSTALL) AND QIQI_RESTRICTED_APP_PERSISTENCE="#1"') `
+                    "Only an already opted-in user should receive a login entry at commit, without elevation."
+                Assert-True ($removeLogon.Count -eq 1 -and $rollbackLogon.Count -eq 1 -and
+                    $removeLogon[0].Condition -eq $fullRemoval -and $rollbackLogon[0].Condition -eq $fullRemoval -and
+                    $ordered.InstallInitialize -lt $ordered.RestoreLauncherLogonOnRollback -and
+                    $ordered.RestoreLauncherLogonOnRollback -lt $ordered.RemoveLauncherLogon -and
+                    $ordered.RemoveLauncherLogon -lt $ordered.RemoveFiles) "Cleanup must preserve upgrades and support rollback."
                 Assert-True ($ordered.ChooseUninstallData -lt $ordered.PrepareUninstall -and $ordered.PrepareUninstall -lt $ordered.DeactivateUserProfile) "Ask before changing the user's active input profile."
                 Assert-True ($ordered.InstallInitialize -lt $ordered.UnregX86) "Unregister must run inside the install transaction."
                 Assert-True ($ordered.InstallInitialize -lt $ordered.UnregisterConfigBroker) "Broker unregister must run inside the install transaction in $path."

@@ -33,6 +33,8 @@ try {
     }
     $nativeArch = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
     $script:expectedCleaner = Join-Path $fixture "$nativeArch\QiQiIMESettings.exe"
+    $script:expectedLauncher = Join-Path $fixture "$nativeArch\QiQiIMEBrokerLauncher.exe"
+    [System.IO.File]::WriteAllText($script:expectedLauncher, '')
     $mockCommon = @'
 . $script:commonPath
 
@@ -58,11 +60,16 @@ function Start-Process(
     if ($Verb -eq 'RunAs') {
         $script:events.Add('elevate')
         if ($FilePath -ne 'powershell.exe' -or
-            ($ArgumentList -join '|') -ne ('-NoProfile|-ExecutionPolicy|Bypass|-File|"' + $script:unregisterPath + '"|-Config|Debug')) {
+            ($ArgumentList -join '|') -ne ('-NoProfile|-ExecutionPolicy|Bypass|-File|"' + $script:unregisterPath + '"|-Config|Debug|-MachineRegistrationOnly')) {
             throw 'Elevation must quote the script path, forward Config, and never forward data removal.'
         }
         if ($script:elevationDenied) { throw 'Simulated UAC refusal' }
         return [pscustomobject]@{ ExitCode = $script:elevationExit }
+    }
+    if ($FilePath -eq $script:expectedLauncher -and -not $Verb -and $ArgumentList.Count -eq 1 -and
+        $ArgumentList[0] -in @('--remove-logon', '--shutdown')) {
+        $script:events.Add($ArgumentList[0])
+        return ([pscustomobject]@{ ExitCode = 0 } | Add-Member -MemberType ScriptMethod -Name Dispose -Value {} -PassThru)
     }
     if ($Verb -or $FilePath -ne $script:expectedCleaner -or
         ($ArgumentList -join '|') -ne '--remove-user-data') {
@@ -77,6 +84,13 @@ function Start-Process(
     . $unregister
     Assert-True (-not $script:events.Contains('cleanup')) 'Default unregister must preserve user data.'
     Assert-True ($script:events.Contains('unregister')) 'Default unregister must still unregister the IME.'
+    Assert-True (($script:events -join '|').EndsWith('verify|--remove-logon|--shutdown')) `
+        'Default unregister must remove Launcher startup and stop the listener after verifying machine unregistration.'
+
+    $script:events.Clear()
+    . $unregister -MachineRegistrationOnly
+    Assert-True (-not $script:events.Contains('--remove-logon') -and -not $script:events.Contains('--shutdown')) `
+        'The elevated worker must not modify another account''s Launcher.'
 
     $script:events.Clear()
     . $unregister -RemoveUserData
@@ -96,7 +110,8 @@ function Start-Process(
             Set-Variable -Name $failure -Scope Script -Value $false
         }
         Assert-True $rejected 'Failed unregister/verification must report failure.'
-        Assert-True (-not $script:events.Contains('cleanup')) 'Failed unregister/verification must preserve user data.'
+        Assert-True (-not $script:events.Contains('cleanup') -and -not $script:events.Contains('--remove-logon')) `
+            'Failed unregister/verification must preserve user data and logon state.'
     }
 
     $script:events.Clear()
@@ -129,7 +144,8 @@ function Start-Process(
     $script:isAdmin = $false
     $script:events.Clear()
     . $unregister -Config Debug -AutoElevate -RemoveUserData
-    Assert-True (($script:events -join '|') -eq ('elevate|' + ('verify|' * @(Get-QiQiRuntimeArchitectures).Count) + 'cleanup')) 'Elevated unregistration must return to the initiating process before cleanup.'
+    Assert-True (($script:events -join '|') -eq ('elevate|' + ('verify|' * @(Get-QiQiRuntimeArchitectures).Count) +
+        '--remove-logon|--shutdown|cleanup')) 'Elevated unregistration must return to the initiating process before cleanup.'
 
     foreach ($failure in @('elevationExit', 'elevationDenied')) {
         $script:events.Clear()

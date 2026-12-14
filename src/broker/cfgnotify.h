@@ -14,7 +14,7 @@ class Runtime;
 
 std::filesystem::path WritePullTestPhrasePath(std::wstring_view store_subkey);
 std::filesystem::path WritePullTestUserDictionaryPath(std::wstring_view store_subkey);
-HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t> frame,
+HRESULT RelayWriteFrame(const std::wstring& store_subkey, std::span<const uint8_t> frame,
     std::span<uint8_t> response, size_t& received) noexcept;
 HRESULT RequireWritePullWriter(std::wstring_view store_subkey, const Runtime& writer) noexcept;
 HRESULT PullWriteRequest(std::wstring_view store_subkey, Runtime& writer) noexcept;

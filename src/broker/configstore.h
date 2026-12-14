@@ -25,6 +25,7 @@ public:
     HRESULT Initialize(
         config::Snapshot& output) noexcept;
     HRESULT Read(config::Snapshot& output) noexcept;
+    HRESULT RequireRestrictedAppPersistence() const noexcept;
     HRESULT Save(
         uint64_t expected_revision,
         const QiQiConfig& value,
@@ -34,7 +35,8 @@ public:
         const QiQiConfig& value,
         const trace::Context& trace,
         const GUID& broker_activity_id,
-        config::Snapshot& output) noexcept;
+        config::Snapshot& output,
+        bool update_logon = false) noexcept;
     HRESULT Reset(
         uint64_t expected_revision,
         config::Snapshot& output) noexcept;
@@ -42,7 +44,8 @@ public:
         uint64_t expected_revision,
         const trace::Context& trace,
         const GUID& broker_activity_id,
-        config::Snapshot& output) noexcept;
+        config::Snapshot& output,
+        bool update_logon = false) noexcept;
     HRESULT PublishSyncDirectory(
         uint64_t expected_revision,
         const std::filesystem::path& directory,
@@ -76,7 +79,8 @@ private:
         const QiQiConfig& value,
         const trace::Context* trace,
         const GUID* broker_activity_id,
-        config::Snapshot& output);
+        config::Snapshot& output,
+        bool update_logon = false);
     HRESULT PublishSyncDirectoryLocked(
         uint64_t expected_revision,
         SharedDictionaryKind kind,

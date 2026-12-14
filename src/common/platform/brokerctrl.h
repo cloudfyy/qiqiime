@@ -26,6 +26,8 @@ enum class BrokerEndpoint {
 };
 
 inline constexpr std::wstring_view kBrokerWriteWakeSignal = L"ConfigBrokerWriteWake";
+inline constexpr std::wstring_view kBrokerLauncherStopSignal = L"ConfigBrokerWriteWakeStop";
+inline constexpr wchar_t kBrokerLauncherExecutable[] = L"QiQiIMEBrokerLauncher.exe";
 inline constexpr std::wstring_view kBrokerWriteWorkSignal = L"ConfigBrokerWriteWork";
 inline constexpr std::wstring_view kBrokerWriteReadySignal = L"ConfigBrokerWriteReady";
 inline constexpr std::wstring_view kBrokerWritePullTestPrefix = L"Software\\QiQiIME_BrokerPull_";
@@ -53,6 +55,8 @@ HRESULT RequireUnelevatedDesktopToken(HANDLE token, DWORD integrity) noexcept;
 HRESULT RequestBrokerHandoff() noexcept;
 HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept;
+HRESULT StartBrokerLauncher() noexcept;
+HRESULT StopBrokerLauncher(std::wstring_view store_subkey = {}) noexcept;
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept;
 HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept;
 bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept;

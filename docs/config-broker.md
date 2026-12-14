@@ -340,16 +340,22 @@ constant.
   [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` or
   `-BrokerLowOnly` to regenerate the respective icon.
 - `QiQiIMEBrokerLauncher.exe` is an unelevated desktop wake listener built in
-  [src/launcher](../src/launcher). It has no COM class or write API and links
-  only shared process-control and diagnostic support, not the Broker server
-  or either store. Its green lightning icon is generated with
+  [src/launcher](../src/launcher). It has no COM class or relay API. It reads
+  the saved preference and manages the current user's login entry, but does
+  not link the Broker server or open either authoritative store for writing.
+  Its green lightning icon is generated with
   `-BrokerLauncherOnly`. Omit arguments to listen; use `--shutdown` to stop only
   the listener, `--help` for the version and commands, or `--version` for the
   version alone. The per-session wake event carries no payload and only
   requests startup of the existing writer; it does not authorize an operation.
-  MSI installs one native Launcher and a component-owned machine `Run` entry.
-  The listener starts at the next interactive sign-in, not under the elevated
-  installer account. A ZIP deployment can start it from a normal user session.
+  MSI installs one native Launcher, but no machine-wide `Run` entry.
+  **Save settings and dictionaries in restricted apps** is an opt-in in the
+  desktop Input tab, off by default. The desktop Broker updates that user's
+  `Run` value with the preference in one registry transaction, then starts
+  or stops the listener in the current session. The listener must be an
+  unelevated Medium process; when immediate startup is unavailable, the
+  saved preference takes effect at the next ordinary sign-in. A disabled
+  preference also makes a manually started listener exit without listening.
   The Launcher waits for relay-specific readiness from an unelevated Medium
   writer; a generic writable desktop Broker is not sufficient.
   `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch,
@@ -415,6 +421,10 @@ constant.
   state, and enabled `lpacCom`, then reverts before parsing or relaying. The
   desktop endpoint does not expose this interface. Registration maps its IID
   to the existing architecture-specific proxy.
+  The Low relay checks the opt-in before waking the writer. Medium repeats
+  the check under its mutation lock against the current configuration, so a
+  queued request cannot write after opt-out has committed. This does not gate
+  desktop configuration or dictionary writes.
 
   `Submit` returns a transport/admission HRESULT. On receipt delivery its
   return value is `S_OK`; clients must also check the commit HRESULT in the
@@ -458,15 +468,20 @@ constant.
 - A named singleton prevents duplicate processes for each endpoint in a
   session. MSI maintenance stops the installed Launcher before stopping both
   endpoints and waits for their shutdown before proceeding. Sign in again
-  after install, repair or upgrade to start the listener.
+  after maintenance to start the listener if the account has opted in.
 - Runtime readiness, writability, handoff, stop, and singleton state use
   per-session named events/mutexes. Test-only registry subkeys hash into the
   same names so isolated Low-to-Medium regressions cannot signal the production
   instance.
 - Installation registers both native executable paths and replaces their AppID
   DACLs. Both classes use the existing proxy for each client architecture.
-- Uninstall removes both registrations, the Launcher login entry and the
-  executables through the normal MSI flow.
+- Uninstall removes both registrations and executables, and removes the
+  initiating interactive user's Launcher login entry. Windows Installer does
+  not edit other users' offline profiles. If they opted in, their entry points
+  to the removed executable after uninstallation, so no listener can start.
+  The ZIP unregister script also removes the initiating user's logon entry
+  and stops their listener after machine unregistration succeeds, without
+  clearing the saved preference or dictionaries by default.
 
 ## Implementation phases
 

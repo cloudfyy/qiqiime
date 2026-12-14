@@ -654,11 +654,62 @@ WriteConfigRegistryCommitTraceResult(
         commit_activity_id);
 }
 
+HRESULT ReadRestrictedAppPersistence(bool& enabled, const wchar_t* subkey) noexcept {
+    enabled = false;
+    ScopedRegKey key;
+    HRESULT result = OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, subkey);
+    if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || result == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) {
+        return S_OK;
+    }
+    if (FAILED(result)) return result;
+    DWORD value = 0;
+    result = ReadRegistryDwordResult(key.Get(), kRestrictedAppPersistenceConfigField.registry_key, value);
+    if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return S_OK;
+    if (FAILED(result)) return result;
+    if (value > 1) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    enabled = value != 0;
+    return S_OK;
+}
+
+HRESULT UpdateLauncherLogonRegistration(bool enabled, const LauncherLogonRegistration& registration,
+    HANDLE transaction) noexcept {
+    if (!registration.run_subkey || *registration.run_subkey == L'\0') return E_INVALIDARG;
+    if (!enabled) {
+        ScopedRegKey key;
+        const LSTATUS opened = transaction
+            ? ::RegOpenKeyTransactedW(HKEY_CURRENT_USER, registration.run_subkey, 0, KEY_SET_VALUE, key.Put(),
+                transaction, nullptr)
+            : ::RegOpenKeyExW(HKEY_CURRENT_USER, registration.run_subkey, 0, KEY_SET_VALUE, key.Put());
+        if (opened == ERROR_FILE_NOT_FOUND || opened == ERROR_PATH_NOT_FOUND) return S_OK;
+        if (opened != ERROR_SUCCESS) return HRESULT_FROM_WIN32(opened);
+        const LSTATUS removed = ::RegDeleteValueW(key.Get(), kLauncherRunValue);
+        return removed == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(removed);
+    }
+
+    try {
+        const auto& path = registration.executable;
+        if (!path.is_absolute() || path.native().find_first_of(L"\"\r\n") != std::wstring::npos ||
+            path.native().find(L'\0') != std::wstring::npos) {
+            return E_INVALIDARG;
+        }
+        const std::wstring command = L"\"" + path.native() + L"\"";
+        LSTATUS opened = ERROR_SUCCESS;
+        const auto key = OpenOrCreateConfigRegKey(registration.run_subkey, KEY_SET_VALUE, transaction, &opened);
+        if (!key) return HRESULT_FROM_WIN32(opened);
+        return WriteRegistryStringResult(key.Get(), kLauncherRunValue, command);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
 HRESULT SaveConfigToRegistryResult(
     const QiQiConfig& config,
     const wchar_t* subkey,
     const GUID* commit_trace_id,
-    const GUID* commit_activity_id) noexcept {
+    const GUID* commit_activity_id,
+    const LauncherLogonRegistration* logon_registration) noexcept {
     try {
         const detail::
             ScopedConfigRegistryWrite
@@ -799,6 +850,10 @@ HRESULT SaveConfigToRegistryResult(
                 commit_activity_id);
         if (FAILED(result)) {
             return result;
+        }
+        if (logon_registration) {
+            result = UpdateLauncherLogonRegistration(config.restricted_app_persistence, *logon_registration, txn.Get());
+            if (!log::CheckHResult(result, "SaveConfigToRegistry::LauncherLogonRegistration")) return result;
         }
         key.Reset();
         if (!txn.Commit()) {

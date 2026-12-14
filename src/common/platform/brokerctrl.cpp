@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/platform/brokerctrl.h"
+#include "common/platform/fileutil.h"
 
 #include "common/support/RAII.h"
 #include "common/support/comobj.h"
@@ -760,6 +761,103 @@ HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept {
 HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept {
     if (!SupportsBrokerWriteRelay(store_subkey)) return E_ACCESSDENIED;
     return RequestHandoff(store_subkey, kBrokerWriteReadySignal);
+}
+
+HRESULT StartBrokerLauncher() noexcept {
+    try {
+        const auto wake_name = BrokerSessionObjectName(kBrokerWriteWakeSignal, {});
+        const auto check_ready = [&]() noexcept -> HRESULT {
+            const ScopedKernelHandle wake(::OpenEventW(SYNCHRONIZE, FALSE, wake_name.c_str()));
+            if (wake) return S_OK;
+            const DWORD error = ::GetLastError();
+            return error == ERROR_FILE_NOT_FOUND ? S_FALSE : Win32ErrorToHResult(error, E_UNEXPECTED);
+        };
+        HRESULT result = check_ready();
+        if (result != S_FALSE) return result;
+
+        ScopedKernelHandle token;
+        result = OpenCurrentProcessToken(token);
+        if (FAILED(result)) return result;
+        result = RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID);
+        if (FAILED(result)) return result;
+        DWORD session = 0;
+        if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
+        if (session == 0) return E_ACCESSDENIED;
+
+        std::wstring module(kWin32PathBufferChars, L'\0');
+        const DWORD length = ::GetModuleFileNameW(nullptr, module.data(), gsl::narrow_cast<DWORD>(module.size()));
+        if (length == 0) return LastErrorToHResult();
+        if (length >= module.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        module.resize(length);
+        const auto directory = std::filesystem::path(module).parent_path();
+        const auto executable = directory / kBrokerLauncherExecutable;
+        std::wstring command = L"\"" + executable.native() + L"\"";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                nullptr, directory.c_str(), &startup, &process)) {
+            return LastErrorToHResult();
+        }
+        const ScopedKernelHandle child(process.hProcess);
+        const ScopedKernelHandle thread(process.hThread);
+        constexpr ULONGLONG kLauncherReadyWaitMs = 5'000;
+        const ULONGLONG deadline = ::GetTickCount64() + kLauncherReadyWaitMs;
+        for (;;) {
+            result = check_ready();
+            if (result != S_FALSE) return result;
+            const DWORD wait = ::WaitForSingleObject(child.Get(), kHandoffPollMs);
+            if (wait == WAIT_FAILED) return LastErrorToHResult();
+            if (wait == WAIT_OBJECT_0) {
+                DWORD exit_code = 0;
+                if (!::GetExitCodeProcess(child.Get(), &exit_code)) return LastErrorToHResult();
+                if (exit_code != 0) {
+                    QIQI_LOG_CAT_ERROR(log::Keyword::Config, "Launcher exited before readiness (exit_code={})", exit_code);
+                    return HRESULT_FROM_WIN32(ERROR_PROCESS_ABORTED);
+                }
+                ::Sleep(kHandoffPollMs);
+            }
+            if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error& error) {
+        return SystemErrorToHResult(error);
+    }
+}
+
+HRESULT StopBrokerLauncher(std::wstring_view store_subkey) noexcept {
+    try {
+        const auto name = BrokerSessionObjectName(kBrokerLauncherStopSignal, store_subkey);
+        {
+            const ScopedKernelHandle stop(::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
+            if (!stop) {
+                const DWORD error = ::GetLastError();
+                return error == ERROR_FILE_NOT_FOUND ? S_FALSE : Win32ErrorToHResult(error, E_UNEXPECTED);
+            }
+            if (!::SetEvent(stop.Get())) return LastErrorToHResult();
+        }
+        constexpr ULONGLONG kLauncherStopWaitMs = 16'000;
+        const ULONGLONG deadline = ::GetTickCount64() + kLauncherStopWaitMs;
+        for (;;) {
+            ScopedKernelHandle running(::OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
+            if (!running) {
+                const DWORD error = ::GetLastError();
+                return error == ERROR_FILE_NOT_FOUND ? S_OK : Win32ErrorToHResult(error, E_UNEXPECTED);
+            }
+            running.Reset();
+            if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            ::Sleep(kHandoffPollMs);
+        }
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error& error) {
+        return SystemErrorToHResult(error);
+    }
 }
 
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {

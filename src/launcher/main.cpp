@@ -3,7 +3,10 @@
 
 #include "common/log/brokerdiag.h"
 #include "common/log/logger.h"
+#include "common/config/cfgreg.h"
+#include "common/platform/appcontainer.h"
 #include "common/platform/brokerctrl.h"
+#include "common/platform/fileutil.h"
 #include "common/support/RAII.h"
 #include "common/support/clioutput.h"
 #include "common/version.h"
@@ -29,16 +32,17 @@ TRACELOGGING_DEFINE_PROVIDER(g_launcher_provider, "QiQiIME.BrokerLauncher.TraceL
 namespace {
 
 using namespace qiqi;
-constexpr std::wstring_view kStopSignal = L"ConfigBrokerWriteWakeStop";
 constexpr std::string_view kLauncherName = "QiQiIMEBrokerLauncher.exe";
 constexpr std::string_view kHelp =
     "\r\nUsage:\r\n"
     "  QiQiIMEBrokerLauncher.exe            Wait for a writer request.\r\n"
     "  QiQiIMEBrokerLauncher.exe --shutdown Stop the launcher in this session.\r\n"
+    "  QiQiIMEBrokerLauncher.exe --sync-logon Apply the current user's saved logon preference.\r\n"
+    "  QiQiIMEBrokerLauncher.exe --remove-logon Remove the current user's logon entry.\r\n"
     "  QiQiIMEBrokerLauncher.exe --help     Print this help and the version.\r\n"
     "  QiQiIMEBrokerLauncher.exe --version  Print the version only.\r\n";
 
-enum class Command { Listen, Shutdown, Help, Version };
+enum class Command { Listen, Shutdown, SyncLogon, RemoveLogon, Help, Version };
 
 HRESULT PrintVersion(bool help) {
     return WriteConsoleOutput(std::format("{} {} ({})\r\n{}",
@@ -80,33 +84,55 @@ HRESULT CreateWakeEvent(HANDLE token, const std::wstring& name, ScopedKernelHand
     return error == ERROR_ALREADY_EXISTS ? HRESULT_FROM_WIN32(error) : S_OK;
 }
 
-HRESULT StopListener(const std::wstring& name) noexcept {
-    {
-        const ScopedKernelHandle stop(::OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
-        if (!stop) {
-            const DWORD error = ::GetLastError();
-            return error == ERROR_FILE_NOT_FOUND ? S_FALSE : Win32ErrorToHResult(error, E_UNEXPECTED);
-        }
-        if (!::SetEvent(stop.Get())) return LastErrorToHResult();
+HRESULT UpdateLogon(bool remove) {
+    if (IsProcessAppContainer()) return E_ACCESSDENIED;
+    DWORD session = 0;
+    if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
+    if (session == 0) {
+        QIQI_LOG_CAT_INFO(log::Keyword::Config, "Launcher logon maintenance skipped in service session");
+        return S_FALSE;
     }
-    const ULONGLONG deadline = ::GetTickCount64() + 16'000;
-    for (;;) {
-        ScopedKernelHandle running(::OpenEventW(SYNCHRONIZE, FALSE, name.c_str()));
-        if (!running) {
-            const DWORD error = ::GetLastError();
-            return error == ERROR_FILE_NOT_FOUND ? S_OK : Win32ErrorToHResult(error, E_UNEXPECTED);
-        }
-        running.Reset();
-        if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-        ::Sleep(50);
+    bool enabled = false;
+    if (!remove) {
+        const HRESULT result = ReadRestrictedAppPersistence(enabled);
+        if (FAILED(result)) return result;
     }
+    return UpdateLauncherLogonRegistration(enabled, {enabled ? GetModuleFilePath(nullptr) : std::filesystem::path{}});
 }
 
 HRESULT RunListener(std::wstring_view subkey) {
     ScopedKernelHandle token;
     HRESULT result = OpenWakeToken(token);
     if (FAILED(result)) return result;
-    const auto stop_name = config::BrokerSessionObjectName(kStopSignal, subkey);
+    const bool relay = config::SupportsBrokerWriteRelay(subkey);
+    const std::wstring key_path(subkey);
+    const wchar_t* const preference_path = key_path.empty() ? nullptr : key_path.c_str();
+    ScopedKernelHandle changed;
+    ScopedRegKey preference;
+    const auto watch = [&]() noexcept {
+        return HRESULT_FROM_WIN32(::RegNotifyChangeKeyValue(preference.Get(), FALSE, REG_NOTIFY_CHANGE_LAST_SET,
+            changed.Get(), TRUE));
+    };
+    const auto check_enabled = [&]() noexcept -> HRESULT {
+        if (!relay) return S_OK;
+        bool enabled = false;
+        const HRESULT read = ReadRestrictedAppPersistence(enabled, preference_path);
+        return FAILED(read) ? read : enabled ? S_OK : S_FALSE;
+    };
+    if (relay) {
+        result = OpenConfigRegistryKeyResult(preference.Put(), KEY_NOTIFY, preference_path);
+        if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || result == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) {
+            return S_FALSE;
+        }
+        if (FAILED(result)) return result;
+        changed.Reset(::CreateEventW(nullptr, FALSE, FALSE, nullptr));
+        if (!changed) return LastErrorToHResult();
+        result = watch();
+        if (FAILED(result)) return result;
+        result = check_enabled();
+        if (result != S_OK) return result;
+    }
+    const auto stop_name = config::BrokerSessionObjectName(config::kBrokerLauncherStopSignal, subkey);
     ::SetLastError(ERROR_SUCCESS);
     const ScopedKernelHandle stop(::CreateEventW(nullptr, TRUE, FALSE, stop_name.c_str()));
     const DWORD stop_error = ::GetLastError();
@@ -116,13 +142,24 @@ HRESULT RunListener(std::wstring_view subkey) {
     result = CreateWakeEvent(token.Get(), config::BrokerSessionObjectName(config::kBrokerWriteWakeSignal, subkey), wake);
     if (FAILED(result)) return result;
     QIQI_LOG_CAT_INFO(log::Keyword::Config, "Broker wake listener ready (pid={})", ::GetCurrentProcessId());
-    const std::array events{stop.Get(), wake.Get()};
+    const std::array events{stop.Get(), wake.Get(), changed.Get()};
+    const DWORD event_count = gsl::narrow_cast<DWORD>(events.size() - (changed ? 0u : 1u));
     for (;;) {
-        const DWORD wait = ::WaitForMultipleObjects(gsl::narrow_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE);
+        constexpr DWORD kWakeSignaled = WAIT_OBJECT_0 + 1;
+        constexpr DWORD kPreferenceChanged = WAIT_OBJECT_0 + 2;
+        const DWORD wait = ::WaitForMultipleObjects(event_count, events.data(), FALSE, INFINITE);
         if (wait == WAIT_OBJECT_0) return S_OK;
         if (wait == WAIT_FAILED) return LastErrorToHResult();
-        if (wait != WAIT_OBJECT_0 + 1) return E_UNEXPECTED;
-        const bool relay = config::SupportsBrokerWriteRelay(subkey);
+        if (wait == kPreferenceChanged) {
+            result = watch();
+            if (FAILED(result)) return result;
+            result = check_enabled();
+            if (result != S_OK) return result;
+            continue;
+        }
+        if (wait != kWakeSignaled) return E_UNEXPECTED;
+        result = check_enabled();
+        if (result != S_OK) return result;
         result = relay ? config::RequestBrokerWriteHandoff(subkey) : config::RequestBrokerHandoff(subkey);
         const bool ready = log::CheckHResult(result, "Broker wake: start desktop writer");
         const bool notified = ready && (!relay ||
@@ -150,6 +187,10 @@ HRESULT Run() noexcept {
         constexpr std::wstring_view prefix = L"--store-subkey=";
         if (command == Command::Listen && argument == L"--shutdown") {
             command = Command::Shutdown;
+        } else if (command == Command::Listen && argument == L"--sync-logon") {
+            command = Command::SyncLogon;
+        } else if (command == Command::Listen && argument == L"--remove-logon") {
+            command = Command::RemoveLogon;
         } else if (command == Command::Listen && (argument == L"--help" || argument == L"-h" || argument == L"/?")) {
             command = Command::Help;
         } else if (command == Command::Listen && argument == L"--version") {
@@ -163,7 +204,10 @@ HRESULT Run() noexcept {
     try {
         switch (command) {
             case Command::Listen: return RunListener(subkey);
-            case Command::Shutdown: return StopListener(config::BrokerSessionObjectName(kStopSignal, subkey));
+            case Command::Shutdown: return config::StopBrokerLauncher(subkey);
+            case Command::SyncLogon:
+            case Command::RemoveLogon:
+                return subkey.empty() ? UpdateLogon(command == Command::RemoveLogon) : E_INVALIDARG;
             case Command::Help:
             case Command::Version:
                 return subkey.empty() ? PrintVersion(command == Command::Help) : E_INVALIDARG;

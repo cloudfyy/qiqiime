@@ -155,7 +155,7 @@ public:
         std::wstring_view word,
         const trace::Context&
             persistence_trace);
-    enum class DataWritePolicy { Batch, SingleAttempt };
+    enum class DataWritePolicy { Batch, SingleAttempt, DisabledByPreference };
     void SetDataBrokerWriter(data::MutationWriter writer, DataWritePolicy policy = DataWritePolicy::Batch) noexcept {
         data_writer_ = writer;
         data_write_policy_ = policy;

@@ -47,11 +47,12 @@ $fileNotFound = '0x80070002'
 $revisionMismatch = '0x8007051A'
 $invalidArgument = '0x80070057'
 $accessDenied = '0x80070005'
+$featureDisabled = '0x800704EC'
 
 function Read-QuickSettings([string] $Mode = '--read-quick-settings') {
     $value = & $ProbePath $Mode $subkey
     if ($LASTEXITCODE -ne 0 -or
-        $value -notmatch '^revision=(?<revision>\d+) page_size=(?<size>\d+) status_bar=(?<status>[01]) phrase_selection=(?<phrase>[01])$') {
+        $value -notmatch '^revision=(?<revision>\d+) page_size=(?<size>\d+) status_bar=(?<status>[01]) phrase_selection=(?<phrase>[01]) persistence=(?<persistence>[01])$') {
         throw "Could not read the isolated store ($Mode): $value"
     }
     return [pscustomobject]@{
@@ -59,13 +60,15 @@ function Read-QuickSettings([string] $Mode = '--read-quick-settings') {
         Size = [int]$Matches.size
         StatusBar = [int]$Matches.status
         PhraseSelection = [int]$Matches.phrase
+        Persistence = [int]$Matches.persistence
     }
 }
 
 function Assert-QuickSettingsUnchanged($Expected, [string] $Context) {
     $actual = Read-QuickSettings
     if ($actual.Revision -ne $Expected.Revision -or $actual.Size -ne $Expected.Size -or
-        $actual.StatusBar -ne $Expected.StatusBar -or $actual.PhraseSelection -ne $Expected.PhraseSelection) {
+        $actual.StatusBar -ne $Expected.StatusBar -or $actual.PhraseSelection -ne $Expected.PhraseSelection -or
+        $actual.Persistence -ne $Expected.Persistence) {
         throw "Settings changed during $Context. Expected: $Expected; actual: $actual."
     }
 }
@@ -94,6 +97,16 @@ function Stop-OwnedProgram([string] $Executable, [string] $Option) {
     } finally { $control.Dispose() }
 }
 
+function Assert-DisabledWrite($Snapshot) {
+    if ($Snapshot.Persistence -ne 0) { throw 'The test preference is unexpectedly enabled.' }
+    $denied = Send-TestWrite $producer $Snapshot.Revision $targetPageSize
+    if ($denied.Submit -ne $sOk -or $denied.Result -ne $featureDisabled -or
+        $denied.Revision -ne $noCommittedRevision -or $denied.ExitCode -eq 0) {
+        throw "Disabled persistence did not return a rejection before the wake: $denied"
+    }
+    Assert-QuickSettingsUnchanged $Snapshot 'disabled persistence'
+}
+
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     Copy-Item -LiteralPath $BrokerPath -Destination $broker
@@ -104,6 +117,20 @@ try {
     $env:LOCALAPPDATA = Join-Path $root 'local'
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
     $diagnostics = Join-Path $env:LOCALAPPDATA 'QiQiIME\ConfigBroker\broker-test.log'
+
+    $disabled = Read-QuickSettings '--disable-test-persistence'
+    Assert-DisabledWrite $disabled
+    & $ProbePath '--check-disabled-writes' $subkey
+    if ($LASTEXITCODE -ne 0) { throw "Disabled writer checks failed: $LASTEXITCODE." }
+    $launcherProcess = Start-Process -FilePath $launcher -ArgumentList $storeArgument -PassThru
+    if (!$launcherProcess.WaitForExit($launcherShutdownTimeoutMs) -or $launcherProcess.ExitCode -ne 0) {
+        throw 'Launcher did not exit cleanly while the preference was disabled.'
+    }
+    if ((Test-Path -LiteralPath $diagnostics) -and (Read-QiQiBrokerLogTail -Path $diagnostics) -match 'Broker wake listener ready') {
+        throw 'Launcher started listening without opt-in.'
+    }
+    $launcherProcess.Dispose()
+    $launcherProcess = $null
 
     $before = Read-QuickSettings '--seed-quick-settings'
     & $ProbePath '--check-write-frames' $subkey
@@ -203,6 +230,12 @@ try {
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'QiQiIME\user_dict.txt')) {
         throw 'User dictionary edits escaped the pull fixture directory.'
     }
+    $disabled = Read-QuickSettings '--disable-test-persistence'
+    if (!$launcherProcess.WaitForExit($launcherShutdownTimeoutMs) -or $launcherProcess.ExitCode -ne 0) {
+        throw 'The existing Launcher did not stop after opt-out.'
+    }
+    Assert-DisabledWrite $disabled
+    Write-Host '[PASS] Default off denies relay writes; opting out stops the listener without undoing saved data.'
     Write-Host "[PASS] Submit committed both quick settings in one revision ($($before.Revision) -> $($committed.Revision))."
     Write-Host '[PASS] Submit returned transport status separately from the rejection receipts; invalid batches did not change the store.'
     Write-Host "[PASS] The same wire protocol persisted phrase learning and returned $learned without a config revision change."

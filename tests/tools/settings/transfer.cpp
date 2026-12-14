@@ -119,6 +119,7 @@ void TestSettingsZipBackupFlow() {
     const auto phrase = GetDefaultPhraseFreqPath();
     const auto custom = directory / L"custom.txt";
     const auto backup = directory / L"backup.zip";
+    const auto legacy_backup = directory / L"legacy-backup.zip";
     const auto exported = directory / L"settings-export.zip";
     const auto invalid = directory / L"invalid.zip";
     const auto extra = directory / L"extra.zip";
@@ -140,6 +141,7 @@ void TestSettingsZipBackupFlow() {
     archived.caps_lock_toggle_mode = true;
     archived.output_conversion = OutputConversion::SimplifiedToTraditional;
     archived.commit_on_english_switch = false;
+    archived.restricted_app_persistence = true;
     QIQI_TEST_CHECK(WriteFileAtomically(
         custom, codec::AsByteSpan(std::string_view("abcd 自定义主词条\n"))));
     QIQI_TEST_CHECK(SaveConfig(archived));
@@ -191,6 +193,19 @@ void TestSettingsZipBackupFlow() {
         return entry.name == kBackupCustomPrimaryTextEntry;
     }));
 
+    auto legacy_entries = entries;
+    const auto legacy = std::ranges::find(legacy_entries, kBackupConfigEntry, &ZipArchiveEntry::name);
+    QIQI_TEST_CHECK(legacy != legacy_entries.end());
+    constexpr std::string_view legacy_config =
+        R"({"format":"qiqiime-config","version":1,"settings":{"primary_dict":"custom"}})";
+    const auto legacy_bytes = codec::AsByteSpan(legacy_config);
+    legacy->data.assign(legacy_bytes.begin(), legacy_bytes.end());
+    QIQI_TEST_CHECK(WriteZipArchiveFileResult(legacy_backup, legacy_entries) == S_OK);
+    BackupArchivePlan legacy_plan;
+    BackupArchiveReadStage legacy_stage{};
+    QIQI_TEST_CHECK(ReadBackupArchiveFileResult(legacy_backup, archived, custom, legacy_plan, legacy_stage) == S_OK);
+    QIQI_TEST_CHECK(!legacy_plan.config.restricted_app_persistence && legacy_plan.config_changed);
+
     QiQiConfig current = archived;
     current.primary_dict = PrimaryDict::BuiltinOnly;
     current.primary_dict_path.clear();
@@ -206,6 +221,7 @@ void TestSettingsZipBackupFlow() {
     current.show_pinyin_hint = false;
     current.enable_z_pinyin_lookup = false;
     current.caps_lock_toggle_mode = false;
+    current.restricted_app_persistence = false;
     QIQI_TEST_CHECK(SaveConfig(current));
     QIQI_TEST_CHECK(source.AddUserEntryResult(L"mnop", L"本机保留词", user) == S_OK);
 
@@ -291,14 +307,15 @@ void TestSettingsZipBackupFlow() {
         !restored.enable_code_completion && restored.single_character_mode && restored.full_code_practice &&
         restored.phrase_char_selection && restored.show_pinyin_hint &&
         restored.enable_z_pinyin_lookup && restored.caps_lock_toggle_mode &&
-        restored.output_conversion == archived.output_conversion && !restored.commit_on_english_switch);
+        restored.output_conversion == archived.output_conversion && !restored.commit_on_english_switch &&
+        restored.restricted_app_persistence);
     QiQiConfig visible;
     ReadSettingsFromWindowControls(window.Get(), visible);
     QIQI_TEST_CHECK(visible.page_size == restored.page_size &&
         visible.ui_theme == restored.ui_theme && visible.single_character_mode && visible.full_code_practice &&
         visible.phrase_char_selection && visible.show_pinyin_hint &&
         visible.enable_z_pinyin_lookup && visible.caps_lock_toggle_mode &&
-        visible.output_conversion == restored.output_conversion);
+        visible.output_conversion == restored.output_conversion && visible.restricted_app_persistence);
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() > before_restore);
     QIQI_TEST_CHECK(
         GetSettingsDialogContext(window.Get())

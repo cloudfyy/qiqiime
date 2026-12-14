@@ -51,10 +51,13 @@ snapshot from `QiQiIMEConfigBrokerLow.exe` (amber lock icon) through local DCOM.
 Its class and lifecycle are independent of the desktop writer's, so saving in
 Settings does not stop it. The same Low endpoint relays only allowlisted quick
 settings and single dictionary edits from `lpacCom` callers; it does not open
-the authoritative stores for writing. The native launcher runs at user sign-in
-after MSI installation and wakes an unelevated Medium Broker when needed.
-Sign out and in once after installation or maintenance before testing a
-restricted write. There is no elevation or read-only fallback for a failed write.
+the authoritative stores for writing. Saving is off by default. In desktop
+Settings, select **Input → Save settings and dictionaries in restricted apps**
+and apply to enable it for the current user. The native launcher runs in that
+user's unelevated session and on later sign-ins. Turning the option off removes
+its sign-in entry and rejects new writes, including requests queued before the
+writer receives them. Reads and already saved data are unchanged. There is no
+elevation or read-only fallback for a failed write.
 Broker registration grants the package groups and `lpacCom` capability local
 DCOM access rights.
 

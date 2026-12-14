@@ -3,6 +3,7 @@
 
 #include "broker/cfgnotify.h"
 #include "broker/runtime.h"
+#include "common/config/cfgreg.h"
 #include "common/log/logger.h"
 #include "common/platform/brokerctrl.h"
 #include "common/platform/datapath.h"
@@ -213,7 +214,8 @@ HRESULT CommitWrite(const cfgproto::Request& request, Runtime& writer, cfgproto:
         0, request.trace, trace_result);
     if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
     data::Result saved;
-    const HRESULT result = writer.ApplyDataMutations(*mutation, operation.GetContext(), saved, trace_result);
+    const HRESULT result = writer.ApplyDataMutations(
+        *mutation, operation.GetContext(), saved, trace_result, DataMutationSource::RestrictedApp);
     if (result == S_OK && learning) {
         receipt = cfgproto::PhraseLearningReceipt{saved.phrase_frequency_baseline, saved.phrase_frequency_sequence};
     }
@@ -273,7 +275,7 @@ HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, s
     });
 }
 
-HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t> frame,
+HRESULT RelayWriteFrame(const std::wstring& store_subkey, std::span<const uint8_t> frame,
     std::span<uint8_t> response, size_t& received) noexcept {
     received = 0;
     return Checked("Write pull: submit", [&]() -> HRESULT {
@@ -286,21 +288,30 @@ HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t>
 
         cfgproto::Request request;
         result = cfgproto::DecodeRequest(header, request);
-        if (FAILED(result)) {
-            std::ignore = log::CheckHResult(result, "Write relay: reject request");
+        const auto reject = [&](HRESULT rejection) -> HRESULT {
+            std::ignore = log::CheckHResult(rejection, "Write relay: reject request");
             std::vector<uint8_t> rejected;
-            const HRESULT encoded = cfgproto::EncodeReceipt(header, result, {}, rejected);
+            const HRESULT encoded = cfgproto::EncodeReceipt(header, rejection, {}, rejected);
             if (FAILED(encoded)) return encoded;
             std::ranges::copy(rejected, response.begin());
             received = rejected.size();
             return S_OK;
-        }
+        };
+        if (FAILED(result)) return reject(result);
 
         const auto* quick = std::get_if<cfgproto::QuickSettingsChange>(&request.value);
         trace::Result trace_result;
         trace::OperationSpan operation("ConfigBroker", "relay-write", trace::Endpoint::Broker,
             quick ? quick->expected_revision : 0, request.trace, trace_result);
         if (!operation.Valid()) return operation.Finish(E_UNEXPECTED);
+
+        bool enabled = false;
+        result = ReadRestrictedAppPersistence(enabled, store_subkey.empty() ? nullptr : store_subkey.c_str());
+        if (result == S_OK && !enabled) result = kRestrictedAppPersistenceDisabled;
+        if (FAILED(result)) {
+            std::ignore = operation.Finish(result);
+            return reject(result);
+        }
 
         size_t length = 0;
         result = ExchangeWriteFrame(store_subkey, frame, response, length);

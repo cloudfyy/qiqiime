@@ -435,6 +435,8 @@ HRESULT ReadBackupArchiveFileResult(
         if (has_import_sources) RequireEntry(indexed, kBackupUserImportSourcesEntry);
 
         QiQiConfig baseline = current_config;
+        // Older full backups never opted in, unlike a partial settings draft.
+        baseline.restricted_app_persistence = false;
         if (has_custom) {
             if (restored_custom_primary_path.empty()) return E_INVALIDARG;
             auto custom_target = restored_custom_primary_path;

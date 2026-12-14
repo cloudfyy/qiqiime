@@ -4,6 +4,7 @@
 #include "broker/runtime.h"
 #include "broker/cfgnotify.h"
 #include "broker/cfgproto.h"
+#include "common/config/cfgreg.h"
 #include "common/config/cfgschema.h"
 
 #include "common/support/comobj.h"
@@ -460,10 +461,12 @@ HRESULT Runtime::Save(
                     trace,
                     trace_result
                         .broker_activity_id,
-                    snapshot);
+                    snapshot,
+                    true);
             if (FAILED(result)) {
                 return result;
             }
+            SyncLauncherSession(snapshot.value.restricted_app_persistence);
             Touch();
             return PublishSnapshot(
                 snapshot,
@@ -493,6 +496,8 @@ HRESULT Runtime::ApplyQuickSettings(const cfgproto::QuickSettingsChange& request
     if (const HRESULT writable = RequireWritable(); FAILED(writable)) return operation.Finish(writable);
     if (const HRESULT validated = cfgproto::ValidateQuickBatch(request); FAILED(validated)) return operation.Finish(validated);
     return operation.Finish(RunMutation(mutation_mutex_, "Runtime::ApplyQuickSettings", [&]() -> HRESULT {
+        const HRESULT allowed = store_.RequireRestrictedAppPersistence();
+        if (FAILED(allowed)) return allowed;
         config::Snapshot current;
         const HRESULT read = store_.Read(current);
         if (FAILED(read)) return read;
@@ -559,10 +564,12 @@ HRESULT Runtime::Reset(
                     trace,
                     trace_result
                         .broker_activity_id,
-                    snapshot);
+                    snapshot,
+                    true);
             if (FAILED(result)) {
                 return result;
             }
+            SyncLauncherSession(snapshot.value.restricted_app_persistence);
             Touch();
             return PublishSnapshot(
                 snapshot,
@@ -614,12 +621,17 @@ HRESULT Runtime::ApplyDataMutations(
     const data::Request& request,
     const trace::Context& trace,
     data::Result& data_result,
-    trace::Result& trace_result) noexcept {
+    trace::Result& trace_result,
+    DataMutationSource source) noexcept {
     if (const HRESULT writable = RequireWritable(); FAILED(writable)) return writable;
     return RunMutation(
         mutation_mutex_,
         "Runtime::ApplyDataMutations",
         [&]() {
+            if (source == DataMutationSource::RestrictedApp) {
+                const HRESULT allowed = store_.RequireRestrictedAppPersistence();
+                if (FAILED(allowed)) return allowed;
+            }
             config::Snapshot snapshot;
             HRESULT result =
                 store_.Read(snapshot);
@@ -737,6 +749,12 @@ bool Runtime::CanWriteConfiguration()
 HRESULT Runtime::RequireWritable() const noexcept {
     if (IsReader()) return E_ACCESSDENIED;
     return CanWriteConfiguration() ? S_OK : config::kBrokerMutationHandoffRequired;
+}
+
+void Runtime::SyncLauncherSession(bool enabled) const noexcept {
+    if (!UsesInstalledStore() || HasConfigRegistrySubKeyOverride()) return;
+    const HRESULT result = enabled ? config::StartBrokerLauncher() : config::StopBrokerLauncher();
+    std::ignore = log::CheckHResult(result, enabled ? "Start opt-in Launcher" : "Stop opt-out Launcher");
 }
 
 DWORD Runtime::IntegrityRid()

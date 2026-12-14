@@ -166,7 +166,7 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
         "IME::InitializeDictionaryFailureNotifications");
     std::ignore = log::CheckHResult(
         dictionary_publish::ConfigureDataBroker(engine_,
-            ShouldUseDataBrokerForAuthoritativeWrites()),
+            ShouldUseDataBrokerForAuthoritativeWrites(), config_.restricted_app_persistence),
         "IME::ConfigureDataBroker");
     std::ignore = LoadPhraseFrequenciesWithNotice();
     std::ignore = ApplyDynamicEngineSettings();

@@ -229,6 +229,28 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
     std::cout << "[PASS] Invalid frames and unsupported operations did not mutate any store.\n";
 }
 
+void CheckDisabledWrites(const std::wstring& subkey, const config::Snapshot& before) {
+    QIQI_TEST_CHECK(!before.value.restricted_app_persistence);
+    broker::Runtime writer(subkey, kDesktop);
+    constexpr uint32_t kTestPageSize = 7;
+    for (const auto& request : std::array{
+        NewWrite(wire::QuickSettingsChange{before.revision, {{wire::QuickField::PageSize, kTestPageSize}}}),
+        NewWrite(LearnPhrase(kUwpProbeCode, kUwpProbeWord)),
+    }) {
+        std::vector<uint8_t> input, response;
+        QIQI_TEST_CHECK(wire::EncodeRequest(request, input) == S_OK);
+        QIQI_TEST_CHECK(broker::ProcessWritePullFrame(input, writer, response) == S_OK);
+        HRESULT commit = E_PENDING;
+        wire::Receipt receipt;
+        QIQI_TEST_CHECK(wire::DecodeReceipt(response, request, commit, receipt) == S_OK);
+        QIQI_TEST_CHECK(commit == kRestrictedAppPersistenceDisabled && std::holds_alternative<std::monostate>(receipt));
+    }
+    broker::ConfigStore store(subkey);
+    config::Snapshot after;
+    QIQI_TEST_CHECK(store.Read(after) == S_OK && after.revision == before.revision && after.value == before.value);
+    QIQI_TEST_CHECK(!std::filesystem::exists(broker::WritePullTestPhrasePath(subkey)));
+}
+
 std::wstring FormatPhraseVersion(REFGUID baseline, uint64_t sequence) {
     constexpr size_t kGuidTextCapacity = 39;
     std::array<wchar_t, kGuidTextCapacity> text{};
@@ -539,22 +561,28 @@ int RunWriteProbe(std::span<wchar_t* const> args) {
     const auto values = args.subspan(kCommandAndStoreArgs);
     if (values.empty()) {
         const bool seed = verb == L"--seed-quick-settings";
-        QIQI_TEST_CHECK(seed || verb == L"--read-quick-settings" || verb == L"--check-write-frames");
+        const bool disable = verb == L"--disable-test-persistence";
+        QIQI_TEST_CHECK(seed || disable || verb == L"--read-quick-settings" || verb == L"--check-write-frames" ||
+            verb == L"--check-disabled-writes");
         broker::ConfigStore store(subkey);
         config::Snapshot snapshot;
-        const HRESULT result = seed ? store.Initialize(snapshot) : store.Read(snapshot);
+        const HRESULT result = (seed || disable) ? store.Initialize(snapshot) : store.Read(snapshot);
         QIQI_TEST_CHECK(result == S_OK);
         if (verb == L"--check-write-frames") {
             CheckFrames(subkey, snapshot);
+        } else if (verb == L"--check-disabled-writes") {
+            CheckDisabledWrites(subkey, snapshot);
         } else {
-            if (seed) {
+            if (seed || (disable && snapshot.value.restricted_app_persistence)) {
                 auto seeded = snapshot.value;
-                seeded.phrase_char_selection = true;
+                if (seed) seeded.phrase_char_selection = true;
+                seeded.restricted_app_persistence = seed;
                 QIQI_TEST_CHECK(store.Save(snapshot.revision, seeded, snapshot) == S_OK);
             }
-            std::cout << std::format("revision={} page_size={} status_bar={} phrase_selection={}\n",
+            std::cout << std::format("revision={} page_size={} status_bar={} phrase_selection={} persistence={}\n",
                 snapshot.revision, snapshot.value.page_size, gsl::narrow_cast<uint32_t>(snapshot.value.show_status_bar),
-                gsl::narrow_cast<uint32_t>(snapshot.value.phrase_char_selection));
+                gsl::narrow_cast<uint32_t>(snapshot.value.phrase_char_selection),
+                gsl::narrow_cast<uint32_t>(snapshot.value.restricted_app_persistence));
         }
         return 0;
     }

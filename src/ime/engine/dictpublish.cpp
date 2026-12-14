@@ -36,15 +36,21 @@ void ConfigurePublishers(WubiEngine& engine) noexcept {
     engine.SetPrimaryDirectoryPublisher(PrimarySyncDirectory);
 }
 
-HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled) noexcept {
+HRESULT ConfigureDataBroker(WubiEngine& engine, bool enabled, bool restricted_app_persistence) noexcept {
     engine.SetDataBrokerWriter(nullptr);
     if (!enabled) return S_OK;
     bool available = false;
     const HRESULT queried = data::CanApply(available);
     if (FAILED(queried)) return queried;
     if (available) {
-        engine.SetDataBrokerWriter(&data::Apply, IsProcessAppContainer()
-            ? DictionaryStore::DataWritePolicy::SingleAttempt : DictionaryStore::DataWritePolicy::Batch);
+        using Policy = DictionaryStore::DataWritePolicy;
+        const data::MutationWriter writer = &data::Apply;
+        if (IsProcessAppContainer()) {
+            engine.SetDataBrokerWriter(restricted_app_persistence ? writer : nullptr,
+                restricted_app_persistence ? Policy::SingleAttempt : Policy::DisabledByPreference);
+        } else {
+            engine.SetDataBrokerWriter(writer);
+        }
     }
     return S_OK;
 }

@@ -497,6 +497,10 @@ bool DictionaryStore::
         std::wstring_view word,
         const trace::Context&
             persistence_trace) {
+    if (data_write_policy_ == DataWritePolicy::DisabledByPreference) {
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, kRestrictedAppPersistenceDisabled);
+        return false;
+    }
     if (!DataBrokerEnabled()) {
         HRESULT result = E_UNEXPECTED;
         try {
@@ -554,6 +558,10 @@ bool DictionaryStore::
         std::wstring_view word,
         const trace::Context&
             persistence_trace) {
+    if (data_write_policy_ == DataWritePolicy::DisabledByPreference) {
+        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, kRestrictedAppPersistenceDisabled);
+        return false;
+    }
     if (!DataBrokerEnabled()) {
         HRESULT result = E_UNEXPECTED;
         try {

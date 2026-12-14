@@ -22,6 +22,8 @@
 
 namespace qiqi {
 
+inline constexpr HRESULT kRestrictedAppPersistenceDisabled = HRESULT_FROM_WIN32(ERROR_ACCESS_DISABLED_BY_POLICY);
+
 enum class PrimaryDict {
     Jidian,
     Haifeng,
@@ -343,6 +345,7 @@ struct QiQiConfig {
     UiTextScale ui_text_scale =
         UiTextScale::Percent100;
     bool easy_reading = false;
+    bool restricted_app_persistence = false;
     ImeSkinId ime_skin_id =
         ImeSkinId::Default;
     std::wstring candidate_font_family;

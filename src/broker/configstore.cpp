@@ -6,6 +6,8 @@
 #include "common/config/cfgreg.h"
 #include "common/config/cfgsync.h"
 #include "common/config/configwire.h"
+#include "common/platform/brokerctrl.h"
+#include "common/platform/fileutil.h"
 #include "common/support/comobj.h"
 #include "common/log/logger.h"
 #include "common/appearance/skin.h"
@@ -109,6 +111,12 @@ HRESULT ConfigStore::Initialize(
         [&]() -> HRESULT {
             return InitializeLocked(output);
         });
+}
+
+HRESULT ConfigStore::RequireRestrictedAppPersistence() const noexcept {
+    bool enabled = false;
+    const HRESULT result = ReadRestrictedAppPersistence(enabled, OptionalSubkey(subkey_));
+    return FAILED(result) ? result : enabled ? S_OK : kRestrictedAppPersistenceDisabled;
 }
 
 HRESULT ConfigStore::InitializeLocked(
@@ -243,7 +251,8 @@ HRESULT ConfigStore::Save(
     const QiQiConfig& value,
     const trace::Context& trace,
     const GUID& broker_activity_id,
-    config::Snapshot& output) noexcept {
+    config::Snapshot& output,
+    bool update_logon) noexcept {
     if (!trace::IsValid(trace) ||
         broker_activity_id == GUID_NULL) {
         return E_INVALIDARG;
@@ -257,7 +266,8 @@ HRESULT ConfigStore::Save(
                 value,
                 &trace,
                 &broker_activity_id,
-                output);
+                output,
+                update_logon);
         });
 }
 
@@ -266,7 +276,8 @@ HRESULT ConfigStore::SaveLocked(
     const QiQiConfig& value,
     const trace::Context* trace,
     const GUID* broker_activity_id,
-    config::Snapshot& output) {
+    config::Snapshot& output,
+    bool update_logon) {
     const wchar_t* const subkey =
         OptionalSubkey(subkey_);
     HRESULT result =
@@ -276,6 +287,22 @@ HRESULT ConfigStore::SaveLocked(
     if (FAILED(result)) {
         return result;
     }
+    bool manage_logon = update_logon && subkey_.empty() && !HasConfigRegistrySubKeyOverride();
+    if (manage_logon && !value.restricted_app_persistence) {
+        bool was_enabled = false;
+        const HRESULT previous = ReadRestrictedAppPersistence(was_enabled, subkey);
+        if (FAILED(previous) && previous != HRESULT_FROM_WIN32(ERROR_INVALID_DATA)) return previous;
+        manage_logon = was_enabled || FAILED(previous);
+    }
+    LauncherLogonRegistration logon;
+    if (manage_logon && value.restricted_app_persistence) {
+        const auto broker = GetModuleFilePath(nullptr);
+        if (broker.empty()) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        logon.executable = broker.parent_path() / config::kBrokerLauncherExecutable;
+        const DWORD attributes = ::GetFileAttributesW(logon.executable.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) return LastErrorToHResult();
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
+    }
     result =
         SaveConfigToRegistryResult(
             value,
@@ -283,7 +310,8 @@ HRESULT ConfigStore::SaveLocked(
             trace
                 ? &trace->trace_id
                 : nullptr,
-            broker_activity_id);
+            broker_activity_id,
+            manage_logon ? &logon : nullptr);
     if (FAILED(result)) {
         return result;
     }
@@ -303,13 +331,15 @@ HRESULT ConfigStore::Reset(
     uint64_t expected_revision,
     const trace::Context& trace,
     const GUID& broker_activity_id,
-    config::Snapshot& output) noexcept {
+    config::Snapshot& output,
+    bool update_logon) noexcept {
     return Save(
         expected_revision,
         QiQiConfig{},
         trace,
         broker_activity_id,
-        output);
+        output,
+        update_logon);
 }
 
 HRESULT ConfigStore::PublishSyncDirectory(

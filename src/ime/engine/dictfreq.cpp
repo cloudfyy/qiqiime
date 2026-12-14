@@ -1221,6 +1221,7 @@ void DictionaryRuntime::PromotePhraseForCode(
             .PromotedPhrases(),
         packed,
         word);
+    if (data_write_policy_ == DataWritePolicy::DisabledByPreference) return;
     if (phrase_freq_path_.empty()) {
         return;
     }

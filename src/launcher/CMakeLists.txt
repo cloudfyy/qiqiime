@@ -12,7 +12,7 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${resou
 set_source_files_properties("${resource}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 
 add_executable(QiQiIMEBrokerLauncher WIN32 main.cpp "${resource}")
-target_link_libraries(QiQiIMEBrokerLauncher PRIVATE qiqi_brokerctrl qiqi_brokerdiag qiqi_support shell32)
+target_link_libraries(QiQiIMEBrokerLauncher PRIVATE qiqi_brokerctrl qiqi_brokerdiag qiqi_cfgreg qiqi_win qiqi_support shell32)
 foreach(dependency IN ITEMS qiqi_broker_impl qiqi_config_broker_store qiqi_data_broker_store)
     qiqi_forbid_link(QiQiIMEBrokerLauncher "${dependency}")
 endforeach()

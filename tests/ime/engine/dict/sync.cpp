@@ -968,6 +968,16 @@ void TestPhraseFrequencySaveFailures() {
     QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && relay.PendingDataMutations() == 0);
     captured_data_result = S_OK;
     QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && captured_data_requests == 3);
+
+    const auto disabled_observer = std::make_shared<DictionaryFailureRecorder>();
+    QIQI_TEST_CHECK(relay.SetDictionaryFailureObserver(disabled_observer) == S_OK);
+    relay.SetDataBrokerWriter(nullptr, DictionaryStore::DataWritePolicy::DisabledByPreference);
+    relay.PromotePhraseForCode(L"abcd", L"fourth");
+    QIQI_TEST_CHECK(relay.PromotedPhrases().at(PackWubiCode(L"abcd")).front() == L"fourth");
+    QIQI_TEST_CHECK(relay.PendingDataMutations() == 0 && disabled_observer->count.load() == 0);
+    QIQI_TEST_CHECK(!relay.PinUserEntryForInput(L"abcd", L"fourth", trace::CreateContext()));
+    QIQI_TEST_CHECK(disabled_observer->count.load() == 1 &&
+        disabled_observer->result.load() == kRestrictedAppPersistenceDisabled && captured_data_requests == 3);
 }
 
 } // namespace qiqi::test::dict_cases

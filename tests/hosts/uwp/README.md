@@ -161,12 +161,17 @@ if (!$package) { throw 'Install the activation test package first.' }
 $localState = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalState"
 if (!(Test-Path -LiteralPath $localState -PathType Container)) { throw 'Launch the test app first.' }
 $probe = '.\build\x64\Release\qiqi_broker_test.exe'
+& $probe '--seed-quick-settings' $key
+if ($LASTEXITCODE -ne 0) { throw 'Could not enable the isolated write probe.' }
 & $probe '--stage-uwp-write' $key $localState
 if ($LASTEXITCODE -ne 0) { throw 'Could not stage the test request.' }
 $fixture = Join-Path $env:ProgramFiles 'QiQi UWP Write Relay Test'
 Start-Process -FilePath (Join-Path $fixture 'QiQiIMEBrokerLauncher.exe') `
     -ArgumentList "--store-subkey=$key"
 ```
+
+The opt-in above updates only the GUID-suffixed fixture. It does not create a
+login entry or enable writes to the installed store.
 
 1. Before submitting, verify that the desktop `QiQiIMEConfigBroker.exe` is not
    running. Open **QiQi UWP Activation Test**, confirm `token match=true`, and

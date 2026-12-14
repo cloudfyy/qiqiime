@@ -10,7 +10,9 @@ param(
     [ValidateSet("Release", "Debug")]
     [string]$Config = "Release",
     [switch]$AutoElevate,
-    [switch]$RemoveUserData
+    [switch]$RemoveUserData,
+    [Parameter(DontShow = $true)]
+    [switch]$MachineRegistrationOnly
 )
 
 . (Join-Path $PSScriptRoot "common.ps1")
@@ -20,9 +22,14 @@ if (-not $dlls.X64 -and -not $dlls.X86) {
     Write-Error "No qiqiime.dll found to unregister."
 }
 
+$nativeDll = if ([Environment]::Is64BitOperatingSystem) { $dlls.X64 } else { $dlls.X86 }
+$launcher = $null
+if (-not $MachineRegistrationOnly -and $nativeDll) {
+    $candidate = Join-Path (Split-Path -Parent $nativeDll) "QiQiIMEBrokerLauncher.exe"
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $launcher = $candidate }
+}
 $cleaner = $null
-if ($RemoveUserData) {
-    $nativeDll = if ([Environment]::Is64BitOperatingSystem) { $dlls.X64 } else { $dlls.X86 }
+if ($RemoveUserData -and -not $MachineRegistrationOnly) {
     if (-not $nativeDll) {
         throw "Missing native DLL path for user data cleanup."
     }
@@ -34,7 +41,8 @@ if ($RemoveUserData) {
 
 # Keep cleanup in the initiating account, even if UAC uses another administrator.
 $unregisteredByElevation = Assert-QiQiAdminOrElevate -ScriptPath $PSCommandPath `
-    -ForwardArgs @("-Config", $Config) -AutoElevate:$AutoElevate -ReturnAfterElevation:$RemoveUserData
+    -ForwardArgs @("-Config", $Config, "-MachineRegistrationOnly") `
+    -AutoElevate:$AutoElevate -ReturnAfterElevation:($null -ne $launcher -or $null -ne $cleaner)
 
 Write-QiQiStep "Unregistering TSF Text Service ($(Get-QiQiRuntimeArchitectures))"
 if (-not $unregisteredByElevation) {
@@ -52,7 +60,18 @@ foreach ($arch in (Get-QiQiRuntimeArchitectures)) {
     }
 }
 Write-QiQiPass "Registry cleanup verified"
-if ($RemoveUserData) {
+if ($launcher) {
+    foreach ($option in "--remove-logon", "--shutdown") {
+        $control = Start-Process -FilePath $launcher -ArgumentList $option -Wait -PassThru -ErrorAction Stop
+        try {
+            if ($control.ExitCode -ne 0) {
+                throw "Input method unregistered, but Launcher $option failed, exit code: $($control.ExitCode)."
+            }
+        } finally { $control.Dispose() }
+    }
+    Write-QiQiPass "Current user's Launcher logon entry and listener removed"
+}
+if ($cleaner) {
     Write-QiQiStep "Removing current user's default settings and dictionary data"
     $cleanup = Start-Process -FilePath $cleaner -ArgumentList "--remove-user-data" -Wait -PassThru
     if ($cleanup.ExitCode -ne 0) {

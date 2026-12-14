@@ -28,6 +28,8 @@ struct QuickSettingsChange;
 struct QuickSettingReceipt;
 }
 
+enum class DataMutationSource { Desktop, RestrictedApp };
+
 class Runtime final {
 public:
     explicit Runtime(
@@ -67,7 +69,8 @@ public:
         const data::Request& request,
         const trace::Context& trace,
         data::Result& result,
-        trace::Result& trace_result) noexcept;
+        trace::Result& trace_result,
+        DataMutationSource source = DataMutationSource::Desktop) noexcept;
     HRESULT ApplyQuickSettings(const cfgproto::QuickSettingsChange& request, const trace::Context& trace,
         cfgproto::QuickSettingReceipt& receipt) noexcept;
     HRESULT SubmitWrite(std::span<const uint8_t> request, std::span<uint8_t> response, size_t& received) noexcept;
@@ -86,6 +89,7 @@ public:
 
 private:
     HRESULT RequireWritable() const noexcept;
+    void SyncLauncherSession(bool enabled) const noexcept;
 
     ConfigStore store_;
     DataStore data_store_;

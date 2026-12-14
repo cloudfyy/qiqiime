@@ -58,6 +58,10 @@
     <Property Id="QIQI_REMOVE_CONFIGURATION" Secure="yes" />
     <Property Id="QIQI_REMOVE_DICTIONARIES" Secure="yes" />
     <Property Id="QIQI_WIZARD_SHOWN" Secure="yes" />
+    <Property Id="QIQI_RESTRICTED_APP_PERSISTENCE" Secure="yes">
+      <RegistrySearch Id="RestrictedAppPersistencePreference" Root="HKCU"
+                      Key="Software\QiQiIME" Name="RestrictedAppPersistence" Type="raw" />
+    </Property>
     <Property Id="QIQI_SYSTEM_RESTART_REQUIRED" Hidden="yes" />
     <Property Id="ExecuteCleanup" Hidden="yes" />
     <Property Id="QiQiCleanupTransaction" Hidden="yes" />
@@ -183,8 +187,6 @@
       </Component>
       <Component Id="CmpBrokerLauncher" Directory="$(var.NativeDirectory)" Guid="$(var.ComponentGuidPrefix)0114">
         <File Id="FileBrokerLauncher" Source="$(var.StageDir)\$(var.NativeFileSuffix)\QiQiIMEBrokerLauncher.exe" KeyPath="yes" />
-        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
-                       Name="QiQiIMEBrokerLauncher" Type="string" Value="&quot;[#FileBrokerLauncher]&quot;" />
       </Component>
 
       <!-- Shared dictionaries (and cleanup rule for prebuilt .qdict binary caches generated during registration) -->
@@ -323,6 +325,18 @@
                   Impersonate="yes"
                   ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --shutdown"
                   Return="check" />
+    <CustomAction Id="SyncLauncherLogon"
+                  Directory="$(var.NativeDirectory)" Execute="commit" Impersonate="yes"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --sync-logon"
+                  Return="check" />
+    <CustomAction Id="RemoveLauncherLogon"
+                  Directory="$(var.NativeDirectory)" Execute="deferred" Impersonate="yes"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --remove-logon"
+                  Return="check" />
+    <CustomAction Id="RestoreLauncherLogonOnRollback"
+                  Directory="$(var.NativeDirectory)" Execute="rollback" Impersonate="yes"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --sync-logon"
+                  Return="ignore" />
     <CustomAction Id="UnregisterConfigBroker"
                   Directory="$(var.NativeDirectory)"
                   Execute="deferred"
@@ -402,6 +416,12 @@
               Condition="Installed AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
       <Custom Action="ShutdownBrokerLauncher" Before="ShutdownConfigBroker"
               Condition="Installed AND (?CmpBrokerLauncher=3) AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
+      <Custom Action="SyncLauncherLogon" After="InstallFiles"
+              Condition="(NOT Installed OR REINSTALL) AND QIQI_RESTRICTED_APP_PERSISTENCE=&quot;#1&quot;" />
+      <Custom Action="RestoreLauncherLogonOnRollback" Before="RemoveLauncherLogon"
+              Condition="Installed AND (?CmpBrokerLauncher=3) AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveLauncherLogon" Before="RemoveFiles"
+              Condition="Installed AND (?CmpBrokerLauncher=3) AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="GrantAppContainerAcl" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
       <?if $(sys.BUILDARCH) = x64 ?>
         <Custom Action="RegX64" After="GrantAppContainerAcl" Condition="NOT Installed OR REINSTALL" />

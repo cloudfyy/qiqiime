@@ -101,6 +101,8 @@ inline constexpr ConfigField
 
 inline constexpr ConfigField kPageSizeConfigField{
     "page_size", L"PageSize", &QiQiConfig::page_size, 1, 9, true};
+inline constexpr ConfigField kRestrictedAppPersistenceConfigField{
+    "restricted_app_persistence", L"RestrictedAppPersistence", &QiQiConfig::restricted_app_persistence, 0, 1, true};
 
 inline constexpr auto kConfigFields =
     std::tuple{
@@ -427,7 +429,8 @@ inline constexpr auto kConfigFields =
             std::to_underlying(
                 ToastNoticeCooldown::
                     OneDay),
-            true}
+            true},
+        kRestrictedAppPersistenceConfigField
     };
 
 template <typename Visitor>

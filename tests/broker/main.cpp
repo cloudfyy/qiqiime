@@ -456,6 +456,47 @@ void CheckWindowsSearchPackageAccess(
     }
 }
 
+void CheckLauncherLogonRegistration(const std::wstring& root) {
+    const auto settings = root + L"\\OptInSettings";
+    const auto run = root + L"\\OptInRun";
+    const auto executable = std::filesystem::temp_directory_path() / L"QiQi Launcher fixture" /
+        qiqi::config::kBrokerLauncherExecutable;
+    const qiqi::LauncherLogonRegistration logon{executable, run.c_str()};
+    bool enabled = true;
+    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
+    qiqi::QiQiConfig config;
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
+    qiqi::ScopedRegKey key;
+    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) ==
+        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    const auto initial = qiqi::QueryRegistryConfigSequence(settings.c_str());
+
+    config.restricted_app_persistence = true;
+    const qiqi::LauncherLogonRegistration invalid{L"relative.exe", run.c_str()};
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &invalid) == E_INVALIDARG);
+    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled &&
+        qiqi::QueryRegistryConfigSequence(settings.c_str()) == initial);
+    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) ==
+        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
+    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && enabled);
+    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_READ | KEY_WRITE, run.c_str()) == S_OK);
+    std::wstring command;
+    QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) == S_OK &&
+        command == L"\"" + executable.native() + L"\"");
+    QIQI_TEST_CHECK(qiqi::WriteRegistryStringResult(key.Get(), L"OtherProgram", L"keep") == S_OK);
+    key.Reset();
+
+    config.restricted_app_persistence = false;
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
+    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
+    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) == S_OK);
+    QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) ==
+        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), L"OtherProgram", command) == S_OK && command == L"keep");
+}
+
 void CheckDataStore() {
     const auto root =
         std::filesystem::
@@ -1010,20 +1051,18 @@ int wmain(int argc, wchar_t** argv) {
         L"Software\\QiQiIME_BrokerStore_" +
         std::to_wstring(
             ::GetCurrentProcessId());
+    const std::wstring opt_in_subkey = subkey + L"_OptIn";
     CheckBrokerHandoffReleasesMutex(subkey);
     const auto cleanup =
         gsl::finally(
             [&]() noexcept {
-                const LSTATUS status =
-                    ::RegDeleteTreeW(
-                        HKEY_CURRENT_USER,
-                        subkey.c_str());
-                QIQI_TEST_CHECK(
-                    status == ERROR_SUCCESS ||
-                    status ==
-                        ERROR_FILE_NOT_FOUND);
+                for (const auto* path : {subkey.c_str(), opt_in_subkey.c_str()}) {
+                    const LSTATUS status = ::RegDeleteTreeW(HKEY_CURRENT_USER, path);
+                    QIQI_TEST_CHECK(status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND);
+                }
             });
 
+    CheckLauncherLogonRegistration(opt_in_subkey);
     CheckCallerReversion(subkey);
     qiqi::broker::Runtime reader(subkey, qiqi::config::BrokerEndpoint::Reader);
     QIQI_TEST_CHECK(reader.InitializeConfiguration() == S_OK);

@@ -70,6 +70,7 @@ struct UiStrings {
     const wchar_t* dlg_chk_single_character;
     const wchar_t* dlg_chk_full_code_practice;
     const wchar_t* dlg_chk_dynamic_freq;
+    const wchar_t* dlg_chk_restricted_app_persistence;
     const wchar_t* dlg_chk_default_chinese_mode;
     const wchar_t* dlg_chk_shift_toggle;
     const wchar_t* dlg_chk_caps_lock_toggle;
@@ -212,6 +213,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"单字模式（仅显示单字候选）",
     L"全码练习（不使用简码、补全或通配）",
     L"启用词组动态调频 (单字不调频)",
+    L"在受限应用中保存设置和词库",
     L"切换到奇奇五笔时默认使用中文模式",
     L"允许单按 Shift 键切换中英文",
     L"单按 CapsLock 切换中英文",
@@ -380,6 +382,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Single-character mode (hide multi-character candidates)",
     L"Full-code practice (no shortcuts, completion or wildcards)",
     L"Dynamic phrase frequency (single chars fixed)",
+    L"Save settings and dictionaries in restricted apps",
     L"Default to Chinese mode when QiQi becomes active",
     L"Toggle CN/EN mode with Shift key",
     L"Toggle Chinese / English with Caps Lock",
