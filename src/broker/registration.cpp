@@ -583,7 +583,8 @@ HRESULT SetSecurityValue(
 
 HRESULT RegisterProxy(
     const std::filesystem::path& proxy,
-    const RegistryRoot& root) {
+    const RegistryRoot& root,
+    bool write_relay) {
     if (!std::filesystem::exists(proxy)) {
         return HRESULT_FROM_WIN32(
             ERROR_FILE_NOT_FOUND);
@@ -656,6 +657,10 @@ HRESULT RegisterProxy(
         kIIDQiQiDataBroker);
     if (FAILED(result)) {
         return result;
+    }
+    if (write_relay) {
+        result = register_interface(kIIDQiQiWriteRelay);
+        if (FAILED(result)) return result;
     }
 
     ScopedRegKey sync_async;
@@ -842,7 +847,8 @@ HRESULT RegisterView(
     }
     return RegisterProxy(
         proxy,
-        root);
+        root,
+        config::IsBrokerWritePullTestStore(store_subkey));
 }
 
 } // namespace
@@ -982,6 +988,7 @@ HRESULT UnregisterServer() noexcept {
             L"Interface\\" +
                 GuidString(
                     kIIDQiQiDataBroker),
+            L"Interface\\" + GuidString(kIIDQiQiWriteRelay),
         };
         std::vector<RegistryRoot> roots;
 #ifdef _WIN64

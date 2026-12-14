@@ -291,10 +291,15 @@ QueryCurrentProcessAppContainerCapabilities(
             token.Put())) {
         return LastErrorToHResult();
     }
+    return QueryAppContainerCapabilities(token.Get(), output);
+}
+
+HRESULT QueryAppContainerCapabilities(HANDLE token, AppContainerCapabilityState& output) noexcept {
+    output = {};
     DWORD app_container = 0;
     DWORD length = 0;
     if (!::GetTokenInformation(
-            token.Get(),
+            token,
             TokenIsAppContainer,
             &app_container,
             sizeof(app_container),
@@ -324,7 +329,7 @@ QueryCurrentProcessAppContainerCapabilities(
     std::vector<uint8_t> buffer;
     result =
         QueryTokenCapabilities(
-            token.Get(),
+            token,
             buffer);
     if (FAILED(result)) {
         return result;

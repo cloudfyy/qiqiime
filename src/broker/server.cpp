@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/server.h"
+#include "broker/cfgnotify.h"
 
 #include "common/support/comobj.h"
 #include "common/config/configrpc.h"
@@ -12,6 +13,7 @@
 #include <wrl/client.h>
 #include <gsl/gsl>
 #include <new>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -24,13 +26,15 @@ class BrokerObject final
     : public ComObjectBase<
           BrokerObject,
           IQiQiConfigBroker,
-          IQiQiDataBroker> {
+          IQiQiDataBroker,
+          IQiQiWriteRelay> {
 public:
     using Base =
         ComObjectBase<
             BrokerObject,
             IQiQiConfigBroker,
-            IQiQiDataBroker>;
+            IQiQiDataBroker,
+            IQiQiWriteRelay>;
 
     explicit BrokerObject(
         Runtime& runtime) noexcept
@@ -60,7 +64,8 @@ public:
     STDMETHODIMP QueryInterface(
         REFIID iid,
         void** object) noexcept override {
-        if (runtime_.IsReader() && IsEqualIID(iid, __uuidof(IQiQiDataBroker))) {
+        if ((runtime_.IsReader() && IsEqualIID(iid, __uuidof(IQiQiDataBroker))) ||
+            (runtime_.WriteRelayStore().empty() && IsEqualIID(iid, __uuidof(IQiQiWriteRelay)))) {
             if (!object) return E_POINTER;
             *object = nullptr;
             return E_NOINTERFACE;
@@ -414,6 +419,39 @@ public:
         return operation.Finish(
             result);
     }
+
+    STDMETHODIMP Submit(ULONG request_size, const byte* request, ULONG* receipt_size,
+       byte** receipt) noexcept override {
+       if (!receipt_size || !receipt) return E_POINTER;
+       *receipt_size = 0;
+       *receipt = nullptr;
+       const HRESULT caller = runtime_.ValidateCaller(CallerAccess::SubmitWrite);
+       if (!log::CheckHResult(caller, "Write relay: caller admission", log::Level::warn,
+               log::LogContext{log::Keyword::Config})) return caller;
+       if (!request) {
+           std::ignore = log::CheckHResult(E_POINTER, "Write relay: missing request");
+           return E_POINTER;
+       }
+       if (request_size > cfgproto::kMaxFrameBytes) {
+           const HRESULT result = HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+           std::ignore = log::CheckHResult(result, "Write relay: request size");
+           return result;
+       }
+
+       ScopedCoTaskMem buffer(::CoTaskMemAlloc(cfgproto::kMaxReceiptBytes));
+       if (!buffer) {
+           std::ignore = log::CheckHResult(E_OUTOFMEMORY, "Write relay: receipt allocation");
+           return E_OUTOFMEMORY;
+       }
+       const std::span response(static_cast<byte*>(buffer.Get()), cfgproto::kMaxReceiptBytes);
+       size_t received = 0;
+       const HRESULT result = RelayWriteFrame(runtime_.WriteRelayStore(), std::span(request, request_size),
+           response, received);
+       if (FAILED(result)) return result;
+       *receipt_size = gsl::narrow_cast<ULONG>(received);
+       *receipt = static_cast<byte*>(buffer.Detach());
+       return S_OK;
+   }
 
 private:
     HRESULT ValidateCaller(

@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-namespace qiqi::broker::writewire {
+namespace qiqi::broker::cfgproto {
 
 enum class Operation : uint32_t { QuickSettings = 1, PhraseLearning = 2 };
 enum class QuickField : uint32_t { PageSize = 1, ShowStatusBar = 2 };
@@ -73,6 +73,6 @@ HRESULT ValidateQuickBatch(const QuickSettingsChange& change) noexcept;
 HRESULT EncodeRequest(const Request& request, std::vector<uint8_t>& bytes);
 HRESULT DecodeRequest(const Frame& frame, Request& request);
 HRESULT EncodeReceipt(const Frame& request, HRESULT commit, const Receipt& receipt, std::vector<uint8_t>& bytes);
-HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, Receipt& receipt) noexcept;
+HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, HRESULT& commit, Receipt& receipt) noexcept;
 
-} // namespace qiqi::broker::writewire
+} // namespace qiqi::broker::cfgproto

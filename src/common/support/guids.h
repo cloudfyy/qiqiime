@@ -159,6 +159,10 @@ inline constexpr GUID kIIDQiQiDataBroker = {
     0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x22}
 };
 
+inline constexpr GUID kIIDQiQiWriteRelay = {
+    0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x23}
+};
+
 inline constexpr LANGID kChineseSimplifiedLangId = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
 inline constexpr const wchar_t* kTextServiceDesc = L"奇奇五笔 (QiQi Wubi)";
 inline constexpr const wchar_t* kProfileDescZh = L"奇奇五笔";

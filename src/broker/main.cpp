@@ -4,7 +4,7 @@
 #include "broker/registration.h"
 #include "broker/runtime.h"
 #include "broker/server.h"
-#include "broker/writepull.h"
+#include "broker/cfgnotify.h"
 
 #include "common/support/guids.h"
 #include "common/log/brokerdiag.h"

@@ -156,7 +156,8 @@ function Assert-QiQiBrokerMachineRegistrationAbsent {
         'SOFTWARE\Classes\AppID\{8E7B9D31-5A42-4C81-9F11-202610290010}'
         'SOFTWARE\Classes\CLSID\{8E7B9D31-5A42-4C81-9F11-202610290020}'
         'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290020}'
-        'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290021}')
+        'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290021}'
+        'SOFTWARE\Classes\Interface\{8E7B9D31-5A42-4C81-9F11-202610290023}')
     $views =
         if ([Environment]::Is64BitOperatingSystem) {
             @(

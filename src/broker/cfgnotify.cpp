@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/writepull.h"
+#include "broker/cfgnotify.h"
 #include "broker/runtime.h"
 #include "common/log/logger.h"
 #include "common/platform/brokerctrl.h"
@@ -11,6 +11,7 @@
 
 #include <gsl/gsl>
 #include <sddl.h>
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <new>
@@ -120,8 +121,8 @@ HRESULT CreatePullPipe(const std::wstring& name, ScopedFileHandle& pipe) {
     SECURITY_ATTRIBUTES attributes{sizeof(attributes), raw, FALSE};
     pipe.Reset(::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS,
-        kMaxPipeInstances, gsl::narrow_cast<DWORD>(writewire::kMaxFrameBytes),
-        gsl::narrow_cast<DWORD>(writewire::kMaxReceiptBytes), kTransferWaitMs, &attributes));
+        kMaxPipeInstances, gsl::narrow_cast<DWORD>(cfgproto::kMaxFrameBytes),
+        gsl::narrow_cast<DWORD>(cfgproto::kMaxReceiptBytes), kTransferWaitMs, &attributes));
     return pipe ? S_OK : LastErrorToHResult();
 }
 
@@ -179,9 +180,26 @@ HRESULT WriteFrame(const ScopedFileHandle& pipe, std::span<const uint8_t> frame)
     return FAILED(result) || transferred == size ? result : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
-HRESULT CommitWrite(const writewire::Request& request, Runtime& writer, writewire::Receipt& receipt) noexcept {
-    if (const auto* quick = std::get_if<writewire::QuickSettingsChange>(&request.value)) {
-        writewire::QuickSettingReceipt saved;
+HRESULT ExchangeWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t> frame,
+    std::span<uint8_t> response, size_t& received) {
+    ScopedFileHandle pipe;
+    HRESULT result = CreatePullPipe(PipeName(store_subkey), pipe);
+    if (FAILED(result)) return result;
+    result = config::SignalBrokerWriteWake(store_subkey);
+    if (FAILED(result)) return result;
+    DWORD transferred = 0;
+    result = WaitForIo(pipe, kPullWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {
+        return ::ConnectNamedPipe(pipe.Get(), pending);
+    });
+    if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_PIPE_CONNECTED)) return result;
+    if (FAILED(result = ValidatePeer(pipe, BrokerEndpoint::Desktop))) return result;
+    if (FAILED(result = WriteFrame(pipe, frame))) return result;
+    return ReadFrame(pipe, response, received);
+}
+
+HRESULT CommitWrite(const cfgproto::Request& request, Runtime& writer, cfgproto::Receipt& receipt) noexcept {
+    if (const auto* quick = std::get_if<cfgproto::QuickSettingsChange>(&request.value)) {
+        cfgproto::QuickSettingReceipt saved;
         const HRESULT result = writer.ApplyQuickSettings(*quick, request.trace, saved);
         if (result == S_OK) receipt = saved;
         return result;
@@ -195,7 +213,7 @@ HRESULT CommitWrite(const writewire::Request& request, Runtime& writer, writewir
     data::Result saved;
     const HRESULT result = writer.ApplyDataMutations(*learning, operation.GetContext(), saved, trace_result);
     if (result == S_OK) {
-        receipt = writewire::PhraseLearningReceipt{saved.phrase_frequency_baseline, saved.phrase_frequency_sequence};
+        receipt = cfgproto::PhraseLearningReceipt{saved.phrase_frequency_baseline, saved.phrase_frequency_sequence};
     }
     return operation.Finish(result);
 }
@@ -227,44 +245,62 @@ std::filesystem::path WritePullTestPhrasePath(std::wstring_view store_subkey) {
 HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, std::vector<uint8_t>& response) noexcept {
     response.clear();
     return Checked("Write pull: frame", [&]() -> HRESULT {
-        writewire::Frame header;
-        const HRESULT framing = writewire::DecodeFrame(frame, writewire::FrameKind::Request, header);
+        cfgproto::Frame header;
+        const HRESULT framing = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header);
         if (FAILED(framing)) return framing;
 
-        response.reserve(writewire::kMaxReceiptBytes);
-        writewire::Receipt receipt;
-        writewire::Request request;
-        HRESULT commit = writewire::DecodeRequest(header, request);
+        response.reserve(cfgproto::kMaxReceiptBytes);
+        cfgproto::Receipt receipt;
+        cfgproto::Request request;
+        HRESULT commit = cfgproto::DecodeRequest(header, request);
         if (commit == S_OK) commit = CommitWrite(request, writer, receipt);
         std::ignore = log::CheckHResult(commit, "Write pull: apply operation");
-        return writewire::EncodeReceipt(header, commit, receipt, response);
+        return cfgproto::EncodeReceipt(header, commit, receipt, response);
     });
 }
 
-HRESULT RelayWriteRequest(std::wstring_view store_subkey, const writewire::Request& request,
-    writewire::Receipt& receipt) noexcept {
-    receipt = {};
-    return Checked("Write pull: relay", [&]() -> HRESULT {
+HRESULT RelayWriteFrame(std::wstring_view store_subkey, std::span<const uint8_t> frame,
+    std::span<uint8_t> response, size_t& received) noexcept {
+    received = 0;
+    return Checked("Write pull: submit", [&]() -> HRESULT {
         if (!config::IsBrokerWritePullTestStore(store_subkey)) return E_ACCESSDENIED;
-        std::vector<uint8_t> frame;
-        HRESULT result = writewire::EncodeRequest(request, frame);
+        if (response.size() != cfgproto::kMaxReceiptBytes) return E_INVALIDARG;
+        cfgproto::Frame header;
+        HRESULT result = cfgproto::DecodeFrame(frame, cfgproto::FrameKind::Request, header);
         if (FAILED(result)) return result;
-        ScopedFileHandle pipe;
-        result = CreatePullPipe(PipeName(store_subkey), pipe);
-        if (FAILED(result)) return result;
-        result = config::SignalBrokerWriteWake(store_subkey);
-        if (FAILED(result)) return result;
-        DWORD transferred = 0;
-        result = WaitForIo(pipe, kPullWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {
-            return ::ConnectNamedPipe(pipe.Get(), pending);
-        });
-        if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_PIPE_CONNECTED)) return result;
-        if (FAILED(result = ValidatePeer(pipe, BrokerEndpoint::Desktop))) return result;
-        if (FAILED(result = WriteFrame(pipe, frame))) return result;
-        std::array<uint8_t, writewire::kMaxReceiptBytes> response{};
-        size_t received = 0;
-        if (FAILED(result = ReadFrame(pipe, response, received))) return result;
-        return writewire::DecodeReceipt(std::span(response).first(received), request, receipt);
+
+        cfgproto::Request request;
+        result = cfgproto::DecodeRequest(header, request);
+        if (FAILED(result)) {
+            std::ignore = log::CheckHResult(result, "Write relay: reject request");
+            std::vector<uint8_t> rejected;
+            const HRESULT encoded = cfgproto::EncodeReceipt(header, result, {}, rejected);
+            if (FAILED(encoded)) return encoded;
+            std::ranges::copy(rejected, response.begin());
+            received = rejected.size();
+            return S_OK;
+        }
+
+        const auto* quick = std::get_if<cfgproto::QuickSettingsChange>(&request.value);
+        trace::Result trace_result;
+        trace::OperationSpan operation("ConfigBroker", "relay-write", trace::Endpoint::Broker,
+            quick ? quick->expected_revision : 0, request.trace, trace_result);
+        if (!operation.Valid()) return operation.Finish(E_UNEXPECTED);
+
+        size_t length = 0;
+        result = ExchangeWriteFrame(store_subkey, frame, response, length);
+        if (FAILED(result)) return operation.Finish(result);
+        HRESULT commit = E_PENDING;
+        cfgproto::Receipt receipt;
+        result = cfgproto::DecodeReceipt(response.first(length), request, commit, receipt);
+        if (FAILED(result)) return operation.Finish(result);
+        if (const auto* saved = std::get_if<cfgproto::QuickSettingReceipt>(&receipt)) {
+            trace_result.revision = saved->committed_revision;
+            trace_result.commit_revision = saved->committed_revision;
+        }
+        std::ignore = operation.Finish(commit);
+        received = length;
+        return S_OK;
     });
 }
 
@@ -286,7 +322,7 @@ HRESULT PullWriteRequest(std::wstring_view store_subkey, Runtime& writer) noexce
         if (FAILED(result = ValidatePeer(pipe, BrokerEndpoint::Reader))) return result;
         DWORD mode = PIPE_READMODE_MESSAGE;
         if (!::SetNamedPipeHandleState(pipe.Get(), &mode, nullptr, nullptr)) return LastErrorToHResult();
-        std::vector<uint8_t> frame(writewire::kMaxFrameBytes);
+        std::vector<uint8_t> frame(cfgproto::kMaxFrameBytes);
         size_t received = 0;
         if (FAILED(result = ReadFrame(pipe, frame, received))) return result;
         std::vector<uint8_t> response;

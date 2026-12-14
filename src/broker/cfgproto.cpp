@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/writewire.h"
+#include "broker/cfgproto.h"
 #include "common/support/dictcodec.h"
 
 #include <bit>
 #include <utility>
 
-namespace qiqi::broker::writewire {
+namespace qiqi::broker::cfgproto {
 namespace {
 
 constexpr uint32_t kRequestMagic = 0x57514951u; // "QIQW"
@@ -194,16 +194,21 @@ HRESULT EncodeReceipt(const Frame& request, HRESULT commit, const Receipt& recei
     return E_UNEXPECTED;
 }
 
-HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, Receipt& receipt) noexcept {
+HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, HRESULT& commit, Receipt& receipt) noexcept {
     Frame frame;
     const HRESULT parsed = DecodeFrame(bytes, FrameKind::Receipt, frame);
     if (FAILED(parsed)) return parsed;
     if (frame.id != request.id || frame.operation != OperationOf(request)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 
     codec::BinarySpanReader reader(frame.payload);
-    const HRESULT commit = std::bit_cast<HRESULT>(reader.ReadLe32());
-    if (FAILED(commit)) return Complete(reader) ? commit : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    if (commit != S_OK) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    const HRESULT status = std::bit_cast<HRESULT>(reader.ReadLe32());
+    if (FAILED(status)) {
+        if (!Complete(reader)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        receipt = {};
+        commit = status;
+        return S_OK;
+    }
+    if (status != S_OK) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     if (const auto* quick = std::get_if<QuickSettingsChange>(&request.value)) {
         const QuickSettingReceipt saved{reader.ReadLe64(), std::bit_cast<HRESULT>(reader.ReadLe32())};
         if (!Complete(reader) || saved.committed_revision <= quick->expected_revision) {
@@ -217,7 +222,8 @@ HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, Re
         }
         receipt = saved;
     }
+    commit = status;
     return S_OK;
 }
 
-} // namespace qiqi::broker::writewire
+} // namespace qiqi::broker::cfgproto

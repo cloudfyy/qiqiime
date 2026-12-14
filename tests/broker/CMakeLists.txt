@@ -3,11 +3,12 @@
 
 add_executable(qiqi_broker_test
     main.cpp
+    lpactoken.cpp
     writeprobe.cpp
     "${PROJECT_SOURCE_DIR}/src/broker/runtime.cpp"
     "${PROJECT_SOURCE_DIR}/src/broker/server.cpp"
-    "${PROJECT_SOURCE_DIR}/src/broker/writepull.cpp"
-    "${PROJECT_SOURCE_DIR}/src/broker/writewire.cpp"
+    "${PROJECT_SOURCE_DIR}/src/broker/cfgnotify.cpp"
+    "${PROJECT_SOURCE_DIR}/src/broker/cfgproto.cpp"
 )
 target_include_directories(qiqi_broker_test PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
@@ -19,6 +20,8 @@ target_link_libraries(qiqi_broker_test PRIVATE
     qiqi_config_broker_store
     qiqi_data_broker_store
     qiqi_support
+    qiqi_win
+    userenv
 )
 add_test(
     NAME QiQiConfigBrokerStoreTest
@@ -30,6 +33,7 @@ set_tests_properties(
 
 add_executable(qiqi_broker_launchlow
     launchlow.cpp
+    lpactoken.cpp
 )
 target_include_directories(qiqi_broker_launchlow PRIVATE
     "${PROJECT_SOURCE_DIR}/tests"
@@ -37,6 +41,8 @@ target_include_directories(qiqi_broker_launchlow PRIVATE
 target_link_libraries(qiqi_broker_launchlow PRIVATE
     qiqi_brokerctrl
     qiqi_support
+    qiqi_win
+    userenv
 )
 
 add_executable(qiqi_broker_probe

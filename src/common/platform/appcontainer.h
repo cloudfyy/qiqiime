@@ -53,6 +53,7 @@ struct AppContainerCapabilityState {
 
 bool IsProcessAppContainer() noexcept;
 
+HRESULT QueryAppContainerCapabilities(HANDLE token, AppContainerCapabilityState& output) noexcept;
 HRESULT QueryCurrentProcessAppContainerCapabilities(
     AppContainerCapabilityState& output) noexcept;
 

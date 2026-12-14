@@ -73,6 +73,13 @@ public:
             trace_result) noexcept = 0;
 };
 
+MIDL_INTERFACE("8E7B9D31-5A42-4C81-9F11-202610290023")
+IQiQiWriteRelay : public IUnknown {
+public:
+    virtual HRESULT STDMETHODCALLTYPE Submit(
+        ULONG request_size, const byte* request, ULONG* receipt_size, byte** receipt) noexcept = 0;
+};
+
 MIDL_INTERFACE("8E7B9D31-5A42-4C81-9F11-202610290021")
 AsyncIQiQiConfigBroker : public IUnknown {
 public:

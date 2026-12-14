@@ -66,3 +66,17 @@ interface IQiQiDataBroker : IUnknown {
         [out, size_is(, (unsigned long) (*result_size))] byte** result,
         [out] QIQI_CONFIG_TRACE_RESULT* trace_result);
 };
+
+[
+    object,
+    uuid(8E7B9D31-5A42-4C81-9F11-202610290023),
+    pointer_default(unique)
+]
+interface IQiQiWriteRelay : IUnknown {
+    // Mirrors cfgproto::kMaxFrameBytes in cfgproto.h.
+    HRESULT Submit(
+        [in, range(0, 65536)] ULONG request_size,
+        [in, size_is(request_size)] const byte* request,
+        [in, out] ULONG* receipt_size,
+        [out, size_is(, (unsigned long) (*receipt_size))] byte** receipt);
+};

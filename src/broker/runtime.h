@@ -17,11 +17,12 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace qiqi::broker {
 
-namespace writewire {
+namespace cfgproto {
 struct QuickSettingsChange;
 struct QuickSettingReceipt;
 }
@@ -67,8 +68,8 @@ public:
         const trace::Context& trace,
         data::Result& result,
         trace::Result& trace_result) noexcept;
-    HRESULT ApplyQuickSettings(const writewire::QuickSettingsChange& request, const trace::Context& trace,
-        writewire::QuickSettingReceipt& receipt) noexcept;
+    HRESULT ApplyQuickSettings(const cfgproto::QuickSettingsChange& request, const trace::Context& trace,
+        cfgproto::QuickSettingReceipt& receipt) noexcept;
 
     void AddObject() noexcept;
     void RemoveObject() noexcept;
@@ -77,6 +78,7 @@ public:
     void Touch() noexcept;
     bool ShouldExit() const noexcept;
     bool IsReader() const noexcept { return endpoint_ == config::BrokerEndpoint::Reader; }
+    std::wstring_view WriteRelayStore() const noexcept { return write_relay_store_; }
     bool CanWriteConfiguration() const noexcept;
     DWORD IntegrityRid() const noexcept;
 
@@ -94,6 +96,7 @@ private:
     DWORD session_id_ = 0;
     DWORD integrity_rid_ = 0;
     const config::BrokerEndpoint endpoint_;
+    const std::wstring write_relay_store_;
 };
 
 } // namespace qiqi::broker

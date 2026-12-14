@@ -350,14 +350,22 @@ constant.
   Until a validated write channel is connected, this path is exercised only
   in an isolated test and is not installed as a login startup entry.
   `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch
-  and a phrase-learning operation from a synthetic Low producer against
-  the real, unelevated desktop writer.
+  and a phrase-learning operation through `Submit` in a Low process,
+  using an OS-created `lpacCom` token and a local COM security fixture.
+  It uses the real, unelevated desktop writer and checks both the delivered
+  commit status and the re-read private stores. It also checks the request
+  size boundary and verifies that the Low endpoint rejects unknown operations
+  with a correlated receipt before it tries to wake the writer. A missing
+  Launcher instead produces a transport failure with no receipt. These tests
+  do not exercise packaged UWP activation or DCOM marshaling.
   The writer initiates the local named-pipe connection. Both sides check the
   peer's session, user SID, integrity, elevation and executable path before
   transferring a typed request. The writer acknowledges success only after
   the relevant private store commits.
 
-  Write-pull wire version 3 replaces the unpublished single-field payload.
+  [cfgnotify](../src/broker/cfgnotify.h) owns the local wake/pull transport;
+  [cfgproto](../src/broker/cfgproto.h) defines its wire protocol.
+  Wire version 3 replaces the unpublished single-field payload.
   It uses one little-endian message per request or receipt with a 32-byte common header:
   magic, version, operation code, payload byte count, and request GUID.
   The message is bounded to 64 KiB; the decoder checks the actual received size
@@ -381,10 +389,24 @@ constant.
   accepts a destination path or a whole dictionary. A request GUID correlates
   receipts, not retries: a missing receipt leaves the outcome unknown, so
   inspect the relevant store before resubmitting.
-  The pilot requires its own GUID-suffixed test subkey, does not register an
-  additional COM interface, and uses a separate phrase file under
-  `broker-pull-fixtures`. It cannot change the production store and is not
-  installed-host or UWP persistence acceptance.
+  Only a Low Reader bound to the GUID-suffixed test subkey can expose
+  `IQiQiWriteRelay`. The server checks the impersonated caller's real user,
+  session, AppContainer state, and enabled `lpacCom` capability, then reverts
+  impersonation before parsing or relaying. The ordinary Reader and the desktop
+  endpoint do not expose this interface. Registration maps the new IID to the
+  existing architecture-specific proxy only for the isolated test subkey; the
+  normal installer does not enable this route.
+
+  `Submit` returns a transport/admission HRESULT. On receipt delivery its
+  return value is `S_OK`; clients must also check the commit HRESULT in the
+  request-correlated receipt. Invalid frame headers are rejected without a
+  receipt. Unsupported operations and rejected fields with a valid header use
+  the existing v3 error receipt. Admitted relay calls use paired `relay-write`
+  trace events; the closing event reports the actual commit HRESULT, even when
+  `Submit` successfully delivered a rejection receipt. Admission and framing
+  failures are logged without any request payload or caller identifiers.
+  The test uses a separate phrase file under
+  `broker-pull-fixtures`; the installed UWP client does not use this interface.
 - `-Embedding` runs that executable's class factory. `--register` and
   `--unregister` on the desktop executable manage both classes.
 - The broker uses its own `QiQiIME.ConfigBroker.TraceLogging` provider GUID

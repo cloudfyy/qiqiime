@@ -75,10 +75,11 @@ function Send-TestWrite([string] $ProducerPath, [uint64] $Revision, [int] $PageS
     if ($PSBoundParameters.ContainsKey('StatusBar')) { $arguments += $StatusBar }
     $output = & $LowLauncherPath @arguments
     $exitCode = $LASTEXITCODE
-    if ($output -notmatch '^hr=(?<hr>0x[0-9A-F]{8}) revision=(?<revision>\d+) notification=(?<notification>0x[0-9A-F]{8})$') {
+    if ($output -notmatch '^submit=(?<submit>0x[0-9A-F]{8}) hr=(?<hr>0x[0-9A-F]{8}) revision=(?<revision>\d+) notification=(?<notification>0x[0-9A-F]{8})$') {
         throw "Low producer did not report a receipt (exit=$exitCode): $output"
     }
     return [pscustomobject]@{
+        Submit = $Matches.submit
         Result = $Matches.hr
         Notification = $Matches.notification
         Revision = [uint64]$Matches.revision
@@ -110,7 +111,8 @@ try {
     $newSize = if ($before.Size -eq $targetPageSize) { $alternatePageSize } else { $targetPageSize }
     $newStatus = [int](-not $before.StatusBar)
     $missing = Send-TestWrite $producer $before.Revision $newSize $newStatus
-    if ($missing.Result -ne $fileNotFound -or $missing.ExitCode -eq 0) {
+    if ($missing.Submit -ne $fileNotFound -or $missing.Result -ne $fileNotFound -or
+        $missing.Revision -ne $noCommittedRevision -or $missing.ExitCode -eq 0) {
         throw "A missing launcher did not report the real wake failure: $($missing.Result)."
     }
     $launcherProcess = Start-Process -FilePath $launcher -ArgumentList $storeArgument -PassThru
@@ -128,14 +130,15 @@ try {
 
     $committed = Send-TestWrite $producer $before.Revision $newSize $newStatus
     $current = Read-QuickSettings
-    if ($committed.ExitCode -ne 0 -or $committed.Result -ne $sOk -or
+    if ($committed.ExitCode -ne 0 -or $committed.Submit -ne $sOk -or $committed.Result -ne $sOk -or
         $committed.Notification -ne $sOk -or $committed.Revision -ne ($before.Revision + 1) -or
         $committed.Revision -ne $current.Revision -or $current.Size -ne $newSize -or
         $current.StatusBar -ne $newStatus -or $current.PhraseSelection -ne $before.PhraseSelection) {
         throw "The two settings did not commit in one revision: $committed; current=$current"
     }
     $stale = Send-TestWrite $producer $before.Revision $before.Size $before.StatusBar
-    if ($stale.Result -ne $revisionMismatch -or $stale.Revision -ne $noCommittedRevision -or $stale.ExitCode -eq 0) {
+    if ($stale.Submit -ne $sOk -or $stale.Result -ne $revisionMismatch -or
+        $stale.Revision -ne $noCommittedRevision -or $stale.ExitCode -eq 0) {
         throw "Stale request was not rejected: $stale"
     }
     Assert-QuickSettingsUnchanged $current 'stale batch rejection'
@@ -144,7 +147,8 @@ try {
         @{ Size = $before.Size; StatusBar = $outOfRangeStatusBar }
     )) {
         $invalid = Send-TestWrite $producer $current.Revision $invalidFields.Size $invalidFields.StatusBar
-        if ($invalid.Result -ne $invalidArgument -or $invalid.Revision -ne $noCommittedRevision -or $invalid.ExitCode -eq 0) {
+        if ($invalid.Submit -ne $sOk -or $invalid.Result -ne $invalidArgument -or
+            $invalid.Revision -ne $noCommittedRevision -or $invalid.ExitCode -eq 0) {
             throw "An invalid field did not reject the whole batch: $invalid"
         }
         Assert-QuickSettingsUnchanged $current 'invalid batch rejection'
@@ -152,7 +156,7 @@ try {
     $logStart = (Get-Item -LiteralPath $diagnostics).Length
     $unauthorized = Send-TestWrite $otherProducer $current.Revision $before.Size $before.StatusBar
     $denial = Read-QiQiBrokerLogTail -Path $diagnostics -Start $logStart
-    if ($unauthorized.ExitCode -eq 0 -or $unauthorized.Revision -ne $noCommittedRevision -or
+    if ($unauthorized.ExitCode -eq 0 -or $unauthorized.Submit -eq $sOk -or $unauthorized.Revision -ne $noCommittedRevision -or
         $denial -notmatch "Write pull: commit.*$accessDenied") {
         throw "Unexpected outcome from a same-name producer outside the writer directory: $unauthorized"
     }
@@ -169,12 +173,14 @@ try {
     Assert-QuickSettingsUnchanged $current 'phrase learning'
     $single = Send-TestWrite $producer $current.Revision $before.Size
     $afterSingle = Read-QuickSettings
-    if ($single.ExitCode -ne 0 -or $single.Result -ne $sOk -or $single.Revision -ne ($current.Revision + 1) -or
+    if ($single.ExitCode -ne 0 -or $single.Submit -ne $sOk -or
+        $single.Result -ne $sOk -or $single.Revision -ne ($current.Revision + 1) -or
         $single.Revision -ne $afterSingle.Revision -or $afterSingle.Size -ne $before.Size -or
         $afterSingle.StatusBar -ne $current.StatusBar -or $afterSingle.PhraseSelection -ne $current.PhraseSelection) {
         throw 'Single-field quick settings did not preserve other fields.'
     }
-    Write-Host "[PASS] Both quick settings committed in one revision ($($before.Revision) -> $($committed.Revision)); invalid batches did not change the store."
+    Write-Host "[PASS] Submit committed both quick settings in one revision ($($before.Revision) -> $($committed.Revision))."
+    Write-Host '[PASS] Submit returned transport status separately from the rejection receipts; invalid batches did not change the store.'
     Write-Host "[PASS] The same wire protocol persisted phrase learning and returned $learned without a config revision change."
     Write-Host '[PASS] Missing launcher, stale revision, invalid value, and wrong peer image were rejected.'
 } finally {

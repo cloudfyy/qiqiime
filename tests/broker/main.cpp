@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "lpactoken.h"
+#include "broker/cfgproto.h"
 #include "broker/configstore.h"
 #include "broker/datastore.h"
 #include "broker/runtime.h"
@@ -16,6 +18,7 @@
 #include "common/support/RAII.h"
 #include "common/support.h"
 #include "common/storage/datawire.h"
+#include "common/support/dictcodec.h"
 #include "common/support/wubicode.h"
 #include "ime/engine/dictruntime.h"
 #include "ime/engine/dictdetail.h"
@@ -25,6 +28,7 @@
 #include <sddl.h>
 #include <atomic>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -72,14 +76,18 @@ void CheckEqual(
 
 class TestServerSecurity final : public qiqi::ComObjectBase<TestServerSecurity, IServerSecurity> {
 public:
-    explicit TestServerSecurity(HRESULT revert_result) noexcept : revert_result_(revert_result) {}
+    TestServerSecurity(HRESULT revert_result, HANDLE caller_token) noexcept
+        : revert_result_(revert_result), caller_token_(caller_token) {}
 
     STDMETHODIMP QueryBlanket(DWORD*, DWORD*, OLECHAR**, DWORD*, DWORD*, RPC_AUTHZ_HANDLE*, DWORD*) noexcept override {
         return E_NOTIMPL;
     }
 
     STDMETHODIMP ImpersonateClient() noexcept override {
-        if (!::ImpersonateSelf(SecurityImpersonation)) return HRESULT_FROM_WIN32(::GetLastError());
+        const BOOL impersonated = caller_token_
+            ? ::SetThreadToken(nullptr, caller_token_)
+            : ::ImpersonateSelf(SecurityImpersonation);
+        if (!impersonated) return qiqi::LastErrorToHResult();
         impersonating_ = true;
         return S_OK;
     }
@@ -94,24 +102,32 @@ public:
 
 private:
     HRESULT revert_result_;
+    HANDLE caller_token_;
     bool impersonating_ = false;
 };
 
+void WithTestCaller(HRESULT revert_result, HANDLE token, const auto& check) {
+    const auto security = qiqi::MakeComObject<TestServerSecurity>(revert_result, token);
+    QIQI_TEST_CHECK(security);
+    IUnknown* previous = nullptr;
+    QIQI_TEST_CHECK(::CoSwitchCallContext(security.Get(), &previous) == S_OK);
+    const auto restore = gsl::finally([&]() noexcept {
+        IUnknown* current = nullptr;
+        QIQI_TEST_CHECK(::CoSwitchCallContext(previous, &current) == S_OK);
+        QIQI_TEST_CHECK(current == static_cast<IServerSecurity*>(security.Get()));
+    });
+    check();
+    QIQI_TEST_CHECK(!security->IsImpersonating());
+}
+
 void CheckCallerReversion(const std::wstring& subkey) {
-    QIQI_TEST_CHECK(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
-    const auto uninitialize = gsl::finally([]() noexcept { ::CoUninitialize(); });
+    const qiqi::ScopedComInitialization com(COINIT_MULTITHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(com.Result()));
     const qiqi::broker::Runtime runtime(subkey);
     for (const HRESULT status : {S_OK, E_UNEXPECTED}) {
-        const auto security = qiqi::MakeComObject<TestServerSecurity>(status);
-        IUnknown* previous = nullptr;
-        QIQI_TEST_CHECK(::CoSwitchCallContext(security.Get(), &previous) == S_OK);
-        const auto restore = gsl::finally([&]() noexcept {
-            IUnknown* current = nullptr;
-            QIQI_TEST_CHECK(::CoSwitchCallContext(previous, &current) == S_OK);
-            QIQI_TEST_CHECK(current == static_cast<IServerSecurity*>(security.Get()));
+        WithTestCaller(status, nullptr, [&] {
+            QIQI_TEST_CHECK(runtime.ValidateCaller(qiqi::broker::CallerAccess::Mutation) == status);
         });
-        QIQI_TEST_CHECK(runtime.ValidateCaller(qiqi::broker::CallerAccess::Mutation) == status);
-        QIQI_TEST_CHECK(!security->IsImpersonating());
     }
 }
 
@@ -176,6 +192,15 @@ void CheckCallerSecurityPolicy() {
                 .session_match = true,
                 .app_container = true,
             }));
+
+    constexpr CallerIdentity container_with_com{true, true, true, true};
+    QIQI_TEST_CHECK(IsCallerIdentityAllowed(CallerAccess::SubmitWrite, container_with_com));
+    auto denied = container_with_com;
+    denied.user_match = false;
+    QIQI_TEST_CHECK(!IsCallerIdentityAllowed(CallerAccess::SubmitWrite, denied));
+    denied = container_with_com;
+    denied.session_match = false;
+    QIQI_TEST_CHECK(!IsCallerIdentityAllowed(CallerAccess::SubmitWrite, denied));
 }
 
 void CheckReaderInterface(qiqi::broker::Runtime& reader, uint64_t revision) {
@@ -880,6 +905,90 @@ void CheckDataStore() {
 }
 
 } // namespace
+
+namespace qiqi::test {
+
+void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> unsupported) {
+    const ScopedComInitialization com(COINIT_MULTITHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(com.Result()));
+    broker::Runtime desktop(subkey);
+    broker::Runtime read_only(L"", config::BrokerEndpoint::Reader);
+    broker::Runtime relay_reader(subkey, config::BrokerEndpoint::Reader);
+    Microsoft::WRL::ComPtr<IQiQiWriteRelay> relay;
+    for (auto* runtime : {&desktop, &read_only}) {
+        const auto factory = broker::CreateConfigBrokerFactory(*runtime);
+        QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == E_NOINTERFACE);
+        QIQI_TEST_CHECK(!relay);
+    }
+    const auto factory = broker::CreateConfigBrokerFactory(relay_reader);
+    QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == S_OK);
+    QIQI_TEST_CHECK(relay);
+
+    constexpr std::array<byte, 1> truncated{};
+    const auto check = [&](HANDLE token, HRESULT revert, std::span<const byte> frame, HRESULT expected) {
+        WithTestCaller(revert, token, [&] {
+            ULONG size = gsl::narrow_cast<ULONG>(frame.size());
+            byte* data = nullptr;
+            const HRESULT result = relay->Submit(gsl::narrow_cast<ULONG>(frame.size()), frame.data(), &size, &data);
+            const ScopedCoTaskMem free(data);
+            if (result != expected) {
+                std::cerr << "Write relay admission: expected 0x" << std::hex << expected << ", got 0x" << result << '\n';
+            }
+            QIQI_TEST_CHECK(result == expected && size == 0 && !data);
+        });
+    };
+    check(nullptr, S_OK, truncated, E_ACCESSDENIED);
+    const auto zero = CaptureLpacTestToken();
+    QIQI_TEST_CHECK(zero);
+    check(zero.Get(), S_OK, truncated, E_ACCESSDENIED);
+    const auto registry = CaptureLpacTestToken(L"registryRead");
+    QIQI_TEST_CHECK(registry);
+    check(registry.Get(), S_OK, truncated, E_ACCESSDENIED);
+    const auto lpac = CaptureLpacTestToken(L"lpacCom");
+    QIQI_TEST_CHECK(lpac);
+    check(lpac.Get(), S_OK, truncated, HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    check(lpac.Get(), E_UNEXPECTED, truncated, E_UNEXPECTED);
+    check(lpac.Get(), S_OK, {}, E_POINTER);
+    const std::vector<byte> oversized(broker::cfgproto::kMaxFrameBytes + 1);
+    check(lpac.Get(), S_OK, oversized, HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW));
+
+    namespace wire = broker::cfgproto;
+    wire::Frame request;
+    QIQI_TEST_CHECK(wire::DecodeFrame(unsupported, wire::FrameKind::Request, request) == S_OK);
+    WithTestCaller(S_OK, lpac.Get(), [&] {
+        ULONG size = 0;
+        byte* raw = nullptr;
+        const HRESULT result = relay->Submit(gsl::narrow_cast<ULONG>(unsupported.size()), unsupported.data(), &size, &raw);
+        const ScopedCoTaskMem free(raw);
+        QIQI_TEST_CHECK(result == S_OK && raw && size <= wire::kMaxReceiptBytes);
+        wire::Frame receipt;
+        QIQI_TEST_CHECK(wire::DecodeFrame(std::span(raw, size), wire::FrameKind::Receipt, receipt) == S_OK);
+        QIQI_TEST_CHECK(receipt.id == request.id && receipt.operation == request.operation);
+        codec::BinarySpanReader body(receipt.payload);
+        QIQI_TEST_CHECK(std::bit_cast<HRESULT>(body.ReadLe32()) == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED) &&
+            body.Valid() && body.Empty());
+    });
+    std::cout << "[PASS] Only the lpacCom token reached frame validation; production Reader and desktop hide the relay.\n";
+    std::cout << "[PASS] Submit checked input bounds and returned a correlated rejection for an unknown operation without a writer.\n";
+}
+
+HRESULT SubmitWriteProbe(std::wstring_view subkey, HANDLE token, std::span<const byte> frame,
+    ULONG& size, byte*& data) {
+    const ScopedComInitialization com(COINIT_MULTITHREADED);
+    QIQI_TEST_CHECK(SUCCEEDED(com.Result()));
+    broker::Runtime reader(std::wstring(subkey), config::BrokerEndpoint::Reader);
+    QIQI_TEST_CHECK(reader.IntegrityRid() == SECURITY_MANDATORY_LOW_RID);
+    const auto factory = broker::CreateConfigBrokerFactory(reader);
+    Microsoft::WRL::ComPtr<IQiQiWriteRelay> relay;
+    QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == S_OK);
+    HRESULT result = E_PENDING;
+    WithTestCaller(S_OK, token, [&] {
+        result = relay->Submit(gsl::narrow_cast<ULONG>(frame.size()), frame.data(), &size, &data);
+    });
+    return result;
+}
+
+} // namespace qiqi::test
 
 int wmain(int argc, wchar_t** argv) {
     if (argc > 1) {

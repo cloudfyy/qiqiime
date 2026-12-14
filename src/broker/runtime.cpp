@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/runtime.h"
-#include "broker/writewire.h"
+#include "broker/cfgproto.h"
 #include "common/config/cfgschema.h"
 
 #include "common/support/comobj.h"
 #include "common/config/configwire.h"
 #include "common/log/logger.h"
+#include "common/platform/appcontainer.h"
 #include "common/support/RAII.h"
 
 #include <sddl.h>
@@ -262,7 +263,9 @@ HRESULT PublishSnapshot(
 } // namespace
 
 Runtime::Runtime(std::wstring subkey, config::BrokerEndpoint endpoint, std::filesystem::path test_phrase_path)
-    : store_(std::move(subkey)), data_store_(std::move(test_phrase_path)), endpoint_(endpoint) {
+    : store_(subkey), data_store_(std::move(test_phrase_path)), endpoint_(endpoint),
+      write_relay_store_(endpoint == config::BrokerEndpoint::Reader && config::IsBrokerWritePullTestStore(subkey)
+          ? std::move(subkey) : std::wstring{}) {
     ScopedKernelHandle process_token;
     if (!::OpenProcessToken(
             ::GetCurrentProcess(),
@@ -310,6 +313,7 @@ HRESULT Runtime::InitializeConfiguration() noexcept {
 HRESULT Runtime::ValidateCaller(
     CallerAccess access) const noexcept {
     if (IsReader() && access == CallerAccess::Mutation) return E_ACCESSDENIED;
+    if (access == CallerAccess::SubmitWrite && WriteRelayStore().empty()) return E_ACCESSDENIED;
     ImpersonationScope impersonation;
     if (FAILED(impersonation.Result())) {
         QIQI_LOG_CAT_WARN(
@@ -338,12 +342,17 @@ HRESULT Runtime::ValidateCaller(
     std::vector<uint8_t> caller_sid;
     DWORD caller_session = 0;
     bool caller_app_container = false;
-    const HRESULT result = ReadTokenIdentity(
+    HRESULT result = ReadTokenIdentity(
         token.Get(),
         caller_sid,
         caller_session,
         false,
         &caller_app_container);
+    AppContainerCapabilityState capabilities;
+    if (result == S_OK && access == CallerAccess::SubmitWrite && caller_app_container && caller_sid == user_sid_ &&
+        caller_session == session_id_) {
+        result = QueryAppContainerCapabilities(token.Get(), capabilities);
+    }
     const HRESULT reverted = impersonation.Revert();
     if (FAILED(reverted)) return reverted;
     if (FAILED(result)) {
@@ -367,11 +376,12 @@ HRESULT Runtime::ValidateCaller(
                 user_match,
                 session_match,
                 caller_app_container,
+                capabilities.has_lpac_com,
             });
     const std::string_view access_name =
         access == CallerAccess::Read
             ? "read"
-            : "mutation";
+            : access == CallerAccess::SubmitWrite ? "submit-write" : "mutation";
     if (accepted) {
         QIQI_LOG_CAT_DEBUG(
             log::Keyword::Config,
@@ -462,15 +472,15 @@ HRESULT Runtime::Save(
         });
 }
 
-HRESULT Runtime::ApplyQuickSettings(const writewire::QuickSettingsChange& request, const trace::Context& trace,
-    writewire::QuickSettingReceipt& receipt) noexcept {
+HRESULT Runtime::ApplyQuickSettings(const cfgproto::QuickSettingsChange& request, const trace::Context& trace,
+    cfgproto::QuickSettingReceipt& receipt) noexcept {
     receipt = {};
     trace::Result result_trace;
     trace::OperationSpan operation("ConfigBroker", "apply-quick-settings", trace::Endpoint::Broker,
         request.expected_revision, trace, result_trace);
     if (!operation.Valid()) return operation.Finish(E_INVALIDARG);
     if (const HRESULT writable = RequireWritable(); FAILED(writable)) return operation.Finish(writable);
-    if (const HRESULT validated = writewire::ValidateQuickBatch(request); FAILED(validated)) return operation.Finish(validated);
+    if (const HRESULT validated = cfgproto::ValidateQuickBatch(request); FAILED(validated)) return operation.Finish(validated);
     return operation.Finish(RunMutation(mutation_mutex_, "Runtime::ApplyQuickSettings", [&]() -> HRESULT {
         config::Snapshot current;
         const HRESULT read = store_.Read(current);
@@ -478,10 +488,10 @@ HRESULT Runtime::ApplyQuickSettings(const writewire::QuickSettingsChange& reques
         if (current.revision != request.expected_revision) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         for (const auto& update : request.fields) {
             switch (update.field) {
-            case writewire::QuickField::PageSize:
+            case cfgproto::QuickField::PageSize:
                 if (!kPageSizeConfigField.Assign(current.value, update.value)) return E_INVALIDARG;
                 break;
-            case writewire::QuickField::ShowStatusBar: {
+            case cfgproto::QuickField::ShowStatusBar: {
                 constexpr uint32_t kWireTrue = 1;
                 if (update.value > kWireTrue) return E_INVALIDARG;
                 current.value.show_status_bar = update.value == kWireTrue;

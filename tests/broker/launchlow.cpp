@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "lpactoken.h"
 #include "common/platform/brokerctrl.h"
 #include "common/support/RAII.h"
 
@@ -67,20 +68,22 @@ std::wstring CommandLine(
 
 int LaunchLowProcess(
     std::span<wchar_t* const> arguments,
-    bool run_probe) {
+    bool run_probe,
+    bool write_probe) {
     std::wstring command =
         CommandLine(arguments);
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(STARTUPINFOW);
     DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW;
-    std::array<qiqi::ScopedKernelHandle, 2> output_handles;
-    std::array<HANDLE, 2> inherited{};
+    constexpr std::array standard_handles{STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+    std::array<qiqi::ScopedKernelHandle, standard_handles.size()> output_handles;
+    qiqi::ScopedKernelHandle caller;
+    std::array<HANDLE, standard_handles.size() + 1> inherited{};
     qiqi::ScopedLocalAlloc attribute_storage;
     const auto release_attributes = gsl::finally([&]() noexcept {
         if (startup.lpAttributeList) ::DeleteProcThreadAttributeList(startup.lpAttributeList);
     });
     if (run_probe) {
-        constexpr std::array standard_handles{STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
         const HANDLE parent = ::GetCurrentProcess();
         for (size_t i = 0; i < standard_handles.size(); ++i) {
             if (!::DuplicateHandle(parent, ::GetStdHandle(standard_handles.at(i)), parent,
@@ -90,6 +93,17 @@ int LaunchLowProcess(
             }
             inherited.at(i) = output_handles.at(i).Get();
         }
+        if (write_probe) {
+            caller = qiqi::test::CaptureLpacTestToken(L"lpacCom");
+            if (!caller) return 1;
+            if (!::SetHandleInformation(caller.Get(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) {
+                std::cerr << "LPAC test token inheritance failed: " << ::GetLastError() << '\n';
+                return 1;
+            }
+            inherited.back() = caller.Get();
+            command += L" " + std::to_wstring(reinterpret_cast<uintptr_t>(caller.Get()));
+        }
+        const auto child_handles = std::span(inherited).first(write_probe ? inherited.size() : output_handles.size());
         SIZE_T size = 0;
         ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
         const DWORD sizing_error = ::GetLastError();
@@ -109,7 +123,7 @@ int LaunchLowProcess(
         }
         startup.lpAttributeList = attributes;
         if (!::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                inherited.data(), sizeof(inherited), nullptr, nullptr)) {
+                child_handles.data(), child_handles.size_bytes(), nullptr, nullptr)) {
             std::cerr << "UpdateProcThreadAttribute error=" << ::GetLastError() << '\n';
             return 1;
         }
@@ -366,7 +380,7 @@ int wmain(
             ::_wcsicmp(filename.c_str(), qiqi::config::BrokerExecutableName(qiqi::config::BrokerEndpoint::Reader)) == 0;
         const bool run_probe = read_probe || write_probe;
         if (mode != L"-Embedding" && !run_probe) return PrintUsage();
-        return LaunchLowProcess(arguments, run_probe);
+        return LaunchLowProcess(arguments, run_probe, write_probe);
     } catch (
         const std::exception& error) {
         std::cerr
