@@ -9,10 +9,8 @@
 #include "common/platform/fileutil.h"
 #include "common/support/RAII.h"
 #include "common/support/clioutput.h"
-#include "common/version.h"
 
 #include <array>
-#include <format>
 #include <gsl/gsl>
 #include <new>
 #include <sddl.h>
@@ -20,6 +18,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 
@@ -43,11 +42,6 @@ constexpr std::string_view kHelp =
     "  QiQiIMEBrokerLauncher.exe --version  Print the version only.\r\n";
 
 enum class Command { Listen, Shutdown, SyncLogon, RemoveLogon, Help, Version };
-
-HRESULT PrintVersion(bool help) {
-    return WriteConsoleOutput(std::format("{} {} ({})\r\n{}",
-        kLauncherName, version::kFullVersion, version::kArch, help ? kHelp : std::string_view{}));
-}
 
 HRESULT OpenWakeToken(ScopedKernelHandle& token) noexcept {
     DWORD session = 0;
@@ -210,7 +204,8 @@ HRESULT Run() noexcept {
                 return subkey.empty() ? UpdateLogon(command == Command::RemoveLogon) : E_INVALIDARG;
             case Command::Help:
             case Command::Version:
-                return subkey.empty() ? PrintVersion(command == Command::Help) : E_INVALIDARG;
+                if (!subkey.empty()) return E_INVALIDARG;
+                return WriteVersionedConsoleOutput(kLauncherName, command == Command::Help ? kHelp : std::string_view{});
         }
         return E_UNEXPECTED;
     } catch (const std::bad_alloc&) {

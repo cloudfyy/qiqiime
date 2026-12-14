@@ -4,8 +4,12 @@
 #pragma once
 
 #include "common/support/RAII.h"
+#include "common/version.h"
 
+#include <format>
 #include <gsl/gsl>
+#include <new>
+#include <stdexcept>
 #include <string_view>
 
 namespace qiqi {
@@ -28,6 +32,16 @@ inline HRESULT WriteConsoleOutput(std::string_view text) noexcept {
     DWORD written = 0;
     if (!::WriteFile(output, text.data(), size, &written, nullptr)) return LastErrorToHResult();
     return written == size ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+}
+
+inline HRESULT WriteVersionedConsoleOutput(std::string_view title, std::string_view body) noexcept {
+    try {
+        return WriteConsoleOutput(std::format("{} {} ({})\r\n{}", title, version::kFullVersion, version::kArch, body));
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
 }
 
 } // namespace qiqi

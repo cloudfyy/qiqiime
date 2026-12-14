@@ -21,7 +21,6 @@
 #include <atomic>
 #include <array>
 #include <new>
-#include <format>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -102,7 +101,6 @@ bool IsSwitch(
 
 HRESULT ShowHelp() noexcept {
     constexpr std::string_view desktop_help =
-        "QiQiIME Configuration Broker\r\n"
         "\r\n"
         "Usage:\r\n"
         "  QiQiIMEConfigBroker.exe -Embedding|/Embedding "
@@ -127,15 +125,15 @@ HRESULT ShowHelp() noexcept {
         "                            /store-subkey=KEY is also accepted.\r\n"
         "  -h, --help, /Help, /?     Show this help.\r\n";
     constexpr std::string_view reader_help =
-        "QiQiIME Configuration Broker (Low Reader)\r\n"
         "\r\n"
         "Usage:\r\n"
         "  QiQiIMEConfigBrokerLow.exe -Embedding|/Embedding [--store-subkey=KEY]\r\n"
         "  QiQiIMEConfigBrokerLow.exe --shutdown|/Shutdown [--store-subkey=KEY]\r\n"
         "  QiQiIMEConfigBrokerLow.exe --help\r\n";
-    constexpr auto help = kExecutableEndpoint == BrokerEndpoint::Reader ? reader_help : desktop_help;
-
-    const HRESULT result = qiqi::WriteConsoleOutput(help);
+    constexpr bool reader = kExecutableEndpoint == BrokerEndpoint::Reader;
+    const HRESULT result = qiqi::WriteVersionedConsoleOutput(
+        reader ? "QiQiIME Configuration Broker (Low Reader)" : "QiQiIME Configuration Broker",
+        reader ? reader_help : desktop_help);
     std::ignore = qiqi::log::CheckHResult(result, "Broker help output");
     return result;
 }

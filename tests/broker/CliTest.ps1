@@ -61,6 +61,21 @@ function Invoke-BrokerCli {
     }
 }
 
+function Assert-VersionHeading {
+    param(
+        [string] $Executable,
+        [string] $Title,
+        [string] $Output
+    )
+
+    $version = (Get-Item -LiteralPath $Executable).VersionInfo.ProductVersion
+    $heading = ($Output -split '\r?\n', 2)[0]
+    $prefix = [regex]::Escape("$Title $version")
+    if (!$version -or $heading -notmatch "^$prefix \((?:x64|x86)\)$") {
+        throw "Expected $Executable to print its version and architecture in the heading; got '$heading'."
+    }
+}
+
 try {
     $helpCases = @(
         [pscustomobject]@{
@@ -101,6 +116,7 @@ try {
     $help = (
         Invoke-BrokerCli `
             -Arguments @('--help')).Output
+    Assert-VersionHeading -Executable $broker -Title 'QiQiIME Configuration Broker' -Output $help
     foreach ($alias in @(
             '/Embedding',
             '/RegisterServer',
@@ -141,6 +157,7 @@ try {
         $readerHelp.Output -match '--register|--shutdown-all') {
         throw 'Reader help does not identify the dedicated executable and its restricted commands.'
     }
+    Assert-VersionHeading -Executable $reader -Title 'QiQiIME Configuration Broker (Low Reader)' -Output $readerHelp.Output
     $store = "--store-subkey=Software\QiQiIME_BrokerCli_$PID"
     $invalidReaderShutdown = Invoke-BrokerCli -Executable $reader -Arguments @('--shutdown-all', $store)
     if ($invalidReaderShutdown.ExitCode -eq 0 -or $invalidReaderShutdown.Output -notmatch 'Usage:') {
@@ -150,18 +167,17 @@ try {
     if ($invalidDesktopReader.ExitCode -eq 0 -or $invalidDesktopReader.Output -notmatch 'Usage:') {
         throw 'Desktop executable accepted startup as the Low reader.'
     }
-    $launcherVersion = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
     $launcherHelp = Invoke-BrokerCli -Executable $launcher -Arguments @('--help')
     if ($launcherHelp.ExitCode -ne 0 -or $launcherHelp.Output -notmatch 'Usage:' -or
-        $launcherHelp.Output -notmatch '--shutdown' -or
-        $launcherHelp.Output -notmatch [regex]::Escape($launcherVersion)) {
-        throw 'Launcher help did not print the executable version and shutdown command.'
+        $launcherHelp.Output -notmatch '--shutdown') {
+        throw 'Launcher help did not print usage and the shutdown command.'
     }
+    Assert-VersionHeading -Executable $launcher -Title 'QiQiIMEBrokerLauncher.exe' -Output $launcherHelp.Output
     $versionOnly = Invoke-BrokerCli -Executable $launcher -Arguments @('--version')
-    if ($versionOnly.ExitCode -ne 0 -or $versionOnly.Output -match 'Usage:' -or
-        $versionOnly.Output -notmatch [regex]::Escape($launcherVersion)) {
-        throw 'Launcher version output was missing or included usage.'
+    if ($versionOnly.ExitCode -ne 0 -or $versionOnly.Output.TrimEnd() -match '\r?\n') {
+        throw 'Launcher --version did not exit successfully with a single line.'
     }
+    Assert-VersionHeading -Executable $launcher -Title 'QiQiIMEBrokerLauncher.exe' -Output $versionOnly.Output
     $missingLauncher = Invoke-BrokerCli -Executable $launcher -Arguments @('--shutdown', $store)
     if ($missingLauncher.ExitCode -ne 0) { throw 'Launcher shutdown is not safe to repeat.' }
 } finally {

@@ -335,6 +335,19 @@ constant.
 
 ## Lifetime and registration
 
+The two Broker executables and the Launcher use the Windows GUI subsystem to
+start without opening a console. In PowerShell, pipe `--help` to `Out-Host`
+so the shell waits for the output before displaying the next prompt:
+
+```powershell
+.\QiQiIMEConfigBroker.exe --help | Out-Host
+.\QiQiIMEConfigBrokerLow.exe --help | Out-Host
+.\QiQiIMEBrokerLauncher.exe --help | Out-Host
+```
+
+Help prints the build version and architecture on the first line and exits
+without waiting for input.
+
 - Each executable has a dedicated CLSID/AppID. The writer has a cyan hub
   icon, and the Low reader has an amber lock icon. Use the
   [icon generator](../scripts/generate_monitor_icon.ps1) with `-BrokerOnly` or
