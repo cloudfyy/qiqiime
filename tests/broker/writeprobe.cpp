@@ -21,6 +21,7 @@
 #include <format>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace qiqi::test {
@@ -220,6 +221,22 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
     QIQI_TEST_CHECK(wire::DecodeReceipt(response, wrong_request, commit, receipt) ==
         HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
 
+    constexpr HRESULT notification_failure = HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    QIQI_TEST_CHECK(wire::EncodeReceipt(header, S_OK,
+        wire::QuickSettingReceipt{before.revision + 1, notification_failure}, response) == S_OK);
+    QIQI_TEST_CHECK(wire::DecodeReceipt(response, request, commit, receipt) == S_OK && commit == S_OK);
+    const auto* saved = std::get_if<wire::QuickSettingReceipt>(&receipt);
+    QIQI_TEST_CHECK(saved && saved->committed_revision == before.revision + 1 &&
+        saved->notification_result == notification_failure);
+    for (const auto revision : {before.revision, before.revision + 2}) {
+        QIQI_TEST_CHECK(wire::EncodeReceipt(header, S_OK, wire::QuickSettingReceipt{revision}, response) == S_OK);
+        QIQI_TEST_CHECK(wire::DecodeReceipt(response, request, commit, receipt) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    }
+    QIQI_TEST_CHECK(wire::EncodeReceipt(header, notification_failure, {}, response) == S_OK);
+    response.push_back(0);
+    SetWord(response, wire::kPayloadLengthOffset, gsl::narrow_cast<uint32_t>(response.size() - wire::kHeaderBytes));
+    QIQI_TEST_CHECK(wire::DecodeReceipt(response, request, commit, receipt) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+
     broker::ConfigStore store(subkey);
     config::Snapshot after;
     QIQI_TEST_CHECK(store.Read(after) == S_OK && after.revision == before.revision &&
@@ -281,9 +298,10 @@ void ObserveRelayTrace(log::Level, std::string_view message, const log::LogConte
         const size_t start = message.find(marker);
         if (start == std::string_view::npos) return;
         const auto digits = message.substr(start + marker.size());
+        const std::span hex(digits.data(), digits.size());
         uint32_t code = 0;
         constexpr int kHexadecimal = 16;
-        const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), code, kHexadecimal);
+        const auto parsed = std::from_chars(hex.data(), std::to_address(hex.end()), code, kHexadecimal);
         if (parsed.ec != std::errc{}) return;
         relay_trace->result = std::bit_cast<HRESULT>(code);
         ++relay_trace->stops;
@@ -498,7 +516,7 @@ uint64_t ReadUnsignedArgument(const wchar_t* value) {
     constexpr int kDecimalRadix = 10;
     wchar_t* end = nullptr;
     const uint64_t parsed = std::wcstoull(value, &end, kDecimalRadix);
-    QIQI_TEST_CHECK(end != value && *end == L'\0');
+    QIQI_TEST_CHECK(end && end != value && *end == L'\0');
     return parsed;
 }
 

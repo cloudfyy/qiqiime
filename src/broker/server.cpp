@@ -433,7 +433,7 @@ public:
            return E_POINTER;
        }
        if (request_size > cfgproto::kMaxFrameBytes) {
-           const HRESULT result = HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
+           constexpr HRESULT result = HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
            std::ignore = log::CheckHResult(result, "Write relay: request size");
            return result;
        }

@@ -254,7 +254,8 @@ HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, HR
     if (status != S_OK) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     if (const auto* quick = std::get_if<QuickSettingsChange>(&request.value)) {
         const QuickSettingReceipt saved{reader.ReadLe64(), std::bit_cast<HRESULT>(reader.ReadLe32())};
-        if (!Complete(reader) || saved.committed_revision <= quick->expected_revision) {
+        if (!Complete(reader) || saved.committed_revision == 0 ||
+            saved.committed_revision - 1 != quick->expected_revision) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
         receipt = saved;

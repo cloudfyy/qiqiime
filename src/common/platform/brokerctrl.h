@@ -27,7 +27,7 @@ enum class BrokerEndpoint {
 
 inline constexpr std::wstring_view kBrokerWriteWakeSignal = L"ConfigBrokerWriteWake";
 inline constexpr std::wstring_view kBrokerLauncherStopSignal = L"ConfigBrokerWriteWakeStop";
-inline constexpr wchar_t kBrokerLauncherExecutable[] = L"QiQiIMEBrokerLauncher.exe";
+inline constexpr const wchar_t* kBrokerLauncherExecutable = L"QiQiIMEBrokerLauncher.exe";
 inline constexpr std::wstring_view kBrokerWriteWorkSignal = L"ConfigBrokerWriteWork";
 inline constexpr std::wstring_view kBrokerWriteReadySignal = L"ConfigBrokerWriteReady";
 inline constexpr std::wstring_view kBrokerWritePullTestPrefix = L"Software\\QiQiIME_BrokerPull_";

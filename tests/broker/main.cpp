@@ -31,8 +31,10 @@
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <thread>
 
@@ -459,8 +461,15 @@ void CheckWindowsSearchPackageAccess(
 void CheckLauncherLogonRegistration(const std::wstring& root) {
     const auto settings = root + L"\\OptInSettings";
     const auto run = root + L"\\OptInRun";
-    const auto executable = std::filesystem::temp_directory_path() / L"QiQi Launcher fixture" /
-        qiqi::config::kBrokerLauncherExecutable;
+    constexpr size_t kRunCommandLimit = 260;
+    constexpr size_t kCommandQuotes = 2;
+    const auto executable_for = [](size_t command_chars) {
+        constexpr std::wstring_view prefix = L"C:\\QiQi Launcher fixture\\";
+        constexpr std::wstring_view suffix = qiqi::config::kBrokerLauncherExecutable;
+        const size_t padding = command_chars - kCommandQuotes - prefix.size() - suffix.size();
+        return std::filesystem::path(std::wstring(prefix) + std::wstring(padding, L'a') + std::wstring(suffix));
+    };
+    const auto executable = executable_for(kRunCommandLimit);
     const qiqi::LauncherLogonRegistration logon{executable, run.c_str()};
     bool enabled = true;
     QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
@@ -474,6 +483,9 @@ void CheckLauncherLogonRegistration(const std::wstring& root) {
     config.restricted_app_persistence = true;
     const qiqi::LauncherLogonRegistration invalid{L"relative.exe", run.c_str()};
     QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &invalid) == E_INVALIDARG);
+    const qiqi::LauncherLogonRegistration too_long{executable_for(kRunCommandLimit + 1), run.c_str()};
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &too_long) ==
+        HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE));
     QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled &&
         qiqi::QueryRegistryConfigSequence(settings.c_str()) == initial);
     QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) ==
@@ -495,6 +507,32 @@ void CheckLauncherLogonRegistration(const std::wstring& root) {
     QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) ==
         HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
     QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), L"OtherProgram", command) == S_OK && command == L"keep");
+
+    qiqi::ScopedRegKey settings_key;
+    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(settings_key.Put(), KEY_READ | KEY_WRITE, settings.c_str()) == S_OK);
+    constexpr auto exhausted = (std::numeric_limits<uint64_t>::max)();
+    const auto revision_bytes = std::bit_cast<std::array<BYTE, sizeof(exhausted)>>(exhausted);
+    QIQI_TEST_CHECK(::RegSetValueExW(settings_key.Get(), L"ConfigSequence", 0, REG_QWORD, revision_bytes.data(),
+        gsl::narrow_cast<DWORD>(revision_bytes.size())) == ERROR_SUCCESS);
+    config.restricted_app_persistence = true;
+    const auto assert_save_rejected = [&](HRESULT expected) {
+        QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == expected);
+        QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
+        QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) ==
+            HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    };
+    assert_save_rejected(HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW));
+    QIQI_TEST_CHECK(qiqi::QueryRegistryConfigSequence(settings.c_str()) == exhausted);
+
+    constexpr DWORD wrong_type_revision = 42;
+    QIQI_TEST_CHECK(qiqi::WriteRegistryDwordResult(settings_key.Get(), L"ConfigSequence", wrong_type_revision) == S_OK);
+    assert_save_rejected(HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    qiqi::broker::ConfigStore store(settings);
+    qiqi::config::Snapshot snapshot;
+    QIQI_TEST_CHECK(store.Read(snapshot) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    DWORD preserved = 0;
+    QIQI_TEST_CHECK(qiqi::ReadRegistryDwordResult(settings_key.Get(), L"ConfigSequence", preserved) == S_OK &&
+        preserved == wrong_type_revision);
 }
 
 void CheckDataStore() {
@@ -957,8 +995,8 @@ void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> 
     broker::Runtime relay_reader(subkey, config::BrokerEndpoint::Reader);
     broker::Runtime installed_reader(L"", config::BrokerEndpoint::Reader);
     Microsoft::WRL::ComPtr<IQiQiWriteRelay> relay;
-    for (auto* runtime : {&desktop, &read_only}) {
-        const auto factory = broker::CreateConfigBrokerFactory(*runtime);
+    for (const auto runtime : {std::ref(desktop), std::ref(read_only)}) {
+        const auto factory = broker::CreateConfigBrokerFactory(runtime.get());
         QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == E_NOINTERFACE);
         QIQI_TEST_CHECK(!relay);
     }
@@ -984,14 +1022,14 @@ void CheckWriteRelayAdmission(const std::wstring& subkey, std::span<const byte> 
     const std::vector<byte> oversized(broker::cfgproto::kMaxFrameBytes + 1);
 
     namespace wire = broker::cfgproto;
-    for (auto* runtime : {&relay_reader, &installed_reader}) {
-        const bool installed_store = runtime->UsesInstalledStore();
+    for (const auto runtime : {std::ref(relay_reader), std::ref(installed_reader)}) {
+        const bool installed_store = runtime.get().UsesInstalledStore();
         const auto expected = installed_store ? installed : isolated;
         const auto wrong_domain = installed_store ? isolated : installed;
         const auto domain = installed_store ? wire::FrameDomain::Installed : wire::FrameDomain::Isolated;
         wire::Frame request;
         QIQI_TEST_CHECK(wire::DecodeFrame(expected, wire::FrameKind::Request, request, domain) == S_OK);
-        const auto factory = broker::CreateConfigBrokerFactory(*runtime);
+        const auto factory = broker::CreateConfigBrokerFactory(runtime.get());
         QIQI_TEST_CHECK(factory && factory->CreateInstance(nullptr, IID_PPV_ARGS(relay.GetAddressOf())) == S_OK && relay);
         check(nullptr, S_OK, truncated, E_ACCESSDENIED);
         check(zero.Get(), S_OK, truncated, E_ACCESSDENIED);

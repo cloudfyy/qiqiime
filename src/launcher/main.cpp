@@ -84,7 +84,7 @@ HRESULT CreateWakeEvent(HANDLE token, const std::wstring& name, ScopedKernelHand
     return error == ERROR_ALREADY_EXISTS ? HRESULT_FROM_WIN32(error) : S_OK;
 }
 
-HRESULT UpdateLogon(bool remove) {
+HRESULT UpdateLogon(bool remove) noexcept {
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     DWORD session = 0;
     if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();

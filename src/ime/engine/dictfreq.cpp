@@ -113,6 +113,11 @@ struct PendingDataMutation {
     trace::Context
         persistence_trace;
     DictionaryStore::DataWritePolicy policy = DictionaryStore::DataWritePolicy::Batch;
+
+    DictionaryFailureKind FailureKind() const noexcept {
+        return data_mutation && data_mutation->kind == data::Kind::UserDictionary
+            ? DictionaryFailureKind::UserDictionaryEdit : DictionaryFailureKind::Persistence;
+    }
 };
 
 HRESULT LoadPhraseFrequencySnapshot(
@@ -704,6 +709,7 @@ private:
     }
 
     void Run() noexcept {
+        HRESULT first_failure = S_OK;
         try {
             for (;;) {
                 std::vector<
@@ -713,6 +719,7 @@ private:
                     std::lock_guard
                         lock(mutex_);
                     if (pending_.empty()) {
+                        last_error_ = first_failure;
                         running_ = false;
                         completed_.notify_all();
                         return;
@@ -725,14 +732,7 @@ private:
                             limit));
                     auto promotion =
                         pending_.begin();
-                    const bool batch_phrase =
-                        !pending_.front()
-                             .data_mutation ||
-                        pending_.front()
-                                .data_mutation
-                                ->kind ==
-                            data::Kind::
-                                PhraseFrequency;
+                    const bool batch_phrase = !first.data_mutation || first.data_mutation->kind == data::Kind::PhraseFrequency;
                     while (promotion !=
                                pending_.end() &&
                            batch.size() < limit &&
@@ -834,18 +834,26 @@ private:
                 if (FAILED(persisted)) {
                     std::ignore = log::CheckHResult(
                         persisted, "DataPersistenceWorker::Persist");
-                    FailWorker(persisted, batch.front().policy == DataWritePolicy::SingleAttempt);
-                    return;
+                    if (batch.front().policy != DataWritePolicy::SingleAttempt) {
+                        FailWorker(persisted);
+                        return;
+                    }
+                    // A lost receipt cannot establish that the failed request is safe to replay.
+                    if (first_failure == S_OK) first_failure = persisted;
                 }
+                std::shared_ptr<DictionaryFailureObserver> observer;
                 {
-                    std::lock_guard lock(mutex_);
+                    const std::lock_guard lock(mutex_);
                     for (size_t index = 0;
                          index <
                          batch.size();
                          ++index) {
                         pending_.pop_front();
                     }
-                    last_error_ = S_OK;
+                    if (FAILED(persisted)) observer = failure_observer_;
+                }
+                if (observer) {
+                    observer->OnDictionaryFailure({batch.front().FailureKind(), persisted});
                 }
             }
         } catch (const std::bad_alloc&) {
@@ -857,8 +865,7 @@ private:
         }
     }
 
-    void FailWorker(HRESULT error, bool discard_failed_request = false)
-        noexcept {
+    void FailWorker(HRESULT error) noexcept {
         std::shared_ptr<DictionaryFailureObserver> observer;
         DictionaryFailureKind kind = DictionaryFailureKind::Persistence;
         try {
@@ -866,14 +873,7 @@ private:
             last_error_ = error;
             running_ = false;
             observer = failure_observer_;
-            if (!pending_.empty() && pending_.front().data_mutation &&
-                pending_.front().data_mutation->kind == data::Kind::UserDictionary) {
-                kind = DictionaryFailureKind::UserDictionaryEdit;
-            }
-            if (discard_failed_request && !pending_.empty()) {
-                // A lost relay receipt cannot establish that the mutation did not commit.
-                pending_.pop_front();
-            }
+            if (!pending_.empty()) kind = pending_.front().FailureKind();
             completed_.notify_all();
         } catch (
             const std::system_error&

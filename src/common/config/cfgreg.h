@@ -51,8 +51,8 @@ inline constexpr const wchar_t*
 inline constexpr size_t
     kMaxConfigRegistryStringBytes =
         4096;
-inline constexpr wchar_t kLauncherRunSubkey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-inline constexpr wchar_t kLauncherRunValue[] = L"QiQiIMEBrokerLauncher";
+inline constexpr const wchar_t* kLauncherRunSubkey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+inline constexpr const wchar_t* kLauncherRunValue = L"QiQiIMEBrokerLauncher";
 
 struct LauncherLogonRegistration {
     std::filesystem::path executable;
@@ -116,6 +116,7 @@ HRESULT ReadRegistryStringResult(
     const wchar_t* name,
     std::wstring& value);
 HRESULT ReadRestrictedAppPersistence(bool& enabled, const wchar_t* subkey = nullptr) noexcept;
+HRESULT RequireRestrictedAppPersistence(const wchar_t* subkey = nullptr) noexcept;
 HRESULT UpdateLauncherLogonRegistration(bool enabled, const LauncherLogonRegistration& registration,
     HANDLE transaction = nullptr) noexcept;
 HRESULT BumpConfigRegistrySequenceResult(
@@ -152,6 +153,7 @@ bool LoadConfigFromRegistry(
     uint64_t* out_sequence = nullptr,
     const wchar_t* subkey =
         nullptr) noexcept;
+HRESULT ReadRegistryConfigSequence(uint64_t& sequence, const wchar_t* subkey = nullptr) noexcept;
 uint64_t QueryRegistryConfigSequence(
     const wchar_t* subkey =
         nullptr) noexcept;

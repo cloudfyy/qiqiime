@@ -10,6 +10,7 @@
 
 #include <array>
 #include <bit>
+#include <limits>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -27,6 +28,7 @@ constexpr const wchar_t*
 constexpr const wchar_t*
     kCommitRevisionValue =
         L"ConfigCommitRevision";
+constexpr const wchar_t* kConfigSequenceValue = L"ConfigSequence";
 
 const wchar_t*
     g_config_reg_subkey_override =
@@ -450,43 +452,33 @@ ScopedRegKey OpenOrCreateConfigRegKey(
     return key;
 }
 
-HRESULT BumpRegistrySequenceResult(
-    HKEY key,
-    uint64_t& sequence) noexcept {
-    uint64_t current = 0;
-    DWORD size = sizeof(current);
-    DWORD type = 0;
-    std::ignore = CheckRegistryRead(
-        ::RegQueryValueExW(
-            key,
-            L"ConfigSequence",
-            nullptr,
-            &type,
-            reinterpret_cast<
-                LPBYTE>(&current),
-            &size),
-        "BumpRegistrySequence::"
-        "RegQueryValueExW");
-    ++current;
-    const LSTATUS result =
-        ::RegSetValueExW(
-            key,
-            L"ConfigSequence",
-            0,
-            REG_QWORD,
-            reinterpret_cast<
-                const BYTE*>(&current),
-            sizeof(current));
-    if (result != ERROR_SUCCESS) {
-        QIQI_LOG_ERROR(
-            "Failed to update registry "
-            "configuration sequence "
-            "(error={})",
-            result);
-        return HRESULT_FROM_WIN32(result);
+HRESULT ReadConfigSequence(HKEY key, uint64_t& sequence) noexcept {
+    uint64_t value = 0;
+    const HRESULT result = ReadRegQwordResult(key, kConfigSequenceValue, value);
+    if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return result;
+    if (!log::CheckHResult(result, "Read configuration revision")) return result;
+    if (value == 0) {
+        constexpr HRESULT invalid = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        std::ignore = log::CheckHResult(invalid, "Read configuration revision");
+        return invalid;
     }
-    sequence = current;
+    sequence = value;
     return S_OK;
+}
+
+HRESULT BumpRegistrySequenceResult(HKEY key, uint64_t& sequence) noexcept {
+    uint64_t current = 0;
+    const HRESULT read = ReadConfigSequence(key, current);
+    if (FAILED(read) && read != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return read;
+    if (current == (std::numeric_limits<uint64_t>::max)()) {
+        constexpr HRESULT overflow = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        std::ignore = log::CheckHResult(overflow, "Advance configuration revision");
+        return overflow;
+    }
+    const uint64_t next = current + 1;
+    const HRESULT result = WriteRegQwordResult(key, kConfigSequenceValue, next);
+    if (SUCCEEDED(result)) sequence = next;
+    return result;
 }
 
 HRESULT BumpRegistrySequenceResult(
@@ -666,9 +658,15 @@ HRESULT ReadRestrictedAppPersistence(bool& enabled, const wchar_t* subkey) noexc
     result = ReadRegistryDwordResult(key.Get(), kRestrictedAppPersistenceConfigField.registry_key, value);
     if (result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return S_OK;
     if (FAILED(result)) return result;
-    if (value > 1) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    if (!IsValidRestrictedAppPersistenceValue(value)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     enabled = value != 0;
     return S_OK;
+}
+
+HRESULT RequireRestrictedAppPersistence(const wchar_t* subkey) noexcept {
+    bool enabled = false;
+    const HRESULT result = ReadRestrictedAppPersistence(enabled, subkey);
+    return FAILED(result) ? result : enabled ? S_OK : kRestrictedAppPersistenceDisabled;
 }
 
 HRESULT UpdateLauncherLogonRegistration(bool enabled, const LauncherLogonRegistration& registration,
@@ -693,6 +691,8 @@ HRESULT UpdateLauncherLogonRegistration(bool enabled, const LauncherLogonRegistr
             return E_INVALIDARG;
         }
         const std::wstring command = L"\"" + path.native() + L"\"";
+        constexpr size_t kMaxRunCommandChars = 260;
+        if (command.size() > kMaxRunCommandChars) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
         LSTATUS opened = ERROR_SUCCESS;
         const auto key = OpenOrCreateConfigRegKey(registration.run_subkey, KEY_SET_VALUE, transaction, &opened);
         if (!key) return HRESULT_FROM_WIN32(opened);
@@ -959,23 +959,7 @@ bool LoadConfigFromRegistry(
             return false;
         }
         uint64_t sequence = 0;
-        DWORD sequence_size =
-            sizeof(sequence);
-        DWORD sequence_type = 0;
-        if (!CheckRegistryRead(
-                ::RegQueryValueExW(
-                    key.Get(),
-                    L"ConfigSequence",
-                    nullptr,
-                    &sequence_type,
-                    reinterpret_cast<
-                        LPBYTE>(&sequence),
-                    &sequence_size),
-                "LoadConfigFromRegistry::"
-                "RegQueryValueExW("
-                "ConfigSequence)") ||
-            sequence_type != REG_QWORD ||
-            sequence == 0) {
+        if (FAILED(ReadConfigSequence(key.Get(), sequence))) {
             return false;
         }
         if (sequence_output) {
@@ -1120,33 +1104,16 @@ bool LoadConfigFromRegistry(
     }
 }
 
-uint64_t QueryRegistryConfigSequence(
-    const wchar_t* subkey) noexcept {
-    const ScopedRegKey key =
-        OpenOrCreateConfigRegKey(
-            subkey,
-            KEY_READ);
-    if (!key) {
-        return 0;
-    }
+HRESULT ReadRegistryConfigSequence(uint64_t& sequence, const wchar_t* subkey) noexcept {
+    ScopedRegKey key;
+    const HRESULT result = OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, subkey);
+    return FAILED(result) ? result : ReadConfigSequence(key.Get(), sequence);
+}
+
+uint64_t QueryRegistryConfigSequence(const wchar_t* subkey) noexcept {
     uint64_t sequence = 0;
-    DWORD size = sizeof(sequence);
-    DWORD type = 0;
-    if (CheckRegistryRead(
-            ::RegQueryValueExW(
-                key.Get(),
-                L"ConfigSequence",
-                nullptr,
-                &type,
-                reinterpret_cast<
-                    LPBYTE>(&sequence),
-                &size),
-            "QueryRegistryConfigSequence::"
-            "RegQueryValueExW") &&
-        type == REG_QWORD) {
-        return sequence;
-    }
-    return 0;
+    std::ignore = ReadRegistryConfigSequence(sequence, subkey);
+    return sequence;
 }
 
 HRESULT

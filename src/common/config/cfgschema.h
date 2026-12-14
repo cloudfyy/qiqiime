@@ -16,6 +16,10 @@
 
 namespace qiqi {
 
+constexpr bool IsValidRestrictedAppPersistenceValue(uint64_t value) noexcept {
+    return value <= 1;
+}
+
 template <typename T>
 struct ConfigField {
     std::string_view backup_key;
@@ -68,6 +72,9 @@ struct ConfigField {
         uint64_t value) const noexcept {
         if constexpr (
             std::is_same_v<T, bool>) {
+            // Legacy flags accept nonzero; the persistence opt-in requires an explicit 1.
+            if (member == &QiQiConfig::restricted_app_persistence &&
+                !IsValidRestrictedAppPersistenceValue(value)) return false;
             config.*member = value != 0;
         } else {
             if (value < minimum ||

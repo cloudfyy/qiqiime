@@ -26,22 +26,12 @@ const wchar_t* OptionalSubkey(
     return subkey.empty() ? nullptr : subkey.c_str();
 }
 
-HRESULT CurrentRevision(
-    const wchar_t* subkey,
-    uint64_t& revision) noexcept {
-    revision =
-        QueryRegistryConfigSequence(subkey);
-    return revision == 0
-        ? HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
-        : S_OK;
-}
-
 HRESULT CheckExpectedRevision(
     uint64_t expected,
     const wchar_t* subkey) noexcept {
     uint64_t actual = 0;
     const HRESULT result =
-        CurrentRevision(subkey, actual);
+        ReadRegistryConfigSequence(actual, subkey);
     if (FAILED(result)) {
         return result;
     }
@@ -114,9 +104,7 @@ HRESULT ConfigStore::Initialize(
 }
 
 HRESULT ConfigStore::RequireRestrictedAppPersistence() const noexcept {
-    bool enabled = false;
-    const HRESULT result = ReadRestrictedAppPersistence(enabled, OptionalSubkey(subkey_));
-    return FAILED(result) ? result : enabled ? S_OK : kRestrictedAppPersistenceDisabled;
+    return qiqi::RequireRestrictedAppPersistence(OptionalSubkey(subkey_));
 }
 
 HRESULT ConfigStore::InitializeLocked(
@@ -125,7 +113,7 @@ HRESULT ConfigStore::InitializeLocked(
         OptionalSubkey(subkey_);
     uint64_t revision = 0;
     HRESULT result =
-        CurrentRevision(subkey, revision);
+        ReadRegistryConfigSequence(revision, subkey);
     if (result ==
         HRESULT_FROM_WIN32(
             ERROR_FILE_NOT_FOUND)) {
@@ -165,9 +153,7 @@ HRESULT ConfigStore::ReadLocked(
         OptionalSubkey(subkey_);
     config::Snapshot snapshot;
     HRESULT result =
-        CurrentRevision(
-            subkey,
-            snapshot.revision);
+        ReadRegistryConfigSequence(snapshot.revision, subkey);
     if (FAILED(result)) {
         return result;
     }
@@ -215,7 +201,7 @@ HRESULT ConfigStore::ReadLocked(
     }
     // The Low reader and desktop writer have different locks in different processes.
     uint64_t current_revision = 0;
-    result = CurrentRevision(subkey, current_revision);
+    result = ReadRegistryConfigSequence(current_revision, subkey);
     if (FAILED(result)) return result;
     if (current_revision != snapshot.revision) {
         return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);

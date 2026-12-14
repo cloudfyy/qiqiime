@@ -356,6 +356,8 @@ constant.
   unelevated Medium process; when immediate startup is unavailable, the
   saved preference takes effect at the next ordinary sign-in. A disabled
   preference also makes a manually started listener exit without listening.
+  If the quoted Launcher command exceeds Windows' 260-character `Run` limit,
+  enabling the preference fails without saving either registry change.
   The Launcher waits for relay-specific readiness from an unelevated Medium
   writer; a generic writable desktop Broker is not sufficient.
   `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch,
@@ -402,7 +404,9 @@ constant.
   uses the revision already applied to its menu, and sends the write off the
   UI thread. The writer validates the batch and revision before one save.
   Duplicate fields, invalid values, and stale revisions leave all settings
-  unchanged. The app refreshes its snapshot separately after completion.
+  unchanged. A success receipt must advance the revision by exactly one;
+  a malformed or exhausted registry revision is rejected before commit.
+  The app refreshes its snapshot separately after completion.
 
   User dictionary edits allow only Add of `^word` (pin) or `!word` (block),
   and Remove of `^word` (unpin) or `word` (delete). Unpin keeps the entry as
@@ -414,7 +418,9 @@ constant.
   disallowed data mutation gets an explicit rejection receipt. No operation
   accepts a destination path or a whole dictionary. A request GUID correlates
   receipts, not retries: a missing receipt leaves the outcome unknown, so
-  inspect the relevant store before resubmitting.
+  inspect the relevant store before resubmitting. The dictionary worker
+  reports the failure, drops that request without replay, and continues
+  with the remaining queued edits.
   Only a Low Reader bound to the installed store or a GUID-suffixed pull test
   store can expose `IQiQiWriteRelay`. It does not expose `IQiQiDataBroker`. The
   server verifies the impersonated caller's real user, session, AppContainer
@@ -425,6 +431,8 @@ constant.
   the check under its mutation lock against the current configuration, so a
   queued request cannot write after opt-out has committed. This does not gate
   desktop configuration or dictionary writes.
+  Only a valid opt-in value enables persistence; a malformed value cannot
+  appear enabled in the settings snapshot or in a subsequent backup.
 
   `Submit` returns a transport/admission HRESULT. On receipt delivery its
   return value is `S_OK`; clients must also check the commit HRESULT in the

@@ -1031,7 +1031,7 @@ void TestConfigJson() {
 }
 
 void TestConfigFieldProjections() {
-    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 42> expected_keys{{
+    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 43> expected_keys{{
         {"primary_dict", L"PrimaryDict"}, {"enable_jidian_extra", L"EnableJidianExtra"},
         {"page_size", L"PageSize"}, {"candidate_layout", L"CandidateLayout"},
         {"auto_commit_4code", L"AutoCommit4Code"},
@@ -1055,9 +1055,11 @@ void TestConfigFieldProjections() {
         {"character_set_filter", L"CharacterSetFilter"},
         {"phrase_char_selection", L"PhraseCharSelection"}, {"enable_z_pinyin_lookup", L"EnableZPinyinLookup"},
         {"caps_lock_toggle_mode", L"CapsLockToggleMode"}, {"output_conversion", L"OutputConversion"},
-        {"toast_notice_cooldown", L"ToastNoticeCooldown"}
+        {"toast_notice_cooldown", L"ToastNoticeCooldown"},
+        {"restricted_app_persistence", L"RestrictedAppPersistence"}
     }};
-    constexpr std::array<std::string_view, 39> editable_keys{
+    static_assert(expected_keys.size() == std::tuple_size_v<decltype(kConfigFields)>);
+    constexpr std::array<std::string_view, 40> editable_keys{
         "primary_dict", "enable_jidian_extra", "page_size", "candidate_layout", "auto_commit_4code",
         "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "show_pinyin_hint", "dynamic_phrase_freq",
         "shift_toggle_mode", "commit_on_english_switch", "show_status_bar", "beep_on_empty_4code",
@@ -1068,7 +1070,7 @@ void TestConfigFieldProjections() {
         "candidate_font_weight", "candidate_font_italic", "space_enter_mode", "single_character_mode",
         "full_code_practice", "character_set_filter", "phrase_char_selection",
         "enable_z_pinyin_lookup", "caps_lock_toggle_mode",
-        "output_conversion", "toast_notice_cooldown"
+        "output_conversion", "toast_notice_cooldown", "restricted_app_persistence"
     };
     const std::wstring subkey = L"Software\\QiQiIME_ConfigFields_" + std::to_wstring(::GetCurrentProcessId());
     const auto cleanup = gsl::finally([&]() noexcept {
@@ -1101,7 +1103,11 @@ void TestConfigFieldProjections() {
         QIQI_TEST_CHECK(LoadConfigFromRegistry(loaded, nullptr, subkey.c_str()));
         using Value = std::remove_cvref_t<decltype(defaults.*(field.member))>;
         if constexpr (std::is_same_v<Value, bool>) {
-            QIQI_TEST_CHECK(field.Value(loaded) == 1);
+            const bool opt_in = field.member == &QiQiConfig::restricted_app_persistence;
+            QIQI_TEST_CHECK(field.Value(loaded) == (opt_in ? 0u : 1u));
+            if (opt_in) {
+                QIQI_TEST_CHECK(RequireRestrictedAppPersistence(subkey.c_str()) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+            }
         } else if constexpr (std::is_same_v<Value, ImeSkinId>) {
             QIQI_TEST_CHECK(loaded.*(field.member) == ImeSkinId::Invalid);
             QiQiConfig unchanged;

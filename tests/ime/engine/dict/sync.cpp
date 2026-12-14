@@ -21,6 +21,7 @@ std::atomic<bool> captured_phrase{false};
 std::atomic<bool> captured_pin{false};
 std::atomic<bool> captured_remove{false};
 std::atomic<HRESULT> captured_data_result{S_OK};
+std::atomic<HRESULT> next_data_failure{S_OK};
 
 class DictionaryFailureRecorder final : public DictionaryFailureObserver {
 public:
@@ -76,7 +77,8 @@ HRESULT CaptureDataApply(
             captured_remove = true;
         }
     }
-    return captured_data_result.load(std::memory_order_acquire);
+    const HRESULT one_attempt = next_data_failure.exchange(S_OK);
+    return FAILED(one_attempt) ? one_attempt : captured_data_result.load(std::memory_order_acquire);
 }
 
 void ResetCapturedDataApply() noexcept {
@@ -86,6 +88,7 @@ void ResetCapturedDataApply() noexcept {
     captured_pin = false;
     captured_remove = false;
     captured_data_result = S_OK;
+    next_data_failure = S_OK;
 }
 
 } // namespace
@@ -963,21 +966,23 @@ void TestPhraseFrequencySaveFailures() {
         relay.PendingDataMutations() == 0);
 
     constexpr HRESULT no_receipt = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-    captured_data_result = no_receipt;
+    next_data_failure = no_receipt;
     relay.PromotePhraseForCode(L"abcd", L"third");
-    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && relay.PendingDataMutations() == 0);
-    captured_data_result = S_OK;
-    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && captured_data_requests == 3);
+    relay.PromotePhraseForCode(L"abcd", L"fourth");
+    QIQI_TEST_CHECK(relay.PendingDataMutations() == 2);
+    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && relay.PendingDataMutations() == 0 &&
+        captured_data_requests == 4);
+    QIQI_TEST_CHECK(relay.FlushDataPersistence(5'000) == no_receipt && captured_data_requests == 4);
 
     const auto disabled_observer = std::make_shared<DictionaryFailureRecorder>();
     QIQI_TEST_CHECK(relay.SetDictionaryFailureObserver(disabled_observer) == S_OK);
     relay.SetDataBrokerWriter(nullptr, DictionaryStore::DataWritePolicy::DisabledByPreference);
-    relay.PromotePhraseForCode(L"abcd", L"fourth");
-    QIQI_TEST_CHECK(relay.PromotedPhrases().at(PackWubiCode(L"abcd")).front() == L"fourth");
+    relay.PromotePhraseForCode(L"abcd", L"fifth");
+    QIQI_TEST_CHECK(relay.PromotedPhrases().at(PackWubiCode(L"abcd")).front() == L"fifth");
     QIQI_TEST_CHECK(relay.PendingDataMutations() == 0 && disabled_observer->count.load() == 0);
-    QIQI_TEST_CHECK(!relay.PinUserEntryForInput(L"abcd", L"fourth", trace::CreateContext()));
+    QIQI_TEST_CHECK(!relay.PinUserEntryForInput(L"abcd", L"fifth", trace::CreateContext()));
     QIQI_TEST_CHECK(disabled_observer->count.load() == 1 &&
-        disabled_observer->result.load() == kRestrictedAppPersistenceDisabled && captured_data_requests == 3);
+        disabled_observer->result.load() == kRestrictedAppPersistenceDisabled && captured_data_requests == 4);
 }
 
 } // namespace qiqi::test::dict_cases
