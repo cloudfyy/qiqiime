@@ -293,7 +293,7 @@ bool CandidateUI::EnsurePopupWindow() noexcept {
         }
     } else {
         if (log::ShouldLog(log::Level::debug, log::Keyword::UI)) {
-            const HWND actual = ::GetWindow(hwnd_.Get(), GW_OWNER);
+            const auto* const actual = ::GetWindow(hwnd_.Get(), GW_OWNER);
             QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
                 "CandidateOwner(stage=created, requested={}, actual={}, matches_request={}, ownerless_retry={}, first_error={})",
                 requested_owner != nullptr, actual != nullptr, actual == requested_owner, ownerless_retry, create_error);
