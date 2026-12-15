@@ -236,7 +236,7 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
             stale_request,
             stale_commit,
             stale_receipt) == S_OK);
-    const HRESULT revision_mismatch =
+    constexpr HRESULT revision_mismatch =
         HRESULT_FROM_WIN32(
             ERROR_REVISION_MISMATCH);
     QIQI_TEST_CHECK(

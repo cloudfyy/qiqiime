@@ -606,7 +606,7 @@ ComPtr<IClassFactory> CreateConfigBrokerFactory(
 HRESULT CreateConfigBrokerFactory(
     Runtime& runtime,
     ComPtr<IClassFactory>& output) noexcept {
-    output.Reset();
+    ResetComPtrNoThrow(output);
     ComPtr<BrokerFactory> factory;
     factory.Attach(new (
         std::nothrow) BrokerFactory(
