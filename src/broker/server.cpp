@@ -22,6 +22,18 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+HRESULT ReportBrokerFailure(
+    std::string_view operation,
+    HRESULT result) noexcept {
+    std::ignore = log::CheckHResult(
+        result,
+        operation,
+        log::Level::warn,
+        log::LogContext{
+            log::Keyword::Config});
+    return result;
+}
+
 class BrokerObject final
     : public ComObjectBase<
           BrokerObject,
@@ -66,7 +78,11 @@ public:
         void** object) noexcept override {
         if ((runtime_.IsReader() && IsEqualIID(iid, __uuidof(IQiQiDataBroker))) ||
             (!runtime_.HasWriteRelay() && IsEqualIID(iid, __uuidof(IQiQiWriteRelay)))) {
-            if (!object) return E_POINTER;
+            if (!object) {
+                return ReportBrokerFailure(
+                    "BrokerObject::QueryInterface arguments",
+                    E_POINTER);
+            }
             *object = nullptr;
             return E_NOINTERFACE;
         }
@@ -100,7 +116,9 @@ public:
             !snapshot ||
             !trace_context ||
             !trace_result) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "ConfigBroker::Read arguments",
+                E_POINTER);
         }
         *snapshot_size = 0;
         *snapshot = nullptr;
@@ -158,7 +176,9 @@ public:
             !snapshot ||
             !trace_context ||
             !trace_result) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "ConfigBroker::Save arguments",
+                E_POINTER);
         }
         *snapshot_size = 0;
         *snapshot = nullptr;
@@ -227,7 +247,9 @@ public:
             !snapshot ||
             !trace_context ||
             !trace_result) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "ConfigBroker::Reset arguments",
+                E_POINTER);
         }
         *snapshot_size = 0;
         *snapshot = nullptr;
@@ -282,7 +304,10 @@ public:
             !snapshot ||
             !trace_context ||
             !trace_result) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "ConfigBroker::PublishSyncDirectory "
+                "arguments",
+                E_POINTER);
         }
         *snapshot_size = 0;
         *snapshot = nullptr;
@@ -355,7 +380,9 @@ public:
             !result_size ||
             !result_buffer ||
             !trace_result) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "DataBroker::Apply arguments",
+                E_POINTER);
         }
         *result_size = 0;
         *result_buffer = nullptr;
@@ -422,7 +449,11 @@ public:
 
     STDMETHODIMP Submit(ULONG request_size, const byte* request, ULONG* receipt_size,
        byte** receipt) noexcept override {
-       if (!receipt_size || !receipt) return E_POINTER;
+       if (!receipt_size || !receipt) {
+           return ReportBrokerFailure(
+               "WriteRelay::Submit result arguments",
+               E_POINTER);
+       }
        *receipt_size = 0;
        *receipt = nullptr;
        const HRESULT caller = runtime_.ValidateCaller(CallerAccess::SubmitWrite);
@@ -447,7 +478,15 @@ public:
        size_t received = 0;
        const HRESULT result = runtime_.SubmitWrite(std::span(request, request_size),
            response, received);
-       if (FAILED(result)) return result;
+       if (FAILED(result)) {
+           std::ignore = log::CheckHResult(
+               result,
+               "WriteRelay::Submit",
+               log::Level::warn,
+               log::LogContext{
+                   log::Keyword::Config});
+           return result;
+       }
        *receipt_size = gsl::narrow_cast<ULONG>(received);
        *receipt = static_cast<byte*>(buffer.Detach());
        return S_OK;
@@ -503,11 +542,15 @@ public:
         REFIID iid,
         void** object) noexcept override {
         if (!object) {
-            return E_POINTER;
+            return ReportBrokerFailure(
+                "BrokerFactory::CreateInstance arguments",
+                E_POINTER);
         }
         *object = nullptr;
         if (outer) {
-            return CLASS_E_NOAGGREGATION;
+            return ReportBrokerFailure(
+                "BrokerFactory::CreateInstance aggregation",
+                CLASS_E_NOAGGREGATION);
         }
         QIQI_LOG_CAT_DEBUG(
             log::Keyword::Config,
@@ -518,7 +561,9 @@ public:
             std::nothrow) BrokerObject(
                 runtime_));
         if (!instance) {
-            return E_OUTOFMEMORY;
+            return ReportBrokerFailure(
+                "BrokerFactory::CreateInstance allocation",
+                E_OUTOFMEMORY);
         }
         const HRESULT result =
             instance->QueryInterface(
@@ -551,18 +596,37 @@ private:
 
 ComPtr<IClassFactory> CreateConfigBrokerFactory(
     Runtime& runtime) noexcept {
+    ComPtr<IClassFactory> output;
+    std::ignore =
+        CreateConfigBrokerFactory(
+            runtime, output);
+    return output;
+}
+
+HRESULT CreateConfigBrokerFactory(
+    Runtime& runtime,
+    ComPtr<IClassFactory>& output) noexcept {
+    output.Reset();
     ComPtr<BrokerFactory> factory;
     factory.Attach(new (
         std::nothrow) BrokerFactory(
             runtime));
     if (!factory) {
-        return {};
+        return ReportBrokerFailure(
+            "CreateConfigBrokerFactory allocation",
+            E_OUTOFMEMORY);
     }
-    ComPtr<IClassFactory> output;
-    if (FAILED(factory.As(&output))) {
-        return {};
+    const HRESULT result =
+        factory.As(&output);
+    if (FAILED(result)) {
+        std::ignore = log::CheckHResult(
+            result,
+            "CreateConfigBrokerFactory::QueryInterface",
+            log::Level::err,
+            log::LogContext{
+                log::Keyword::Config});
     }
-    return output;
+    return result;
 }
 
 } // namespace qiqi::broker

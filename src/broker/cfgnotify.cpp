@@ -232,6 +232,8 @@ HRESULT Checked(std::string_view operation, const auto& call) noexcept {
         result = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
     } catch (const std::system_error& error) {
         result = SystemErrorToHResult(error);
+    } catch (...) {
+        result = E_UNEXPECTED;
     }
     std::ignore = log::CheckHResult(result, operation);
     return result;

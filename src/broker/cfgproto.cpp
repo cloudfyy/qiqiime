@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "broker/cfgproto.h"
+#include "common/config/cfgschema.h"
 #include "common/support/comobj.h"
 #include "common/support/dictcodec.h"
 
 #include <bit>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -27,11 +29,33 @@ uint32_t Magic(FrameKind kind, FrameDomain domain) noexcept {
     return kind == FrameKind::Request ? kRequestMagic : kReceiptMagic;
 }
 
-Operation OperationOf(const Request& request) noexcept {
-    if (std::holds_alternative<QuickSettingsChange>(request.value)) return Operation::QuickSettings;
+std::optional<Operation> OperationOf(const Request& request) noexcept {
+    if (std::holds_alternative<QuickSettingsChange>(request.value)) {
+        return Operation::QuickSettings;
+    }
     const auto* mutation = std::get_if<data::Request>(&request.value);
-    return mutation && !mutation->mutations.empty() && mutation->mutations.front().kind == data::Kind::UserDictionary
-        ? Operation::UserDictionaryEdit : Operation::PhraseLearning;
+    if (!mutation || mutation->mutations.size() != 1) return std::nullopt;
+    switch (mutation->mutations.front().kind) {
+    case data::Kind::PhraseFrequency:
+        return Operation::PhraseLearning;
+    case data::Kind::UserDictionary:
+        return Operation::UserDictionaryEdit;
+    default:
+        return std::nullopt;
+    }
+}
+
+bool ReceiptMatchesOperation(Operation operation, const Receipt& receipt) noexcept {
+    switch (operation) {
+    case Operation::QuickSettings:
+        return std::holds_alternative<QuickSettingReceipt>(receipt);
+    case Operation::PhraseLearning:
+        return std::holds_alternative<PhraseLearningReceipt>(receipt);
+    case Operation::UserDictionaryEdit:
+        return std::holds_alternative<std::monostate>(receipt);
+    default:
+        return false;
+    }
 }
 
 void AppendHeader(FrameKind kind, FrameDomain domain, Operation operation, const GUID& id, size_t payload_size,
@@ -110,45 +134,91 @@ HRESULT ValidateQuickBatch(const QuickSettingsChange& change) noexcept {
     if (change.expected_revision == 0 || change.fields.empty() || change.fields.size() > kMaxQuickFields) {
         return E_INVALIDARG;
     }
+    QiQiConfig scratch;
     for (const auto& update : change.fields) {
         if (!std::ranges::contains(kSupportedQuickFields, update.field)) {
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
         }
         if (std::ranges::count(change.fields, update.field, &QuickSettingUpdate::field) != 1) return E_INVALIDARG;
+        if (!TryAssignQuickSetting(scratch, update)) return E_INVALIDARG;
     }
     return S_OK;
+}
+
+bool TryAssignQuickSetting(
+    QiQiConfig& config,
+    const QuickSettingUpdate& update) noexcept {
+    switch (update.field) {
+    case QuickField::PageSize:
+        return kPageSizeConfigField.Assign(
+            config, update.value);
+    case QuickField::ShowStatusBar:
+        if (update.value > 1) return false;
+        config.show_status_bar = update.value != 0;
+        return true;
+    case QuickField::PrimaryDictionary:
+        if (update.value != static_cast<uint32_t>(
+                PrimaryDict::Jidian) &&
+            update.value != static_cast<uint32_t>(
+                PrimaryDict::Haifeng)) {
+            return false;
+        }
+        config.primary_dict =
+            static_cast<PrimaryDict>(update.value);
+        return true;
+    case QuickField::JidianExtra:
+        if (update.value > 1) return false;
+        config.enable_jidian_extra = update.value != 0;
+        return true;
+    case QuickField::UiLanguage:
+        if (update.value != static_cast<uint32_t>(
+                UiLanguage::ZhCn) &&
+            update.value != static_cast<uint32_t>(
+                UiLanguage::EnUs)) {
+            return false;
+        }
+        config.ui_language =
+            static_cast<UiLanguage>(update.value);
+        return true;
+    default:
+        return false;
+    }
 }
 
 HRESULT EncodeRequest(const Request& request, std::vector<uint8_t>& bytes) {
     if (request.id == GUID_NULL || !trace::IsValid(request.trace)) return E_INVALIDARG;
     const auto operation = OperationOf(request);
+    if (!operation) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    std::vector<uint8_t> encoded;
     if (const auto* quick = std::get_if<QuickSettingsChange>(&request.value)) {
         const HRESULT validated = ValidateQuickBatch(*quick);
         if (FAILED(validated)) return validated;
         const size_t payload_size = kTraceBytes + kQuickSettingsPrefixBytes + quick->fields.size() * kQuickSettingUpdateBytes;
-        AppendHeader(FrameKind::Request, request.domain, operation, request.id, payload_size, bytes);
-        AppendTrace(request.trace, bytes);
-        codec::AppendLe64(bytes, quick->expected_revision);
-        codec::AppendLe32(bytes, gsl::narrow_cast<uint32_t>(quick->fields.size()));
+        AppendHeader(FrameKind::Request, request.domain, *operation, request.id, payload_size, encoded);
+        AppendTrace(request.trace, encoded);
+        codec::AppendLe64(encoded, quick->expected_revision);
+        codec::AppendLe32(encoded, gsl::narrow_cast<uint32_t>(quick->fields.size()));
         for (const auto& update : quick->fields) {
-            codec::AppendLe32(bytes, std::to_underlying(update.field));
-            codec::AppendLe32(bytes, update.value);
+            codec::AppendLe32(encoded, std::to_underlying(update.field));
+            codec::AppendLe32(encoded, update.value);
         }
+        bytes = std::move(encoded);
         return S_OK;
     }
     const auto* mutation = std::get_if<data::Request>(&request.value);
     if (!mutation) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    const HRESULT validated = ValidateMutation(operation, *mutation);
+    const HRESULT validated = ValidateMutation(*operation, *mutation);
     if (FAILED(validated)) return validated;
-    std::vector<uint8_t> encoded;
-    const HRESULT result = data::EncodeRequest(*mutation, encoded);
+    std::vector<uint8_t> data_bytes;
+    const HRESULT result = data::EncodeRequest(*mutation, data_bytes);
     if (FAILED(result)) return result;
-    if (encoded.size() > kMaxFrameBytes - kHeaderBytes - kTraceBytes) {
+    if (data_bytes.size() > kMaxFrameBytes - kHeaderBytes - kTraceBytes) {
         return HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
     }
-    AppendHeader(FrameKind::Request, request.domain, operation, request.id, kTraceBytes + encoded.size(), bytes);
-    AppendTrace(request.trace, bytes);
-    bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+    AppendHeader(FrameKind::Request, request.domain, *operation, request.id, kTraceBytes + data_bytes.size(), encoded);
+    AppendTrace(request.trace, encoded);
+    encoded.insert(encoded.end(), data_bytes.begin(), data_bytes.end());
+    bytes = std::move(encoded);
     return S_OK;
 }
 
@@ -203,36 +273,46 @@ HRESULT DecodeRequest(const Frame& frame, Request& request) {
 }
 
 HRESULT EncodeReceipt(const Frame& request, HRESULT commit, const Receipt& receipt, std::vector<uint8_t>& bytes) {
+    std::vector<uint8_t> encoded;
     const auto append_status = [&](size_t result_size) {
-        AppendHeader(FrameKind::Receipt, request.domain, request.operation, request.id, sizeof(commit) + result_size, bytes);
-        codec::AppendLe32(bytes, std::bit_cast<uint32_t>(commit));
+        AppendHeader(FrameKind::Receipt, request.domain, request.operation, request.id, sizeof(commit) + result_size,
+            encoded);
+        codec::AppendLe32(encoded, std::bit_cast<uint32_t>(commit));
+    };
+    const auto publish = [&]() -> HRESULT {
+        bytes = std::move(encoded);
+        return S_OK;
     };
     if (FAILED(commit)) {
         append_status(0);
-        return S_OK;
+        return publish();
     }
     if (commit != S_OK) return E_UNEXPECTED;
+    if (!ReceiptMatchesOperation(request.operation, receipt)) return E_UNEXPECTED;
     switch (request.operation) {
     case Operation::QuickSettings: {
         const auto* saved = std::get_if<QuickSettingReceipt>(&receipt);
         if (!saved || saved->committed_revision == 0) return E_UNEXPECTED;
         append_status(kQuickReceiptBytes);
-        codec::AppendLe64(bytes, saved->committed_revision);
-        codec::AppendLe32(bytes, std::bit_cast<uint32_t>(saved->notification_result));
-        return S_OK;
+        codec::AppendLe64(encoded, saved->committed_revision);
+        codec::AppendLe32(encoded, std::bit_cast<uint32_t>(saved->notification_result));
+        return publish();
     }
     case Operation::PhraseLearning: {
         const auto* saved = std::get_if<PhraseLearningReceipt>(&receipt);
-        if (!saved || saved->baseline == GUID_NULL || saved->sequence == 0) return E_UNEXPECTED;
+        if (!saved ||
+            saved->baseline == GUID_NULL ||
+            saved->sequence == 0) {
+            return E_UNEXPECTED;
+        }
         append_status(kPhraseReceiptBytes);
-        codec::AppendGuid(bytes, saved->baseline);
-        codec::AppendLe64(bytes, saved->sequence);
-        return S_OK;
+        codec::AppendGuid(encoded, saved->baseline);
+        codec::AppendLe64(encoded, saved->sequence);
+        return publish();
     }
     case Operation::UserDictionaryEdit:
-        if (!std::holds_alternative<std::monostate>(receipt)) return E_UNEXPECTED;
         append_status(0);
-        return S_OK;
+        return publish();
     }
     return E_UNEXPECTED;
 }
@@ -241,13 +321,18 @@ HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, HR
     Frame frame;
     const HRESULT parsed = DecodeFrame(bytes, FrameKind::Receipt, frame, request.domain);
     if (FAILED(parsed)) return parsed;
-    if (frame.id != request.id || frame.operation != OperationOf(request)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    const auto operation = OperationOf(request);
+    if (!operation || frame.id != request.id || frame.operation != *operation) {
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    }
 
     codec::BinarySpanReader reader(frame.payload);
     const HRESULT status = std::bit_cast<HRESULT>(reader.ReadLe32());
+    if (!reader.Valid()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    Receipt decoded_receipt;
     if (FAILED(status)) {
         if (!Complete(reader)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-        receipt = {};
+        receipt = std::move(decoded_receipt);
         commit = status;
         return S_OK;
     }
@@ -258,17 +343,22 @@ HRESULT DecodeReceipt(std::span<const uint8_t> bytes, const Request& request, HR
             saved.committed_revision - 1 != quick->expected_revision) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
-        receipt = saved;
+        decoded_receipt = saved;
     } else if (frame.operation == Operation::PhraseLearning) {
         const PhraseLearningReceipt saved{reader.ReadGuid(), reader.ReadLe64()};
         if (!Complete(reader) || saved.baseline == GUID_NULL || saved.sequence == 0) {
             return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         }
-        receipt = saved;
-    } else {
+        decoded_receipt = saved;
+    } else if (frame.operation == Operation::UserDictionaryEdit) {
         if (!Complete(reader)) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-        receipt = {};
+    } else {
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
+    if (!ReceiptMatchesOperation(frame.operation, decoded_receipt)) {
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    }
+    receipt = std::move(decoded_receipt);
     commit = status;
     return S_OK;
 }

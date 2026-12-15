@@ -12,6 +12,10 @@
 #include <variant>
 #include <vector>
 
+namespace qiqi {
+struct QiQiConfig;
+}
+
 namespace qiqi::broker::cfgproto {
 
 enum class Operation : uint32_t { QuickSettings = 1, PhraseLearning = 2, UserDictionaryEdit = 3 };
@@ -78,6 +82,9 @@ inline constexpr size_t kMaxReceiptBytes = kHeaderBytes + sizeof(HRESULT) + std:
 HRESULT DecodeFrame(std::span<const uint8_t> bytes, FrameKind kind, Frame& frame,
     FrameDomain domain = FrameDomain::Isolated) noexcept;
 HRESULT ValidateQuickBatch(const QuickSettingsChange& change) noexcept;
+[[nodiscard]] bool TryAssignQuickSetting(
+    QiQiConfig& config,
+    const QuickSettingUpdate& update) noexcept;
 HRESULT EncodeRequest(const Request& request, std::vector<uint8_t>& bytes);
 HRESULT DecodeRequest(const Frame& frame, Request& request);
 HRESULT EncodeReceipt(const Frame& request, HRESULT commit, const Receipt& receipt, std::vector<uint8_t>& bytes);

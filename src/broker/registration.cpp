@@ -958,6 +958,11 @@ HRESULT RegisterServer(
     } catch (const std::system_error& error) {
         return SystemErrorToHResult(
             error);
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Broker registration failed with "
+            "an unexpected C++ exception");
+        return E_UNEXPECTED;
     }
 }
 
@@ -1037,6 +1042,11 @@ HRESULT UnregisterServer() noexcept {
     } catch (const std::system_error& error) {
         return SystemErrorToHResult(
             error);
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "Broker unregistration failed with "
+            "an unexpected C++ exception");
+        return E_UNEXPECTED;
     }
 }
 

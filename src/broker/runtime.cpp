@@ -5,7 +5,6 @@
 #include "broker/cfgnotify.h"
 #include "broker/cfgproto.h"
 #include "common/config/cfgreg.h"
-#include "common/config/cfgschema.h"
 
 #include "common/support/comobj.h"
 #include "common/config/configwire.h"
@@ -503,37 +502,9 @@ HRESULT Runtime::ApplyQuickSettings(const cfgproto::QuickSettingsChange& request
         if (FAILED(read)) return read;
         if (current.revision != request.expected_revision) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         for (const auto& update : request.fields) {
-            switch (update.field) {
-            case cfgproto::QuickField::PageSize:
-                if (!kPageSizeConfigField.Assign(current.value, update.value)) return E_INVALIDARG;
-                break;
-            case cfgproto::QuickField::ShowStatusBar:
-            case cfgproto::QuickField::JidianExtra: {
-                constexpr uint32_t kWireTrue = 1;
-                if (update.value > kWireTrue) return E_INVALIDARG;
-                if (update.field == cfgproto::QuickField::ShowStatusBar) {
-                    current.value.show_status_bar = update.value == kWireTrue;
-                } else {
-                    current.value.enable_jidian_extra = update.value == kWireTrue;
-                }
-                break;
-            }
-            case cfgproto::QuickField::PrimaryDictionary:
-                switch (update.value) {
-                case static_cast<uint32_t>(PrimaryDict::Jidian): current.value.primary_dict = PrimaryDict::Jidian; break;
-                case static_cast<uint32_t>(PrimaryDict::Haifeng): current.value.primary_dict = PrimaryDict::Haifeng; break;
-                default: return E_INVALIDARG;
-                }
-                break;
-            case cfgproto::QuickField::UiLanguage:
-                switch (update.value) {
-                case static_cast<uint32_t>(UiLanguage::ZhCn): current.value.ui_language = UiLanguage::ZhCn; break;
-                case static_cast<uint32_t>(UiLanguage::EnUs): current.value.ui_language = UiLanguage::EnUs; break;
-                default: return E_INVALIDARG;
-                }
-                break;
-            default:
-                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            if (!cfgproto::TryAssignQuickSetting(
+                    current.value, update)) {
+                return E_INVALIDARG;
             }
         }
         config::Snapshot saved;

@@ -75,6 +75,17 @@ void TestCompileTimeFsmTransitions() {
     static_assert(LookupTransition(EngineState::Composing2, KeyEventKind::CapsLockToggle).op == TransitionOp::CommitRawCode);
     static_assert(!LookupTransition(EngineState::Composing2, KeyEventKind::CapsLockToggle).eat_key);
 
+    static_assert(LookupTransition(EngineState::Idle, KeyEventKind::PinyinLookupGuide).op ==
+                  TransitionOp::StartPinyinLookup);
+    static_assert(LookupTransition(EngineState::PinyinLookup, KeyEventKind::CodeChar).op ==
+                  TransitionOp::AppendPinyinLetter);
+    static_assert(LookupTransition(EngineState::PinyinLookup, KeyEventKind::Backspace).op ==
+                  TransitionOp::PopPinyinLetter);
+    static_assert(LookupTransition(EngineState::PinyinLookup, KeyEventKind::DigitSelect).op ==
+                  TransitionOp::CommitDigitIndex);
+    static_assert(LookupTransition(EngineState::PinyinLookup, KeyEventKind::Escape).op ==
+                  TransitionOp::CancelComposition);
+
     // Compile-time checks for shared pagination helpers
     static_assert(ComputeTotalPages(0, 5) == 0);
     static_assert(ComputeTotalPages(5, 0) == 0);
@@ -190,14 +201,16 @@ void TestResetKeyPrediction() {
     static_assert(StateAfterCompositionReset(EngineState::Idle) == EngineState::Idle);
     static_assert(StateAfterCompositionReset(EngineState::Composing4) == EngineState::Idle);
     static_assert(StateAfterCompositionReset(EngineState::TempEnglish) == EngineState::Idle);
-    constexpr std::array<std::pair<EngineState, std::wstring_view>, 7> seeds = {{
+    static_assert(StateAfterCompositionReset(EngineState::PinyinLookup) == EngineState::Idle);
+    constexpr std::array<std::pair<EngineState, std::wstring_view>, 8> seeds = {{
         {EngineState::English, L""},
         {EngineState::Idle, L""},
         {EngineState::Composing1, L"a"},
         {EngineState::Composing2, L"ab"},
         {EngineState::Composing3, L"abc"},
         {EngineState::Composing4, L"abcz"},
-        {EngineState::TempEnglish, L"z"}
+        {EngineState::TempEnglish, L"z"},
+        {EngineState::PinyinLookup, L"zni"}
     }};
     for (const auto& entry : seeds) {
         const EngineState state = entry.first;
@@ -209,9 +222,16 @@ void TestResetKeyPrediction() {
             config.auto_commit_4code = false;
             config.clear_on_empty_4code = false;
             config.enable_z_temp_english = true;
+            config.enable_z_pinyin_lookup =
+                state == EngineState::PinyinLookup;
             config.semicolon_quote_quick_select = true;
             WubiEngine engine;
             engine.ApplyConfig(config);
+            if (state == EngineState::PinyinLookup) {
+                QIQI_TEST_CHECK(
+                    engine.SetZPinyinLookup(true) ==
+                    S_OK);
+            }
             for (const wchar_t code : seed) engine.ProcessKey(gsl::narrow_cast<uint32_t>(code - L'a' + L'A'));
             QIQI_TEST_CHECK(engine.State() == state);
             const auto candidates = engine.AllCandidates();
@@ -219,6 +239,11 @@ void TestResetKeyPrediction() {
             const auto selected = engine.SelectedInPage();
             WubiEngine reset_engine;
             reset_engine.ApplyConfig(config);
+            if (state == EngineState::PinyinLookup) {
+                QIQI_TEST_CHECK(
+                    reset_engine.SetZPinyinLookup(
+                        true) == S_OK);
+            }
             reset_engine.Reset();
             for (uint32_t modifiers = 0; modifiers < 16; ++modifiers) {
                 const bool shift = (modifiers & 1) != 0;

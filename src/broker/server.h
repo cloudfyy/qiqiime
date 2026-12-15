@@ -12,5 +12,9 @@ namespace qiqi::broker {
 Microsoft::WRL::ComPtr<IClassFactory>
 CreateConfigBrokerFactory(
     Runtime& runtime) noexcept;
+HRESULT CreateConfigBrokerFactory(
+    Runtime& runtime,
+    Microsoft::WRL::ComPtr<IClassFactory>&
+        output) noexcept;
 
 } // namespace qiqi::broker

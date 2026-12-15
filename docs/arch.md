@@ -171,9 +171,10 @@ that its captured target and lifecycle ticket remain valid.
 
 ### Static dispatch, dynamic outcomes
 
-[FSM types](../src/ime/fsm/types.h#L11) define seven engine states: English, Idle,
-Composing1 through Composing4, and TempEnglish. Eighteen key-event categories map
-to transition operations through the [shared rules](../src/ime/fsm/transitions.h#L13).
+[FSM types](../src/ime/fsm/types.h#L11) define eight engine states: English, Idle,
+Composing1 through Composing4, TempEnglish, and PinyinLookup. Twenty-one
+key-event categories map to transition operations through the
+[shared rules](../src/ime/fsm/transitions.h#L13).
 The table chooses operation/consumption policy, not a predetermined next state.
 
 Runtime handlers return `TransitionOutcome { next_state, result }`. The common

@@ -288,6 +288,8 @@ HRESULT ParseArguments(
         const std::length_error&) {
         return HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
     }
 }
 
@@ -312,6 +314,8 @@ HRESULT ServerInstanceMutex(
         const std::length_error&) {
         return HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
     }
     ::SetLastError(ERROR_SUCCESS);
     mutex.Reset(::CreateMutexW(
@@ -352,6 +356,8 @@ HRESULT CreateBrokerEvent(
         const std::length_error&) {
         return HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
     }
     output.Reset(::CreateEventW(
         nullptr,
@@ -383,6 +389,8 @@ HRESULT SignalStopEvent(
         const std::length_error&) {
         return HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
     }
     qiqi::ScopedKernelHandle event(
         ::OpenEventW(
@@ -443,6 +451,8 @@ HRESULT WaitForBrokerExit(
         const std::length_error&) {
         return HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW);
+    } catch (...) {
+        return E_UNEXPECTED;
     }
     const ULONGLONG deadline =
         ::GetTickCount64() +
@@ -684,18 +694,21 @@ HRESULT RunServer(
                 }
             }
         }
-        const auto factory =
+        Microsoft::WRL::ComPtr<IClassFactory>
+            factory;
+        const HRESULT factory_result =
             qiqi::broker::
                 CreateConfigBrokerFactory(
-                    runtime);
-        if (!factory) {
+                    runtime,
+                    factory);
+        if (FAILED(factory_result)) {
             QIQI_LOG_CAT_ERROR(
                 qiqi::log::Keyword::Config,
                 "Broker class factory creation "
                 "failed (hr=0x{:08X})",
                 gsl::narrow_cast<unsigned long>(
-                    E_OUTOFMEMORY));
-            return E_OUTOFMEMORY;
+                    factory_result));
+            return factory_result;
         }
         QIQI_LOG_CAT_INFO(
             qiqi::log::Keyword::Config,

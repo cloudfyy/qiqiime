@@ -68,6 +68,12 @@ HRESULT Locked(
             error.code().value());
         return SystemErrorToHResult(
             error);
+    } catch (...) {
+        QIQI_LOG_ERROR(
+            "ConfigStore {} failed with an "
+            "unexpected C++ exception",
+            operation);
+        return E_UNEXPECTED;
     }
 }
 

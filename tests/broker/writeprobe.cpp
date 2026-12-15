@@ -77,6 +77,78 @@ void SetWord(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
     std::ranges::copy(encoded, std::span(bytes).subspan(offset, encoded.size()).begin());
 }
 
+bool TryReadLoggedHResult(
+    std::string_view message,
+    HRESULT& result) noexcept {
+    constexpr std::string_view marker = "hr=0x";
+    const size_t start = message.find(marker);
+    if (start == std::string_view::npos) {
+        return false;
+    }
+    const auto digits =
+        message.substr(start + marker.size());
+    const std::span hex(
+        digits.data(), digits.size());
+    uint32_t code = 0;
+    constexpr int kHexadecimal = 16;
+    const auto parsed =
+        std::from_chars(
+            hex.data(),
+            std::to_address(hex.end()),
+            code,
+            kHexadecimal);
+    if (parsed.ec != std::errc{}) {
+        return false;
+    }
+    result = std::bit_cast<HRESULT>(code);
+    return true;
+}
+
+struct QuickSettingFailureTrace {
+    GUID trace_id = GUID_NULL;
+    HRESULT result = E_PENDING;
+    unsigned starts = 0;
+    unsigned stops = 0;
+    bool error_stop = false;
+};
+
+thread_local QuickSettingFailureTrace*
+    quick_setting_failure_trace = nullptr;
+
+void ObserveQuickSettingFailure(
+    log::Level level,
+    std::string_view message,
+    const log::LogContext& context) noexcept {
+    if (!quick_setting_failure_trace ||
+        !context.trace_id ||
+        *context.trace_id !=
+            quick_setting_failure_trace
+                ->trace_id ||
+        !message.starts_with(
+            "ConfigBroker "
+            "operation=apply-quick-settings ")) {
+        return;
+    }
+    if (context.opcode ==
+        log::Opcode::Start) {
+        ++quick_setting_failure_trace->starts;
+    } else if (
+        context.opcode ==
+        log::Opcode::Stop) {
+        quick_setting_failure_trace
+            ->error_stop =
+            level ==
+            log::Level::err;
+        if (TryReadLoggedHResult(
+                message,
+                quick_setting_failure_trace
+                    ->result)) {
+            ++quick_setting_failure_trace
+                ->stops;
+        }
+    }
+}
+
 void CheckRejectionReceipt(std::span<const uint8_t> bytes, const wire::Request& request,
     uint32_t opcode, HRESULT expected) {
     wire::Frame frame;
@@ -84,6 +156,30 @@ void CheckRejectionReceipt(std::span<const uint8_t> bytes, const wire::Request& 
     QIQI_TEST_CHECK(frame.id == request.id && std::to_underlying(frame.operation) == opcode);
     codec::BinarySpanReader reader(frame.payload);
     QIQI_TEST_CHECK(std::bit_cast<HRESULT>(reader.ReadLe32()) == expected && reader.Valid() && reader.Empty());
+}
+
+void CheckReceiptTypeMatrix(const wire::Request& request, const wire::Receipt& expected,
+    std::span<const wire::Receipt> unexpected) {
+    std::vector<uint8_t> input;
+    QIQI_TEST_CHECK(wire::EncodeRequest(request, input) == S_OK);
+    wire::Frame header;
+    QIQI_TEST_CHECK(wire::DecodeFrame(input, wire::FrameKind::Request, header) == S_OK);
+    std::vector<uint8_t> response{0xA5, 0x5A, 0xC3};
+    for (const auto& receipt : unexpected) {
+        const auto previous = response;
+        QIQI_TEST_CHECK(wire::EncodeReceipt(
+            header, S_OK, receipt, response) == E_UNEXPECTED);
+        QIQI_TEST_CHECK(response == previous);
+    }
+    QIQI_TEST_CHECK(wire::EncodeReceipt(
+        header, S_OK, expected, response) == S_OK);
+    HRESULT commit = E_PENDING;
+    wire::Receipt actual;
+    QIQI_TEST_CHECK(wire::DecodeReceipt(
+        response, request, commit, actual) == S_OK);
+    QIQI_TEST_CHECK(
+        commit == S_OK &&
+        actual.index() == expected.index());
 }
 
 void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
@@ -98,6 +194,61 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
     const auto request = NewWrite(change);
     std::vector<uint8_t> valid, response;
     QIQI_TEST_CHECK(wire::EncodeRequest(request, valid) == S_OK);
+
+    auto stale_change = change;
+    stale_change.expected_revision =
+        before.revision + 1;
+    const auto stale_request =
+        NewWrite(std::move(stale_change));
+    std::vector<uint8_t> stale_frame;
+    QIQI_TEST_CHECK(
+        wire::EncodeRequest(
+            stale_request,
+            stale_frame) == S_OK);
+    QuickSettingFailureTrace failure_trace{
+        .trace_id =
+            stale_request.trace.trace_id,
+    };
+    quick_setting_failure_trace =
+        &failure_trace;
+    log::SetExternalLogWriter(
+        &ObserveQuickSettingFailure);
+    {
+        const auto restore =
+            gsl::finally(
+                []() noexcept {
+                    log::SetExternalLogWriter(
+                        nullptr);
+                    quick_setting_failure_trace =
+                        nullptr;
+                });
+        QIQI_TEST_CHECK(
+            broker::ProcessWritePullFrame(
+                stale_frame,
+                writer,
+                response) == S_OK);
+    }
+    HRESULT stale_commit = E_PENDING;
+    wire::Receipt stale_receipt;
+    QIQI_TEST_CHECK(
+        wire::DecodeReceipt(
+            response,
+            stale_request,
+            stale_commit,
+            stale_receipt) == S_OK);
+    const HRESULT revision_mismatch =
+        HRESULT_FROM_WIN32(
+            ERROR_REVISION_MISMATCH);
+    QIQI_TEST_CHECK(
+        stale_commit == revision_mismatch &&
+        std::holds_alternative<
+            std::monostate>(
+                stale_receipt) &&
+        failure_trace.starts == 1 &&
+        failure_trace.stops == 1 &&
+        failure_trace.error_stop &&
+        failure_trace.result ==
+            revision_mismatch);
 
     constexpr uint32_t kUnassignedOpcode = (std::numeric_limits<uint32_t>::max)();
     auto installed_request = request;
@@ -157,17 +308,67 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
     constexpr uint32_t kUnassignedField = (std::numeric_limits<uint32_t>::max)();
     expect_batch_rejection(second_field_offset, kUnassignedField, HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
 
-    for (const auto& update : std::array{
-        wire::QuickSettingUpdate{wire::QuickField::PrimaryDictionary, static_cast<uint32_t>(PrimaryDict::Custom)},
-        wire::QuickSettingUpdate{wire::QuickField::UiLanguage, static_cast<uint32_t>(UiLanguage::Auto)},
+    struct InvalidQuickValue {
+        wire::QuickField field;
+        uint32_t valid;
+        uint32_t invalid;
+    };
+    for (const auto& test : std::array{
+        InvalidQuickValue{wire::QuickField::PageSize, 7, 0},
+        InvalidQuickValue{wire::QuickField::PageSize, 7, 10},
+        InvalidQuickValue{wire::QuickField::ShowStatusBar, 1, 2},
+        InvalidQuickValue{
+            wire::QuickField::PrimaryDictionary,
+            static_cast<uint32_t>(PrimaryDict::Jidian),
+            static_cast<uint32_t>(PrimaryDict::Custom)},
+        InvalidQuickValue{wire::QuickField::JidianExtra, 1, 2},
+        InvalidQuickValue{
+            wire::QuickField::UiLanguage,
+            static_cast<uint32_t>(UiLanguage::ZhCn),
+            static_cast<uint32_t>(UiLanguage::Auto)},
     }) {
-        auto rejected = change;
-        rejected.fields.push_back(update);
-        const auto rejected_request = NewWrite(std::move(rejected));
-        QIQI_TEST_CHECK(wire::EncodeRequest(rejected_request, malformed) == S_OK);
-        QIQI_TEST_CHECK(broker::ProcessWritePullFrame(malformed, writer, response) == S_OK);
-        CheckRejectionReceipt(response, rejected_request, std::to_underlying(wire::Operation::QuickSettings), E_INVALIDARG);
+        const auto accepted_request = NewWrite(
+            wire::QuickSettingsChange{
+                before.revision,
+                {{test.field, test.valid}}});
+        std::vector<uint8_t> encoded;
+        QIQI_TEST_CHECK(wire::EncodeRequest(
+            accepted_request, encoded) == S_OK);
+        SetWord(
+            encoded,
+            encoded.size() - sizeof(uint32_t),
+            test.invalid);
+        QIQI_TEST_CHECK(
+            broker::ProcessWritePullFrame(
+                encoded, writer, response) == S_OK);
+        CheckRejectionReceipt(
+            response,
+            accepted_request,
+            std::to_underlying(
+                wire::Operation::QuickSettings),
+            E_INVALIDARG);
+
+        const auto rejected_request = NewWrite(
+            wire::QuickSettingsChange{
+                before.revision,
+                {{test.field, test.invalid}}});
+        std::vector<uint8_t> preserved{0xA5, 0x5A};
+        const auto previous = preserved;
+        QIQI_TEST_CHECK(
+            wire::EncodeRequest(
+                rejected_request, preserved) ==
+            E_INVALIDARG);
+        QIQI_TEST_CHECK(preserved == previous);
     }
+
+    std::vector<uint8_t> preserved{0xA5, 0x5A};
+    const auto previous = preserved;
+    const auto invalid_operation = NewWrite(data::Request{});
+    QIQI_TEST_CHECK(
+        wire::EncodeRequest(
+            invalid_operation, preserved) ==
+        HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
+    QIQI_TEST_CHECK(preserved == previous);
 
     const auto learning = NewWrite(LearnPhrase(L"abcd", L"wiretest"));
     std::vector<uint8_t> phrase_frame;
@@ -210,6 +411,40 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
 
     wire::Frame header;
     QIQI_TEST_CHECK(wire::DecodeFrame(valid, wire::FrameKind::Request, header) == S_OK);
+    GUID phrase_baseline = GUID_NULL;
+    QIQI_TEST_CHECK(::CoCreateGuid(&phrase_baseline) == S_OK);
+    const std::array quick_invalid{
+        wire::Receipt{},
+        wire::Receipt{wire::PhraseLearningReceipt{
+            phrase_baseline, 1}},
+    };
+    CheckReceiptTypeMatrix(
+        request,
+        wire::QuickSettingReceipt{
+            before.revision + 1},
+        quick_invalid);
+    const std::array phrase_invalid{
+        wire::Receipt{},
+        wire::Receipt{wire::QuickSettingReceipt{
+            before.revision + 1}},
+    };
+    CheckReceiptTypeMatrix(
+        learning,
+        wire::PhraseLearningReceipt{
+            phrase_baseline, 1},
+        phrase_invalid);
+    const auto dictionary_request =
+        NewWrite(StageDictionaryEdit(L"pin"));
+    const std::array dictionary_invalid{
+        wire::Receipt{wire::QuickSettingReceipt{
+            before.revision + 1}},
+        wire::Receipt{wire::PhraseLearningReceipt{
+            phrase_baseline, 1}},
+    };
+    CheckReceiptTypeMatrix(
+        dictionary_request,
+        wire::Receipt{},
+        dictionary_invalid);
     wire::Receipt receipt;
     HRESULT commit = E_PENDING;
     QIQI_TEST_CHECK(wire::EncodeReceipt(header, S_OK, wire::QuickSettingReceipt{before.revision + 1}, response) == S_OK);
@@ -235,7 +470,28 @@ void CheckFrames(const std::wstring& subkey, const config::Snapshot& before) {
     QIQI_TEST_CHECK(wire::EncodeReceipt(header, notification_failure, {}, response) == S_OK);
     response.push_back(0);
     SetWord(response, wire::kPayloadLengthOffset, gsl::narrow_cast<uint32_t>(response.size() - wire::kHeaderBytes));
-    QIQI_TEST_CHECK(wire::DecodeReceipt(response, request, commit, receipt) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    commit = E_ABORT;
+    receipt = wire::QuickSettingReceipt{
+        before.revision + 10,
+        E_ABORT,
+    };
+    QIQI_TEST_CHECK(
+        wire::DecodeReceipt(
+            response, request, commit, receipt) ==
+        HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    const auto* preserved_receipt =
+        std::get_if<
+            wire::QuickSettingReceipt>(
+                &receipt);
+    QIQI_TEST_CHECK(
+        commit == E_ABORT &&
+        preserved_receipt &&
+        preserved_receipt
+                ->committed_revision ==
+            before.revision + 10 &&
+        preserved_receipt
+                ->notification_result ==
+            E_ABORT);
 
     broker::ConfigStore store(subkey);
     config::Snapshot after;
@@ -294,17 +550,11 @@ void ObserveRelayTrace(log::Level, std::string_view message, const log::LogConte
         relay_trace->activity = *context.activity_id;
         ++relay_trace->starts;
     } else if (context.opcode == log::Opcode::Stop && *context.activity_id == relay_trace->activity) {
-        constexpr std::string_view marker = "hr=0x";
-        const size_t start = message.find(marker);
-        if (start == std::string_view::npos) return;
-        const auto digits = message.substr(start + marker.size());
-        const std::span hex(digits.data(), digits.size());
-        uint32_t code = 0;
-        constexpr int kHexadecimal = 16;
-        const auto parsed = std::from_chars(hex.data(), std::to_address(hex.end()), code, kHexadecimal);
-        if (parsed.ec != std::errc{}) return;
-        relay_trace->result = std::bit_cast<HRESULT>(code);
-        ++relay_trace->stops;
+        if (TryReadLoggedHResult(
+                message,
+                relay_trace->result)) {
+            ++relay_trace->stops;
+        }
     }
 }
 
