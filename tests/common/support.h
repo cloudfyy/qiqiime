@@ -24,7 +24,7 @@ public:
     explicit ScopedTestLocalAppData(const wchar_t* path) {
         std::array<wchar_t, 32768> previous{};
         const DWORD length = ::GetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA", previous.data(),
-            static_cast<DWORD>(previous.size()));
+            gsl::narrow_cast<DWORD>(previous.size()));
         if (length != 0 && length < previous.size()) previous_.assign(previous.data(), length);
         if (!::SetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA", path)) std::abort();
     }
@@ -34,6 +34,8 @@ public:
     }
     ScopedTestLocalAppData(const ScopedTestLocalAppData&) = delete;
     ScopedTestLocalAppData& operator=(const ScopedTestLocalAppData&) = delete;
+    ScopedTestLocalAppData(ScopedTestLocalAppData&&) = delete;
+    ScopedTestLocalAppData& operator=(ScopedTestLocalAppData&&) = delete;
 
 private:
     std::wstring previous_;

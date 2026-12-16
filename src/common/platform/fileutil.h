@@ -35,7 +35,7 @@ std::filesystem::path GetModuleFilePath(void* module_handle) noexcept;
 HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::path& output) noexcept;
 
 // Return the current user's known Local AppData directory plus QiQiIME.
-std::filesystem::path GetAppDataDirectory();
+std::filesystem::path GetAppDataDirectory() noexcept;
 HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept;
 
 // Strip leading UTF-8 BOM (\xEF\xBB\xBF) if present.

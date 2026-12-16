@@ -15,9 +15,9 @@ ResolveConfiguredDictionaryPath(
         module_dir,
     std::wstring_view configured_path);
 std::filesystem::path
-GetDefaultUserDictPath();
+GetDefaultUserDictPath() noexcept;
 std::filesystem::path
-GetDefaultPhraseFreqPath();
+GetDefaultPhraseFreqPath() noexcept;
 HRESULT GetDefaultUserDictPathResult(std::filesystem::path& output) noexcept;
 HRESULT GetDefaultPhraseFreqPathResult(std::filesystem::path& output) noexcept;
 std::filesystem::path

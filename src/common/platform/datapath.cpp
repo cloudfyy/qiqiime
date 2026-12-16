@@ -34,14 +34,14 @@ HRESULT ResolveDefaultUserFilePath(std::wstring_view file_name, std::filesystem:
 } // namespace
 
 std::filesystem::path
-GetDefaultUserDictPath() {
+GetDefaultUserDictPath() noexcept {
     std::filesystem::path output;
     std::ignore = log::CheckHResult(GetDefaultUserDictPathResult(output), "Resolve default user dictionary");
     return output;
 }
 
 std::filesystem::path
-GetDefaultPhraseFreqPath() {
+GetDefaultPhraseFreqPath() noexcept {
     std::filesystem::path output;
     std::ignore = log::CheckHResult(GetDefaultPhraseFreqPathResult(output), "Resolve default phrase frequency");
     return output;

@@ -131,11 +131,11 @@ HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::pa
     }
 }
 
-std::filesystem::path GetAppDataDirectory() {
+std::filesystem::path GetAppDataDirectory() noexcept {
     std::filesystem::path output;
     const HRESULT result = GetAppDataDirectoryResult(output);
     std::ignore = log::CheckHResult(result, "Resolve current user Local AppData");
-    return SUCCEEDED(result) ? std::move(output) : std::filesystem::path{};
+    return output;
 }
 
 HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept {
