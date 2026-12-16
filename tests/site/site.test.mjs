@@ -74,6 +74,20 @@ test("navigation remains usable without JavaScript", () => {
   }
 });
 
+test("public pages describe Wubi generically and explain custom dictionary schemes", () => {
+  for (const [name, html] of documents) {
+    assert.doesNotMatch(html, /wubi\s*86|五笔\s*86|86\s*五笔/i, `${name}: scheme-specific branding`);
+  }
+  for (const name of ["index.html", "install.html"]) {
+    const html = documents.get(name);
+    assert.match(html, /98 Wubi/, `${name}: English custom dictionary support`);
+    assert.match(html, /New Century Wubi/, `${name}: English custom dictionary support`);
+    assert.match(html, /98 五笔/, `${name}: Chinese custom dictionary support`);
+    assert.match(html, /新世纪五笔/, `${name}: Chinese custom dictionary support`);
+    assert.match(html, /不自动切换/, `${name}: clarify automatic scheme switching is unavailable`);
+  }
+});
+
 test("indexed pages share canonical URLs, localized summaries, and an exact sitemap", async () => {
   const publicRoot = new URL("https://cloudfyy.github.io/qiqiime/");
   const expectedUrls = [];

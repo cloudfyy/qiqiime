@@ -5,7 +5,7 @@ QiQiIME's own code is distributed under
 replace the licenses or copyright notices of the materials below. The complete
 third-party license texts accompany distributions in [licenses](licenses/).
 
-## Jidian Wubi 86 dictionaries
+## Jidian Wubi dictionaries
 
 - Upstream: [KyleBing/rime-wubi86-jidian](https://github.com/KyleBing/rime-wubi86-jidian).
 - Imported files: `wubi86_jidian.dict.yaml` and `wubi86_jidian_extra.dict.yaml`.
@@ -97,7 +97,7 @@ for historical comparison, not as a replacement license for these conversions.
 The dictionaries retain Apache-2.0 attribution. Future updates must record the
 source revision, applicable license/notices, and conversion changes together.
 
-## Haifeng Wubi 86 dictionary
+## Haifeng Wubi dictionary
 
 - Upstream: [definite/ibus-table-chinese, tables/wubi-haifeng](https://github.com/definite/ibus-table-chinese/tree/master/tables/wubi-haifeng).
 - Attribution: `Copyright (c) 2010, SUN Haifeng (孙海峰)`. The bundled header also
@@ -111,12 +111,12 @@ source revision, applicable license/notices, and conversion changes together.
   The complete copyright, conditions, and disclaimer are also retained as
   comments in the converted dictionary's header.
 
-### Wubi 86 full-code practice reference
+### Wubi full-code practice reference
 
 The same [Haifeng source revision](https://github.com/definite/ibus-table-chinese/tree/bac13d268344311d48ad9bbc09c7df48b304066f/tables/wubi-haifeng)
 also supplies the shared [full-code reference](data/full.idx), distributed
 under **BSD-3-Clause** with the copyright of SUN Haifeng (2010).
-It contains 70,297 character/code pairs from the primary 86-code column of
+It contains 70,297 character/code pairs from the primary full-code column of
 `GBK.tab`, `CJKa.tab`, and `CJKb.tab`, not the abbreviation or tolerance columns.
 The map uses one code per Unicode scalar, with ASCII case normalized and rows
 with no code omitted. The original dictionary and its aliases are unchanged.

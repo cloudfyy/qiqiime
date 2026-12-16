@@ -23,7 +23,7 @@ generated files are ignored by Git; do not copy them between machines.
 
 ## Controls
 
-- `Win+Space`: select QiQi Wubi 86.
+- `Win+Space`: select QiQi Wubi.
 - Letters and digits: forward the key to the shared TSF session.
 - Space/Enter, arrows, PageUp/PageDown, Backspace and Escape: exercise normal
   candidate/input operations.

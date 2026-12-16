@@ -1717,7 +1717,7 @@ tests, and packages the tagged source. The actual release assets are authoritati
 
 ## 主要更新
 
-- 发布面向 Windows 11 x64 的五笔 86 TSF 输入法，包含 x64 和 x86（WOW64 应用）组件。
+- 发布面向 Windows 11 x64 的五笔 TSF 输入法，包含 x64 和 x86（WOW64 应用）组件。
 - 提供中英文 MSI、双架构运行组件 ZIP，以及同次构建的独立 PDB 符号 ZIP。
 - 包含 R01–R06 重构、组合生命周期与激活重入处理、统一禁输入准入、独立设置/词典管理/日志监控工具及 Metrics 视图。
 - 用户词库文件作为唯一权威来源：桌面端复用只读同步通道，注册表 `UserDictSyncDirectory` 只发布绝对目录地址；AppContainer 读取快照和增量，不再使用注册表词库镜像。

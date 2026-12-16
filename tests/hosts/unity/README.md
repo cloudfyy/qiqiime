@@ -23,7 +23,7 @@ copied from another machine/architecture.
 
 ## Test
 
-1. Select QiQi Wubi 86 with `Win+Space`.
+1. Select QiQi Wubi with `Win+Space`.
 2. Click **Initialize TSF host**.
 3. Type `wqiy`, `bbbb`, or a code from the test dictionary.
 4. Check that:

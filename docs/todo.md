@@ -452,7 +452,7 @@
 | `Shift+Space` / `Ctrl+.` | 已有全半角 / 中英文标点切换。 |
 | `Ctrl+Shift+F` | 未绑定，繁简转换本身也未做，见 W10、W07。 |
 | `z` 拼音反查 | 可将中文空闲时的首码 `z` 改为拼音反查；默认临时英文及码中通配不变，见 W05。 |
-| Ctrl + Backtick（反引号）方案菜单 | 未做；当前只支持五笔 86，切换主词库不等于切换 86/98/新世纪方案，见 W15。 |
+| Ctrl + Backtick（反引号）方案菜单 | 未做；用户可自行提供 98、新世纪等主词库，但切换主词库不等于自动切换方案，见 W15。 |
 | `Ctrl+Shift+H` | 未绑定；字根拆分功能待 W13，之后才能绑定。 |
 | `Ctrl+Shift+J` | 未绑定；编码提示已有设置项，快捷切换待 W07。 |
 | `Ctrl+Shift+D` / `Ctrl+Shift+U` | 未绑定；分别依赖 W02 单字模式、W08 字符集开关，再由 W07 接入。 |
@@ -487,7 +487,7 @@ P2 补充可配置性及数据能力，P3 为较大扩展或暂缓项。
 | 12 | P3 | [W12 词语联想](#wubi-w12) | 独立于动态调频和混输；需定义提交后候选及隐私边界。 |
 | 13 | P3 / 数据许可门槛 | [W13 字根拆分提示](#wubi-w13) | 复用已有调研 TODO；许可未厘清前不导入拆分数据或字形。 |
 | 14 | P3 | [W14 第十候选与 `0` 选词](#wubi-w14) | 当前五笔高频选择已有 `;`/`'`；扩到十项需同步配置、UI、TSF 和索引边界。 |
-| 15 | P3 / 暂缓、待确认 | [W15 98 / 新世纪及方案菜单评估](#wubi-w15) | 超出当前 86 版定位；先确认是否扩展产品范围，不默认承诺实现。 |
+| 15 | P3 / 暂缓、待确认 | [W15 98 / 新世纪及方案菜单评估](#wubi-w15) | 用户提供的词库已可用；随包码表、方案隔离和菜单仍待评估，不默认承诺实现。 |
 | 16 | P3 / 可选 | [W16 Emoji 输入](#wubi-w16) | 独立触发与数据，不改变五笔默认候选；先确认入口、语法及隐私边界。 |
 
 ### 新增缺项 TODO
@@ -559,8 +559,8 @@ W01、W02、W03、W05、W06、W07、W13 复用下方既有条目及验收要求�
   的既有行为。覆盖首/末页、恰好十项、第十项提交和鼠标/键盘的一致性。
 
 - [ ] <a id="wubi-w15"></a> **W15 / P3，暂缓：评估 98 / 新世纪五笔及方案菜单。**
-  先确认是否扩展五笔 86 的项目定位；如果仅需在极点/海峰之间切换，应继续使用
-  词库设置，不宣称支持另一套编码方案。
+  用户提供的 98、新世纪等码表可通过词库设置作为主词库加载；这不表示随包提供
+  这些码表，也不自动切换内置简码、造词规则或全码参考。
   若批准多方案，再单独核实码表许可、取码/造词规则、方案专属用户词与调频隔离、
   配置迁移及 TSF 注册/展示方式，最后考虑 Ctrl + Backtick 等菜单入口。
   未确认前不导入码表，也不把热键或菜单本身当成多方案实现。
@@ -983,7 +983,7 @@ status-bar/tooltip skin support require separate design approval.
   双架构共用只读文件，不依赖网络、词组库或额外 AppContainer 权限。
   真实 UWP 宿主复验仍按[权限说明](uwp.md)进行；简拼、模糊音、词组和混输另行排期。
   - [ ] <a id="wubi-w13"></a> **W13 / P3 (data/license-gated):**
-    Track a separate optional Pinyin/Wubi candidate annotation for Wubi 86
+    Track a separate optional Pinyin/Wubi candidate annotation for the bundled Wubi data
     root decomposition (research 2026-11-19). Weasel itself renders only Rime
     candidate comments. The available example pipeline stores one character's
     roots, full code, readings and character-set marker in a compiled reverse
@@ -993,7 +993,7 @@ status-bar/tooltip skin support require separate design approval.
     online material and names no original author; its root font lacks an embedded
     copyright/license field, and the repository has no declared license. Treat
     the architecture as reference only, not as redistributable source data.
-    For QiQi, first obtain a complete per-character Wubi 86 split set with an
+    For QiQi, first obtain a complete per-character Wubi split set with an
     auditable source/provenance and compatible redistribution license. Reuse
     neither general IDS decomposition nor code-to-key guesses as substitute
     evidence. Prefer generated, read-only SVG root glyphs/paths over a required
@@ -1504,7 +1504,7 @@ status-bar/tooltip skin support require separate design approval.
 - [x] <a id="wubi-w03"></a> **W03 / P1:** Add full-code practice, off by default.
   `FullCodePractice` (`full_code_practice` in backups) restricts input and
   four-code auto-commit to exact candidate pairs verified against the
-  [Haifeng reference](../THIRD_PARTY_NOTICES.md#wubi-86-full-code-practice-reference)
+  [Haifeng reference](../THIRD_PARTY_NOTICES.md#wubi-full-code-practice-reference)
   and existing phrase rules. Includes genuine three-key full codes and
   supplementary characters. Temporarily suppress completion and wildcards
   without changing saved preferences or dictionary data. Unknown aliases
@@ -1604,7 +1604,7 @@ status-bar/tooltip skin support require separate design approval.
   roots selected by phrase-coding rules rather than full decomposition of every
   character. This is not a keyboard root chart or stroke animation. Before
   implementation, verify redistribution licenses for decomposition data and
-  root fonts, Wubi 86 consistency with active dictionaries, and handling of
+  root fonts, Wubi consistency with active dictionaries, and handling of
   short codes and identification codes. Add an optional display setting and
   validate rendering and hint accuracy when this task is scheduled; do not
   import data or implement the feature yet.

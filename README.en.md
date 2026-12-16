@@ -64,9 +64,12 @@ assets are already available. Per-version changes remain in the
 
 ### Dictionaries and data
 
-- Jidian Wubi 86 and Haifeng dictionaries, an optional modern vocabulary
+- Bundled Jidian and Haifeng dictionaries, an optional modern vocabulary
   extension, and custom UTF-8 text, supported Rime dictionary YAML, or compiled
-  `.qdict` dictionaries.
+  `.qdict` dictionaries. User-provided **98 Wubi** and **New Century Wubi**
+  dictionaries can be selected as the primary dictionary; they are not bundled
+  and there is no automatic scheme switch. Built-in abbreviations and the
+  full-code practice reference still come from the bundled dictionary.
 - Custom user phrases, phrase pinning and suppression, optional recent-selection
   ordering, and a dictionary manager with import, export, and portable `.zip`
   backup/restore. Complete ZIP backups include configuration JSON, user
@@ -211,7 +214,8 @@ for actual evidence and known limitations.
 1. Back up existing settings and user dictionaries before upgrading.
 2. Download the matching architecture and preferred installer language from the
    official release. Installation and removal require administrator permissions.
-3. Install, reopen your application, and use **Win + Space** to select QiQi Wubi 86.
+3. Install, reopen your application, and use **Win + Space** to select QiQi Wubi
+   (the displayed name can vary slightly by installed version).
 4. Type `wqiy` in Chinese mode to select or commit `你`.
 
 The Start menu's **QiQiIME** folder provides settings, the dictionary manager,

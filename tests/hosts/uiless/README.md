@@ -43,7 +43,7 @@ window prevents TSF activation.
 
 ## Manual acceptance
 
-1. Select QiQi Wubi 86 with `Win+Space`.
+1. Select QiQi Wubi with `Win+Space`.
 2. Focus the running Unity or Unreal host and enable the input overlay.
 3. Type `wqiy`, `bbbb` or another dictionary code.
 4. Verify:
