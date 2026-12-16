@@ -171,6 +171,14 @@ void TestFileUtilityBoundaries() {
             GetDefaultPhraseFreqPath().empty() && GetManagedRestoredPrimaryPath({}, false).empty());
     });
     {
+        const auto module = path.parent_path() /
+            (L"qiqi-missing-module-" + std::to_wstring(::GetCurrentProcessId()));
+        QIQI_TEST_CHECK(ResolveBundledDataFile(module, L"missing-dictionary.txt") ==
+            module / L"missing-dictionary.txt");
+        QIQI_TEST_CHECK(ResolveConfiguredDictionaryPath(module, L"missing-dictionary.txt") ==
+            module / L"missing-dictionary.txt");
+    }
+    {
         std::filesystem::path output = L"unchanged";
         QIQI_TEST_CHECK(detail::ResolveKnownAppDataDirectory(E_ACCESSDENIED, L"C:\\Local", output) ==
             E_ACCESSDENIED && output.empty());
