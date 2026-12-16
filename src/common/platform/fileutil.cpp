@@ -157,9 +157,24 @@ HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept {
         PWSTR local = nullptr;
         const HRESULT known = ::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &local);
         const ScopedCoTaskMem release(local);
-        if (FAILED(known)) return known;
-        if (!local || !*local) return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
-        const std::filesystem::path path(local);
+        return detail::ResolveKnownAppDataDirectory(known, local ? std::wstring_view(local) : std::wstring_view{},
+            output);
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    } catch (const std::filesystem::filesystem_error& error) {
+        return SystemErrorToHResult(error);
+    }
+}
+
+HRESULT detail::ResolveKnownAppDataDirectory(HRESULT known_result, std::wstring_view known_path,
+    std::filesystem::path& output) noexcept {
+    output.clear();
+    if (FAILED(known_result)) return known_result;
+    if (known_path.empty()) return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+    try {
+        const std::filesystem::path path(known_path);
         if (!path.is_absolute()) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
         output = path / L"QiQiIME";
         return S_OK;

@@ -133,6 +133,10 @@ void RunSettingsCleanupTests() {
     QIQI_TEST_CHECK(ReadFileToUtf8String(outside / L"user_dict.txt", contents) && contents == "data");
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(base / L"missing" / L"QiQiIME", subkey.c_str()) == S_OK);
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(base, subkey.c_str()) == E_INVALIDARG);
+    const auto empty_cache_root = base / L"empty" / L"QiQiIME";
+    QIQI_TEST_CHECK(std::filesystem::create_directories(empty_cache_root / L"cache"));
+    QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(empty_cache_root, subkey.c_str()) == S_OK);
+    QIQI_TEST_CHECK(std::filesystem::is_directory(empty_cache_root / L"cache"));
 }
 
 } // namespace qiqi::test

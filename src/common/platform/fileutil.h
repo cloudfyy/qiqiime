@@ -38,6 +38,11 @@ HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::pa
 std::filesystem::path GetAppDataDirectory() noexcept;
 HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept;
 
+namespace detail {
+HRESULT ResolveKnownAppDataDirectory(HRESULT known_result, std::wstring_view known_path,
+    std::filesystem::path& output) noexcept;
+}
+
 // Strip leading UTF-8 BOM (\xEF\xBB\xBF) if present.
 constexpr std::string_view StripUtf8Bom(std::string_view sv) noexcept {
     if (sv.starts_with("\xEF\xBB\xBF")) {

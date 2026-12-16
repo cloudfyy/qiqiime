@@ -90,6 +90,39 @@ void TestFileUtilityBoundaries() {
     QIQI_TEST_CHECK(ReadFileToUtf8StringResult(L"NUL", content) == E_INVALIDARG);
     QIQI_TEST_CHECK(content == "unchanged");
 
+    {
+        const auto mapping_path = path.parent_path() / (path.stem().wstring() + L"_mapping.bin");
+        const auto cleanup_mapping = gsl::finally([&]() noexcept {
+            std::error_code error;
+            std::filesystem::remove(mapping_path, error);
+            QIQI_TEST_CHECK(!error);
+        });
+        ReadOnlyFileMapping mapping;
+        QIQI_TEST_CHECK(mapping.Open(mapping_path, 0, 10) == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(mapping_path, original) == S_OK);
+        QIQI_TEST_CHECK(mapping.Open(mapping_path, 4, 10) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+        QIQI_TEST_CHECK(mapping.Open(mapping_path, 0, 2) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+        QIQI_TEST_CHECK(mapping.Open(mapping_path, 0, 10) == S_OK);
+        QIQI_TEST_CHECK(std::ranges::equal(mapping.Bytes(), original));
+        mapping.Reset();
+        QIQI_TEST_CHECK(mapping.Bytes().empty());
+        ScopedFileHandle data;
+        QIQI_TEST_CHECK(OpenDataItemNoReparse(mapping_path, true, 0, data) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(OpenDataItemNoReparse(mapping_path.parent_path(), false, 0, data) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(OpenDataItemNoReparse(mapping_path, false, 0, data) == S_OK && data.IsValid());
+        data.Reset();
+        QIQI_TEST_CHECK(FAILED(RemoveFileNoReparse(mapping_path.parent_path())));
+        QIQI_TEST_CHECK(std::filesystem::is_directory(mapping_path.parent_path()));
+        QIQI_TEST_CHECK(::SetFileAttributesW(mapping_path.c_str(), FILE_ATTRIBUTE_READONLY));
+        QIQI_TEST_CHECK(FAILED(RemoveFileNoReparse(mapping_path)));
+        QIQI_TEST_CHECK(std::filesystem::exists(mapping_path));
+        QIQI_TEST_CHECK(::SetFileAttributesW(mapping_path.c_str(), FILE_ATTRIBUTE_NORMAL));
+        QIQI_TEST_CHECK(RemoveFileNoReparse(mapping_path) == S_OK);
+        QIQI_TEST_CHECK(RemoveFileNoReparse(mapping_path) == S_FALSE);
+        QIQI_TEST_CHECK(!std::filesystem::exists(mapping_path));
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(mapping_path.parent_path(), original) == E_INVALIDARG);
+    }
+
     const auto with_environment = [](const wchar_t* name, const wchar_t* value, const auto& action) {
         std::wstring previous(32768, L'\0');
         const DWORD length = ::GetEnvironmentVariableW(
@@ -126,13 +159,28 @@ void TestFileUtilityBoundaries() {
         QIQI_TEST_CHECK(GetAppDataDirectory() == known);
         QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() == known / L"phrase_freq.qfreq");
         QIQI_TEST_CHECK(GetDefaultUserDictPath() == known / L"user_dict.txt");
+        QIQI_TEST_CHECK(GetManagedRestoredPrimaryPath({}, false) == known / L"qiqiime-restored-primary.txt");
+        QIQI_TEST_CHECK(GetManagedRestoredPrimaryPath({}, true) == known / L"qiqiime-restored-primary.qdict");
     });
     with_environment(L"QIQI_TEST_LOCALAPPDATA", L"relative", [&]() {
         std::filesystem::path output = L"unchanged";
         QIQI_TEST_CHECK(GetAppDataDirectoryResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
         QIQI_TEST_CHECK(GetDefaultUserDictPathResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
         QIQI_TEST_CHECK(GetDefaultPhraseFreqPathResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
+        QIQI_TEST_CHECK(GetAppDataDirectory().empty() && GetDefaultUserDictPath().empty() &&
+            GetDefaultPhraseFreqPath().empty() && GetManagedRestoredPrimaryPath({}, false).empty());
     });
+    {
+        std::filesystem::path output = L"unchanged";
+        QIQI_TEST_CHECK(detail::ResolveKnownAppDataDirectory(E_ACCESSDENIED, L"C:\\Local", output) ==
+            E_ACCESSDENIED && output.empty());
+        QIQI_TEST_CHECK(detail::ResolveKnownAppDataDirectory(S_OK, {}, output) ==
+            HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND) && output.empty());
+        QIQI_TEST_CHECK(detail::ResolveKnownAppDataDirectory(S_OK, L"relative", output) ==
+            HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
+        QIQI_TEST_CHECK(detail::ResolveKnownAppDataDirectory(S_OK, L"C:\\Local", output) == S_OK &&
+            output == L"C:\\Local\\QiQiIME");
+    }
 }
 
 void TestScopedHandleTemplate() {
