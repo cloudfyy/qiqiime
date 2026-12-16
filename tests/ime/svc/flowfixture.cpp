@@ -24,6 +24,7 @@ ServiceFlowTestFixture::ServiceFlowTestFixture()
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey_.c_str());
     QIQI_TEST_CHECK(_wputenv_s(
         L"LOCALAPPDATA", appdata_directory_.c_str()) == 0);
+    test_local_.emplace(appdata_directory_.c_str());
 
     QIQI_TEST_CHECK(
         keyboard_state_.Clear());

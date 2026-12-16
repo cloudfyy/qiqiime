@@ -214,13 +214,17 @@ struct Mapping {
 void OptionCombinations() {
     constexpr std::array removable{
         L"user_dict.txt", L"user_dict.qdict", L"phrase_freq.qfreq", L"user_dict.qsrc",
+        L"phrase_freq.txt", L"qiqiime-restored-primary.txt", L"qiqiime-restored-primary.qdict",
         L"user_dict.txt.sync\\snapshot.txt", L"user_dict.txt.sync\\source.meta",
         L"phrase_freq.qfreq.sync\\snapshot.qfreq", L"phrase_freq.qfreq.sync\\journal.bin",
+        L"phrase_freq.txt.sync\\snapshot.qfreq", L"phrase_freq.txt.sync\\writer.lock",
         L"primary_dict.qdict.sync\\snapshot.qdict", L"primary_dict.qdict.sync\\journal.bin",
         L"cache\\wubi86_jidian.qdict", L"cache\\my_dictionary-0123456789ABCDEF.qdict"};
     constexpr std::array retained{
         L"custom.txt", L"custom.qdict", L"export.txt", L"backup.qbak",
         L"user_dict.txt.sync\\backup.qbak", L"phrase_freq.qfreq.sync\\custom.txt",
+        L"phrase_freq.txt.sync\\backup.qbak", L"diagnostics\\summary.json",
+        L"ConfigBroker\\broker-test.log", L"logs\\qiqiime.log", L"config.ini",
         L"cache\\custom.qdict", L"cache\\wubi86_jidian.txt",
         // A distinct stem avoids aliasing the uppercase-hash fixture on NTFS.
         L"cache\\lowercase_dictionary-0123456789abcdef.qdict",

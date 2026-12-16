@@ -26,6 +26,7 @@ $root = Join-Path $env:TEMP "qiqi-broker-pull-$id"
 $subkey = "Software\QiQiIME_BrokerPull_$id"
 $storeArgument = "--store-subkey=$subkey"
 $previousLocal = $env:LOCALAPPDATA
+$previousTestLocal = $env:QIQI_TEST_LOCALAPPDATA
 $previousLog = [Environment]::GetEnvironmentVariable('QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG', 'Process')
 $launcherProcess = $null
 $broker = Join-Path $root 'QiQiIMEConfigBroker.exe'
@@ -115,6 +116,7 @@ try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $otherProducer) | Out-Null
     Copy-Item -LiteralPath $LowProbePath -Destination $otherProducer
     $env:LOCALAPPDATA = Join-Path $root 'local'
+    $env:QIQI_TEST_LOCALAPPDATA = $env:LOCALAPPDATA
     $env:QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG = '1'
     $diagnostics = Join-Path $env:LOCALAPPDATA 'QiQiIME\ConfigBroker\broker-test.log'
 
@@ -253,6 +255,7 @@ try {
         }
     } finally {
         [Environment]::SetEnvironmentVariable('LOCALAPPDATA', $previousLocal, 'Process')
+        [Environment]::SetEnvironmentVariable('QIQI_TEST_LOCALAPPDATA', $previousTestLocal, 'Process')
         [Environment]::SetEnvironmentVariable('QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG', $previousLog, 'Process')
         $key = "Registry::HKEY_CURRENT_USER\$subkey"
         if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse }

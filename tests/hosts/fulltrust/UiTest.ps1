@@ -68,6 +68,7 @@ try {
     $process.StartInfo.UseShellExecute = $false
     $process.StartInfo.WorkingDirectory = Split-Path -Parent $ExecutablePath
     $process.StartInfo.EnvironmentVariables['LOCALAPPDATA'] = $fixture
+    $process.StartInfo.EnvironmentVariables['QIQI_TEST_LOCALAPPDATA'] = $fixture
     $started = $process.Start()
     Assert-True $started 'The Full Trust host did not start.'
     $deadline = [Diagnostics.Stopwatch]::StartNew()

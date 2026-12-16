@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -217,6 +218,7 @@ public:
         QIQI_TEST_CHECK(_wdupenv_s(&previous, &length, L"LOCALAPPDATA") == 0);
         appdata_.reset(previous);
         QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", directory.c_str()) == 0);
+        test_local_.emplace(directory.c_str());
         config.primary_dict = PrimaryDict::BuiltinOnly;
         config.enable_jidian_extra = false;
         config.dynamic_phrase_freq = false;
@@ -253,6 +255,7 @@ public:
 private:
     const FocusTestRegistry registry_;
     std::unique_ptr<wchar_t, decltype(&std::free)> appdata_{nullptr, &std::free};
+    std::optional<ScopedTestLocalAppData> test_local_;
 };
 
 ULONG ObserveBenchmarkMetric(EVENT_RECORD& record) {
@@ -1361,6 +1364,7 @@ void RunTsfEtwHostScenario(const wchar_t* event_base, const wchar_t* parent_dire
     const auto directory = std::filesystem::path(parent_directory) / std::to_wstring(::GetCurrentProcessId());
     QIQI_TEST_CHECK(std::filesystem::create_directory(directory));
     QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", directory.c_str()) == 0);
+    const ScopedTestLocalAppData test_local(directory.c_str());
 
     const auto key_name = L"Software\\" + base;
     ScopedRegKey isolated_user;

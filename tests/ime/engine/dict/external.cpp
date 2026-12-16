@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -25,6 +26,7 @@ public:
         QIQI_TEST_CHECK(_wdupenv_s(&previous, &length, L"LOCALAPPDATA") == 0);
         appdata_.reset(previous);
         QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", directory.c_str()) == 0);
+        test_local_.emplace(directory.c_str());
     }
     ~DictionaryCacheEnvironment() noexcept {
         WubiMappedDict::ClearProcessCache();
@@ -45,6 +47,7 @@ public:
     const std::filesystem::path directory;
 private:
     std::unique_ptr<wchar_t, decltype(&std::free)> appdata_{nullptr, &std::free};
+    std::optional<ScopedTestLocalAppData> test_local_;
 };
 
 } // namespace

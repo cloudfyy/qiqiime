@@ -19,6 +19,26 @@ namespace qiqi::test {
 // Borrowed from the TSF runner; other test executables keep stderr-only diagnostics.
 inline std::ostream* retained_failure_log = nullptr;
 
+class ScopedTestLocalAppData final {
+public:
+    explicit ScopedTestLocalAppData(const wchar_t* path) {
+        std::array<wchar_t, 32768> previous{};
+        const DWORD length = ::GetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA", previous.data(),
+            static_cast<DWORD>(previous.size()));
+        if (length != 0 && length < previous.size()) previous_.assign(previous.data(), length);
+        if (!::SetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA", path)) std::abort();
+    }
+    ~ScopedTestLocalAppData() noexcept {
+        if (!::SetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA",
+            previous_.empty() ? nullptr : previous_.c_str())) std::abort();
+    }
+    ScopedTestLocalAppData(const ScopedTestLocalAppData&) = delete;
+    ScopedTestLocalAppData& operator=(const ScopedTestLocalAppData&) = delete;
+
+private:
+    std::wstring previous_;
+};
+
 inline void FlushWindowSizeMessages(HWND window) noexcept {
     if (!window) return;
     MSG message{};

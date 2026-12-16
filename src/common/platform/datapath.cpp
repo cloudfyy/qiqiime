@@ -4,39 +4,55 @@
 #include "common/platform/datapath.h"
 
 #include "common/platform/fileutil.h"
+#include "common/log/logger.h"
 
 #include <filesystem>
+#include <new>
 #include <string_view>
 #include <system_error>
 
 namespace qiqi {
 namespace {
 
-std::filesystem::path
-ResolveDefaultUserFilePath(
-    std::wstring_view file_name) {
-    const std::filesystem::path
-        app_directory =
-            GetAppDataDirectory();
-    if (app_directory.empty()) {
-        return std::filesystem::path(
-            file_name);
+HRESULT ResolveDefaultUserFilePath(std::wstring_view file_name, std::filesystem::path& output) noexcept {
+    output.clear();
+    std::filesystem::path directory;
+    const HRESULT result = GetAppDataDirectoryResult(directory);
+    if (FAILED(result)) return result;
+    try {
+        output = directory / file_name;
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    } catch (const std::filesystem::filesystem_error& error) {
+        return SystemErrorToHResult(error);
     }
-    return app_directory / file_name;
 }
 
 } // namespace
 
 std::filesystem::path
 GetDefaultUserDictPath() {
-    return ResolveDefaultUserFilePath(
-        L"user_dict.txt");
+    std::filesystem::path output;
+    std::ignore = log::CheckHResult(GetDefaultUserDictPathResult(output), "Resolve default user dictionary");
+    return output;
 }
 
 std::filesystem::path
 GetDefaultPhraseFreqPath() {
-    return ResolveDefaultUserFilePath(
-        L"phrase_freq.qfreq");
+    std::filesystem::path output;
+    std::ignore = log::CheckHResult(GetDefaultPhraseFreqPathResult(output), "Resolve default phrase frequency");
+    return output;
+}
+
+HRESULT GetDefaultUserDictPathResult(std::filesystem::path& output) noexcept {
+    return ResolveDefaultUserFilePath(L"user_dict.txt", output);
+}
+
+HRESULT GetDefaultPhraseFreqPathResult(std::filesystem::path& output) noexcept {
+    return ResolveDefaultUserFilePath(L"phrase_freq.qfreq", output);
 }
 
 std::filesystem::path
@@ -47,9 +63,9 @@ GetManagedRestoredPrimaryPath(
     auto parent =
         user_dict_path.parent_path();
     if (parent.empty()) {
-        parent =
-            GetDefaultUserDictPath()
-                .parent_path();
+        const auto default_path = GetDefaultUserDictPath();
+        if (default_path.empty()) return {};
+        parent = default_path.parent_path();
     }
     auto path =
         parent /

@@ -117,6 +117,7 @@ target_link_libraries(
         qiqi_log
         Microsoft.GSL::GSL
         advapi32
+        shell32
         OneCoreUAP)
 qiqi_forbid_link(qiqi_win qiqi_ui)
 

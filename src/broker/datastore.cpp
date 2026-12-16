@@ -21,16 +21,14 @@
 namespace qiqi::broker {
 namespace {
 
-std::filesystem::path UserDictionaryPath(
+HRESULT UserDictionaryPath(
     const config::Snapshot&
         snapshot,
     const std::filesystem::path&
-        module_directory) {
-    return snapshot.value.user_dict_path.empty()
-        ? GetDefaultUserDictPath()
-        : ResolveConfiguredDictionaryPath(
-              module_directory,
-              snapshot.value.user_dict_path);
+        module_directory, std::filesystem::path& output) {
+    if (snapshot.value.user_dict_path.empty()) return GetDefaultUserDictPathResult(output);
+    output = ResolveConfiguredDictionaryPath(module_directory, snapshot.value.user_dict_path);
+    return output.empty() ? HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND) : S_OK;
 }
 
 HRESULT ApplyUserMutation(
@@ -246,8 +244,16 @@ HRESULT DataStore::Apply(
         const auto module_directory =
             GetModuleFilePath(nullptr)
                 .parent_path();
-        const auto user_path = user_dictionary_path_.empty()
-            ? UserDictionaryPath(snapshot, module_directory) : user_dictionary_path_;
+        std::filesystem::path user_path = user_dictionary_path_;
+        if (user_path.empty()) {
+            const HRESULT resolved = UserDictionaryPath(snapshot, module_directory, user_path);
+            if (FAILED(resolved)) return resolved;
+        }
+        std::filesystem::path phrase_path = phrase_frequency_path_;
+        if (phrase_path.empty()) {
+            const HRESULT resolved = GetDefaultPhraseFreqPathResult(phrase_path);
+            if (FAILED(resolved)) return resolved;
+        }
         if (request.mutations.front().kind ==
             data::Kind::
                 UserDictionary) {
@@ -258,10 +264,7 @@ HRESULT DataStore::Apply(
         DictionaryRuntime runtime;
         runtime.SetUserDictPath(
             user_path);
-        runtime.SetPhraseFreqPath(
-            phrase_frequency_path_.empty()
-                ? GetDefaultPhraseFreqPath()
-                : phrase_frequency_path_);
+        runtime.SetPhraseFreqPath(phrase_path);
 
         std::vector<data::Mutation>
             phrase_mutations;
@@ -304,10 +307,7 @@ HRESULT DataStore::Apply(
             }
         }
         if (!phrase_mutations.empty()) {
-            const auto target_path =
-                phrase_frequency_path_.empty()
-                    ? GetDefaultPhraseFreqPath()
-                    : phrase_frequency_path_;
+            const auto& target_path = phrase_path;
             const HRESULT result =
                 phrase_mutations.size() ==
                             1 &&

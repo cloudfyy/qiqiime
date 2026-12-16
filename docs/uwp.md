@@ -185,6 +185,9 @@ Desktop defaults place user files under `%LOCALAPPDATA%\QiQiIME`, but a containe
 environment, redirection, and effective token can change its paths and access.
 Do not derive the desktop user's sharing directory from the container's own
 `LOCALAPPDATA`.
+The desktop runtime resolves the current user's Known Folder rather than trusting
+an arbitrary `LOCALAPPDATA` override. If it cannot resolve that folder, it fails
+without falling back to the temporary directory or the current working directory.
 
 Import-source metadata is stored beside the desktop user dictionary as
 `user_dict.qsrc`. It is management metadata, not an input dictionary, and is

@@ -664,6 +664,7 @@ void TestCustomPrimaryDictionaryAndFallback() {
         const auto local_appdata = temp_dir / L"LocalAppData";
         QIQI_TEST_CHECK(::SetEnvironmentVariableW(
             L"LOCALAPPDATA", local_appdata.c_str()));
+        const ScopedTestLocalAppData test_local(local_appdata.c_str());
         const auto restore_environment = gsl::finally([&]() noexcept {
             QIQI_TEST_CHECK_CLEANUP(::SetEnvironmentVariableW(
                 L"LOCALAPPDATA",

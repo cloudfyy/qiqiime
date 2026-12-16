@@ -6,6 +6,7 @@
 #include "ime/svc/test.h"
 
 #include <filesystem>
+#include <optional>
 
 namespace qiqi::test::service_cases {
 
@@ -27,6 +28,7 @@ private:
     const wchar_t* previous_registry_subkey_;
     std::filesystem::path appdata_directory_;
     std::unique_ptr<wchar_t, decltype(&std::free)> previous_appdata_{nullptr, &std::free};
+    std::optional<ScopedTestLocalAppData> test_local_;
     ScopedKeyboardState keyboard_state_;
     bool previous_audio_mute_;
     SoundEffectKind previous_sound_;

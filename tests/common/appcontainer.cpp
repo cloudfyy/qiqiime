@@ -250,6 +250,7 @@ void ProbeReader(const std::filesystem::path& directory, const wchar_t* registry
     }
     SetConfigRegistrySubKeyOverrideForTest(registry_subkey);
     QIQI_TEST_CHECK(::SetEnvironmentVariableW(L"LOCALAPPDATA", L"C:\\QiQiContainerPrivate"));
+    const ScopedTestLocalAppData test_local(L"C:\\QiQiContainerPrivate");
     std::filesystem::path discovered;
     QIQI_TEST_CHECK(LoadUserDictSyncDirectory(discovered) == S_OK);
     QIQI_TEST_CHECK(discovered == GetSyncChannelDirectoryForFile(directory / L"user_dict.txt"));
@@ -408,6 +409,7 @@ void TestAppContainerTransport(const std::filesystem::path& peer) {
     const auto test_local_appdata = fixture.directory / L"LocalAppData";
     QIQI_TEST_CHECK(::SetEnvironmentVariableW(
         L"LOCALAPPDATA", test_local_appdata.c_str()));
+    const ScopedTestLocalAppData test_local(test_local_appdata.c_str());
     const auto restore_environment = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK_CLEANUP(::SetEnvironmentVariableW(
             L"LOCALAPPDATA",

@@ -19,6 +19,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,7 @@ public:
         previous_appdata_.reset(previous_appdata);
         QIQI_TEST_CHECK(_wputenv_s(
             L"LOCALAPPDATA", appdata_directory_.c_str()) == 0);
+        test_local_.emplace(appdata_directory_.c_str());
         SetConfigRegistrySubKeyOverrideForTest(registry_subkey_.c_str());
     }
 
@@ -96,6 +98,7 @@ private:
     std::filesystem::path appdata_directory_;
     std::unique_ptr<wchar_t, decltype(&std::free)>
         previous_appdata_{nullptr, &std::free};
+    std::optional<ScopedTestLocalAppData> test_local_;
 };
 
 std::wstring ReadCandidateString(ITfCandidateString* candidate) {

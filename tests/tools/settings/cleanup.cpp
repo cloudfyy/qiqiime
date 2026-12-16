@@ -63,13 +63,18 @@ void RunSettingsCleanupTests() {
         QIQI_TEST_CHECK(WriteFileAtomicallyResult(path, bytes) == S_OK);
     };
     for (const auto* name : {L"user_dict.txt", L"user_dict.qsrc", L"user_dict.qdict", L"phrase_freq.qfreq",
-                            L"custom.txt", L"export.txt", L"backup.qbak"}) {
+                            L"phrase_freq.txt", L"qiqiime-restored-primary.txt", L"qiqiime-restored-primary.qdict",
+                            L"custom.txt", L"export.txt", L"backup.qbak", L"config.ini",
+                            L"diagnostics\\summary.json", L"ConfigBroker\\broker-test.log", L"logs\\qiqiime.log",
+                            L"cache\\wubi86_jidian.qdict", L"cache\\my_dictionary-0123456789ABCDEF.qdict",
+                            L"cache\\custom.qdict", L"cache\\nested\\wubi86_jidian.qdict",
+                            L"cache\\my_dictionary-0123456789ABCDEF.qdict.bak"}) {
         write(directory / name);
     }
     write(outside / L"user_dict.txt");
     for (const auto* name : {
              L"user_dict.txt.sync", L"phrase_freq.qfreq.sync",
-             L"primary_dict.qdict.sync"}) {
+             L"phrase_freq.txt.sync", L"primary_dict.qdict.sync"}) {
         const auto sync = directory / name;
         QIQI_TEST_CHECK(std::filesystem::create_directory(sync));
         for (const auto* file : {L"snapshot.txt", L"snapshot.qdict", L"snapshot.qfreq",
@@ -92,16 +97,23 @@ void RunSettingsCleanupTests() {
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(directory, subkey.c_str()) == S_OK);
     QIQI_TEST_CHECK(settings::detail::RemoveUserDataAt(directory, subkey.c_str()) == S_OK);
     for (const auto* name : {L"user_dict.txt", L"user_dict.qsrc", L"user_dict.qdict", L"phrase_freq.qfreq",
+                            L"phrase_freq.txt", L"qiqiime-restored-primary.txt", L"qiqiime-restored-primary.qdict",
                             L"user_dict.txt.sync\\snapshot.txt", L"user_dict.txt.sync\\snapshot.qdict",
                             L"phrase_freq.qfreq.sync\\snapshot.qfreq",
+                            L"phrase_freq.txt.sync\\snapshot.qfreq", L"phrase_freq.txt.sync\\journal.bin",
                             L"primary_dict.qdict.sync\\snapshot.qdict",
                             L"phrase_freq.qfreq.sync\\journal.bin", L"user_dict.txt.sync\\source.meta",
-                            L"user_dict.txt.sync\\writer.lock"}) {
+                            L"user_dict.txt.sync\\writer.lock", L"cache\\wubi86_jidian.qdict",
+                            L"cache\\my_dictionary-0123456789ABCDEF.qdict"}) {
         QIQI_TEST_CHECK(!std::filesystem::exists(directory / name));
     }
     QIQI_TEST_CHECK(::RegOpenKeyExW(HKEY_CURRENT_USER, subkey.c_str(), 0, KEY_READ, key.Put()) == ERROR_FILE_NOT_FOUND);
     for (const auto* name : {L"custom.txt", L"export.txt", L"backup.qbak",
-                            L"user_dict.txt.sync\\backup.qbak", L"phrase_freq.qfreq.sync\\backup.qbak"}) {
+                            L"user_dict.txt.sync\\backup.qbak", L"phrase_freq.qfreq.sync\\backup.qbak",
+                            L"phrase_freq.txt.sync\\backup.qbak", L"diagnostics\\summary.json",
+                            L"ConfigBroker\\broker-test.log", L"logs\\qiqiime.log", L"config.ini",
+                            L"cache\\custom.qdict", L"cache\\nested\\wubi86_jidian.qdict",
+                            L"cache\\my_dictionary-0123456789ABCDEF.qdict.bak"}) {
         std::string contents;
         QIQI_TEST_CHECK(ReadFileToUtf8String(directory / name, contents) && contents == "data");
     }

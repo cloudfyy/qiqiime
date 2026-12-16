@@ -310,6 +310,7 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     QIQI_TEST_CHECK(_wdupenv_s(&previous_appdata, &previous_length, L"LOCALAPPDATA") == 0);
     const std::unique_ptr<wchar_t, decltype(&std::free)> previous_appdata_owner(previous_appdata, &std::free);
     QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", directory.c_str()) == 0);
+    const ScopedTestLocalAppData test_local(directory.c_str());
     const auto cleanup = gsl::finally([&]() noexcept {
         SetConfigRegistrySubKeyOverrideForTest(nullptr);
         QIQI_TEST_CHECK(::RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()) == ERROR_SUCCESS);

@@ -11,6 +11,7 @@
 #include <sddl.h>
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 namespace qiqi::test {
 
@@ -76,6 +77,7 @@ public:
         previous_appdata_.reset(previous);
         QIQI_TEST_CHECK(std::filesystem::create_directory(appdata_directory_));
         QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", appdata_directory_.c_str()) == 0);
+        test_local_.emplace(appdata_directory_.c_str());
     }
 
     ~ConfigTestEnvironment() noexcept {
@@ -108,6 +110,7 @@ private:
     const ConfigRegistryFixture registry_;
     const std::filesystem::path appdata_directory_;
     std::unique_ptr<wchar_t, decltype(&std::free)> previous_appdata_{nullptr, &std::free};
+    std::optional<ScopedTestLocalAppData> test_local_;
 };
 
 } // namespace qiqi::test

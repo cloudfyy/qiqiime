@@ -36,6 +36,36 @@ HRESULT RemoveSyncData(const std::filesystem::path& directory) {
     return result;
 }
 
+HRESULT RemoveCacheData(const std::filesystem::path& directory) {
+    ScopedFileHandle folder;
+    const HRESULT opened = OpenDataItemNoReparse(directory, true, 0, folder);
+    if (opened != S_OK) return opened;
+    WIN32_FIND_DATAW found{};
+    const HANDLE search = ::FindFirstFileW((directory / L"*").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) {
+        const DWORD error = ::GetLastError();
+        return Missing(error) || error == ERROR_NO_MORE_FILES ? S_OK : HRESULT_FROM_WIN32(error);
+    }
+    const auto close = gsl::finally([search]() noexcept { ::FindClose(search); });
+    HRESULT result = S_OK;
+    DWORD count = 0;
+    do {
+        if (++count > 4096) {
+            RecordFailure(HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW), "Uninstall::EnumerateCache", result);
+            break;
+        }
+        if (dictionary_files::IsCompiledCache(std::data(found.cFileName))) {
+            RecordFailure(RemoveFileNoReparse(directory / found.cFileName), "Uninstall::RemoveCacheFile", result);
+        }
+    } while (::FindNextFileW(search, &found));
+    if (count <= 4096) {
+        const DWORD error = ::GetLastError();
+        if (error != ERROR_NO_MORE_FILES) RecordFailure(Win32ErrorToHResult(error),
+            "Uninstall::EnumerateCache", result);
+    }
+    return result;
+}
+
 } // namespace
 
 HRESULT detail::RemoveUserDataAt(const std::filesystem::path& directory, const wchar_t* registry_subkey) {
@@ -54,6 +84,7 @@ HRESULT detail::RemoveUserDataAt(const std::filesystem::path& directory, const w
         for (const auto* name : dictionary_files::kSyncDirectories) {
             RecordFailure(RemoveSyncData(directory / name), "Uninstall::RemoveSyncData", result);
         }
+        RecordFailure(RemoveCacheData(directory / L"cache"), "Uninstall::RemoveCacheData", result);
     }
     const LSTATUS status = ::RegDeleteTreeW(HKEY_CURRENT_USER, registry_subkey);
     if (status != ERROR_SUCCESS && !Missing(gsl::narrow_cast<DWORD>(status))) {

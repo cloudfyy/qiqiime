@@ -34,8 +34,9 @@ std::filesystem::path GetModuleFilePath(void* module_handle) noexcept;
 // Shared by the native and WOW64 runtime; no search in the host's current directory.
 HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::path& output) noexcept;
 
-// Return %LOCALAPPDATA%\QiQiIME (or %TEMP%\QiQiIME fallback), including paths beyond MAX_PATH.
+// Return the current user's known Local AppData directory plus QiQiIME.
 std::filesystem::path GetAppDataDirectory();
+HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept;
 
 // Strip leading UTF-8 BOM (\xEF\xBB\xBF) if present.
 constexpr std::string_view StripUtf8Bom(std::string_view sv) noexcept {

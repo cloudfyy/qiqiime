@@ -101,6 +101,7 @@ void TestSettingsZipBackupFlow() {
     const wchar_t* previous_subkey = GetActiveConfigRegistrySubKey();
     SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
     QIQI_TEST_CHECK(_wputenv_s(L"LOCALAPPDATA", local_app_data.c_str()) == 0);
+    const ScopedTestLocalAppData test_local(local_app_data.c_str());
     const auto cleanup = gsl::finally([&]() noexcept {
         SetConfigRegistrySubKeyOverrideForTest(previous_subkey);
         const LSTATUS error =

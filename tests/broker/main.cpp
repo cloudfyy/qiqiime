@@ -536,6 +536,19 @@ void CheckLauncherLogonRegistration(const std::wstring& root) {
 }
 
 void CheckDataStore() {
+    {
+        const qiqi::test::ScopedTestLocalAppData invalid(L"relative");
+        qiqi::broker::DataStore store;
+        qiqi::config::Snapshot snapshot;
+        qiqi::data::Request request;
+        request.mutations = {{.kind = qiqi::data::Kind::UserDictionary,
+            .operation = qiqi::data::Operation::Add, .packed_code = qiqi::PackWubiCode(L"abcd"), .word = L"test"}};
+        qiqi::data::Result result;
+        std::optional<std::filesystem::path> user_directory, primary_directory;
+        QIQI_TEST_CHECK(store.Apply(snapshot, request, result, user_directory, primary_directory) ==
+            HRESULT_FROM_WIN32(ERROR_DIRECTORY));
+        QIQI_TEST_CHECK(!user_directory && !primary_directory);
+    }
     const auto root =
         std::filesystem::
             temp_directory_path() /

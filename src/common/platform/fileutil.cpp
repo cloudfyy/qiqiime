@@ -6,6 +6,7 @@
 #include "common/support/RAII.h"
 
 #include <windows.h>
+#include <shlobj.h>
 #include <gsl/gsl>
 #include <array>
 #include <limits>
@@ -131,38 +132,43 @@ HRESULT ResolveSharedRuntimeDataPath(std::wstring_view name, std::filesystem::pa
 }
 
 std::filesystem::path GetAppDataDirectory() {
-    std::wstring buffer(MAX_PATH, L'\0');
-    for (;;) {
+    std::filesystem::path output;
+    const HRESULT result = GetAppDataDirectoryResult(output);
+    std::ignore = log::CheckHResult(result, "Resolve current user Local AppData");
+    return SUCCEEDED(result) ? std::move(output) : std::filesystem::path{};
+}
+
+HRESULT GetAppDataDirectoryResult(std::filesystem::path& output) noexcept {
+    output.clear();
+    try {
+        std::array<wchar_t, kWin32PathBufferChars> override{};
         ::SetLastError(ERROR_SUCCESS);
-        const DWORD length = ::GetEnvironmentVariableW(
-            L"LOCALAPPDATA", buffer.data(), gsl::narrow_cast<DWORD>(buffer.size()));
-        if (length >= buffer.size()) {
-            buffer.resize(length);
-            continue;
+        const DWORD override_length = ::GetEnvironmentVariableW(L"QIQI_TEST_LOCALAPPDATA",
+            override.data(), gsl::narrow_cast<DWORD>(override.size()));
+        if (override_length >= override.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        if (override_length == 0 && ::GetLastError() != ERROR_SUCCESS &&
+            ::GetLastError() != ERROR_ENVVAR_NOT_FOUND) return LastErrorToHResult();
+        if (override_length != 0) {
+            const std::filesystem::path path(std::wstring_view(override.data(), override_length));
+            if (!path.is_absolute()) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
+            output = path / L"QiQiIME";
+            return S_OK;
         }
-        if (length > 0) {
-            buffer.resize(length);
-            return std::filesystem::path(buffer) / L"QiQiIME";
-        }
-        const DWORD error = ::GetLastError();
-        if (error != ERROR_SUCCESS && error != ERROR_ENVVAR_NOT_FOUND) {
-            QIQI_LOG_WARN("GetEnvironmentVariableW(LOCALAPPDATA) failed (error={})", error);
-        }
-        break;
-    }
-    for (;;) {
-        const DWORD length = ::GetTempPathW(gsl::narrow_cast<DWORD>(buffer.size()), buffer.data());
-        if (length >= buffer.size()) {
-            buffer.resize(length);
-            continue;
-        }
-        if (length == 0) {
-            const DWORD error = ::GetLastError();
-            QIQI_LOG_WARN("GetTempPathW failed (error={})", error);
-            return {};
-        }
-        buffer.resize(length);
-        return std::filesystem::path(buffer) / L"QiQiIME";
+        PWSTR local = nullptr;
+        const HRESULT known = ::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &local);
+        const ScopedCoTaskMem release(local);
+        if (FAILED(known)) return known;
+        if (!local || !*local) return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+        const std::filesystem::path path(local);
+        if (!path.is_absolute()) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
+        output = path / L"QiQiIME";
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    } catch (const std::filesystem::filesystem_error& error) {
+        return SystemErrorToHResult(error);
     }
 }
 

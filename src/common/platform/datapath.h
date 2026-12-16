@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <windows.h>
 #include <filesystem>
 #include <string_view>
 
@@ -17,6 +18,8 @@ std::filesystem::path
 GetDefaultUserDictPath();
 std::filesystem::path
 GetDefaultPhraseFreqPath();
+HRESULT GetDefaultUserDictPathResult(std::filesystem::path& output) noexcept;
+HRESULT GetDefaultPhraseFreqPathResult(std::filesystem::path& output) noexcept;
 std::filesystem::path
 GetManagedRestoredPrimaryPath(
     const std::filesystem::path&

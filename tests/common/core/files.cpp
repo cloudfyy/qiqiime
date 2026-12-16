@@ -106,19 +106,32 @@ void TestFileUtilityBoundaries() {
         L"C:\\" + std::wstring(100, L'a') + L"\\" + std::wstring(100, L'b') +
         L"\\" + std::wstring(100, L'c');
     with_environment(L"LOCALAPPDATA", long_directory.c_str(), [&]() {
-        QIQI_TEST_CHECK(GetAppDataDirectory() == std::filesystem::path(long_directory) / L"QiQiIME");
-        const auto freq_path = std::filesystem::path(long_directory) / L"QiQiIME" / L"phrase_freq.qfreq";
-        QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() == freq_path);
-        QIQI_TEST_CHECK(GetSyncChannelDirectoryForFile(freq_path) ==
-            std::filesystem::path(freq_path.wstring() + L".sync"));
+        std::filesystem::path known;
+        QIQI_TEST_CHECK(GetAppDataDirectoryResult(known) == S_OK && known.is_absolute());
+        QIQI_TEST_CHECK(known != std::filesystem::path(long_directory) / L"QiQiIME");
+        QIQI_TEST_CHECK(GetAppDataDirectory() == known);
+        QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() == known / L"phrase_freq.qfreq");
+        {
+            const ScopedTestLocalAppData test_local(long_directory.c_str());
+            QIQI_TEST_CHECK(GetAppDataDirectory() == std::filesystem::path(long_directory) / L"QiQiIME");
+            const auto freq_path = std::filesystem::path(long_directory) / L"QiQiIME" / L"phrase_freq.qfreq";
+            QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() == freq_path);
+            QIQI_TEST_CHECK(GetSyncChannelDirectoryForFile(freq_path) ==
+                std::filesystem::path(freq_path.wstring() + L".sync"));
+        }
     });
     with_environment(L"LOCALAPPDATA", nullptr, [&]() {
-        std::wstring temporary(32768, L'\0');
-        const DWORD length = ::GetTempPathW(gsl::narrow_cast<DWORD>(temporary.size()), temporary.data());
-        QIQI_TEST_CHECK(length > 0 && length < temporary.size());
-        QIQI_TEST_CHECK(GetAppDataDirectory() == std::filesystem::path(temporary.data()) / L"QiQiIME");
-        QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() ==
-            std::filesystem::path(temporary.data()) / L"QiQiIME" / L"phrase_freq.qfreq");
+        std::filesystem::path known;
+        QIQI_TEST_CHECK(GetAppDataDirectoryResult(known) == S_OK && known.is_absolute());
+        QIQI_TEST_CHECK(GetAppDataDirectory() == known);
+        QIQI_TEST_CHECK(GetDefaultPhraseFreqPath() == known / L"phrase_freq.qfreq");
+        QIQI_TEST_CHECK(GetDefaultUserDictPath() == known / L"user_dict.txt");
+    });
+    with_environment(L"QIQI_TEST_LOCALAPPDATA", L"relative", [&]() {
+        std::filesystem::path output = L"unchanged";
+        QIQI_TEST_CHECK(GetAppDataDirectoryResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
+        QIQI_TEST_CHECK(GetDefaultUserDictPathResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
+        QIQI_TEST_CHECK(GetDefaultPhraseFreqPathResult(output) == HRESULT_FROM_WIN32(ERROR_DIRECTORY) && output.empty());
     });
 }
 
