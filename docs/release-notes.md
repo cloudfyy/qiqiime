@@ -1,3 +1,41 @@
+# QiQiIME 1.5.1 用户数据路径与卸载清理修复
+
+数字版本：`1.5.1`；发行标签：`v1.5.1`。
+
+- **用户数据路径**：Broker 和运行时通过当前用户的 Windows 已知文件夹解析默认
+  用户词库、词频及共享目录；无法解析时返回真实错误，不再回退到临时目录或
+  当前工作目录。受限宿主仍使用 Broker 发布的共享目录。
+- **统一卸载清理**：选择删除当前用户词典数据时，MSI 和 ZIP 清理都会删除已知
+  编译缓存、旧版词频及其同步目录，以及备份恢复生成的受管主词库。外部词库、
+  导出、备份、诊断报告及未知文件仍保留；默认卸载继续保留个人数据。
+- **Broker 诊断**：保留配置协议失败的真实诊断信息，补齐相关回归。
+- **验证**：本地 x64 原生定向覆盖率中，文件工具为 `198/246` 行（80.49%），
+  数据路径为 `68/71` 行（95.77%），设置卸载清理为 `41/53` 行（77.36%）；
+  这是行覆盖率，不是全仓或分支覆盖率。云端 x64/x86 lint 已通过；发行包
+  仍由标签对应的 Release 工作流重新构建、测试和打包。
+
+## English
+
+Source version `1.5.1`; release tag `v1.5.1`.
+
+- **User-data paths:** Broker and runtime resolve default dictionaries, phrase
+  ordering, and shared directories through the current user's Windows Known
+  Folder. Resolution failures return the actual error instead of falling back
+  to a temporary or working directory. Restricted hosts still use Broker-published
+  shared directories.
+- **Consistent uninstall cleanup:** When current-user dictionary data is explicitly
+  selected for removal, MSI and ZIP cleanup remove known compiled caches, legacy
+  phrase-order data and its sync directory, and managed primary dictionaries created
+  by backup restoration. External dictionaries, exports, backups, diagnostics, and
+  unknown files remain; default uninstall still retains personal data.
+- **Broker diagnostics:** Preserve actual configuration-protocol failures and
+  add regression coverage.
+- **Validation:** Local focused x64 native line coverage was `198/246` (80.49%)
+  for file utilities, `68/71` (95.77%) for data paths, and `41/53` (77.36%)
+  for Settings cleanup. This is not repository-wide or branch coverage. Cloud
+  x64/x86 lint passed; the tagged Release workflow rebuilds, tests, and packages
+  the release artifacts.
+
 # QiQiIME 1.5.0 受限应用保存与候选窗修复
 
 数字版本：`1.5.0`；发行标签：`v1.5.0`。

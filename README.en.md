@@ -5,13 +5,13 @@
 [Website](https://cloudfyy.github.io/qiqiime/?lang=en) |
 [Download & install](https://cloudfyy.github.io/qiqiime/install.html?lang=en)
 
-QiQiIME is an open-source **Wubi 86** input method for Windows, built in C++ on
+QiQiIME is an open-source **Wubi** input method for Windows, built in C++ on
 the native Text Services Framework (TSF).
 
 ## Downloads and supported systems
 
 Download installers from [GitHub Releases](https://github.com/cloudfyy/qiqiime/releases).
-The source version is **1.5.0**; see the
+The source version is **1.5.1**; see the
 [release notes](docs/release-notes.md). Source versions do not establish release
 availability. Release CI rebuilds, tests, and packages the tagged source.
 Historical tags and assets remain unchanged.
