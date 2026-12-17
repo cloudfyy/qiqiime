@@ -50,6 +50,7 @@ public:
         std::filesystem::path shared_directory = {},
         HRESULT shared_status = S_OK,
         sync::InputBoundary boundary = sync::InputBoundary::NewInput);
+    const std::filesystem::path& SharedUserDictionaryDirectory() const noexcept { return shared_user_dict_directory_; }
     HRESULT SynchronizeUserDictionary(sync::InputBoundary boundary);
     uint64_t UserDictIncrementalSyncCount() const noexcept { return user_dict_incremental_syncs_; }
     uint64_t UserDictSnapshotSyncCount() const noexcept { return user_dict_snapshot_syncs_; }

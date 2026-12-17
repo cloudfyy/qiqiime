@@ -353,6 +353,9 @@ No registry or cross-process state is used; the clock naturally resets when the
 process exits. Toasts do not grant any new file, registry, Broker, or package
 capability permissions, and do not contain dictionary words, clipboard contents,
 or typed text.
+Language-only configuration changes do not reload external dictionaries. A
+temporary user-dictionary synchronization lock conflict is diagnosed without
+showing a passive dictionary-unavailable Toast; later synchronization can retry.
 
 `QiQiSettingsMessageTest` covers native preference, suppression, fallback, XML
 escaping, and localized messages without sending real system notifications.

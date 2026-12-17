@@ -106,8 +106,7 @@ void TestFocusPerformanceLogs() {
         QIQI_TEST_CHECK(record.contains(std::format(L"focus_id={}, config_status={}", first_focus_id + i,
                                                    config_changed ? L"loaded" : L"unchanged")));
         QIQI_TEST_CHECK(record.contains(std::format(L"dictionary_modified={}, dictionary_reload_calls={}",
-                                                   dictionary_changed, static_cast<unsigned int>(config_changed) +
-                                                   static_cast<unsigned int>(dictionary_changed))));
+                                                   dictionary_changed, static_cast<unsigned int>(dictionary_changed))));
         QIQI_TEST_CHECK(record.contains(L"mapped_dicts=1, phrase_frequency_status=not-requested, completed=true)"));
     }
     QIQI_TEST_CHECK(gsl::at(reload_records, 7).contains(
@@ -354,7 +353,7 @@ void ExerciseTsfFocusDiagnostics(TRACEHANDLE session) {
     manager->global_pos_compartment_->last_val_ = gsl::narrow_cast<LONG>(MAKELONG(137, 149));
     QIQI_TEST_CHECK(service->OnSetFocus(TRUE) == S_OK);
     QIQI_TEST_CHECK(service->OnSetFocus(document.Get(), nullptr) == S_OK);
-    config.page_size = 4;
+    config.ui_language = UiLanguage::EnUs;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     QIQI_TEST_CHECK(service->OnSetFocus(TRUE) == S_OK);
     write_dictionary(1);

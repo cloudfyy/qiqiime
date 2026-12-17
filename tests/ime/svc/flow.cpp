@@ -7,6 +7,8 @@
 #include "common/log/logger.h"
 #include "common/config/dataclient.h"
 #include "common/config/configclient.h"
+#include "common/platform/datapath.h"
+#include "common/support/dictfiles.h"
 #include "common/ui/settings.h"
 #include "common/ui/toast.h"
 
@@ -392,6 +394,40 @@ void TestExplicitDictionaryFailureNotifications() {
         QIQI_TEST_CHECK(service->Deactivate() == S_OK);
         config::SetConfigReadRouteOverrideForTest(std::nullopt);
     }
+
+    config::SetConfigReadRouteOverrideForTest(std::nullopt);
+    ResetSettingsToastCooldownForTest();
+    const auto retry_dictionary = fixture.AppDataDirectory() / L"retry-user.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(retry_dictionary, codec::AsByteSpan(dictionary_text)));
+    QiQiConfig retry_config;
+    retry_config.primary_dict = PrimaryDict::BuiltinOnly;
+    retry_config.enable_jidian_extra = false;
+    retry_config.user_dict_path = retry_dictionary.wstring();
+    retry_config.toast_notice_cooldown = ToastNoticeCooldown::EveryTime;
+    QIQI_TEST_CHECK(SaveConfig(retry_config));
+    auto retry_service = MakeComObject<QiQiTextService>(g_dll_instance);
+    auto retry_manager = MakeComObject<MockTfThreadMgr>();
+    QIQI_TEST_CHECK(retry_service->Activate(retry_manager.Get(), 1) == S_OK);
+    QIQI_TEST_CHECK(!FindThreadWindowByClass(kSettingsToastWndClass));
+    const auto lock_path = GetSyncChannelDirectoryForFile(retry_dictionary) / dictionary_files::kSyncWriterLock;
+    QIQI_TEST_CHECK(std::filesystem::exists(lock_path));
+    {
+        const ScopedFileHandle lock(::CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        QIQI_TEST_CHECK(lock);
+        OVERLAPPED position{};
+        QIQI_TEST_CHECK(::LockFileEx(lock.Get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0, 1, 0, &position));
+        const auto release_lock = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(::UnlockFileEx(lock.Get(), 0, 1, 0, &position));
+        });
+        std::filesystem::last_write_time(retry_dictionary,
+            std::filesystem::file_time_type::clock::now() + std::chrono::seconds(20));
+        QIQI_TEST_CHECK(retry_service->OnSetFocus(TRUE) == S_OK);
+        PumpThreadMessages();
+        QIQI_TEST_CHECK(!FindThreadWindowByClass(kSettingsToastWndClass));
+    }
+    QIQI_TEST_CHECK(retry_service->Deactivate() == S_OK);
 }
 
 void

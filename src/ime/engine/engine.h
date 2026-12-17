@@ -122,6 +122,9 @@ public:
     }
     const std::filesystem::path& UserDictPath() const noexcept { return dictionary_.UserDictPath(); }
     HRESULT InitializeUserDictionarySharing(std::filesystem::path directory, HRESULT status = S_OK);
+    const std::filesystem::path& SharedUserDictionaryDirectory() const noexcept {
+        return dictionary_.SharedUserDictionaryDirectory();
+    }
     void SetUserDirectoryPublisher(DictionaryStore::DirectoryPublisher publisher) noexcept {
         dictionary_.SetUserDirectoryPublisher(publisher);
     }

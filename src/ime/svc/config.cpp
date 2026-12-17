@@ -49,6 +49,10 @@ constexpr UINT_PTR kConfigRetryTimerId = 1;
 constexpr UINT kConfigRetryDelayMs = 1000;
 constexpr unsigned int kConfigMaxRefreshAttempts = 3;
 
+constexpr bool IsRetryableUserDictionarySync(HRESULT result) noexcept {
+    return result == HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION);
+}
+
 class DictionaryFailureMailboxObserver final : public DictionaryFailureObserver {
 public:
     explicit DictionaryFailureMailboxObserver(
@@ -96,7 +100,9 @@ void QiQiTextService::HandleDictionaryFailures() noexcept {
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryEditFailure);
                 break;
             case DictionaryFailureKind::UserDictionarySync:
-                ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+                if (!IsRetryableUserDictionarySync(failure.result)) {
+                    ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+                }
                 break;
             case DictionaryFailureKind::PhraseFrequencySync:
             case DictionaryFailureKind::PrimaryDictionarySync:
@@ -203,7 +209,10 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
     const HRESULT sharing = dictionary_publish::InitializeUserSharing(engine_);
     result.Observe(sharing);
     if (FAILED(sharing)) {
-        ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+        std::ignore = log::CheckHResult(sharing, "IME::InitializeUserDictionarySharing");
+        if (!IsRetryableUserDictionarySync(sharing)) {
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+        }
     }
 
     if (!loaded_any && config_.primary_dict != PrimaryDict::BuiltinOnly) {
@@ -1518,6 +1527,7 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             .HasModifiedPrimaryDictionary();
     bool primary_publish_scheduled =
         false;
+    bool dictionaries_ready = true;
     unsigned int dictionary_reload_calls = 0;
     std::string_view config_status = "not-checked";
     std::string_view phrase_frequency_status = "not-requested";
@@ -1549,6 +1559,7 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             "Detected modified dictionary file on disk; hot-reloading external dictionaries");
         ++dictionary_reload_calls;
         result = LoadExternalDictionaryNextToDll();
+        dictionaries_ready = result.succeeded;
         if (result.succeeded &&
             primary_dictionary_modified &&
             composition_lifecycle_
@@ -1723,6 +1734,12 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             config_.enable_jidian_extra ||
         snapshot.value.primary_dict_path !=
             config_.primary_dict_path;
+    const bool dictionary_configuration_changed =
+        primary_configuration_changed ||
+        snapshot.value.user_dict_path != config_.user_dict_path;
+    const bool shared_user_directory_changed =
+        IsProcessAppContainer() && !HasConfigRegistrySubKeyOverride() &&
+        snapshot.user_dict_sync_directory != engine_.SharedUserDictionaryDirectory();
     const bool pinyin_hint_changed =
         snapshot.value.show_pinyin_hint !=
         config_.show_pinyin_hint;
@@ -1756,12 +1773,23 @@ QiQiTextService::ReloadResult QiQiTextService::ReloadConfigIfModified(uint64_t f
             phrase_frequency_status = loaded ? "loaded" : "load-failed";
             if (!loaded) result.Fail();
         }
-        ++dictionary_reload_calls;
-        const auto dictionaries = LoadExternalDictionaryNextToDll();
-        if (!dictionaries.succeeded) result.Fail(dictionaries.error);
+        if (dictionary_configuration_changed && !dictionary_modified) {
+            ++dictionary_reload_calls;
+            const auto dictionaries = LoadExternalDictionaryNextToDll();
+            dictionaries_ready = dictionaries.succeeded;
+            if (!dictionaries.succeeded) result.Fail(dictionaries.error);
+        } else if (shared_user_directory_changed && !dictionary_modified) {
+            const HRESULT sharing = engine_.InitializeUserDictionarySharing(
+                std::move(snapshot.user_dict_sync_directory), S_OK);
+            std::ignore = log::CheckHResult(sharing, "IME::RefreshSharedUserDictionary");
+            result.Observe(sharing);
+            if (FAILED(sharing) && !IsRetryableUserDictionarySync(sharing)) {
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::UserDictionaryUnavailable);
+            }
+        }
         if (primary_configuration_changed &&
             !primary_publish_scheduled &&
-            dictionaries.succeeded &&
+            dictionaries_ready &&
             composition_lifecycle_
                 .IsActive()) {
             ScheduleAsyncPrimaryDictionaryPublish();
