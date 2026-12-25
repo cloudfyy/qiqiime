@@ -39,7 +39,7 @@ bool PaintCandidateItemsGdi(HDC dc, const RECT& bounds, std::span<const Candidat
                 ::FillRect(dc, &item.rect, selection.Get());
             }
             if (item.selection_style == CandidatePaintItem::SelectionStyle::Underline) {
-                RECT underline{
+                const RECT underline{
                     item.rect.left,
                     item.rect.bottom - metrics.selection_border_width,
                     item.rect.right,
