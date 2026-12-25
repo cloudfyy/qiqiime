@@ -174,8 +174,10 @@ std::wstring_view CandidateUI::EmojiTabName(size_t index) const noexcept {
         {L"\u7B26\u53F7", L"Symbols"},
         {L"\u65D7\u5E1C", L"Flags"},
     }};
-    const auto [chinese, english] = gsl::at(names, index);
-    return ResolveUiLanguage(ui_language_) == UiLanguage::ZhCn ? chinese : english;
+    const auto name = gsl::at(names, index);
+    return ResolveUiLanguage(ui_language_) == UiLanguage::ZhCn
+        ? name.first
+        : name.second;
 }
 
 size_t CandidateUI::ActiveEmojiTab() const noexcept {
