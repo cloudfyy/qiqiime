@@ -172,6 +172,47 @@ Regenerate from the pinned archive without a runtime Python or network dependenc
 .\scripts\generate_pinyin_index.ps1 -UnihanZip <path-to-Unihan.zip>
 ```
 
+## Unicode Emoji catalog
+
+- Sources: [Unicode Emoji 18.0 `emoji-test.txt`](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt)
+  and four [CLDR 49.1](https://cldr.unicode.org/downloads/cldr-49#491-changes)
+  annotation files from the `release-49-1` tag.
+- Attribution: Copyright © 1991–2026 Unicode, Inc. The data is provided under
+  [Unicode License V3](licenses/Unicode-3.0.txt); see the
+  [Unicode Data Files terms](https://www.unicode.org/copyright.html)
+  and the [CLDR release license](https://github.com/unicode-org/cldr/blob/release-49-1/LICENSE).
+- Derived data: [data/emoji.tsv](data/emoji.tsv), 3,963 fully-qualified sequences
+  in Unicode's group and entry order, with English and Simplified Chinese
+  short names and keywords. U+FE0F is removed only from the annotation lookup
+  key, not the output sequence. No fonts, artwork, or standalone components are included.
+
+To regenerate, download the upstream files as raw data into one directory,
+using the local names below:
+
+| File | Source |
+| --- | --- |
+| `emoji-test.txt` | [Unicode Emoji 18.0](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt) |
+| `annotations-en.xml` | [CLDR `common/annotations/en.xml`](https://raw.githubusercontent.com/unicode-org/cldr/release-49-1/common/annotations/en.xml) |
+| `annotations-zh.xml` | [CLDR `common/annotations/zh.xml`](https://raw.githubusercontent.com/unicode-org/cldr/release-49-1/common/annotations/zh.xml) |
+| `annotationsDerived-en.xml` | [CLDR `common/annotationsDerived/en.xml`](https://raw.githubusercontent.com/unicode-org/cldr/release-49-1/common/annotationsDerived/en.xml) |
+| `annotationsDerived-zh.xml` | [CLDR `common/annotationsDerived/zh.xml`](https://raw.githubusercontent.com/unicode-org/cldr/release-49-1/common/annotationsDerived/zh.xml) |
+
+```powershell
+.\scripts\generate_emoji_catalog.ps1 -SourceDirectory <path-to-source-directory>
+```
+
+The [generator](scripts/generate_emoji_catalog.ps1) pins the input SHA-256 hashes.
+It writes UTF-8 without a BOM, uses LF line endings, and fails on missing
+annotations or duplicate keys. The reader verifies the final record count so a
+file truncated at a record boundary is rejected. Catalog SHA-256:
+`7d512c0e5b39ba3009d36cca6af466bd187b097b40d9c4a1252b5aa6041d8e23`.
+Update the pinned versions, input hashes, catalog, and attribution together
+after reviewing new sequences and annotation coverage. The catalog is not yet
+included in the installer. The standalone catalog search can read it from the
+shared data directory in development builds. Simplified Chinese pinyin keys
+use the preferred readings from the existing Unihan index above; the original
+CLDR names and keywords are unchanged.
+
 ## OpenCC simplified/traditional conversion data
 
 - Source: Open Chinese Convert (`BYVoid/OpenCC`), [ver.1.4.2, commit `025f371d`](https://github.com/BYVoid/OpenCC/tree/025f371dc76b598d77384fbdab90c937471844d8/data/dictionary).

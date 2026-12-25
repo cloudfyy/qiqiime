@@ -199,6 +199,12 @@ x64 `QiQiEtwIntegrationTest` 因 `StartTraceW error=5` 跳过，不记为通过�
   其文档契约是修改系统语言栏菜单，不保证现代任务栏或 `Win+Space` 列表跟随。
 - [`SetIconMode`](https://learn.microsoft.com/en-us/windows/win32/api/ctfutb/nf-ctfutb-itfsystemdevicetypelangbaritem-seticonmode)
   只能选择默认图标或 profile 图标，不是深浅主题选择器，宿主也可不支持。
+- 现代系统输入指示器不是可扩展的多按钮工具条。
+  [`AddItem`](https://learn.microsoft.com/en-us/windows/win32/api/ctfutb/nf-ctfutb-itflangbaritemmgr-additem)
+  的公开契约只显示首个 `GUID_LBI_INPUTMODE`，静默忽略也可能返回 `S_OK`。
+  奇奇的[语言栏注册](../src/ime/svc/service.cpp)已用这个项显示中英状态。
+  独立表情按钮应加到奇奇现有的[浮动状态栏](../src/ime/ui/statusbar.cpp)按钮表中，
+  而不是增加或替换系统托盘项。两条展示路径相互独立，状态栏仍由 `show_status_bar` 控制。
 
 ### 9.2 隔离与真实任务栏探测结果
 

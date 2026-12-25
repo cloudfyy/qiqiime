@@ -4,10 +4,12 @@
 #include "common/support.h"
 #include "common/support/dictcodec.h"
 #include "ime/engine/conversion.h"
+#include "ime/engine/emoji.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/pinyin.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <map>
@@ -16,6 +18,51 @@
 #include <utility>
 
 namespace qiqi::test {
+
+void TestEmojiCatalog() {
+    EmojiCatalog catalog;
+    QIQI_TEST_CHECK(catalog.OpenBundled() == S_OK);
+
+    const auto includes = [&catalog](std::wstring_view query, std::wstring_view emoji) {
+        return std::ranges::any_of(catalog.Search(query), [&](size_t index) {
+            return catalog.At(index).sequence == emoji;
+        });
+    };
+    QIQI_TEST_CHECK(includes(L" sMiLe ", L"\U0001F600") &&
+        includes(L"\u7B11\u8138", L"\U0001F600") &&
+        includes(L"xiao", L"\U0001F600") &&
+        includes(L"xiaolian", L"\U0001F600"));
+
+    const auto developers = catalog.Search(L"woman technologist");
+    QIQI_TEST_CHECK(!developers.empty());
+    const auto& developer = catalog.At(developers.front());
+    QIQI_TEST_CHECK(developer.sequence == L"\U0001F469\u200D\U0001F4BB" &&
+        developer.chinese_name == L"\u5973\u7A0B\u5E8F\u5458");
+    QIQI_TEST_CHECK(includes(L"nvchengxuyuan", developer.sequence) &&
+        includes(L"thumbs up: medium skin tone", L"\U0001F44D\U0001F3FD") &&
+        includes(L"smiling face", L"\u263A\uFE0F"));
+
+    const auto common = catalog.Search(L"");
+    QIQI_TEST_CHECK(common.size() == 12 && catalog.Search(L"   ") == common);
+    const auto flags = catalog.Search(L"china", EmojiGroup::Flags);
+    QIQI_TEST_CHECK(!flags.empty() && catalog.At(flags.front()).sequence == L"\U0001F1E8\U0001F1F3");
+    QIQI_TEST_CHECK(catalog.Search(L"china", EmojiGroup::Smileys).empty() &&
+        catalog.Search(L"qznotanemoji").empty());
+
+    PinyinIndex pinyin;
+    QIQI_TEST_CHECK(pinyin.OpenBundled(true) == S_OK);
+    constexpr std::string_view header =
+        "# QiQi Emoji Catalog 1\n# Unicode Emoji 18.0; CLDR 49.1\n# Unicode data copyright test\n"
+        "# emoji\tgroup\ten_name\ten_keywords\tzh_name\tzh_keywords\n";
+    constexpr std::string_view row =
+        "\xE2\x98\xBA\tSmileys & Emotion\tsmiling face\tsmile\t\xE7\xAC\x91\t\xE7\xAC\x91\n";
+    const auto prefix = std::string(header).append(row);
+    constexpr HRESULT invalid = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    QIQI_TEST_CHECK(catalog.Load(prefix, pinyin) == invalid);
+    QIQI_TEST_CHECK(catalog.Load(prefix + "# records: 2\n", pinyin) == invalid);
+    QIQI_TEST_CHECK(catalog.Load(std::string(prefix).append(row).append("# records: 2\n"), pinyin) == invalid);
+    QIQI_TEST_CHECK(catalog.Search(L"") == common);
+}
 
 void TestCodeCompletionInput() {
     WubiEngine engine;

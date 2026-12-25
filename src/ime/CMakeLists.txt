@@ -16,6 +16,8 @@ set(QIQI_ENGINE_SOURCES
     engine/dictstore.h
     engine/dictruntime.h
     engine/dictbridge.cpp
+    engine/emoji.cpp
+    engine/emoji.h
     engine/inputsession.cpp
     engine/inputsession.h
     fsm/fsm.h
@@ -71,6 +73,7 @@ configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/f
 configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data/pinyin.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/conv.idx" "${CMAKE_BINARY_DIR}/data/conv.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/charset.idx" "${CMAKE_BINARY_DIR}/data/charset.idx" COPYONLY)
+configure_file("${PROJECT_SOURCE_DIR}/data/emoji.tsv" "${CMAKE_BINARY_DIR}/data/emoji.tsv" COPYONLY)
 
 set(QIQIIME_SOURCES
     tsf/dllmain.cpp

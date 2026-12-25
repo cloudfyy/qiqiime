@@ -17,6 +17,7 @@ void TestSingleCharacterInput();
 void TestFullCodePracticeInput();
 void TestPhraseCharacterSelection();
 void TestZPinyinLookup();
+void TestEmojiCatalog();
 void TestOutputConversion();
 void TestWildcardAndBackspaceAndCancel();
 void TestNavigationSelectionAndReturnCommit();
@@ -36,6 +37,7 @@ void RunEngineInputTests() {
     TestFullCodePracticeInput();
     TestPhraseCharacterSelection();
     TestZPinyinLookup();
+    TestEmojiCatalog();
     TestOutputConversion();
     TestWildcardAndBackspaceAndCancel();
     TestNavigationSelectionAndReturnCommit();
