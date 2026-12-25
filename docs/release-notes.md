@@ -1,3 +1,30 @@
+# QiQiIME 1.6.1 拼音反查翻页修复
+
+数字版本：`1.6.1`；发行标签：`v1.6.1`。
+
+- **拼音反查翻页**：首码 `z` 进入拼音反查后，不按 `Shift` 的 `-`、`=`
+  分别翻到上一页、下一页，不再把符号插入输入框。临时英文模式仍可输入这两个符号。
+- **构建修正**：为设置和引擎测试中的同名源文件分配各自的 MSBuild 模块依赖
+  报告，修复报告冲突引发的 `MSB8074`，不关闭依赖扫描。
+- **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
+  x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
+
+## English
+
+Source version `1.6.1`; release tag `v1.6.1`.
+
+- **Pinyin lookup paging:** After a leading `z` starts pinyin lookup,
+  unshifted `-` and `=` go to the previous and next pages instead of
+  inserting punctuation. They still type literal punctuation in temporary
+  English mode.
+- **Build fix:** Settings and engine test sources sharing a basename now
+  write distinct MSBuild module dependency reports, resolving `MSB8074`
+  without disabling dependency scanning.
+- **Regression tests:** Cover pinyin page keys with no candidates, deferred
+  emoji positioning and insertion, and committing a selected emoji through TSF.
+  Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.
+  The tagged Release workflow builds and publishes the packages.
+
 # QiQiIME 1.6.0 离线表情输入
 
 数字版本：`1.6.0`；发行标签：`v1.6.0`。
