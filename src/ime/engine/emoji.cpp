@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <gsl/gsl>
+#include <iterator>
 #include <new>
 #include <span>
 #include <unordered_map>
@@ -25,7 +26,7 @@ namespace {
 constexpr auto kMaxCatalogBytes = 4u * 1024u * 1024u;
 constexpr std::array<std::wstring_view, std::to_underlying(EmojiGroup::Count)> kGroupNames = {
     L"Smileys & Emotion", L"People & Body", L"Animals & Nature", L"Food & Drink",
-    L"Travel & Places", L"Activities", L"Objects", L"Symbols", L"Flags",
+    L"Travel & Places", L"Activities", L"Objects", L"Symbols", L"Flags", L"Input Symbols",
 };
 constexpr std::array<std::wstring_view, 12> kCommonSequences = {
     L"\U0001F60A", L"\U0001F602", L"\U0001F923", L"\u2764\uFE0F",
@@ -129,16 +130,29 @@ MatchRank RankKeywords(std::wstring_view keys, std::wstring_view query) noexcept
 
 HRESULT EmojiCatalog::OpenBundled() noexcept {
     try {
-        std::filesystem::path path;
-        HRESULT result = ResolveSharedRuntimeDataPath(L"emoji.tsv", path);
+        std::filesystem::path emoji_path;
+        HRESULT result = ResolveSharedRuntimeDataPath(L"emoji.tsv", emoji_path);
         if (FAILED(result)) return result;
-        std::string bytes;
-        result = ReadFileToUtf8StringResult(path, bytes, kMaxCatalogBytes);
+        std::string emoji_bytes;
+        result = ReadFileToUtf8StringResult(emoji_path, emoji_bytes, kMaxCatalogBytes);
         if (FAILED(result)) return result;
         PinyinIndex pinyin;
         result = pinyin.OpenBundled(true);
         if (FAILED(result)) return result;
-        return Load(bytes, pinyin);
+        EmojiCatalog catalog;
+        result = catalog.Load(emoji_bytes, pinyin);
+        if (FAILED(result)) return result;
+        std::filesystem::path symbol_path;
+        result = ResolveSharedRuntimeDataPath(L"symbols.tsv", symbol_path);
+        if (FAILED(result)) return result;
+        std::string symbol_bytes;
+        result = ReadFileToUtf8StringResult(symbol_path, symbol_bytes, kMaxCatalogBytes);
+        if (FAILED(result)) return result;
+        result = catalog.LoadSymbols(symbol_bytes, pinyin);
+        if (FAILED(result)) return result;
+        records_ = std::move(catalog.records_);
+        common_ = std::move(catalog.common_);
+        return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     }
@@ -204,6 +218,118 @@ HRESULT EmojiCatalog::Load(std::string_view bytes, const PinyinIndex& pinyin) no
         }
         records_ = std::move(records);
         common_ = std::move(common);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    }
+}
+
+HRESULT EmojiCatalog::LoadSymbols(
+    std::string_view bytes,
+    const PinyinIndex& pinyin) noexcept {
+    try {
+        if (!pinyin.SupportsToneMarkedReadings()) {
+            return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        }
+        constexpr HRESULT invalid =
+            HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        if (bytes.size() > kMaxCatalogBytes ||
+            !bytes.ends_with('\n') ||
+            bytes.contains('\0')) {
+            return invalid;
+        }
+        std::wstring decoded;
+        const HRESULT converted =
+            Utf8ToWideResult(bytes, decoded);
+        if (FAILED(converted)) return converted;
+        std::wstring_view lines(decoded);
+        if (TakeField(lines, L'\n') !=
+            L"# QiQi Symbol Catalog 1") {
+            return HRESULT_FROM_WIN32(
+                ERROR_UNKNOWN_REVISION);
+        }
+        if (TakeField(lines, L'\n') !=
+            L"# symbol\ten_name\ten_keywords"
+            L"\tzh_name\tzh_keywords") {
+            return invalid;
+        }
+
+        std::vector<Record> additions;
+        std::unordered_set<std::wstring> symbols;
+        PinyinCache cache;
+        for (const auto& existing : records_) {
+            symbols.insert(existing.entry.sequence);
+        }
+        while (!lines.empty()) {
+            auto line = TakeField(lines, L'\n');
+            if (lines.empty()) {
+                if (line !=
+                    L"# records: " +
+                        std::to_wstring(additions.size())) {
+                    return invalid;
+                }
+                break;
+            }
+            if (line.empty() ||
+                line.ends_with(L'\t') ||
+                line.contains(L'\r')) {
+                return invalid;
+            }
+            const auto sequence =
+                TakeField(line, L'\t');
+            const auto en_name =
+                TakeField(line, L'\t');
+            const auto en_keywords =
+                TakeField(line, L'\t');
+            const auto zh_name =
+                TakeField(line, L'\t');
+            const auto zh_keywords =
+                TakeField(line, L'\t');
+            if (!line.empty() ||
+                sequence.empty() ||
+                en_name.empty() ||
+                en_keywords.empty() ||
+                zh_name.empty() ||
+                zh_keywords.empty() ||
+                !symbols.insert(
+                    std::wstring(sequence)).second) {
+                return invalid;
+            }
+            Record& record =
+                additions.emplace_back(Record{
+                    .entry = {
+                        std::wstring(sequence),
+                        EmojiGroup::InputSymbols,
+                        std::wstring(en_name),
+                        std::wstring(zh_name),
+                    },
+                    .english_keys =
+                        SearchKeys(
+                            en_name,
+                            en_keywords),
+                    .chinese_keys =
+                        SearchKeys(
+                            zh_name,
+                            zh_keywords),
+                    .pinyin_keys = {},
+                });
+            const HRESULT built =
+                BuildPinyinKeys(
+                    record.chinese_keys,
+                    pinyin,
+                    cache,
+                    record.pinyin_keys);
+            if (FAILED(built)) return built;
+        }
+        if (additions.empty()) return invalid;
+        records_.reserve(
+            records_.size() + additions.size());
+        records_.insert(
+            records_.end(),
+            std::make_move_iterator(
+                additions.begin()),
+            std::make_move_iterator(
+                additions.end()));
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;

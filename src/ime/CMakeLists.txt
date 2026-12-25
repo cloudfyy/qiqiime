@@ -74,6 +74,7 @@ configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data
 configure_file("${PROJECT_SOURCE_DIR}/data/conv.idx" "${CMAKE_BINARY_DIR}/data/conv.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/charset.idx" "${CMAKE_BINARY_DIR}/data/charset.idx" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/emoji.tsv" "${CMAKE_BINARY_DIR}/data/emoji.tsv" COPYONLY)
+configure_file("${PROJECT_SOURCE_DIR}/data/symbols.tsv" "${CMAKE_BINARY_DIR}/data/symbols.tsv" COPYONLY)
 
 set(QIQIIME_SOURCES
     tsf/dllmain.cpp

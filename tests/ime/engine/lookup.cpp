@@ -28,6 +28,18 @@ void TestEmojiCatalog() {
             return catalog.At(index).sequence == emoji;
         });
     };
+    const auto includes_in_group =
+        [&catalog](
+            std::wstring_view query,
+            EmojiGroup group,
+            std::wstring_view symbol) {
+            return std::ranges::any_of(
+                catalog.Search(query, group),
+                [&](size_t index) {
+                    return catalog.At(index).sequence ==
+                        symbol;
+                });
+        };
     QIQI_TEST_CHECK(includes(L" sMiLe ", L"\U0001F600") &&
         includes(L"\u7B11\u8138", L"\U0001F600") &&
         includes(L"xiao", L"\U0001F600") &&
@@ -48,6 +60,26 @@ void TestEmojiCatalog() {
     QIQI_TEST_CHECK(!flags.empty() && catalog.At(flags.front()).sequence == L"\U0001F1E8\U0001F1F3");
     QIQI_TEST_CHECK(catalog.Search(L"china", EmojiGroup::Smileys).empty() &&
         catalog.Search(L"qznotanemoji").empty());
+    const auto symbols =
+        catalog.Search(L"", EmojiGroup::InputSymbols);
+    QIQI_TEST_CHECK(
+        symbols.size() == 191 &&
+        catalog.At(symbols.front()).sequence ==
+            L"\u2014");
+    QIQI_TEST_CHECK(
+        includes_in_group(
+            L"euro", EmojiGroup::InputSymbols, L"\u20AC"));
+    QIQI_TEST_CHECK(
+        includes_in_group(
+            L"huobi", EmojiGroup::InputSymbols, L"$"));
+    QIQI_TEST_CHECK(
+        includes_in_group(
+            L"pingfanggen",
+            EmojiGroup::InputSymbols,
+            L"\u221A"));
+    QIQI_TEST_CHECK(
+        catalog.Search(
+            L"euro", EmojiGroup::People).empty());
 
     PinyinIndex pinyin;
     QIQI_TEST_CHECK(pinyin.OpenBundled(true) == S_OK);
@@ -62,6 +94,43 @@ void TestEmojiCatalog() {
     QIQI_TEST_CHECK(catalog.Load(prefix + "# records: 2\n", pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Load(std::string(prefix).append(row).append("# records: 2\n"), pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Search(L"") == common);
+    constexpr std::string_view symbol_header =
+        "# QiQi Symbol Catalog 1\n"
+        "# symbol\ten_name\ten_keywords"
+        "\tzh_name\tzh_keywords\n";
+    const std::string symbol_prefix =
+        std::string(symbol_header) +
+        "\xC2\xA4\ttest currency\tcurrency\t"
+        "test currency\ttest currency\n";
+    QIQI_TEST_CHECK(
+        catalog.LoadSymbols(
+            symbol_prefix, pinyin) ==
+        invalid);
+    const auto symbol_count =
+        catalog.Search(
+            L"", EmojiGroup::InputSymbols).size();
+    QIQI_TEST_CHECK(
+        catalog.LoadSymbols(
+            symbol_prefix + "# records: 2\n",
+            pinyin) == invalid &&
+        catalog.Search(
+            L"", EmojiGroup::InputSymbols).size() ==
+            symbol_count);
+    QIQI_TEST_CHECK(
+        catalog.LoadSymbols(
+            symbol_prefix + "# records: 1\n",
+            pinyin) == S_OK);
+    const auto custom_symbols =
+        catalog.Search(
+            L"test currency",
+            EmojiGroup::InputSymbols);
+    QIQI_TEST_CHECK(
+        custom_symbols.size() == 1 &&
+        catalog.At(custom_symbols.front()).sequence ==
+            L"\u00A4" &&
+        catalog.Search(
+            L"qznotasymbol",
+            EmojiGroup::InputSymbols).empty());
 
     EmojiSession picker(catalog);
     QIQI_TEST_CHECK(picker.ProcessKey(VK_DOWN, false).effect == EmojiKeyEffect::Update &&
@@ -82,9 +151,33 @@ void TestEmojiCatalog() {
         picker.ProcessKey(VK_RETURN, false).effect == EmojiKeyEffect::Unchanged);
     QIQI_TEST_CHECK(picker.ProcessKey(VK_BACK, false).effect == EmojiKeyEffect::Update &&
         picker.Query() == L"smil");
-    QIQI_TEST_CHECK(picker.ProcessKey(VK_TAB, false).effect == EmojiKeyEffect::Update &&
-        !picker.Group() && picker.Query() == L"smil" && !picker.Results().empty());
+    QIQI_TEST_CHECK(
+        picker.ProcessKey(VK_TAB, false).effect ==
+            EmojiKeyEffect::Update &&
+        picker.Group() ==
+            EmojiGroup::InputSymbols &&
+        picker.Query() == L"smil" &&
+        picker.Results().empty());
+    QIQI_TEST_CHECK(
+        picker.ProcessKey(VK_TAB, false).effect ==
+            EmojiKeyEffect::Update &&
+        !picker.Group() &&
+        picker.Query() == L"smil" &&
+        !picker.Results().empty());
     QIQI_TEST_CHECK(picker.ProcessKey(VK_ESCAPE, false).effect == EmojiKeyEffect::Dismiss);
+    while (!picker.Query().empty()) {
+        QIQI_TEST_CHECK(
+            picker.ProcessKey(
+                VK_BACK, false).effect ==
+            EmojiKeyEffect::Update);
+    }
+    picker.SetGroup(EmojiGroup::InputSymbols);
+    QIQI_TEST_CHECK(
+        !picker.Results().empty() &&
+        picker.AtCell(0)->group ==
+            EmojiGroup::InputSymbols &&
+        picker.ProcessKey(VK_RETURN, false).sequence ==
+            picker.AtCell(0)->sequence);
 }
 
 void TestCodeCompletionInput() {

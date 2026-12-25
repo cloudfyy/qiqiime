@@ -328,10 +328,10 @@ inline constexpr UiStrings kZhCnStrings = {
     L"• Ctrl + Shift + 数字 1–9（或 Ctrl + Delete）：删除用户词 / 屏蔽系统词",
     L"恢复备份...",
     L"创建备份...",
-    L"启用表情输入",
-    L"启用表情热键 Ctrl + Alt + Shift + .",
-    L"表情",
-    L"表情 (Ctrl + Alt + Shift + .)"
+    L"启用表情与符号输入",
+    L"启用表情与符号热键 Ctrl + Alt + Shift + .",
+    L"表情与符号",
+    L"表情与符号 (Ctrl + Alt + Shift + .)"
 };
 
 inline constexpr UiStrings kEnUsStrings = {
@@ -501,10 +501,10 @@ inline constexpr UiStrings kEnUsStrings = {
     L"• Ctrl + Shift + Digit 1–9 (or Ctrl + Delete): Delete / Block candidate",
     L"Restore backup...",
     L"Create backup...",
-    L"Enable emoji input",
-    L"Enable emoji shortcut Ctrl + Alt + Shift + .",
-    L"Emoji",
-    L"Emoji (Ctrl + Alt + Shift + .)"
+    L"Enable emoji and symbol input",
+    L"Enable emoji and symbol shortcut Ctrl + Alt + Shift + .",
+    L"Emoji & symbols",
+    L"Emoji & symbols (Ctrl + Alt + Shift + .)"
 };
 
 inline UiLanguage DetectSystemPreferredUiLanguage() noexcept {

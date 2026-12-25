@@ -241,6 +241,9 @@ public:
     std::wstring_view ActiveEmojiTooltipTextForTest() const noexcept {
         return emoji_tooltip_text_;
     }
+    RECT EmojiCloseRectForTest() const noexcept {
+        return emoji_close_rect_;
+    }
     LOGFONTW FontDescriptionForTest() const noexcept {
         LOGFONTW description{};
         if (font_) ::GetObjectW(font_.Get(), sizeof(description), &description);

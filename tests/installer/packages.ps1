@@ -119,6 +119,7 @@ try {
                         "CmpConfigBrokerLowX86" { "0113" }
                         "CmpBrokerLauncher" { "0114" }
                         "CmpEmojiCatalog" { "0115" }
+                        "CmpSymbolCatalog" { "0116" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
@@ -130,6 +131,7 @@ try {
                     "conv.idx" = "CmpConversionIndex"
                     "charset.idx" = "CmpCharacterSetIndex"
                     "emoji.tsv" = "CmpEmojiCatalog"
+                    "symbols.tsv" = "CmpSymbolCatalog"
                 }
                 $expectedBaseFileCount = if ($arch -eq "x64") { 32 } else { 24 }
                 $expectedFileCount = $expectedBaseFileCount + $indexComponents.Count + $expectedLicenses.Count

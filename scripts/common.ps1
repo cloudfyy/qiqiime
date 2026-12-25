@@ -13,7 +13,8 @@ $script:QiQiSharedIndexFileNames = @(
     "pinyin.idx",
     "conv.idx",
     "charset.idx",
-    "emoji.tsv"
+    "emoji.tsv",
+    "symbols.tsv"
 )
 $script:QiQiDataFileNames = @(
     "wubi86_jidian.txt",

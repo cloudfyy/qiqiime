@@ -3,4 +3,5 @@
 
 data/wubi86_*.txt text eol=lf
 data/emoji.tsv text eol=lf
+data/symbols.tsv text eol=lf
 tests/ime/replay/baseline/*.jsonl text eol=lf

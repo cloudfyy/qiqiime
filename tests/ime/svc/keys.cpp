@@ -101,7 +101,8 @@ void TestEmojiSessionRouting() {
         paint_items, [](const CandidatePaintItem& item) { return item.text == L"\u00D7"; });
     const auto title_bar = std::ranges::find_if(
         paint_items, [](const CandidatePaintItem& item) {
-            return item.text == L"Search emoji";
+            return item.text ==
+                L"Search emoji and symbols";
         });
     const auto active_tab = std::ranges::find_if(
         paint_items, [](const CandidatePaintItem& item) {
@@ -109,7 +110,8 @@ void TestEmojiSessionRouting() {
                 item.selection_style == CandidatePaintItem::SelectionStyle::Underline;
         });
     QIQI_TEST_CHECK(search_box != paint_items.end() &&
-        search_box->text.contains(L"search emoji"));
+        search_box->text.contains(
+            L"search emoji and symbols"));
     QIQI_TEST_CHECK(close_button != paint_items.end());
     QIQI_TEST_CHECK(title_bar != paint_items.end());
     QIQI_TEST_CHECK(active_tab != paint_items.end());
@@ -136,26 +138,87 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(!ui.ActiveEmojiTooltipTextForTest().empty());
     ::SendMessageW(ui.WindowHandle(), WM_MOUSELEAVE, 0, 0);
     QIQI_TEST_CHECK(ui.ActiveEmojiTooltipTextForTest().empty());
+    const auto symbol_tab = std::ranges::find_if(
+        paint_items,
+        [](const CandidatePaintItem& item) {
+            return item.text == L"\u03A9";
+        });
+    QIQI_TEST_CHECK(symbol_tab != paint_items.end());
+    ::SendMessageW(
+        ui.WindowHandle(),
+        WM_LBUTTONDOWN,
+        MK_LBUTTON,
+        MAKELPARAM(
+            (symbol_tab->rect.left +
+                symbol_tab->rect.right) /
+                2,
+            (symbol_tab->rect.top +
+                symbol_tab->rect.bottom) /
+                2));
+    QIQI_TEST_CHECK(
+        service->emoji_session_->Group() ==
+            EmojiGroup::InputSymbols &&
+        service->emoji_session_->Results().size() ==
+            191);
+    QIQI_TEST_CHECK(
+        service->OnKeyDown(
+            context.Get(), VK_RETURN, 0, &eaten) ==
+            S_OK &&
+        eaten &&
+        !service->emoji_session_ &&
+        context->range_->text_ ==
+            L"\u2014");
+    context->range_->text_.clear();
+    QIQI_TEST_CHECK(
+        service->OpenEmojiPicker(
+            context.Get(),
+            emoji_toolbar_button) &&
+        service->emoji_session_);
+    ui.MoveWindowTo(emoji_toolbar_button);
+    const RECT close_hit_rect =
+        ui.EmojiCloseRectForTest();
+    paint_items = ui.PaintItemsForTest();
+    const auto current_close_button =
+        std::ranges::find_if(
+            paint_items,
+            [&close_hit_rect](const CandidatePaintItem& item) {
+                return item.text == L"\u00D7" &&
+                    ::EqualRect(
+                        &item.rect, &close_hit_rect);
+            });
+    QIQI_TEST_CHECK(
+        current_close_button !=
+        paint_items.end());
     POINT title_point{
-        (title_bar->rect.left + title_bar->rect.right) / 2,
-        (title_bar->rect.top + title_bar->rect.bottom) / 2,
+        (title_rect.left + title_rect.right) / 2,
+        (title_rect.top + title_rect.bottom) / 2,
     };
     ::ClientToScreen(ui.WindowHandle(), &title_point);
     QIQI_TEST_CHECK(::SendMessageW(
         ui.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(title_point.x, title_point.y)) ==
         HTCAPTION);
     POINT close_point{
-        (close_button->rect.left + close_button->rect.right) / 2,
-        (close_button->rect.top + close_button->rect.bottom) / 2,
+        (current_close_button->rect.left +
+            current_close_button->rect.right) /
+            2,
+        (current_close_button->rect.top +
+            current_close_button->rect.bottom) /
+            2,
     };
     ::ClientToScreen(ui.WindowHandle(), &close_point);
     QIQI_TEST_CHECK(::SendMessageW(
         ui.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(close_point.x, close_point.y)) ==
         HTCLIENT);
     close_point = {
-        (close_button->rect.left + close_button->rect.right) / 2,
-        (close_button->rect.top + close_button->rect.bottom) / 2,
+        (close_hit_rect.left +
+            close_hit_rect.right) /
+            2,
+        (close_hit_rect.top +
+            close_hit_rect.bottom) /
+            2,
     };
+    QIQI_TEST_CHECK(
+        ::PtInRect(&close_hit_rect, close_point));
     ::SendMessageW(
         ui.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
         MAKELPARAM(close_point.x, close_point.y));
@@ -218,19 +281,26 @@ void TestEmojiSessionRouting() {
     paint_items = ui.PaintItemsForTest();
     const auto fixed_title = std::ranges::find_if(
         paint_items, [](const CandidatePaintItem& item) {
-            return item.text == L"Search emoji";
+            return item.text ==
+                L"Search emoji and symbols";
         });
+    const RECT fixed_close_rect =
+        ui.EmojiCloseRectForTest();
     const auto fixed_close = std::ranges::find_if(
-        paint_items, [](const CandidatePaintItem& item) {
-            return item.text == L"\u00D7";
+        paint_items, [&fixed_close_rect](
+            const CandidatePaintItem& item) {
+            return item.text == L"\u00D7" &&
+                ::EqualRect(
+                    &item.rect,
+                    &fixed_close_rect);
         });
     QIQI_TEST_CHECK(
         fixed_title != paint_items.end() &&
         fixed_close != paint_items.end() &&
         fixed_title->rect.top == title_rect.top &&
         fixed_title->rect.bottom == title_rect.bottom &&
-        fixed_close->rect.top == close_rect.top &&
-        fixed_close->rect.bottom == close_rect.bottom);
+        fixed_close_rect.top == close_rect.top &&
+        fixed_close_rect.bottom == close_rect.bottom);
     QIQI_TEST_CHECK(
         service->OnKeyDown(context.Get(), VK_BACK, 0, &eaten) ==
             S_OK &&

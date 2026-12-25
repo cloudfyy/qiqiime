@@ -11,6 +11,8 @@
 - **表情面板**：搜索框会显示输入提示和实际查询，分类支持悬停提示；选中状态
   使用边框/下划线而非实心深色块，窗口可从标题栏移动并可关闭。筛选结果
   完整显示并随内容启用滚动条，主题与当前输入法皮肤、系统明暗模式保持一致。
+  新增独立「输入符号」分类，提供 191 个常用标点、货币、数学、箭头、几何、版权和
+  希腊字母；这些符号也支持英文关键词或无声调拼音检索。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -32,7 +34,9 @@ Source version `1.6.1`; release tag `v1.6.1`.
   categories provide hover tooltips, and selection uses outlines/underlines
   instead of solid dark fills. The title bar can move the window, a close button
   dismisses it, and all filtered results are available through scrolling with
-  the active skin and display theme.
+  the active skin and display theme. A separate **Input symbols** category adds
+  191 common punctuation, currency, math, arrows, geometry, copyright, and Greek
+  symbols, searchable by English keyword or untoned pinyin.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.

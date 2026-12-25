@@ -1,0 +1,194 @@
+# QiQi Symbol Catalog 1
+# symbol	en_name	en_keywords	zh_name	zh_keywords
+—	em dash	dash | punctuation | general punctuation	破折号	破折号 | 长划线 | 标点
+–	en dash	dash | punctuation | range	短破折号	短破折号 | 范围 | 标点
+‐	hyphen	hyphen | punctuation	连字符	连字符 | 连字号 | 标点
+‑	non-breaking hyphen	hyphen | punctuation | nonbreaking	不换行连字符	连字符 | 不换行 | 标点
+‒	figure dash	dash | number | punctuation	数字破折号	数字 | 破折号 | 标点
+-	hyphen-minus	hyphen | minus | dash | punctuation	减号横线	减号 | 横线 | 连字符 | 标点
+_	underscore	underscore | punctuation	下划线	下划线 | 标点
+~	tilde	tilde | wave | punctuation	波浪号	波浪号 | 标点
+…	ellipsis	dots | omission | punctuation	省略号	省略号 | 标点
+·	middle dot	dot | punctuation	间隔号	间隔号 | 中点 | 标点
+•	bullet	bullet | dot | list	项目符号	项目符号 | 圆点 | 标点
+‣	triangular bullet	triangle | bullet | list	三角项目符号	三角 | 项目符号 | 标点
+“	left double quotation mark	quote | quotation | punctuation	左双引号	左引号 | 双引号 | 标点
+”	right double quotation mark	quote | quotation | punctuation	右双引号	右引号 | 双引号 | 标点
+‘	left single quotation mark	quote | quotation | punctuation	左单引号	左引号 | 单引号 | 标点
+’	right single quotation mark	quote | apostrophe | quotation	右单引号	右引号 | 单引号 | 撇号
+「	left corner bracket	bracket | quote | punctuation	左直角引号	左引号 | 直角引号 | 标点
+」	right corner bracket	bracket | quote | punctuation	右直角引号	右引号 | 直角引号 | 标点
+『	left white corner bracket	bracket | quote | punctuation	左空心直角引号	左引号 | 空心直角引号 | 标点
+』	right white corner bracket	bracket | quote | punctuation	右空心直角引号	右引号 | 空心直角引号 | 标点
+【	left black lenticular bracket	bracket | punctuation	左实心方括号	左方括号 | 实心括号 | 标点
+】	right black lenticular bracket	bracket | punctuation	右实心方括号	右方括号 | 实心括号 | 标点
+《	left double angle bracket	bracket | book title | punctuation	左书名号	左书名号 | 双书名号 | 标点
+》	right double angle bracket	bracket | book title | punctuation	右书名号	右书名号 | 双书名号 | 标点
+〈	left angle bracket	bracket | punctuation	左单书名号	左书名号 | 单书名号 | 标点
+〉	right angle bracket	bracket | punctuation	右单书名号	右书名号 | 单书名号 | 标点
+〔	left tortoise shell bracket	bracket | punctuation	左六角括号	左六角括号 | 标点
+〕	right tortoise shell bracket	bracket | punctuation	右六角括号	右六角括号 | 标点
+（	left fullwidth parenthesis	parenthesis | bracket | punctuation	左圆括号	左括号 | 圆括号 | 标点
+）	right fullwidth parenthesis	parenthesis | bracket | punctuation	右圆括号	右括号 | 圆括号 | 标点
+［	left fullwidth square bracket	bracket | punctuation	左方括号	左方括号 | 标点
+］	right fullwidth square bracket	bracket | punctuation	右方括号	右方括号 | 标点
+｛	left fullwidth curly bracket	brace | bracket | punctuation	左花括号	左花括号 | 标点
+｝	right fullwidth curly bracket	brace | bracket | punctuation	右花括号	右花括号 | 标点
+，	fullwidth comma	comma | punctuation	逗号	逗号 | 标点
+。	ideographic full stop	period | punctuation	句号	句号 | 标点
+、	ideographic comma	comma | separator | punctuation	顿号	顿号 | 标点
+；	fullwidth semicolon	semicolon | punctuation	分号	分号 | 标点
+：	fullwidth colon	colon | punctuation	冒号	冒号 | 标点
+！	fullwidth exclamation mark	exclamation | punctuation	感叹号	感叹号 | 叹号 | 标点
+？	fullwidth question mark	question | punctuation	问号	问号 | 标点
+«	left guillemet	quote | quotation | angle	左双角引号	左引号 | 双角引号
+»	right guillemet	quote | quotation | angle	右双角引号	右引号 | 双角引号
+‹	left single guillemet	quote | quotation | angle	左单角引号	左引号 | 单角引号
+›	right single guillemet	quote | quotation | angle	右单角引号	右引号 | 单角引号
+¶	pilcrow	paragraph | mark	段落符号	段落 | 段落符
+§	section sign	section | legal	章节符号	章节 | 条款 | 符号
+※	reference mark	note | mark	参考符号	参考符号 | 注记
+＠	fullwidth at sign	at | email | symbol	全角艾特	艾特 | 邮箱 | 符号
+@	at sign	at | email | symbol	艾特	艾特 | 邮箱 | 符号
+/	slash	slash | separator	斜杠	斜杠 | 除号
+\	backslash	backslash | path	反斜杠	反斜杠 | 路径
+|	vertical bar	pipe | separator	竖线	竖线 | 管道符号
+©	copyright sign	copyright | legal | symbol	版权符号	版权 | 著作权 | 符号
+®	registered sign	registered | trademark | legal	注册商标	注册 | 商标 | 符号
+™	trademark sign	trademark | mark | legal	商标符号	商标 | 符号
+№	numero sign	number | numero	编号符号	编号 | 号码 | 符号
+℗	sound recording copyright	phonogram | copyright | music	录音版权符号	录音 | 版权 | 音乐
+℃	degree Celsius	temperature | celsius	摄氏度	摄氏度 | 温度
+℉	degree Fahrenheit	temperature | fahrenheit	华氏度	华氏度 | 温度
+$	dollar sign	dollar | usd | currency	美元符号	美元 | 货币 | 美金
+€	euro sign	euro | eur | currency	欧元符号	欧元 | 货币
+£	pound sign	pound | gbp | currency	英镑符号	英镑 | 货币
+¥	yen sign	yen | yuan | jpy | cny | currency	人民币符号	人民币 | 日元 | 元 | 货币
+¢	cent sign	cent | currency	分币符号	美分 | 货币
+₹	rupee sign	rupee | inr | currency	卢比符号	卢比 | 货币
+₽	ruble sign	ruble | rub | currency	卢布符号	卢布 | 货币
+₩	won sign	won | krw | currency	韩元符号	韩元 | 货币
+₫	dong sign	dong | vnd | currency	越南盾符号	越南盾 | 货币
+₺	lira sign	lira | try | currency	里拉符号	里拉 | 货币
+₴	hryvnia sign	hryvnia | uah | currency	格里夫纳符号	格里夫纳 | 货币
+₦	naira sign	naira | ngn | currency	奈拉符号	奈拉 | 货币
+₱	peso sign	peso | php | currency	比索符号	比索 | 货币
+₡	colon sign	colon | crc | currency	科朗符号	科朗 | 货币
+₲	guarani sign	guarani | pyg | currency	瓜拉尼符号	瓜拉尼 | 货币
+₪	new sheqel sign	shekel | ils | currency	新谢克尔符号	谢克尔 | 货币
+₭	kip sign	kip | lak | currency	基普符号	基普 | 货币
+₮	tugrik sign	tugrik | mnt | currency	图格里克符号	图格里克 | 货币
+₸	tenge sign	tenge | kzt | currency	坚戈符号	坚戈 | 货币
+₾	lari sign	lari | gel | currency	拉里符号	拉里 | 货币
+₿	bitcoin sign	bitcoin | btc | crypto | currency	比特币符号	比特币 | 加密货币 | 货币
+￠	fullwidth cent sign	cent | currency	全角分币符号	分币 | 货币
+￡	fullwidth pound sign	pound | currency	全角英镑符号	英镑 | 货币
+￥	fullwidth yen sign	yen | yuan | currency	全角人民币符号	人民币 | 元 | 日元 | 货币
++	plus sign	plus | add | math	加号	加号 | 加 | 数学
+−	minus sign	minus | subtract | math	减号	减号 | 减 | 数学
+±	plus-minus sign	plus minus | math	正负号	正负号 | 加减 | 数学
+×	multiplication sign	multiply | times | math	乘号	乘号 | 乘 | 数学
+÷	division sign	divide | division | math	除号	除号 | 除 | 数学
+=	equals sign	equal | equals | math	等号	等号 | 等于 | 数学
+≠	not equal sign	not equal | inequality | math	不等号	不等于 | 不等号 | 数学
+≈	almost equal to	approximately | approx | equal | math	约等于	约等于 | 近似 | 数学
+≡	identical to	identical | equivalent | math	恒等于	恒等 | 等价 | 数学
+<	less-than sign	less | compare | math	小于号	小于 | 数学
+>	greater-than sign	greater | compare | math	大于号	大于 | 数学
+≤	less-than or equal	less equal | compare | math	小于等于号	小于等于 | 数学
+≥	greater-than or equal	greater equal | compare | math	大于等于号	大于等于 | 数学
+∓	minus-plus sign	minus plus | math	负正号	负正号 | 数学
+∞	infinity	infinite | forever | math	无穷符号	无穷 | 无限 | 数学
+∑	summation	sum | sigma | math	求和符号	求和 | 总和 | 数学
+∏	product	product | pi | math	连乘符号	连乘 | 乘积 | 数学
+√	square root	root | radical | math	平方根	平方根 | 根号 | 数学
+∛	cube root	root | radical | math	立方根	立方根 | 根号 | 数学
+∜	fourth root	root | radical | math	四次方根	四次方根 | 根号 | 数学
+∫	integral	integral | calculus | math	积分符号	积分 | 微积分 | 数学
+∂	partial differential	partial | derivative | calculus | math	偏微分符号	偏微分 | 微分 | 数学
+∆	increment	delta | change | increment | math	增量符号	增量 | 变化 | 数学
+∇	nabla	gradient | del | math	梯度符号	梯度 | 那布拉 | 数学
+∠	angle	angle | geometry | math	角符号	角 | 几何 | 数学
+⊥	perpendicular	perpendicular | geometry | math	垂直符号	垂直 | 几何 | 数学
+∥	parallel	parallel | geometry | math	平行符号	平行 | 几何 | 数学
+∦	not parallel	not parallel | geometry | math	不平行符号	不平行 | 几何 | 数学
+∝	proportional to	proportional | ratio | math	正比符号	正比 | 比例 | 数学
+∴	therefore	therefore | logic | math	所以符号	所以 | 推论 | 数学
+∵	because	because | logic | math	因为符号	因为 | 推理 | 数学
+%	percent sign	percent | percentage | math	百分号	百分号 | 百分比 | 数学
+‰	per mille	sign | per thousand	千分号	千分号 | 千分比
+‱	per ten thousand	sign | basis point	万分号	万分号 | 万分比
+°	degree sign	degree | temperature | angle	度符号	度 | 温度 | 角度
+′	prime	prime | feet | minute | math	角分符号	角分 | 分 | 数学
+″	double prime	double prime | inch | second | math	角秒符号	角秒 | 秒 | 数学
+∈	element of	member | set | math	属于符号	属于 | 集合 | 数学
+∉	not an element of	not member | set | math	不属于符号	不属于 | 集合 | 数学
+∋	contains as member	contains | set | math	包含元素符号	包含元素 | 集合 | 数学
+∩	intersection	intersection | set | math	交集符号	交集 | 集合 | 数学
+∪	union	union | set | math	并集符号	并集 | 集合 | 数学
+⊂	subset of	subset | set | math	真子集符号	真子集 | 集合 | 数学
+⊃	superset of	superset | set | math	真超集符号	真超集 | 集合 | 数学
+⊆	subset or equal	subset equal | set | math	子集符号	子集 | 集合 | 数学
+⊇	superset or equal	superset equal | set | math	超集符号	超集 | 集合 | 数学
+∅	empty set	empty | set | math	空集符号	空集 | 集合 | 数学
+∀	for all	universal | logic | math	任意符号	任意 | 全称 | 数学
+∃	there exists	exists | logic | math	存在符号	存在 | 逻辑 | 数学
+←	leftwards arrow	left | west | arrow	左箭头	向左 | 箭头
+↑	upwards arrow	up | north | arrow	上箭头	向上 | 箭头
+→	rightwards arrow	right | east | arrow	右箭头	向右 | 箭头
+↓	downwards arrow	down | south | arrow	下箭头	向下 | 箭头
+↖	north west arrow	diagonal | up left | arrow	左上箭头	左上 | 斜箭头
+↗	north east arrow	diagonal | up right | arrow	右上箭头	右上 | 斜箭头
+↘	south east arrow	diagonal | down right | arrow	右下箭头	右下 | 斜箭头
+↙	south west arrow	diagonal | down left | arrow	左下箭头	左下 | 斜箭头
+↔	left right arrow	left right | horizontal | arrow	左右箭头	左右 | 水平 | 箭头
+↕	up down arrow	up down | vertical | arrow	上下箭头	上下 | 垂直 | 箭头
+⇐	leftwards double arrow	left | double | arrow	左双线箭头	向左 | 双线箭头
+⇑	upwards double arrow	up | double | arrow	上双线箭头	向上 | 双线箭头
+⇒	rightwards double arrow	right | imply | arrow	右双线箭头	向右 | 推导 | 箭头
+⇓	downwards double arrow	down | double | arrow	下双线箭头	向下 | 双线箭头
+⇔	left right double arrow	equivalent | iff | arrow	等价箭头	等价 | 双向 | 箭头
+⇕	up down double arrow	vertical | double | arrow	上下双线箭头	上下 | 双线箭头
+↩	leftwards arrow with hook	return | left hook | arrow	左回勾箭头	返回 | 回勾 | 箭头
+↪	rightwards arrow with hook	enter | right hook | arrow	右回勾箭头	进入 | 回勾 | 箭头
+⤴	arrow pointing up then right	up right | turn | arrow	上转右箭头	上右 | 转向 | 箭头
+⤵	arrow pointing down then left	down left | turn | arrow	下转左箭头	下左 | 转向 | 箭头
+✓	check mark	check | tick | done	对号	对号 | 勾选 | 完成
+✔	heavy check mark	check | tick | done | bold	粗对号	粗对号 | 勾选 | 完成
+✕	multiplication x	x | cross | close	叉号	叉号 | 关闭
+✖	heavy multiplication x	x | cross | close | bold	粗叉号	粗叉号 | 关闭
+✗	ballot x	x | cross | no | reject	投票叉号	叉号 | 否决
+★	black star	star | rating	实心星	星 | 评分 | 收藏
+☆	white star	star | rating | outline	空心星	星 | 评分 | 收藏
+♡	white heart suit	heart | love | outline	空心爱心	爱心 | 喜欢
+♥	black heart suit	heart | love	实心爱心	爱心 | 喜欢
+●	black circle	circle | dot | bullet	实心圆	圆 | 实心圆
+○	white circle	circle | outline	空心圆	圆 | 空心圆
+■	black square	square | box	实心方块	方块 | 实心方
+□	white square	square | box | outline	空心方块	方块 | 空心方
+▲	black up-pointing triangle	up | triangle	实心上三角	上三角 | 三角形
+△	white up-pointing triangle	up | triangle | outline	空心上三角	上三角 | 空心三角
+▼	black down-pointing triangle	down | triangle	实心下三角	下三角 | 三角形
+▽	white down-pointing triangle	down | triangle | outline	空心下三角	下三角 | 空心三角
+◆	black diamond	diamond | rhombus	实心菱形	菱形 | 实心
+◇	white diamond	diamond | rhombus | outline	空心菱形	菱形 | 空心
+α	greek alpha	alpha | greek | letter	希腊字母阿尔法	希腊字母 | 阿尔法
+β	greek beta	beta | greek | letter	希腊字母贝塔	希腊字母 | 贝塔
+γ	greek gamma	gamma | greek | letter	希腊字母伽马	希腊字母 | 伽马
+δ	greek delta	delta | greek | letter	希腊字母德尔塔	希腊字母 | 德尔塔
+ε	greek epsilon	epsilon | greek | letter	希腊字母艾普西隆	希腊字母 | 艾普西隆
+θ	greek theta	theta | greek | letter	希腊字母西塔	希腊字母 | 西塔
+λ	greek lambda	lambda | greek | letter	希腊字母兰姆达	希腊字母 | 兰姆达
+μ	greek mu	mu | greek | micro | letter	希腊字母缪	希腊字母 | 缪 | 微
+π	greek pi	pi | greek | math | letter	希腊字母派	希腊字母 | 派 | 圆周率
+ρ	greek rho	rho | greek | letter	希腊字母柔	希腊字母 | 柔
+σ	greek sigma	sigma | greek | math | letter	希腊字母西格玛	希腊字母 | 西格玛
+τ	greek tau	tau | greek | letter	希腊字母陶	希腊字母 | 陶
+φ	greek phi	phi | greek | letter	希腊字母斐	希腊字母 | 斐
+ψ	greek psi	psi | greek | letter	希腊字母普西	希腊字母 | 普西
+ω	greek omega	omega | greek | letter	希腊字母欧米伽	希腊字母 | 欧米伽
+Δ	greek capital delta	delta | greek | uppercase | math	大写德尔塔	希腊大写字母 | 德尔塔
+Ω	greek capital omega	omega | greek | ohm | uppercase	大写欧米伽	希腊大写字母 | 欧米伽 | 欧姆
+Σ	greek capital sigma	sigma | greek | uppercase | sum	大写西格玛	希腊大写字母 | 西格玛 | 求和
+Π	greek capital pi	pi | greek | uppercase | product	大写派	希腊大写字母 | 派 | 连乘
+# records: 191

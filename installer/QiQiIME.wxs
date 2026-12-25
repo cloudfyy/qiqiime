@@ -211,6 +211,9 @@
       <Component Id="CmpEmojiCatalog" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0115">
         <File Id="FileEmojiCatalog" Source="$(var.StageDir)\data\emoji.tsv" KeyPath="yes" />
       </Component>
+      <Component Id="CmpSymbolCatalog" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0116">
+        <File Id="FileSymbolCatalog" Source="$(var.StageDir)\data\symbols.tsv" KeyPath="yes" />
+      </Component>
 
       <!-- Management scripts -->
       <Component Id="CmpScripts" Directory="DirScripts" Guid="$(var.ComponentGuidPrefix)0104">

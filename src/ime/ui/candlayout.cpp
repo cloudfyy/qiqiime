@@ -137,8 +137,8 @@ std::wstring CandidateUI::FormatHeaderText() const {
         header += raw_code_.empty()
             ? LocalizedUiText(
                 ui_language_,
-                L"\u8F93\u5165\u82F1\u6587\u6216\u62FC\u97F3\u641C\u7D22\u8868\u60C5",
-                L"Type English or pinyin to search emoji")
+                L"\u8F93\u5165\u82F1\u6587\u6216\u62FC\u97F3\u641C\u7D22\u8868\u60C5\u548C\u7B26\u53F7",
+                L"Type English or pinyin to search emoji and symbols")
             : raw_code_;
     } else {
         header = std::wstring(str.candidate_header_prefix) + raw_code_ + L"]";
@@ -150,13 +150,17 @@ std::wstring CandidateUI::FormatHeaderText() const {
 }
 
 std::wstring_view CandidateUI::EmojiSearchTitle() const noexcept {
-    return LocalizedUiText(ui_language_, L"\u641C\u7D22\u8868\u60C5", L"Search emoji");
+    return LocalizedUiText(
+        ui_language_,
+        L"\u641C\u7D22\u8868\u60C5\u548C\u7B26\u53F7",
+        L"Search emoji and symbols");
 }
 
 std::wstring_view CandidateUI::EmojiTabIcon(size_t index) noexcept {
     static constexpr std::array<std::wstring_view, kEmojiTabs> icons{
         L"\u2606", L"\U0001F600", L"\U0001F44B", L"\U0001F436", L"\U0001F34E",
-        L"\U0001F697", L"\u26BD", L"\U0001F4A1", L"\U0001F523", L"\U0001F6A9",
+        L"\U0001F697", L"\u26BD", L"\U0001F4A1", L"\U0001F523",
+        L"\U0001F6A9", L"\u03A9",
     };
     return gsl::at(icons, index);
 }
@@ -173,11 +177,11 @@ std::wstring_view CandidateUI::EmojiTabName(size_t index) const noexcept {
         {L"\u7269\u54C1", L"Objects"},
         {L"\u7B26\u53F7", L"Symbols"},
         {L"\u65D7\u5E1C", L"Flags"},
+        {L"\u8F93\u5165\u7B26\u53F7", L"Input symbols"},
     }};
-    const auto name = gsl::at(names, index);
     return ResolveUiLanguage(ui_language_) == UiLanguage::ZhCn
-        ? name.first
-        : name.second;
+        ? gsl::at(names, index).first
+        : gsl::at(names, index).second;
 }
 
 size_t CandidateUI::ActiveEmojiTab() const noexcept {

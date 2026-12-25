@@ -27,6 +27,7 @@ enum class EmojiGroup {
     Objects,
     Symbols,
     Flags,
+    InputSymbols,
     Count,
 };
 
@@ -41,6 +42,7 @@ class EmojiCatalog final {
 public:
     HRESULT OpenBundled() noexcept;
     HRESULT Load(std::string_view bytes, const PinyinIndex& pinyin) noexcept;
+    HRESULT LoadSymbols(std::string_view bytes, const PinyinIndex& pinyin) noexcept;
 
     const EmojiEntry& At(size_t index) const noexcept;
     std::vector<size_t> Search(
