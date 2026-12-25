@@ -31,13 +31,31 @@ bool PaintCandidateItemsGdi(HDC dc, const RECT& bounds, std::span<const Candidat
     ::SetBkMode(dc, TRANSPARENT);
     for (const auto& item : items) {
         if (!IsCandidatePaintRowVisible(item, bounds)) continue;
+        if (item.opaque_background) {
+            ::FillRect(dc, &item.rect, background.Get());
+        }
         if (item.selected) {
-            ::FillRect(dc, &item.rect, selection.Get());
-            RECT frame = item.rect;
-            for (int i = 0; i < metrics.selection_border_width; ++i) {
-                ::FrameRect(dc, &frame, outline.Get());
-                ::InflateRect(&frame, -1, -1);
+            if (item.selection_style == CandidatePaintItem::SelectionStyle::Filled) {
+                ::FillRect(dc, &item.rect, selection.Get());
             }
+            if (item.selection_style == CandidatePaintItem::SelectionStyle::Underline) {
+                RECT underline{
+                    item.rect.left,
+                    item.rect.bottom - metrics.selection_border_width,
+                    item.rect.right,
+                    item.rect.bottom,
+                };
+                ::FillRect(dc, &underline, outline.Get());
+            } else {
+                RECT frame = item.rect;
+                for (int i = 0; i < metrics.selection_border_width; ++i) {
+                    ::FrameRect(dc, &frame, outline.Get());
+                    ::InflateRect(&frame, -1, -1);
+                }
+            }
+        }
+        if (item.boxed) {
+            ::FrameRect(dc, &item.rect, border.Get());
         }
         ::SetTextColor(dc, CandidatePaintTextColor(palette, item));
         const UINT alignment = item.centered ? DT_CENTER : DT_LEFT;

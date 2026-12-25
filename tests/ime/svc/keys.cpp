@@ -84,8 +84,105 @@ void TestEmojiSessionRouting() {
         QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK &&
             !eaten && !service->emoji_session_);
     }
+    service->candidate_ui_->SetUiLanguage(UiLanguage::EnUs);
     QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
-    const auto& ui = *service->candidate_ui_.Get();
+    service->CloseEmojiSession();
+    constexpr RECT emoji_toolbar_button{100, 120, 136, 156};
+    QIQI_TEST_CHECK(
+        service->OpenEmojiPicker(context.Get(), emoji_toolbar_button) &&
+        service->emoji_session_);
+    auto& ui = *service->candidate_ui_.Get();
+    ui.MoveWindowTo(emoji_toolbar_button);
+    auto paint_items = ui.PaintItemsForTest();
+    QIQI_TEST_CHECK(paint_items.size() >= 3 + ui.kEmojiTabsForTest() + 1);
+    const auto search_box = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) { return item.boxed; });
+    const auto close_button = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) { return item.text == L"\u00D7"; });
+    const auto title_bar = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) {
+            return item.text == L"Search emoji";
+        });
+    const auto active_tab = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) {
+            return item.selected &&
+                item.selection_style == CandidatePaintItem::SelectionStyle::Underline;
+        });
+    QIQI_TEST_CHECK(search_box != paint_items.end() &&
+        search_box->text.contains(L"search emoji"));
+    QIQI_TEST_CHECK(close_button != paint_items.end());
+    QIQI_TEST_CHECK(title_bar != paint_items.end());
+    QIQI_TEST_CHECK(active_tab != paint_items.end());
+    const auto selected_emoji = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) {
+            return item.selected &&
+                item.selection_style == CandidatePaintItem::SelectionStyle::Outline;
+        });
+    QIQI_TEST_CHECK(selected_emoji != paint_items.end());
+    QIQI_TEST_CHECK(selected_emoji->selection_style ==
+        CandidatePaintItem::SelectionStyle::Outline);
+    BOOL shown = FALSE;
+    QIQI_TEST_CHECK(ui.IsShown(&shown) == S_OK && shown);
+    const RECT first_tab = active_tab->rect;
+    const RECT title_rect = title_bar->rect;
+    const RECT close_rect = close_button->rect;
+    ::SendMessageW(
+        ui.WindowHandle(),
+        WM_MOUSEMOVE,
+        0,
+        MAKELPARAM(
+            (first_tab.left + first_tab.right) / 2,
+            (first_tab.top + first_tab.bottom) / 2));
+    QIQI_TEST_CHECK(!ui.ActiveEmojiTooltipTextForTest().empty());
+    ::SendMessageW(ui.WindowHandle(), WM_MOUSELEAVE, 0, 0);
+    QIQI_TEST_CHECK(ui.ActiveEmojiTooltipTextForTest().empty());
+    POINT title_point{
+        (title_bar->rect.left + title_bar->rect.right) / 2,
+        (title_bar->rect.top + title_bar->rect.bottom) / 2,
+    };
+    ::ClientToScreen(ui.WindowHandle(), &title_point);
+    QIQI_TEST_CHECK(::SendMessageW(
+        ui.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(title_point.x, title_point.y)) ==
+        HTCAPTION);
+    POINT close_point{
+        (close_button->rect.left + close_button->rect.right) / 2,
+        (close_button->rect.top + close_button->rect.bottom) / 2,
+    };
+    ::ClientToScreen(ui.WindowHandle(), &close_point);
+    QIQI_TEST_CHECK(::SendMessageW(
+        ui.WindowHandle(), WM_NCHITTEST, 0, MAKELPARAM(close_point.x, close_point.y)) ==
+        HTCLIENT);
+    close_point = {
+        (close_button->rect.left + close_button->rect.right) / 2,
+        (close_button->rect.top + close_button->rect.bottom) / 2,
+    };
+    ::SendMessageW(
+        ui.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
+        MAKELPARAM(close_point.x, close_point.y));
+    QIQI_TEST_CHECK(!service->emoji_session_);
+    QIQI_TEST_CHECK(service->OnPreservedKey(
+        context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
+    ui.MoveWindowTo(emoji_toolbar_button);
+    ::SendMessageW(ui.WindowHandle(), WM_ENTERSIZEMOVE, 0, 0);
+    constexpr POINT dragged_position{200, 200};
+    QIQI_TEST_CHECK(::SetWindowPos(
+        ui.WindowHandle(),
+        nullptr,
+        dragged_position.x,
+        dragged_position.y,
+        0,
+        0,
+        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE));
+    ::SendMessageW(
+        ui.WindowHandle(),
+        WM_MOVE,
+        0,
+        MAKELPARAM(dragged_position.x, dragged_position.y));
+    ::SendMessageW(ui.WindowHandle(), WM_EXITSIZEMOVE, 0, 0);
+    const POINT pinned_position = ui.PositionForTest();
+    QIQI_TEST_CHECK(
+        pinned_position.x == dragged_position.x &&
+        pinned_position.y == dragged_position.y);
     const RECT first = ui.CandidateRect(0);
     const RECT sixth = ui.CandidateRect(5);
     const RECT seventh = ui.CandidateRect(6);
@@ -93,9 +190,60 @@ void TestEmojiSessionRouting() {
         sixth.left > first.left && seventh.left == first.left && seventh.top > first.top);
     QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), 'W', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->emoji_session_->Query().empty());
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(
+        service->emoji_session_->Results().size() >
+        EmojiSession::kPageSize);
+    UINT result_count = 0;
+    ComPtr<ITfCandidateListUIElement> full_results;
+    QIQI_TEST_CHECK(
+        manager->last_ui_element_.As(&full_results) == S_OK &&
+        full_results &&
+        full_results->GetCount(&result_count) == S_OK &&
+        result_count == service->emoji_session_->Results().size());
+    QIQI_TEST_CHECK(
+        (::GetWindowLongPtrW(ui.WindowHandle(), GWL_STYLE) &
+         WS_VSCROLL) != 0 &&
+        ui.ContentHeight() > ui.CurrentHeight());
+    const POINT moved = ui.PositionForTest();
+    QIQI_TEST_CHECK(
+        moved.x == pinned_position.x &&
+        moved.y == pinned_position.y);
+    ::SendMessageW(
+        ui.WindowHandle(),
+        WM_VSCROLL,
+        SB_PAGEDOWN,
+        0);
+    QIQI_TEST_CHECK(ui.ScrollOffset() > 0);
+    paint_items = ui.PaintItemsForTest();
+    const auto fixed_title = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) {
+            return item.text == L"Search emoji";
+        });
+    const auto fixed_close = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) {
+            return item.text == L"\u00D7";
+        });
+    QIQI_TEST_CHECK(
+        fixed_title != paint_items.end() &&
+        fixed_close != paint_items.end() &&
+        fixed_title->rect.top == title_rect.top &&
+        fixed_title->rect.bottom == title_rect.bottom &&
+        fixed_close->rect.top == close_rect.top &&
+        fixed_close->rect.bottom == close_rect.bottom);
+    QIQI_TEST_CHECK(
+        service->OnKeyDown(context.Get(), VK_BACK, 0, &eaten) ==
+            S_OK &&
+        eaten &&
+        service->emoji_session_->Query().empty());
     for (const auto letter : std::string_view("WOMAN TECHNOLOGIST")) {
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), static_cast<WPARAM>(letter), 0, &eaten) == S_OK && eaten);
     }
+    paint_items = ui.PaintItemsForTest();
+    const auto updated_search_box = std::ranges::find_if(
+        paint_items, [](const CandidatePaintItem& item) { return item.boxed; });
+    QIQI_TEST_CHECK(updated_search_box != paint_items.end() &&
+        updated_search_box->text.contains(L"woman technologist"));
     QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition() &&
         context->range_->text_.empty());

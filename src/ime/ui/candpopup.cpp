@@ -67,6 +67,7 @@ STDMETHODIMP CandidateUI::Show(BOOL bShow) noexcept {
     is_shown_ = FALSE;
     if (!show_requested_) {
         StopInputPaneTracking();
+        HideEmojiTabTooltip();
         if (hwnd_) {
             CloseAccessibilityMenu();
             ::ShowWindow(hwnd_.Get(), SW_HIDE);
@@ -111,7 +112,10 @@ bool CandidateUI::HasPopupForLayoutRefresh() const noexcept {
 
 void CandidateUI::SetPresentationEnabled(bool enabled) noexcept {
     presentation_enabled_ = enabled;
-    if (!enabled) StopInputPaneTracking();
+    if (!enabled) {
+        StopInputPaneTracking();
+        HideEmojiTabTooltip();
+    }
 }
 
 void CandidateUI::StartInputPaneTracking() noexcept {
@@ -368,7 +372,9 @@ void CandidateUI::DisconnectAccessibilityProvider() noexcept {
 
 bool CandidateUI::DestroyPopupWindow() noexcept {
     if (destroying_window_) return true;
-    if (!CheckWindowOwnerThread(hwnd_.Get(), "CandidateUI::DestroyPopupWindow")) return false;
+    if (!CheckWindowOwnerThread(hwnd_.Get(), "CandidateUI::DestroyPopupWindow") ||
+        !CheckWindowOwnerThread(
+            emoji_tooltip_.Get(), "CandidateUI::DestroyEmojiTooltipWindow")) return false;
     const ComPtr<CandidateUI> keep_alive(this);
     destroying_window_ = true;
     const auto finish = gsl::finally([this]() noexcept { destroying_window_ = false; });
@@ -377,7 +383,191 @@ bool CandidateUI::DestroyPopupWindow() noexcept {
     is_shown_ = FALSE;
     show_requested_ = false;
     DisconnectAccessibilityProvider();
-    return DestroyWindowOnOwnerThread(hwnd_, "CandidateUI::DestroyPopupWindow");
+    HideEmojiTabTooltip();
+    const bool tooltip_destroyed =
+        DestroyWindowOnOwnerThread(emoji_tooltip_, "CandidateUI::DestroyEmojiTooltipWindow");
+    const bool popup_destroyed =
+        DestroyWindowOnOwnerThread(hwnd_, "CandidateUI::DestroyPopupWindow");
+    emoji_mouse_tracking_ = false;
+    return tooltip_destroyed && popup_destroyed;
+}
+
+bool CandidateUI::EnsureEmojiTabTooltip() noexcept {
+    if (emoji_tooltip_ && ::IsWindow(emoji_tooltip_.Get())) {
+        return true;
+    }
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = &CandidateUI::EmojiTooltipWndProc;
+    wc.hInstance = instance_;
+    wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = kEmojiTooltipWndClass;
+    ::RegisterClassExW(&wc);
+
+    emoji_tooltip_.Reset(::CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kEmojiTooltipWndClass,
+        nullptr,
+        WS_POPUP,
+        0,
+        0,
+        0,
+        0,
+        hwnd_.Get(),
+        nullptr,
+        instance_,
+        this));
+    if (!emoji_tooltip_) {
+        QIQI_LOG_ERROR("CandidateUI::CreateWindowExW(emoji-tooltip) failed (error={})",
+            ::GetLastError());
+        return false;
+    }
+    return true;
+}
+
+void CandidateUI::HideEmojiTabTooltip() noexcept {
+    if (emoji_tooltip_ && ::IsWindow(emoji_tooltip_.Get())) {
+        ::ShowWindow(emoji_tooltip_.Get(), SW_HIDE);
+    }
+    hovered_emoji_tab_ = SIZE_MAX;
+    emoji_tooltip_text_.clear();
+}
+
+void CandidateUI::UpdateEmojiTabTooltip(POINT pt) {
+    if (!emoji_search_ || !is_shown_ || !hwnd_) {
+        HideEmojiTabTooltip();
+        return;
+    }
+    if (!emoji_mouse_tracking_) {
+        TRACKMOUSEEVENT tracking{
+            .cbSize = sizeof(tracking),
+            .dwFlags = TME_LEAVE,
+            .hwndTrack = hwnd_.Get(),
+        };
+        emoji_mouse_tracking_ = ::TrackMouseEvent(&tracking) != FALSE;
+        if (!emoji_mouse_tracking_) {
+            QIQI_LOG_WARN("CandidateUI::TrackMouseEvent(emoji-tooltip) failed (error={})",
+                ::GetLastError());
+        }
+    }
+    std::optional<size_t> hovered;
+    for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
+        if (::PtInRect(&gsl::at(emoji_tab_rects_, index), pt)) {
+            hovered = index;
+            break;
+        }
+    }
+    if (!hovered) {
+        HideEmojiTabTooltip();
+        return;
+    }
+    if (hovered_emoji_tab_ == *hovered) return;
+    hovered_emoji_tab_ = *hovered;
+    emoji_tooltip_text_.assign(EmojiTabName(*hovered));
+    const RECT tab = gsl::at(emoji_tab_rects_, *hovered);
+    if (!EnsureEmojiTabTooltip()) {
+        hovered_emoji_tab_ = SIZE_MAX;
+        emoji_tooltip_text_.clear();
+        return;
+    }
+    POINT position{
+        tab.left,
+        tab.bottom + ScaleByDpi(4),
+    };
+    if (!::ClientToScreen(hwnd_.Get(), &position)) {
+        QIQI_LOG_WARN("CandidateUI::ClientToScreen(emoji-tooltip) failed (error={})",
+            ::GetLastError());
+        HideEmojiTabTooltip();
+        return;
+    }
+    const ScopedWindowDC dc(emoji_tooltip_.Get());
+    const ScopedSelectObject selected_font(dc.Get(), font_.Get());
+    const int horizontal_padding = ScaleByDpi(8);
+    const int vertical_padding = ScaleByDpi(4);
+    const int width = std::min(
+        ScaleByDpi(320),
+        MeasureTextWidth(dc.Get(), emoji_tooltip_text_) + horizontal_padding * 2);
+    const int height = line_height_ + vertical_padding * 2;
+    const MonitorMetrics monitor =
+        QueryMonitorForPoint(position, hwnd_.Get());
+    if (position.y + height > monitor.work_area.bottom) {
+        POINT above{tab.left, tab.top - ScaleByDpi(4) - height};
+        if (::ClientToScreen(hwnd_.Get(), &above)) position = above;
+    }
+    position = ClampPointToWorkArea(position, width, height, monitor.work_area);
+    ::SendMessageW(
+        emoji_tooltip_.Get(), WM_SETREDRAW, FALSE, 0);
+    if (!::SetWindowPos(
+        emoji_tooltip_.Get(),
+        HWND_TOPMOST,
+        position.x,
+        position.y,
+        width,
+        height,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
+        QIQI_LOG_WARN(
+            "CandidateUI::SetWindowPos(emoji-tooltip) failed (error={})",
+            ::GetLastError());
+        HideEmojiTabTooltip();
+        return;
+    }
+    ::SendMessageW(
+        emoji_tooltip_.Get(), WM_SETREDRAW, TRUE, 0);
+    ::InvalidateRect(emoji_tooltip_.Get(), nullptr, FALSE);
+    ::UpdateWindow(emoji_tooltip_.Get());
+}
+
+LRESULT CALLBACK CandidateUI::EmojiTooltipWndProc(
+    HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept {
+    auto* self = BindOrGetWindowUserData<CandidateUI>(hwnd, msg, lparam);
+    if (!self || msg == WM_NCCREATE) {
+        return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+    switch (msg) {
+        case WM_NCDESTROY:
+            if (self->emoji_tooltip_.Get() == hwnd) {
+                std::ignore = self->emoji_tooltip_.Detach();
+            }
+            return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            return PaintWindowClient(
+                hwnd,
+                [self](HDC dc, const RECT& rect) noexcept {
+                    const auto& palette = self->appearance_.palette;
+                    const ScopedGdiHandle<HBRUSH> background(
+                        ::CreateSolidBrush(palette.tooltip_bg));
+                    const ScopedGdiHandle<HBRUSH> border(
+                        ::CreateSolidBrush(palette.border_color));
+                    const ScopedSelectObject font(dc, self->font_.Get());
+                    if (!background || !border || !font) return;
+                    ::FillRect(dc, &rect, background.Get());
+                    ::FrameRect(dc, &rect, border.Get());
+                    ::SetBkMode(dc, TRANSPARENT);
+                    ::SetTextColor(dc, palette.tooltip_text);
+                    const int horizontal_padding = self->ScaleByDpi(8);
+                    RECT text_rect{
+                        rect.left + horizontal_padding,
+                        rect.top,
+                        rect.right - horizontal_padding,
+                        rect.bottom,
+                    };
+                    ::DrawTextW(
+                        dc,
+                        self->emoji_tooltip_text_.data(),
+                        gsl::narrow_cast<int>(self->emoji_tooltip_text_.size()),
+                        &text_rect,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                });
+        }
+        default:
+            return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
 }
 
 LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -407,6 +597,7 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                 if (!already_destroying) self->DisconnectAccessibilityProvider();
                 std::ignore = self->hwnd_.Detach();
                 self->is_shown_ = FALSE;
+                self->HideEmojiTabTooltip();
                 self->popup_owner_ = nullptr;
                 self->popup_context_window_ = nullptr;
                 // Clear the map for this HWND even if UIA only saw raised events.
@@ -429,10 +620,60 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             if (self->hwnd_.Get() == hwnd) self->NotifyPopupWindowState(hwnd);
             return result;
         }
+        case WM_MOVE:
+            self->popup_pos_ = PointFromLParam(lparam);
+            self->HideEmojiTabTooltip();
+            return 0;
+        case WM_ENTERSIZEMOVE:
+            if (self->emoji_search_) self->emoji_user_positioned_ = true;
+            self->HideEmojiTabTooltip();
+            return 0;
+        case WM_EXITSIZEMOVE:
+            if (self->emoji_search_ && self->hwnd_) {
+                const POINT clamped = ClampPointToWorkArea(
+                    self->popup_pos_,
+                    self->popup_width_,
+                    self->popup_height_,
+                    QueryMonitorForPoint(
+                        self->popup_pos_, self->hwnd_.Get()).work_area);
+                if (clamped.x != self->popup_pos_.x ||
+                    clamped.y != self->popup_pos_.y) {
+                    ::SetWindowPos(
+                        self->hwnd_.Get(),
+                        nullptr,
+                        clamped.x,
+                        clamped.y,
+                        0,
+                        0,
+                        SWP_NOACTIVATE |
+                            SWP_NOZORDER |
+                            SWP_NOSIZE);
+                }
+            }
+            return 0;
+        case WM_NCHITTEST: {
+            POINT pt = PointFromLParam(lparam);
+            if (::ScreenToClient(hwnd, &pt)) {
+                if (self->emoji_search_ &&
+                    ::PtInRect(&self->emoji_title_rect_, pt) &&
+                    !::PtInRect(&self->emoji_close_rect_, pt)) {
+                    return HTCAPTION;
+                }
+            }
+            return HTCLIENT;
+        }
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_LBUTTONDOWN:
+            self->HideEmojiTabTooltip();
             self->OnLeftButtonDown(PointFromLParam(lparam));
+            return 0;
+        case WM_MOUSEMOVE:
+            self->UpdateEmojiTabTooltip(PointFromLParam(lparam));
+            return 0;
+        case WM_MOUSELEAVE:
+            self->emoji_mouse_tracking_ = false;
+            self->HideEmojiTabTooltip();
             return 0;
         case WM_MOUSEWHEEL: {
             self->wheel_delta_ += GET_WHEEL_DELTA_WPARAM(wparam);
@@ -473,6 +714,7 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             return 0;
         case WM_SETTINGCHANGE:
         case WM_THEMECHANGED:
+            self->HideEmojiTabTooltip();
             self->RefreshAppearance();
             self->RefreshPopupLayout();
             ApplyDisplayThemeToWindow(hwnd, self->appearance_);

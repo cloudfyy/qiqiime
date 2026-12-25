@@ -14,6 +14,7 @@ extern std::atomic<long> g_com_object_count;
 
 // Shared Win32 window class names (unregistered on dynamic DLL unload)
 inline constexpr const wchar_t* kCandidateWndClass = L"QiQiIMECandidatePopupClass";
+inline constexpr const wchar_t* kEmojiTooltipWndClass = L"QiQiIMEEmojiTooltipClass";
 inline constexpr const wchar_t* kStatusBarWndClass = L"QiQiIMEStatusBarPopupClass";
 inline constexpr const wchar_t* kStatusBarTooltipWndClass = L"QiQiIMEStatusBarTooltipClass";
 inline constexpr const wchar_t* kLangBarThemeWndClass = L"QiQiIMELangBarThemeClass";

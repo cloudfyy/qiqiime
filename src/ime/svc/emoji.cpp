@@ -7,6 +7,7 @@
 #include "common/support/threadpool.h"
 #include "common/ui/settings.h"
 
+#include <algorithm>
 #include <new>
 #include <utility>
 
@@ -138,9 +139,11 @@ void QiQiTextService::RefreshEmojiSession() {
     candidate_ui_->SetEmojiSearch(true, session.Group());
     KeyProcessResult snapshot;
     snapshot.composition_text = session.Query();
-    snapshot.page_size = EmojiSession::kPageSize;
-    snapshot.current_page = session.CurrentPage();
-    snapshot.selected_index = session.SelectedInPage();
+    snapshot.page_size = std::max<size_t>(session.Results().size(), 1);
+    snapshot.current_page = 0;
+    snapshot.selected_index =
+        session.CurrentPage() * EmojiSession::kPageSize +
+        session.SelectedInPage();
     const bool chinese = ResolveUiLanguage(config_.ui_language) == UiLanguage::ZhCn;
     const auto count = session.Results().size();
     snapshot.all_candidates.reserve(count);

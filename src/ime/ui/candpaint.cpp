@@ -22,16 +22,64 @@ CandidatePaintMetrics CandidateUI::PaintMetrics() const noexcept {
 
 std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
     std::vector<PaintItem> items;
-    items.push_back({ViewportRect(header_rect_), header_label_, false, true, true, false, SkinColor::CodeText});
+    std::vector<PaintItem> fixed_items;
+    if (emoji_search_) {
+        fixed_items.push_back({
+            RECT{0, 0, content_width_, emoji_chrome_bottom_},
+            L"",
+            false,
+            true,
+            true,
+            false,
+            SkinColor::CandidateText,
+            PaintItem::SelectionStyle::Filled,
+            false,
+            true,
+        });
+        fixed_items.push_back({
+            emoji_title_rect_,
+            std::wstring(EmojiSearchTitle()),
+            false,
+            true,
+            true,
+            false,
+            SkinColor::CodeText,
+        });
+        fixed_items.push_back({
+            emoji_close_rect_,
+            L"\u00D7",
+            false,
+            false,
+            true,
+            true,
+            SkinColor::CandidateText,
+        });
+    }
+    const RECT search_rect = emoji_search_ ? header_rect_ : ViewportRect(header_rect_);
+    fixed_items.push_back({
+        search_rect,
+        header_label_,
+        false,
+        !emoji_search_,
+        true,
+        false,
+        emoji_search_ && raw_code_.empty() ? SkinColor::SecondaryText : SkinColor::CodeText,
+        PaintItem::SelectionStyle::Filled,
+        emoji_search_,
+    });
     if (emoji_search_) {
         for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
-            items.push_back({ViewportRect(gsl::at(emoji_tab_rects_, index)), std::wstring(EmojiTabIcon(index)),
-                index == ActiveEmojiTab(), true, true, true, SkinColor::CandidateText});
+            fixed_items.push_back({gsl::at(emoji_tab_rects_, index), std::wstring(EmojiTabIcon(index)),
+                index == ActiveEmojiTab(), true, true, true, SkinColor::CandidateText,
+                PaintItem::SelectionStyle::Underline});
         }
     }
     for (size_t i = 0; i < candidate_labels_.size(); ++i) {
         items.push_back({ViewportRect(gsl::at(candidate_hit_rects_, i)), gsl::at(candidate_labels_, i),
-                         i == selected_in_page_, false, true, emoji_search_});
+                         i == selected_in_page_, false, true, emoji_search_,
+                         SkinColor::CandidateText,
+                         emoji_search_ ? PaintItem::SelectionStyle::Outline :
+                             PaintItem::SelectionStyle::Filled});
     }
     if (candidate_labels_.empty()) {
         items.push_back({ViewportRect(empty_rect_), empty_label_, false, false, true, false, SkinColor::EmptyText});
@@ -42,6 +90,11 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
         items.push_back({NextPageButtonRect(), next_page_label_,
                          false, true, current_page_ + 1 < page_count, true,
                          SkinColor::PageEnabledText});
+    }
+    if (emoji_search_) {
+        items.append_range(fixed_items);
+    } else {
+        items.insert(items.begin(), fixed_items.front());
     }
     return items;
 }
@@ -65,10 +118,30 @@ bool CandidateUI::PaintPopupDirect2D(HDC hdc, const RECT& client_rect, std::span
         d2d_dc_target_->Clear(ColorRefToD2DColor(colors.background));
         for (const PaintItem& item : items) {
             if (!IsCandidatePaintRowVisible(item, client_rect)) continue;
-            if (item.selected) {
-                brush->SetColor(ColorRefToD2DColor(colors.selection_background));
+            if (item.opaque_background) {
+                brush->SetColor(ColorRefToD2DColor(colors.background));
                 d2d_dc_target_->FillRectangle(as_d2d(item.rect), brush.Get());
+            }
+            if (item.selected) {
+                if (item.selection_style == PaintItem::SelectionStyle::Filled) {
+                    brush->SetColor(ColorRefToD2DColor(colors.selection_background));
+                    d2d_dc_target_->FillRectangle(as_d2d(item.rect), brush.Get());
+                }
                 brush->SetColor(ColorRefToD2DColor(colors.selection_border));
+                if (item.selection_style == PaintItem::SelectionStyle::Underline) {
+                    const auto underline = D2D1::RectF(
+                        static_cast<float>(item.rect.left),
+                        static_cast<float>(item.rect.bottom - metrics.selection_border_width),
+                        static_cast<float>(item.rect.right),
+                        static_cast<float>(item.rect.bottom));
+                    d2d_dc_target_->FillRectangle(underline, brush.Get());
+                } else {
+                    d2d_dc_target_->DrawRectangle(as_d2d(item.rect), brush.Get(),
+                        static_cast<float>(metrics.selection_border_width));
+                }
+            }
+            if (item.boxed) {
+                brush->SetColor(ColorRefToD2DColor(colors.border));
                 d2d_dc_target_->DrawRectangle(as_d2d(item.rect), brush.Get(),
                     static_cast<float>(metrics.selection_border_width));
             }

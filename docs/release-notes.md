@@ -8,6 +8,9 @@
   报告，修复报告冲突引发的 `MSB8074`，不关闭依赖扫描。
 - **浮动工具条**：按钮区域不再把轻微鼠标移动误判为拖动；切换输入法时立即
   隐藏工具条；Emoji 按钮在焦点查询暂时不可用时可复用当前输入上下文。
+- **表情面板**：搜索框会显示输入提示和实际查询，分类支持悬停提示；选中状态
+  使用边框/下划线而非实心深色块，窗口可从标题栏移动并可关闭。筛选结果
+  完整显示并随内容启用滚动条，主题与当前输入法皮肤、系统明暗模式保持一致。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -25,6 +28,11 @@ Source version `1.6.1`; release tag `v1.6.1`.
 - **Floating toolbar:** Minor pointer movement on buttons is no longer treated
   as dragging. The toolbar hides immediately when switching input methods, and
   the emoji button can reuse the current input context if a focus query is unavailable.
+- **Emoji panel:** The search box now shows both its hint and the typed query,
+  categories provide hover tooltips, and selection uses outlines/underlines
+  instead of solid dark fills. The title bar can move the window, a close button
+  dismisses it, and all filtered results are available through scrolling with
+  the active skin and display theme.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.

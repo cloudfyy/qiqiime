@@ -20,6 +20,12 @@
 namespace qiqi {
 
 struct CandidatePaintItem {
+    enum class SelectionStyle : uint8_t {
+        Filled,
+        Outline,
+        Underline,
+    };
+
     RECT rect{};
     std::wstring text;
     bool selected = false;
@@ -27,6 +33,9 @@ struct CandidatePaintItem {
     bool enabled = true;
     bool centered = false;
     SkinColor color_role = SkinColor::CandidateText;
+    SelectionStyle selection_style = SelectionStyle::Filled;
+    bool boxed = false;
+    bool opaque_background = false;
 };
 
 struct CandidatePaintMetrics {
@@ -91,7 +100,9 @@ CandidatePageLabels ResolveCandidatePageLabels(
     UiLanguage language, const DisplayPreferences& display) noexcept;
 
 inline COLORREF CandidatePaintTextColor(const SkinPalette& palette, const CandidatePaintItem& item) noexcept {
-    return palette.Get(item.selected ? SkinColor::SelectedText :
+    const bool filled_selection =
+        item.selected && item.selection_style == CandidatePaintItem::SelectionStyle::Filled;
+    return palette.Get(filled_selection ? SkinColor::SelectedText :
         !item.enabled ? SkinColor::PageDisabledText : item.color_role);
 }
 

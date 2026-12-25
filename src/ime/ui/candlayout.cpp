@@ -19,6 +19,7 @@ constexpr int kCandidateGap = 16;
 constexpr int kHeaderTop = 6;
 constexpr int kCandidateRowTop = 32;
 constexpr int kBottomPadding = 4;
+constexpr int kEmojiPopupMaxHeight = 480;
 constexpr int kPageButtonWidth = 20;
 constexpr int kPageButtonGap = 4;
 constexpr int kCaretGapPx = 4;
@@ -132,11 +133,13 @@ std::wstring CandidateUI::FormatHeaderText() const {
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     std::wstring header;
     if (emoji_search_) {
-        header.assign(EmojiSearchTitle());
-        if (!raw_code_.empty()) {
-            header += L": ";
-            header += raw_code_;
-        }
+        header.assign(L"\U0001F50D ");
+        header += raw_code_.empty()
+            ? LocalizedUiText(
+                ui_language_,
+                L"\u8F93\u5165\u82F1\u6587\u6216\u62FC\u97F3\u641C\u7D22\u8868\u60C5",
+                L"Type English or pinyin to search emoji")
+            : raw_code_;
     } else {
         header = std::wstring(str.candidate_header_prefix) + raw_code_ + L"]";
     }
@@ -152,10 +155,27 @@ std::wstring_view CandidateUI::EmojiSearchTitle() const noexcept {
 
 std::wstring_view CandidateUI::EmojiTabIcon(size_t index) noexcept {
     static constexpr std::array<std::wstring_view, kEmojiTabs> icons{
-        L"\u2605", L"\U0001F600", L"\U0001F44B", L"\U0001F436", L"\U0001F34E",
+        L"\u2606", L"\U0001F600", L"\U0001F44B", L"\U0001F436", L"\U0001F34E",
         L"\U0001F697", L"\u26BD", L"\U0001F4A1", L"\U0001F523", L"\U0001F6A9",
     };
     return gsl::at(icons, index);
+}
+
+std::wstring_view CandidateUI::EmojiTabName(size_t index) const noexcept {
+    constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, kEmojiTabs> names{{
+        {L"\u5168\u90E8", L"All emoji"},
+        {L"\u7B11\u8138\u4E0E\u60C5\u7EEA", L"Smileys & emotion"},
+        {L"\u4EBA\u7269\u4E0E\u8EAB\u4F53", L"People & body"},
+        {L"\u52A8\u7269\u4E0E\u81EA\u7136", L"Animals & nature"},
+        {L"\u98DF\u7269\u4E0E\u996E\u54C1", L"Food & drink"},
+        {L"\u65C5\u884C\u4E0E\u5730\u70B9", L"Travel & places"},
+        {L"\u6D3B\u52A8", L"Activities"},
+        {L"\u7269\u54C1", L"Objects"},
+        {L"\u7B26\u53F7", L"Symbols"},
+        {L"\u65D7\u5E1C", L"Flags"},
+    }};
+    const auto& [chinese, english] = gsl::at(names, index);
+    return ResolveUiLanguage(ui_language_) == UiLanguage::ZhCn ? chinese : english;
 }
 
 size_t CandidateUI::ActiveEmojiTab() const noexcept {
@@ -170,6 +190,8 @@ std::wstring CandidateUI::FormatCandidateLabel(size_t index_in_page, std::wstrin
 void CandidateUI::RecalculatePopupLayout() {
     candidate_hit_rects_.clear();
     candidate_labels_.clear();
+    emoji_title_rect_ = {};
+    emoji_close_rect_ = {};
     prev_page_hit_rect_ = {};
     next_page_hit_rect_ = {};
     const ScopedWindowDC screen_dc(hwnd_.Get());
@@ -211,11 +233,33 @@ void CandidateUI::RecalculatePopupLayout() {
         const int scrollbar = pass == 1 ? ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_) : 0;
         content_width_ = std::max(1, popup_width_ - scrollbar);
         const int inner_width = std::max(1, content_width_ - margin_x * 2);
-        const int nav_top = ScaleByDpi(kHeaderTop);
+        int nav_top = ScaleByDpi(kHeaderTop);
+        if (emoji_search_) {
+            const int title_right = content_width_ - margin_x;
+            const int close_width = ScaleByDpi(28);
+            emoji_title_rect_ = {
+                margin_x,
+                nav_top,
+                std::max(margin_x, title_right - close_width),
+                nav_top + row_height,
+            };
+            emoji_close_rect_ = {
+                std::max(margin_x, title_right - close_width),
+                nav_top,
+                title_right,
+                nav_top + row_height,
+            };
+            nav_top = emoji_title_rect_.bottom + vertical_padding;
+        }
         const bool nav_same_row = navigation_width > 0 && navigation_width + item_gap < inner_width;
         const int header_available = nav_same_row ? inner_width - navigation_width - item_gap : inner_width;
         header_label_ = WrapText(screen_dc.Get(), FormatHeaderText(), header_available);
-        const int header_height = (gsl::narrow_cast<int>(std::count(header_label_.begin(), header_label_.end(), L'\n')) + 1) * line_height_;
+        const int header_text_height =
+            (gsl::narrow_cast<int>(std::count(header_label_.begin(), header_label_.end(), L'\n')) + 1) *
+            line_height_;
+        const int header_height = emoji_search_
+            ? std::max(row_height, header_text_height + vertical_padding * 2)
+            : header_text_height;
         header_rect_ = {margin_x, nav_top, margin_x + header_available, nav_top + header_height};
         int row_top = std::max(ScaleByDpi(kCandidateRowTop), nav_top + header_height + vertical_padding);
         if (navigation_width) {
@@ -245,6 +289,9 @@ void CandidateUI::RecalculatePopupLayout() {
                     margin_x + inner_width * (index + 1) / tabs, row_top + row_height};
             }
             row_top += row_height + vertical_padding;
+            emoji_chrome_bottom_ = row_top;
+        } else {
+            emoji_chrome_bottom_ = 0;
         }
         candidate_hit_rects_.clear();
         candidate_labels_.clear();
@@ -285,15 +332,20 @@ void CandidateUI::RecalculatePopupLayout() {
             row_bottom = row_top + empty_height;
         }
         content_height_ = std::max(ScaleByDpi(kPopupHeight), row_bottom + ScaleByDpi(kBottomPadding));
-        popup_height_ = std::min(content_height_, available_height_);
-        if (content_height_ <= available_height_ || pass == 1) break;
+        const int max_popup_height = emoji_search_
+            ? std::min(available_height_, ScaleByDpi(kEmojiPopupMaxHeight))
+            : available_height_;
+        popup_height_ = std::min(content_height_, max_popup_height);
+        if (content_height_ <= max_popup_height || pass == 1) break;
     }
     scroll_offset_ = std::clamp(scroll_offset_, 0, std::max(0, content_height_ - popup_height_));
     if (selected_in_page_ < candidate_hit_rects_.size()) {
         const RECT selected = gsl::at(candidate_hit_rects_, selected_in_page_);
-        if (selected.top < scroll_offset_ || selected.bottom - selected.top > popup_height_) {
-            scroll_offset_ = selected.top;
-        } else if (selected.bottom > scroll_offset_ + popup_height_) {
+        const int visible_top = emoji_search_ ? emoji_chrome_bottom_ : 0;
+        if (selected.top - scroll_offset_ < visible_top ||
+            selected.bottom - selected.top > popup_height_ - visible_top) {
+            scroll_offset_ = selected.top - visible_top;
+        } else if (selected.bottom - scroll_offset_ > popup_height_) {
             scroll_offset_ = selected.bottom - popup_height_;
         }
     }
@@ -340,6 +392,7 @@ void CandidateUI::ScrollContent(int position) {
 
 void CandidateUI::RefreshPopupLayout(UINT dpi) {
     const ComPtr<CandidateUI> keep_alive(this);
+    HideEmojiTabTooltip();
     const auto defer_presentation = [this]() {
         has_unobstructed_layout_ = false;
         CloseAccessibilityMenu();
@@ -349,9 +402,14 @@ void CandidateUI::RefreshPopupLayout(UINT dpi) {
         }
         is_shown_ = FALSE;
     };
-    const POINT anchor = text_rect_
-        ? POINT{text_rect_->left, text_rect_->bottom + kCaretGapPx}
-        : popup_pos_;
+    const bool preserve_user_position =
+        emoji_search_ && emoji_user_positioned_;
+    const POINT preferred_position = popup_pos_;
+    const POINT anchor = preserve_user_position
+        ? preferred_position
+        : text_rect_
+            ? POINT{text_rect_->left, text_rect_->bottom + kCaretGapPx}
+            : popup_pos_;
     const MonitorMetrics mon = QueryMonitorForPoint(anchor, hwnd_.Get());
     const detail::CandidateLayoutRegions regions =
         detail::SubtractCandidateOcclusion(mon.work_area, input_pane_occlusion_);
@@ -381,8 +439,11 @@ void CandidateUI::RefreshPopupLayout(UINT dpi) {
         available_height_ = region_height;
         RecalculatePopupLayout();
     }
-    popup_pos_ = detail::PositionCandidateInLayoutRegion(
-        selected.area, caret, popup_width_, popup_height_, kCaretGapPx);
+    popup_pos_ = preserve_user_position
+        ? ClampPointToWorkArea(
+            preferred_position, popup_width_, popup_height_, selected.area)
+        : detail::PositionCandidateInLayoutRegion(
+            selected.area, caret, popup_width_, popup_height_, kCaretGapPx);
 
     QIQI_LOG_DEBUG("CandidatePositionPopup(stage=move, rect=({}, {}, {}, {}), target=({}, {}), size={}x{}, dpi={}, has_window={}, shown={})",
                    caret.left, caret.top, caret.right, caret.bottom,

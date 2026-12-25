@@ -212,6 +212,7 @@ public:
     }
     int ContentHeight() const noexcept { return content_height_; }
     int ScrollOffset() const noexcept { return scroll_offset_; }
+    POINT PositionForTest() const noexcept { return popup_pos_; }
     HWND WindowHandle() const noexcept { return hwnd_.Get(); }
     bool OwnPopupRequested() const noexcept { return show_requested_; }
     bool HasPopupForLayoutRefresh() const noexcept;
@@ -237,6 +238,9 @@ public:
         ui_element_lifecycle_.AcknowledgeUpdate(revision);
     }
     bool IsDirectWriteActive() const noexcept { return dwrite_text_format_.IsValid() && d2d_dc_target_.IsValid(); }
+    std::wstring_view ActiveEmojiTooltipTextForTest() const noexcept {
+        return emoji_tooltip_text_;
+    }
     LOGFONTW FontDescriptionForTest() const noexcept {
         LOGFONTW description{};
         if (font_) ::GetObjectW(font_.Get(), sizeof(description), &description);
@@ -244,6 +248,7 @@ public:
     }
     void DisableDirect2DForTest() noexcept { d2d_dc_target_.Reset(); }
     std::vector<CandidatePaintItem> PaintItemsForTest() const { return BuildPaintItems(); }
+    static constexpr size_t kEmojiTabsForTest() noexcept { return kEmojiTabs; }
     void SetAccessibilityEventObserverForTest(std::function<void(EVENTID)> observer) noexcept {
         accessibility_event_observer_for_test_ = std::move(observer);
     }
@@ -279,6 +284,7 @@ private:
     std::wstring WrapText(HDC dc, std::wstring_view text, int width) const;
     std::wstring FormatHeaderText() const;
     std::wstring_view EmojiSearchTitle() const noexcept;
+    std::wstring_view EmojiTabName(size_t index) const noexcept;
     std::wstring FormatCandidateLabel(size_t index_in_page, std::wstring_view candidate_text) const;
     void RecalculatePopupLayout();
     void RefreshPopupLayout(UINT dpi = 0);
@@ -286,6 +292,9 @@ private:
     void ScrollContent(int position);
     void UpdateScrollBar() const noexcept;
     void OnLeftButtonDown(POINT pt);
+    void UpdateEmojiTabTooltip(POINT pt);
+    void HideEmojiTabTooltip() noexcept;
+    bool EnsureEmojiTabTooltip() noexcept;
     bool EnsurePopupWindow() noexcept;
     void StartInputPaneTracking() noexcept;
     void StopInputPaneTracking() noexcept;
@@ -332,6 +341,8 @@ private:
     void PaintPopupContent(HDC hdc, const RECT& client_rect) const;
     void PaintPopup(HDC hdc, const RECT& client_rect) const;
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
+    static LRESULT CALLBACK EmojiTooltipWndProc(
+        HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept;
 
     HINSTANCE instance_ = nullptr;
     ScopedGdiHandle<HFONT> font_;
@@ -362,6 +373,8 @@ private:
     std::wstring next_page_label_;
     std::wstring empty_label_;
     RECT empty_rect_{};
+    RECT emoji_title_rect_{};
+    RECT emoji_close_rect_{};
     RECT header_rect_{};
     RECT prev_page_hit_rect_{};
     RECT next_page_hit_rect_{};
@@ -369,7 +382,11 @@ private:
     std::array<RECT, kEmojiTabs> emoji_tab_rects_{};
     static std::wstring_view EmojiTabIcon(size_t index) noexcept;
     size_t ActiveEmojiTab() const noexcept;
+    size_t hovered_emoji_tab_ = SIZE_MAX;
+    bool emoji_mouse_tracking_ = false;
+    std::wstring emoji_tooltip_text_;
     bool emoji_search_ = false;
+    bool emoji_user_positioned_ = false;
     std::optional<EmojiGroup> emoji_group_;
     std::function<void(std::optional<EmojiGroup>)> emoji_group_callback_;
     int available_width_ = 1280;
@@ -379,6 +396,7 @@ private:
     int wheel_delta_ = 0;
     int line_height_ = 24;
     int content_width_ = kPopupWidth;
+    int emoji_chrome_bottom_ = 0;
     int font_scale_percent_ = 0;
     DisplayPreferences preferences_{};
     CandidateFontPreferences font_preferences_{};
@@ -413,7 +431,8 @@ private:
     bool input_pane_timer_active_ = false;
     bool input_pane_read_in_progress_ = false;
     bool has_unobstructed_layout_ = true;
-    // Destroy the popup window first before releasing fonts, D2D/DWrite targets, and candidate state.
+    // Destroy auxiliary and popup windows before releasing fonts, D2D/DWrite targets, and candidate state.
+    ScopedWindow emoji_tooltip_;
     ScopedWindow hwnd_;
 };
 

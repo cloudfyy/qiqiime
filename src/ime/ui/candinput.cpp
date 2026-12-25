@@ -18,16 +18,21 @@ const char* ExceptionMessageNoThrow(const std::exception& error) noexcept {
 } // namespace
 
 void CandidateUI::OnLeftButtonDown(POINT pt) {
-    pt.y += scroll_offset_;
+    const POINT fixed_point = pt;
+    if (emoji_search_ && ::PtInRect(&emoji_close_rect_, fixed_point)) {
+        std::ignore = InvokeActionCallback(CandidateUiAction::Abort, 0);
+        return;
+    }
     if (emoji_search_ && emoji_group_callback_) {
         for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
-            if (::PtInRect(&gsl::at(emoji_tab_rects_, index), pt)) {
+            if (::PtInRect(&gsl::at(emoji_tab_rects_, index), fixed_point)) {
                 const auto callback = emoji_group_callback_;
                 callback(index == 0 ? std::nullopt : std::optional{static_cast<EmojiGroup>(index - 1)});
                 return;
             }
         }
     }
+    pt.y += scroll_offset_;
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     if (total_pages > 1 && page_turn_callback_) {
         if (current_page_ > 0 && ::PtInRect(&prev_page_hit_rect_, pt)) {

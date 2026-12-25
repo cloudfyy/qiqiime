@@ -24,6 +24,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         // release cached mapped dictionary handles, unregister window classes, and unregister ETW provider safely.
         qiqi::WubiMappedDict::ClearProcessCache();
         ::UnregisterClassW(qiqi::kCandidateWndClass, hModule);
+        ::UnregisterClassW(qiqi::kEmojiTooltipWndClass, hModule);
         ::UnregisterClassW(qiqi::kStatusBarWndClass, hModule);
         ::UnregisterClassW(qiqi::kStatusBarTooltipWndClass, hModule);
         ::UnregisterClassW(qiqi::kLangBarThemeWndClass, hModule);

@@ -322,12 +322,17 @@ void CandidateUI::SetLayout(CandidateLayout layout) {
 void CandidateUI::SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group) noexcept {
     emoji_search_ = enabled;
     emoji_group_ = group;
+    if (!enabled) {
+        HideEmojiTabTooltip();
+        emoji_user_positioned_ = false;
+    }
 }
 
 void CandidateUI::SetDisplayPreferences(DisplayPreferences preferences) {
     const ComPtr<CandidateUI> keep_alive(this);
     if (preferences_ == preferences) return;
     preferences_ = preferences;
+    HideEmojiTabTooltip();
     RefreshAppearance();
     RefreshPopupLayout();
     if (hwnd_) ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
@@ -352,6 +357,7 @@ void CandidateUI::SetSkinSnapshot(const std::optional<ImeSkinSnapshot>& snapshot
     const ComPtr<CandidateUI> keep_alive(this);
     if (skin_snapshot_ == snapshot) return;
     skin_snapshot_ = snapshot;
+    HideEmojiTabTooltip();
     RefreshAppearance();
     if (hwnd_) {
         ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
@@ -361,6 +367,7 @@ void CandidateUI::SetSkinSnapshot(const std::optional<ImeSkinSnapshot>& snapshot
 
 void CandidateUI::SetUiLanguage(UiLanguage lang) {
     if (ui_language_ == lang) return;
+    HideEmojiTabTooltip();
     ui_language_ = lang;
     RefreshPopupLayout();
     if (is_shown_ && hwnd_) {
