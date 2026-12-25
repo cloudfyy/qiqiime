@@ -25,7 +25,7 @@ void QiQiTextService::SyncEmojiSettings() {
         emoji_catalog_load_.reset();
     } else if (!emoji_catalog_load_ && composition_lifecycle_.IsActive() &&
         (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) == 0) {
-        static SRWLOCK cache_lock = SRWLOCK_INIT;
+        static SRWLOCK cache_lock{};
         static std::weak_ptr<EmojiCatalogLoad> cache;
         try {
             const ScopedSrwExclusiveLock lock(cache_lock);
