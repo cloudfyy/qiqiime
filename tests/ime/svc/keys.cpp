@@ -6,6 +6,51 @@
 
 namespace qiqi::test::service_cases {
 
+namespace {
+
+void TestDeferredEmojiEditing(QiQiTextService& service) {
+    const TsfTestCaseTrace trace(__func__);
+    const auto queue = std::make_shared<MockEditSessionQueue>();
+    const auto context = MakeComObject<MockTfContext>(queue);
+    context->return_selection_range_ = true;
+    const auto toggle = [&](bool expected) {
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(service.OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK &&
+            (eaten != FALSE) == expected);
+    };
+    const auto press = [&](UINT key) {
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(service.OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    };
+
+    // Closing and reopening keeps the context, but invalidates the old caret request.
+    toggle(true);
+    QIQI_TEST_CHECK(queue->PendingCount() == 1);
+    toggle(true);
+    toggle(true);
+    QIQI_TEST_CHECK(queue->PendingCount() == 2);
+    QIQI_TEST_CHECK(queue->RunNext() == E_ABORT &&
+        context->range_->clone_calls_ == 0 && context->view_->get_text_ext_calls_ == 0);
+    QIQI_TEST_CHECK(queue->RunNext() == S_OK && queue->PendingCount() == 0 &&
+        context->range_->clone_calls_ == 1 && context->view_->get_text_ext_calls_ == 1 &&
+        !context->range_->collapsed_anchor_);
+
+    press(VK_RETURN);
+    QIQI_TEST_CHECK(queue->PendingCount() == 1 && context->range_->text_.empty());
+    context->SetDeferredEditSessions(false);
+    press('D');
+    toggle(false);
+    const auto composition = context->last_composition_;
+    QIQI_TEST_CHECK(composition && !composition->ended_ && context->range_->text_ == L"d");
+    const auto insertions = context->insert_at_selection_calls_;
+    QIQI_TEST_CHECK(queue->RunNext() == E_ABORT && queue->PendingCount() == 0);
+    QIQI_TEST_CHECK(context->insert_at_selection_calls_ == insertions &&
+        !composition->ended_ && context->range_->text_ == L"d");
+    press(VK_ESCAPE);
+}
+
+} // namespace
+
 void TestEmojiSessionRouting() {
     const TsfTestCaseTrace trace(__func__);
     const ServiceFlowTestFixture fixture;
@@ -54,6 +99,12 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition() &&
         context->range_->text_.empty());
+    {
+        ComPtr<ITfIntegratableCandidateListUIElement> integrated;
+        QIQI_TEST_CHECK(manager->last_ui_element_.As(&integrated) == S_OK && integrated);
+        QIQI_TEST_CHECK(integrated->FinalizeExactCompositionString() == S_FALSE &&
+            context->range_->text_.empty());
+    }
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_RETURN, 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition());
@@ -62,6 +113,7 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
     QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB");
+    TestDeferredEmojiEditing(*service.Get());
     service->config_.emoji_hotkey_enabled = false;
     service->SyncEmojiSettings();
     QIQI_TEST_CHECK(!service->EmojiHotkeyRegistered());
@@ -80,6 +132,13 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr, toolbar_button));
     QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_ESCAPE, 0, &eaten) == S_OK &&
         eaten && !service->emoji_session_ && focused->range_->text_.empty());
+
+    QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr, toolbar_button));
+    ComPtr<ITfCandidateListUIElementBehavior> candidates;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
+    QIQI_TEST_CHECK(candidates->SetSelection(1) == S_OK && focused->range_->text_.empty());
+    QIQI_TEST_CHECK(candidates->Finalize() == S_OK && !service->emoji_session_ &&
+        focused->range_->text_ == L"\U0001F602" && !focused->last_composition_);
 }
 
 void TestPreferredTouchKeyboardLayout() {

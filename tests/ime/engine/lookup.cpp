@@ -75,11 +75,15 @@ void TestEmojiCatalog() {
     QIQI_TEST_CHECK(picker.ProcessKey('1', false).sequence == L"\U0001F600");
     QIQI_TEST_CHECK(picker.ProcessKey(VK_NEXT, false).effect == EmojiKeyEffect::Update &&
         picker.CurrentPage() == 1);
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_OEM_MINUS, false).effect == EmojiKeyEffect::Update &&
+        picker.CurrentPage() == 0 && picker.Query() == L"smile");
     picker.SetGroup(EmojiGroup::Flags);
     QIQI_TEST_CHECK(picker.Results().empty() && picker.Query() == L"smile" &&
         picker.ProcessKey(VK_RETURN, false).effect == EmojiKeyEffect::Unchanged);
     QIQI_TEST_CHECK(picker.ProcessKey(VK_BACK, false).effect == EmojiKeyEffect::Update &&
         picker.Query() == L"smil");
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_TAB, false).effect == EmojiKeyEffect::Update &&
+        !picker.Group() && picker.Query() == L"smil" && !picker.Results().empty());
     QIQI_TEST_CHECK(picker.ProcessKey(VK_ESCAPE, false).effect == EmojiKeyEffect::Dismiss);
 }
 

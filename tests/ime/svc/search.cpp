@@ -863,26 +863,33 @@ void TestZPinyinFromSettings() {
             S_OK &&
         eaten);
 
-    for (const UINT key : {'Z', 'N', 'I'}) {
+    const auto type_key = [&](UINT key) {
         QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
-    }
+    };
+    type_key('Z');
     ComPtr<ITfCandidateListUIElement> pinyin_candidates;
     QIQI_TEST_CHECK(manager->last_ui_element_.As(&pinyin_candidates) == S_OK && pinyin_candidates);
-    const auto check_page = [&](UINT expected) {
+    const auto check_page = [&](UINT expected, std::wstring_view preedit) {
         UINT page = 0;
         QIQI_TEST_CHECK(pinyin_candidates->GetCurrentPage(&page) == S_OK && page == expected);
-        QIQI_TEST_CHECK(context->range_->text_ == L"zni" && !context->last_composition_->ended_);
+        QIQI_TEST_CHECK(context->range_->text_ == preedit && context->last_composition_ &&
+            !context->last_composition_->ended_);
     };
-    check_page(0);
-    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_OEM_PLUS, 0, &eaten) == S_OK && eaten);
-    check_page(0);
-    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_OEM_PLUS, 0, &eaten) == S_OK && eaten);
-    check_page(1);
-    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_OEM_MINUS, 0, &eaten) == S_OK && eaten);
-    check_page(1);
-    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_OEM_MINUS, 0, &eaten) == S_OK && eaten);
-    check_page(0);
+    const auto turn_page = [&](UINT key, UINT before, UINT after, std::wstring_view preedit) {
+        QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+        check_page(before, preedit);
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+        check_page(after, preedit);
+    };
+    UINT count = 0;
+    QIQI_TEST_CHECK(pinyin_candidates->GetCount(&count) == S_OK && count == 0);
+    turn_page(VK_OEM_PLUS, 0, 0, L"z");
+    turn_page(VK_OEM_MINUS, 0, 0, L"z");
+    type_key('N');
+    type_key('I');
+    turn_page(VK_OEM_PLUS, 0, 1, L"zni");
+    turn_page(VK_OEM_MINUS, 1, 0, L"zni");
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(context->range_->text_ == L"你" && context->last_composition_->ended_);
 }
