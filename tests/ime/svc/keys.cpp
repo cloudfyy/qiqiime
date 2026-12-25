@@ -6,6 +6,38 @@
 
 namespace qiqi::test::service_cases {
 
+void TestEmojiSessionRouting() {
+    const TsfTestCaseTrace trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    EmojiCatalog catalog;
+    QIQI_TEST_CHECK(catalog.OpenBundled() == S_OK);
+    const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+    const auto manager = MakeComObject<MockTfThreadMgr>();
+    const auto context = MakeComObject<MockTfContext>();
+    QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    const auto deactivate = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
+    });
+    QIQI_TEST_CHECK(service->BeginEmojiSession(context.Get(), catalog));
+    BOOL eaten = FALSE;
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), 'W', 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(service->emoji_session_->Query().empty());
+    for (const auto letter : std::string_view("WOMAN TECHNOLOGIST")) {
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), static_cast<WPARAM>(letter), 0, &eaten) == S_OK && eaten);
+    }
+    QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
+        !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition() &&
+        context->range_->text_.empty());
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_RETURN, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
+        !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition());
+
+    QIQI_TEST_CHECK(service->BeginEmojiSession(context.Get(), catalog));
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
+    QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB");
+}
+
 void TestPreferredTouchKeyboardLayout() {
     const TsfTestCaseTrace trace(__func__);
     const ServiceFlowTestFixture fixture;

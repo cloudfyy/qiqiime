@@ -158,7 +158,8 @@ void QiQiTextService::HandleTestKeyDown(
     ITfContext* pic, const KeyEvent& key, gsl::not_null<BOOL*> pfEaten) noexcept {
     const uint32_t vk = key.vk;
     if (IsShiftVirtualKey(vk)) {
-        TrackShiftTapKeyDown("OnTestKeyDown", vk, pic, key.flags);
+        if (IsEmojiSessionCurrent(pic)) shift_tap_.Reset();
+        else TrackShiftTapKeyDown("OnTestKeyDown", vk, pic, key.flags);
         *pfEaten = FALSE;
         return;
     }
@@ -179,6 +180,10 @@ void QiQiTextService::HandleTestKeyDown(
     if (shift_tap_.IsCandidate()) LogShiftTap("OnTestKeyDown", 0, pic, false, "other-key-cancelled");
     shift_tap_.Reset();
 
+    if (IsEmojiSessionCurrent(pic) && vk != VK_CAPITAL) {
+        *pfEaten = ShouldEatEmojiKey(key) ? TRUE : FALSE;
+        return;
+    }
     if (vk == VK_CAPITAL && (config_.caps_lock_toggle_mode || caps_lock_press_handled_)) {
         *pfEaten = ShouldEatCapsLockDown(key) ? TRUE : FALSE;
         return;
@@ -190,6 +195,11 @@ void QiQiTextService::HandleTestKeyDown(
         ? engine_.ShouldEatKey(vk, key.shift, key.ctrl, key.alt, caps)
         : engine_.ShouldEatKeyAfterReset(vk, key.shift, key.ctrl, key.alt, caps);
     *pfEaten = eat_key ? TRUE : FALSE;
+}
+
+bool QiQiTextService::ShouldEatEmojiKey(const KeyEvent& key) noexcept {
+    return !key.ctrl && !key.alt && !IsKeyDown(VK_LWIN) && !IsKeyDown(VK_RWIN) &&
+        EmojiSession::HandlesKey(key.vk, key.shift);
 }
 
 bool QiQiTextService::CheckShiftContextAccess(
@@ -210,7 +220,9 @@ void QiQiTextService::HandleKeyDown(
     ITfContext* pic, const KeyEvent& key, gsl::not_null<BOOL*> pfEaten) {
     const uint32_t vk = key.vk;
     if (IsShiftVirtualKey(vk)) {
-        if (CheckShiftContextAccess(pic, "OnKeyDown", vk)) {
+        if (IsEmojiSessionCurrent(pic)) {
+            shift_tap_.Reset();
+        } else if (CheckShiftContextAccess(pic, "OnKeyDown", vk)) {
             // Hosts may dispatch directly, without the test callback. Do not bind a context for Shift.
             TrackShiftTapKeyDown("OnKeyDown", vk, pic, key.flags);
         }
@@ -244,6 +256,11 @@ void QiQiTextService::HandleKeyDown(
         return;
     }
 
+    if (IsEmojiSessionCurrent(pic)) {
+        *pfEaten = ShouldEatEmojiKey(key) ? TRUE : FALSE;
+        if (*pfEaten != FALSE) ProcessEmojiKey(key);
+        return;
+    }
     if (!engine_.IsComposing()) {
         std::ignore = engine_.SynchronizeCrossProcessChanges(sync::InputBoundary::NewInput);
     }
@@ -432,6 +449,7 @@ void QiQiTextService::HandlePreservedKey(
 
 void QiQiTextService::SetChineseModeAndFinishComposition(ITfContext* context, bool enabled) {
     if (enabled == engine_.IsChineseMode()) return;
+    CloseEmojiSession();
     const ComPtr<ITfContext> target(context ? context : composition_lifecycle_.Context().Get());
     const AccessPolicy policy = target ? EvaluateContextAccess(target.Get(), false) : AccessPolicy{};
     KeyProcessResult result{};

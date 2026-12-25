@@ -6,6 +6,7 @@
 #include "common/platform/fileutil.h"
 #include "ime/engine/dictdetail.h"
 #include "ime/engine/pinyin.h"
+#include "ime/fsm/pagination.h"
 
 #include <algorithm>
 #include <array>
@@ -236,6 +237,90 @@ std::vector<size_t> EmojiCatalog::Search(
         first.insert(first.end(), bucket.begin(), bucket.end());
     }
     return std::move(first);
+}
+
+EmojiSession::EmojiSession(const EmojiCatalog& catalog)
+    : catalog_(catalog), matches_(catalog.Search(L"")) {}
+
+const EmojiEntry& EmojiSession::AtResult(size_t index) const noexcept {
+    return catalog_.At(gsl::at(matches_, index));
+}
+
+const EmojiEntry* EmojiSession::AtCell(size_t index) const noexcept {
+    const auto [start, end] = ComputePageRange(matches_.size(), kPageSize, CurrentPage());
+    return index < end - start ? &AtResult(start + index) : nullptr;
+}
+
+bool EmojiSession::Select(size_t index) noexcept {
+    if (index >= matches_.size() || index == selected_) return false;
+    selected_ = index;
+    return true;
+}
+
+bool EmojiSession::TurnPage(bool next) noexcept {
+    const size_t page = CurrentPage();
+    if (next) {
+        if (page + 1 >= ComputeTotalPages(matches_.size(), kPageSize)) return false;
+        const auto [start, end] = ComputePageRange(matches_.size(), kPageSize, page + 1);
+        return Select(start + std::min(SelectedInPage(), end - start - 1));
+    }
+    return page != 0 && Select(selected_ - kPageSize);
+}
+
+void EmojiSession::SetGroup(std::optional<EmojiGroup> group) {
+    if (group_ == group) return;
+    matches_ = catalog_.Search(query_, group);
+    group_ = group;
+    selected_ = 0;
+}
+
+void EmojiSession::ReplaceQuery(std::wstring query) {
+    matches_ = catalog_.Search(query, group_);
+    query_ = std::move(query);
+    selected_ = 0;
+}
+
+bool EmojiSession::HandlesKey(uint32_t vk, bool shift) noexcept {
+    if (vk >= 'A' && vk <= 'Z') return true;
+    if (shift) return false;
+    return (vk >= '1' && vk <= '9') ||
+        vk == VK_SPACE || vk == VK_BACK || vk == VK_ESCAPE || vk == VK_RETURN ||
+        vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN ||
+        vk == VK_PRIOR || vk == VK_NEXT || vk == VK_OEM_MINUS || vk == VK_OEM_PLUS;
+}
+
+EmojiKeyResult EmojiSession::ProcessKey(uint32_t vk, bool shift) {
+    if (!HandlesKey(vk, shift)) return {};
+    if (vk == VK_ESCAPE) return {.effect = EmojiKeyEffect::Dismiss};
+    if (vk == VK_RETURN || (vk >= '1' && vk <= '9')) {
+        const auto* entry = vk == VK_RETURN ? Selected() : AtCell(vk - '1');
+        if (entry) return {EmojiKeyEffect::Commit, entry->sequence};
+        return {.effect = EmojiKeyEffect::Unchanged};
+    }
+    if (vk == VK_PRIOR || vk == VK_NEXT || vk == VK_OEM_MINUS || vk == VK_OEM_PLUS) {
+        return {.effect = TurnPage(vk == VK_NEXT || vk == VK_OEM_PLUS) ?
+            EmojiKeyEffect::Update : EmojiKeyEffect::Unchanged};
+    }
+    if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) {
+        const bool forward = vk == VK_RIGHT || vk == VK_DOWN;
+        const size_t distance = vk == VK_UP || vk == VK_DOWN ? kColumns : 1;
+        const bool moved = forward ? Select(selected_ + distance) :
+            selected_ >= distance && Select(selected_ - distance);
+        return {.effect = moved ? EmojiKeyEffect::Update : EmojiKeyEffect::Unchanged};
+    }
+    auto next = query_;
+    if (vk == VK_BACK) {
+        if (next.empty()) return {.effect = EmojiKeyEffect::Unchanged};
+        next.pop_back();
+    } else {
+        if (next.size() >= kMaxQueryLength ||
+            (vk == VK_SPACE && (next.empty() || next.back() == L' '))) {
+            return {.effect = EmojiKeyEffect::Unchanged};
+        }
+        next += vk == VK_SPACE ? L' ' : gsl::narrow_cast<wchar_t>(vk - 'A' + L'a');
+    }
+    ReplaceQuery(std::move(next));
+    return {.effect = EmojiKeyEffect::Update};
 }
 
 } // namespace qiqi

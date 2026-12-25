@@ -14,6 +14,7 @@
 #include "common/support/comobj.h"
 #include "common/config/cfgtypes.h"
 #include "common/support/guids.h"
+#include "ime/engine/emoji.h"
 #include "ime/engine/engine.h"
 #include "ime/comp/policy.h"
 #include "ime/comp/cleanup.h"
@@ -36,6 +37,10 @@ using Microsoft::WRL::ComPtr;
 struct CompositionUpdateResult;
 template <typename Completion>
 class ToolAsyncMailbox;
+
+namespace test::service_cases {
+void TestEmojiSessionRouting();
+}
 
 class QiQiTextService final
     : public ComObjectBase<
@@ -139,6 +144,7 @@ public:
 
 private:
     friend struct QiQiTextServiceBenchmarkAccess;
+    friend void test::service_cases::TestEmojiSessionRouting();
 
     enum class FocusNotificationSource { ThreadManager, KeyEvent };
     enum class InputBlockReason { None, Inactive, Resetting, Preparing, NoContext, KeyboardDisabled };
@@ -204,6 +210,13 @@ private:
     void UpdateUiIndicators();
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);
+    bool IsEmojiSessionCurrent(const ITfContext* context) const noexcept;
+    bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog);
+    void CloseEmojiSession();
+    void RefreshEmojiSession();
+    HRESULT CommitEmojiSelection(std::wstring_view sequence);
+    void ProcessEmojiKey(const KeyEvent& key);
+    static bool ShouldEatEmojiKey(const KeyEvent& key) noexcept;
     static KeyEvent ReadKeyEvent(WPARAM key, LPARAM flags) noexcept;
     bool ShouldEatCapsLockDown(const KeyEvent& key) const noexcept;
     bool ShouldEatCapsLockUp(ITfContext* context) const noexcept;
@@ -368,6 +381,7 @@ private:
     std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> dictionary_failure_mailbox_;
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;
+    std::optional<EmojiSession> emoji_session_;
     ShiftTapTracker shift_tap_;
     bool caps_lock_press_handled_ = false;
     UnicodePacketReader unicode_packet_reader_for_test_ = nullptr;

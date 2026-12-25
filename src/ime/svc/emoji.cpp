@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ime/svc/service.h"
+#include "common/log/logger.h"
+
+#include <new>
+#include <utility>
+
+namespace qiqi {
+
+bool QiQiTextService::IsEmojiSessionCurrent(const ITfContext* context) const noexcept {
+    return emoji_session_.has_value() && context &&
+        context == composition_lifecycle_.Context().Get() &&
+        GetInputBlockReason() == InputBlockReason::None;
+}
+
+bool QiQiTextService::BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog) {
+    if (!context || profile_deactivated_ || engine_.IsComposing() ||
+        composition_lifecycle_.Composition() || !EvaluateContextAccess(context, true).can_input ||
+        !PrepareInputContext(context)) return false;
+    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
+    if (!EvaluateContextAccess(context, true).can_input || !IsEditSessionCurrent(ticket) ||
+        engine_.IsComposing() || composition_lifecycle_.Composition()) return false;
+    emoji_session_.emplace(catalog);
+    return true;
+}
+
+void QiQiTextService::CloseEmojiSession() {
+    if (!emoji_session_) return;
+    emoji_session_.reset();
+    EndCandidateUI();
+}
+
+void QiQiTextService::RefreshEmojiSession() {
+    if (!emoji_session_) return;
+    const auto& session = *emoji_session_;
+    KeyProcessResult snapshot;
+    snapshot.composition_text = session.Query();
+    snapshot.page_size = EmojiSession::kPageSize;
+    snapshot.current_page = session.CurrentPage();
+    snapshot.selected_index = session.SelectedInPage();
+    const bool chinese = ResolveUiLanguage(config_.ui_language) == UiLanguage::ZhCn;
+    const auto count = session.Results().size();
+    snapshot.all_candidates.reserve(count);
+    snapshot.all_display_candidates.reserve(count);
+    for (size_t index = 0; index < count; ++index) {
+        const auto& entry = session.AtResult(index);
+        snapshot.all_candidates.push_back(entry.sequence);
+        snapshot.all_display_candidates.push_back(entry.sequence + L" " +
+            (chinese ? entry.chinese_name : entry.english_name));
+    }
+    BeginOrUpdateCandidateUI(snapshot);
+}
+
+HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence) {
+    const auto target = composition_lifecycle_.Context();
+    if (sequence.empty() || !IsEmojiSessionCurrent(target.Get())) return S_FALSE;
+    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), target.Get()};
+    KeyProcessResult result;
+    result.action = KeyActionType::Commit;
+    result.committed_text = sequence;
+    result.direct_insert_only = true;
+    CloseEmojiSession();
+    if (!IsEditSessionCurrent(ticket)) return E_ABORT;
+    ApplyEngineResult(target.Get(), result);
+    return S_OK;
+}
+
+void QiQiTextService::ProcessEmojiKey(const KeyEvent& key) {
+    try {
+        const auto result = emoji_session_->ProcessKey(key.vk, key.shift);
+        switch (result.effect) {
+        case EmojiKeyEffect::Update:
+            RefreshEmojiSession();
+            break;
+        case EmojiKeyEffect::Dismiss:
+            CloseEmojiSession();
+            break;
+        case EmojiKeyEffect::Commit:
+            std::ignore = log::CheckHResult(CommitEmojiSelection(result.sequence), "Emoji::CommitSelection");
+            break;
+        case EmojiKeyEffect::PassThrough:
+        case EmojiKeyEffect::Unchanged:
+            break;
+        }
+    } catch (const std::bad_alloc&) {
+        QIQI_LOG_ERROR("Emoji key processing failed (hr=0x{:08x})", gsl::narrow_cast<unsigned int>(E_OUTOFMEMORY));
+        CloseEmojiSession();
+    }
+}
+
+} // namespace qiqi

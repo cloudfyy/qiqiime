@@ -101,6 +101,7 @@ set(QIQIIME_SOURCES
     svc/keyhandler.cpp
     svc/ctxaccess.cpp
     svc/composition.cpp
+    svc/emoji.cpp
     svc/config.cpp
     tsf/dispattr.h
     tsf/dispattr.cpp

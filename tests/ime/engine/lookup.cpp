@@ -62,6 +62,25 @@ void TestEmojiCatalog() {
     QIQI_TEST_CHECK(catalog.Load(prefix + "# records: 2\n", pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Load(std::string(prefix).append(row).append("# records: 2\n"), pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Search(L"") == common);
+
+    EmojiSession picker(catalog);
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_DOWN, false).effect == EmojiKeyEffect::Update &&
+        picker.SelectedInPage() == EmojiSession::kColumns);
+    QIQI_TEST_CHECK(picker.ProcessKey('1', true).effect == EmojiKeyEffect::PassThrough);
+    for (const auto key : std::array<uint32_t, 5>{'S', 'M', 'I', 'L', 'E'}) {
+        QIQI_TEST_CHECK(picker.ProcessKey(key, false).effect == EmojiKeyEffect::Update);
+    }
+    QIQI_TEST_CHECK(picker.Query() == L"smile" && picker.CurrentPage() == 0 &&
+        picker.SelectedInPage() == 0);
+    QIQI_TEST_CHECK(picker.ProcessKey('1', false).sequence == L"\U0001F600");
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_NEXT, false).effect == EmojiKeyEffect::Update &&
+        picker.CurrentPage() == 1);
+    picker.SetGroup(EmojiGroup::Flags);
+    QIQI_TEST_CHECK(picker.Results().empty() && picker.Query() == L"smile" &&
+        picker.ProcessKey(VK_RETURN, false).effect == EmojiKeyEffect::Unchanged);
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_BACK, false).effect == EmojiKeyEffect::Update &&
+        picker.Query() == L"smil");
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_ESCAPE, false).effect == EmojiKeyEffect::Dismiss);
 }
 
 void TestCodeCompletionInput() {

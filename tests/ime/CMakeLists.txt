@@ -239,6 +239,7 @@ set(QIQI_TSF_UI_IMPL_SOURCES
     "${PROJECT_SOURCE_DIR}/src/ime/svc/keyhandler.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/svc/ctxaccess.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/svc/composition.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ime/svc/emoji.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/svc/config.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/tsf/dispattr.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/cadifsm.cpp"

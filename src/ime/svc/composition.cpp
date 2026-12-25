@@ -264,6 +264,7 @@ void QiQiTextService::ResetCompositionAndUI(bool try_host_cleanup, CompositionCl
 }
 
 void QiQiTextService::ResetContextAndUI(bool try_host_cleanup, CompositionCleanupMode mode) {
+    emoji_session_.reset();
     initial_layout_key_release_key_ = 0;
     DisconnectActiveContextAccessSinks();
     context_access_.Reset();
@@ -441,6 +442,16 @@ HRESULT QiQiTextService::ApplyAdmittedCompositionEditInSession(
                 ? metrics::Outcome::Stale
                 : metrics::Outcome::Rejected;
         return S_OK;
+    }
+    if (result.direct_insert_only) {
+        const auto idle = [this, &guard]() noexcept {
+            return guard.CurrentComposition(nullptr) && !engine_.IsComposing();
+        };
+        const HRESULT inserted = idle() ?
+            InsertCommittedTextInSession(ec, context, result.committed_text, idle) : E_ABORT;
+        metric_outcome = inserted == S_OK ? metrics::Outcome::Success : metrics::Outcome::Failure;
+        std::ignore = log::CheckHResult(inserted, "Emoji::DirectInsert", log::Level::debug);
+        return inserted;
     }
     const HRESULT result_hr =
         ApplyCompositionEditActionInSession(

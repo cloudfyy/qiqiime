@@ -52,6 +52,7 @@ struct KeyProcessResult {
     bool trigger_key_sound = false;
     uint64_t metric_parent_operation_id = 0;
     GUID metric_activity_id = GUID_NULL;
+    bool direct_insert_only = false;
 };
 
 class WubiEngine {
