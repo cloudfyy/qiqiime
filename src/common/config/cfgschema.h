@@ -238,6 +238,8 @@ inline constexpr auto kConfigFields =
             0,
             1,
             true},
+        ConfigField{"enable_emoji", L"EnableEmoji", &QiQiConfig::enable_emoji, 0, 1, true},
+        ConfigField{"emoji_hotkey_enabled", L"EmojiHotkeyEnabled", &QiQiConfig::emoji_hotkey_enabled, 0, 1, true},
         ConfigField{
             "beep_on_empty_4code",
             L"BeepOnEmpty4Code",

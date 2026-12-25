@@ -63,6 +63,8 @@ constexpr bool IsPassiveToast(
     case SettingsToastKind::LaunchFailure:
     case SettingsToastKind::AddUserWordFailure:
     case SettingsToastKind::DictionaryEditFailure:
+    case SettingsToastKind::EmojiLoading:
+    case SettingsToastKind::EmojiUnavailable:
         return false;
     default:
         return true;
@@ -181,6 +183,12 @@ const wchar_t* GetToastText(
             return str.ime_add_user_word_failed;
         case SettingsToastKind::DictionaryEditFailure:
             return str.ime_dictionary_edit_failed;
+        case SettingsToastKind::EmojiLoading:
+            return LocalizedUiText(language, L"正在加载表情，请稍后重试。", L"Emoji is loading. Try again shortly.");
+        case SettingsToastKind::EmojiUnavailable:
+            return LocalizedUiText(language, L"表情数据不可用，请检查安装。", L"Emoji data is unavailable. Check the installation.");
+        case SettingsToastKind::EmojiHotkeyUnavailable:
+            return LocalizedUiText(language, L"无法注册表情热键，仍可使用浮动工具条。", L"Emoji shortcut unavailable. Use the floating toolbar.");
         default:
             QIQI_LOG_ERROR("Unknown Settings toast kind");
             return nullptr;

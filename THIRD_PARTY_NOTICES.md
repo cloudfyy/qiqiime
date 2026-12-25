@@ -207,9 +207,8 @@ annotations or duplicate keys. The reader verifies the final record count so a
 file truncated at a record boundary is rejected. Catalog SHA-256:
 `7d512c0e5b39ba3009d36cca6af466bd187b097b40d9c4a1252b5aa6041d8e23`.
 Update the pinned versions, input hashes, catalog, and attribution together
-after reviewing new sequences and annotation coverage. The catalog is not yet
-included in the installer. The standalone catalog search can read it from the
-shared data directory in development builds. Simplified Chinese pinyin keys
+after reviewing new sequences and annotation coverage. The catalog is a shared
+runtime resource read only when Emoji input is enabled. Simplified Chinese pinyin keys
 use the preferred readings from the existing Unihan index above; the original
 CLDR names and keywords are unchanged.
 

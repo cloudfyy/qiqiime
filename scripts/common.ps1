@@ -8,15 +8,18 @@ $ErrorActionPreference = "Stop"
 $script:QiQiRepoRoot = Split-Path -Parent $PSScriptRoot
 $script:QiQiClsid = "{8E7B9D31-5A42-4C81-9F11-202610290001}"
 $script:QiQiProfileGuid = "{8E7B9D31-5A42-4C81-9F11-202610290002}"
-$script:QiQiDataFileNames = @(
-    "wubi86_jidian.txt",
-    "wubi86_jidian_extra.txt",
-    "wubi86_haifeng.txt",
+$script:QiQiSharedIndexFileNames = @(
     "full.idx",
     "pinyin.idx",
     "conv.idx",
-    "charset.idx"
+    "charset.idx",
+    "emoji.tsv"
 )
+$script:QiQiDataFileNames = @(
+    "wubi86_jidian.txt",
+    "wubi86_jidian_extra.txt",
+    "wubi86_haifeng.txt"
+) + $script:QiQiSharedIndexFileNames
 $script:QiQiToolExeNames = @(
     "QiQiIMESettings.exe",
     "QiQiIMELogMonitor.exe",
@@ -269,7 +272,7 @@ function Test-QiQiRuntimeFiles(
         }
         $parentDir = if ($item.Directory.Parent) { $item.Directory.Parent.FullName } else { $item.DirectoryName }
         foreach ($reqFile in $script:QiQiDataFileNames) {
-            if ($reqFile -in "full.idx", "pinyin.idx", "conv.idx", "charset.idx") {
+            if ($reqFile -in $script:QiQiSharedIndexFileNames) {
                 if (-not (Test-Path -LiteralPath (Join-Path $parentDir "data\$reqFile") -PathType Leaf)) {
                     throw "Missing shared data file ($reqFile) for $($archInfo.Name) DLL in ..\data"
                 }

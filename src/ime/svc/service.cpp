@@ -42,6 +42,7 @@ constexpr std::array<PreservedKeyDef, 4> kPreservedKeys = {{
     {&kGuidPreservedKeyTogglePunctuation, VK_OEM_PERIOD, TF_MOD_CONTROL, L"切换中英文标点"},
     {&kGuidPreservedKeyAddUserWord,       VK_OEM_PLUS,   TF_MOD_CONTROL, L"剪贴板快捷造词"},
 }};
+constexpr TF_PRESERVEDKEY kEmojiPreservedKey{VK_OEM_PERIOD, TF_MOD_CONTROL | TF_MOD_LALT | TF_MOD_SHIFT};
 
 } // namespace
 
@@ -428,6 +429,7 @@ STDMETHODIMP QiQiTextService::Deactivate() {
         "QiQiTextService::Deactivate(client_id={})",
         client_id_);
     ResetCompositionForInputMethodSwitch();
+    emoji_catalog_load_.reset();
     if (status_bar_) {
         status_bar_->Show(false);
     }
@@ -500,26 +502,71 @@ bool QiQiTextService::InitKeyEventSink() {
     if (activation_cancelled_) return false;
 
     for (const auto& def : kPreservedKeys) {
-        const TF_PRESERVEDKEY pk{def.vkey, def.modifiers};
-        const HRESULT pk_hr = key_mgr->PreserveKey(
-            client_id_, *def.guid, &pk, def.desc, gsl::narrow_cast<ULONG>(std::wcslen(def.desc)));
-        if (SUCCEEDED(pk_hr)) {
-            registered_preserved_keys_.push_back({*def.guid, pk});
-        } else if (pk_hr == TF_E_ALREADY_EXISTS) {
-            QIQI_LOG_WARN("InitKeyEventSink: PreserveKey(vkey=0x{:02X}, mod=0x{:X}) already registered; "
-                          "skipping ownership (hr=0x{:08x})",
-                          def.vkey, def.modifiers, gsl::narrow_cast<unsigned int>(pk_hr));
-        } else {
-            QIQI_LOG_WARN("InitKeyEventSink: PreserveKey(vkey=0x{:02X}, mod=0x{:X}) failed (hr=0x{:08x})",
-                          def.vkey, def.modifiers, gsl::narrow_cast<unsigned int>(pk_hr));
-        }
+        std::ignore = RegisterPreservedKey(*key_mgr.Get(), *def.guid, {def.vkey, def.modifiers}, def.desc);
         if (activation_cancelled_) return false;
     }
     return true;
 }
 
+HRESULT QiQiTextService::RegisterPreservedKey(ITfKeystrokeMgr& manager, REFGUID guid,
+    const TF_PRESERVEDKEY& key, const wchar_t* description) {
+    registered_preserved_keys_.reserve(registered_preserved_keys_.size() + 1);
+    const auto activation = composition_lifecycle_.Epoch().activation;
+    const HRESULT result = manager.PreserveKey(client_id_, guid, &key, description,
+        gsl::narrow_cast<ULONG>(std::wcslen(description)));
+    if (FAILED(result)) {
+        QIQI_LOG_WARN("InitKeyEventSink: PreserveKey(vkey=0x{:02X}, mod=0x{:X}) {} (hr=0x{:08x})",
+            key.uVKey, key.uModifiers, result == TF_E_ALREADY_EXISTS ?
+                "already registered; skipping ownership" : "failed", gsl::narrow_cast<unsigned int>(result));
+        return result;
+    }
+    if (!key_event_sink_registered_ || activation != composition_lifecycle_.Epoch().activation) {
+        std::ignore = log::CheckHResult(manager.UnpreserveKey(guid, &key), "PreserveKey::RetireStaleRegistration");
+        return E_ABORT;
+    }
+    registered_preserved_keys_.push_back({guid, key});
+    return S_OK;
+}
+
+bool QiQiTextService::EmojiHotkeyRegistered() const noexcept {
+    return std::ranges::any_of(registered_preserved_keys_, [](const RegisteredPreservedKey& entry) noexcept {
+        return IsEqualGUID(entry.guid, kGuidPreservedKeyOpenEmoji) != FALSE;
+    });
+}
+
+void QiQiTextService::SyncEmojiHotkey() {
+    if (!key_event_sink_registered_ || !thread_mgr_) return;
+    const bool desired = config_.enable_emoji && config_.emoji_hotkey_enabled &&
+        (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) == 0;
+    if (emoji_hotkey_requested_ == desired) return;
+    emoji_hotkey_requested_ = desired;
+    if (EmojiHotkeyRegistered() == desired) return;
+    const auto activation = composition_lifecycle_.Epoch().activation;
+    const auto thread = thread_mgr_;
+    ComPtr<ITfKeystrokeMgr> manager;
+    const HRESULT queried = thread.As(&manager);
+    if (!log::CheckHResult(queried, "EmojiHotkey::QueryInterface") || !manager ||
+        !key_event_sink_registered_ || activation != composition_lifecycle_.Epoch().activation) return;
+    if (desired) {
+        const HRESULT result = RegisterPreservedKey(*manager.Get(), kGuidPreservedKeyOpenEmoji,
+            kEmojiPreservedKey, L"Emoji");
+        if (FAILED(result) && result != E_ABORT) {
+            ShowSettingsToast(config_.ui_language, SettingsToastKind::EmojiHotkeyUnavailable);
+        }
+    } else {
+        const HRESULT result = manager->UnpreserveKey(kGuidPreservedKeyOpenEmoji, &kEmojiPreservedKey);
+        if (log::CheckHResult(result, "EmojiHotkey::UnpreserveKey") &&
+            activation == composition_lifecycle_.Epoch().activation) {
+            std::erase_if(registered_preserved_keys_, [](const RegisteredPreservedKey& entry) noexcept {
+                return IsEqualGUID(entry.guid, kGuidPreservedKeyOpenEmoji) != FALSE;
+            });
+        }
+    }
+}
+
 void QiQiTextService::UninitKeyEventSink() {
     caps_lock_press_handled_ = false;
+    emoji_hotkey_requested_ = false;
     if (!key_event_sink_registered_ && registered_preserved_keys_.empty()) {
         return;
     }

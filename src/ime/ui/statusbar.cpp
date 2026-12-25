@@ -60,13 +60,24 @@ constexpr StatusBarIconKind SelectSettingsCellIcon(const LangBarState&) noexcept
     return StatusBarIconKind::SettingsGear;
 }
 
+constexpr StatusBarIconKind SelectEmojiCellIcon(const LangBarState&) noexcept {
+    return StatusBarIconKind::EmojiSmile;
+}
+
 // Table-driven descriptor table for all interactive toolbar cells.
-constexpr std::array<StatusBarCellDescriptor, StatusBarUI::kCellCount> kStatusBarCells = {{
+constexpr int kEmojiCell = 3;
+constexpr std::array<StatusBarCellDescriptor, StatusBarUI::kCellCount + 1> kStatusBarCells = {{
     {LangBarMenuId::ToggleChinese,     &UiStrings::tip_mode,     &SelectModeCellText, nullptr},
     {LangBarMenuId::ToggleFullWidth,   &UiStrings::tip_width,    nullptr,             &SelectWidthCellIcon},
     {LangBarMenuId::TogglePunctuation, &UiStrings::tip_punct,    nullptr,             &SelectPunctCellIcon},
+    {LangBarMenuId::OpenEmoji,         &UiStrings::tip_emoji,    nullptr,             &SelectEmojiCellIcon},
     {LangBarMenuId::OpenSettings,      &UiStrings::tip_settings, nullptr,             &SelectSettingsCellIcon},
 }};
+
+const StatusBarCellDescriptor& StatusBarCell(int visible_index, bool show_emoji) noexcept {
+    return gsl::at(kStatusBarCells, !show_emoji && visible_index >= kEmojiCell ?
+        visible_index + 1 : visible_index);
+}
 
 consteval bool AllStatusBarCellsValid() noexcept {
     for (const auto& cell : kStatusBarCells) {
@@ -183,12 +194,35 @@ void StatusBarUI::Show(bool visible) noexcept {
 
 void StatusBarUI::UpdateState(const LangBarState& state) noexcept {
     const bool language_changed = state_.ui_language != state.ui_language;
+    const bool width_changed = state_.show_emoji != state.show_emoji;
     state_ = state;
     if (language_changed) UpdateDpiAndFonts(dpi_);
+    if (width_changed && hwnd_) {
+        OnMouseLeave();
+        ClampToCurrentMonitor();
+    }
     Show(state.show_status_bar);
     if (visible_ && hwnd_) {
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     }
+}
+
+std::optional<RECT> StatusBarUI::EmojiButtonAnchor() const noexcept {
+    if (!state_.show_emoji || !visible_ || !hwnd_) return std::nullopt;
+    const int width = ScaleByDpi(kCellWidth);
+    POINT top_left{ScaleByDpi(kButtonsOffset) + kEmojiCell * width, 0};
+    POINT bottom_right{top_left.x + width, CurrentHeight()};
+    if (!::ClientToScreen(hwnd_.Get(), &top_left) || !::ClientToScreen(hwnd_.Get(), &bottom_right)) {
+        QIQI_LOG_WARN("StatusBarUI::EmojiButtonAnchor failed (error={})", ::GetLastError());
+        return std::nullopt;
+    }
+    return RECT{top_left.x, top_left.y, bottom_right.x, bottom_right.y};
+}
+
+void StatusBarUI::SetEmojiActive(bool active) noexcept {
+    if (emoji_active_ == active) return;
+    emoji_active_ = active;
+    if (hwnd_) ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
 }
 
 bool StatusBarUI::EnsureBarWindow() noexcept {
@@ -267,7 +301,7 @@ bool StatusBarUI::IsDraggableBlankPoint(POINT client_pt) const noexcept {
     const int cell_w = std::max(1, ScaleByDpi(kCellWidth));
     const int rel_x = client_pt.x - buttons_offset;
     const int cell_idx = rel_x / cell_w;
-    if (cell_idx < 0 || cell_idx >= kCellCount) {
+    if (cell_idx < 0 || cell_idx >= CellCount()) {
         return true;
     }
     const int in_cell_x = rel_x % cell_w;
@@ -286,8 +320,8 @@ int StatusBarUI::HitTestZone(int client_x) const noexcept {
         return 0; // Gripper drag zone
     }
     const int cell_idx = (client_x - buttons_offset) / std::max(1, cell_w);
-    if (cell_idx >= 0 && cell_idx < kCellCount) {
-        return cell_idx + 1; // 1..4
+    if (cell_idx >= 0 && cell_idx < CellCount()) {
+        return cell_idx + 1;
     }
     return -1;
 }
@@ -298,8 +332,11 @@ const wchar_t* StatusBarUI::GetTooltipTextForX(int client_x) const noexcept {
     if (zone == 0) {
         return str.tip_grip;
     }
-    if (zone >= 1 && zone <= kCellCount) {
-        const auto& cell = gsl::at(kStatusBarCells, gsl::narrow_cast<size_t>(zone - 1));
+    if (zone >= 1 && zone <= CellCount()) {
+        const auto& cell = StatusBarCell(zone - 1, state_.show_emoji);
+        if (cell.click_action == LangBarMenuId::OpenEmoji && state_.emoji_hotkey_registered) {
+            return str.tip_emoji_hotkey;
+        }
         return str.*(cell.tooltip_field);
     }
     return L"";
@@ -348,21 +385,25 @@ void StatusBarUI::PaintBar(HDC hdc, const RECT& client_rect) noexcept {
     //    Cell 0: ClearType "中" / "英" (or "CN" / "EN")
     //    Cell 1: Antialiased bitmap for Half-width Crescent Moon / Full-width Circle
     //    Cell 2: Antialiased bitmap for Chinese Punctuation (。，) / English Punctuation (.,)
-    //    Cell 3: Antialiased bitmap for Settings Gear
+    //    Optional Emoji Smile, followed by Settings Gear
     RebuildIconBitmaps(palette.text_primary);
 
     const auto& str = GetUiStrings(state_.ui_language);
     const ScopedGdiHandle<HBRUSH> hover_brush(::CreateSolidBrush(palette.hover_bg));
+    const ScopedGdiHandle<HBRUSH> active_brush(
+        emoji_active_ ? ::CreateSolidBrush(palette.selection_bg) : nullptr);
     ::SetTextColor(hdc, palette.text_primary);
-    for (int i = 0; i < kCellCount; ++i) {
+    for (int i = 0; i < CellCount(); ++i) {
         const int left = buttons_offset + i * cell_w;
         RECT cell_rc{
             left, kCellVerticalInsetPx,
             left + cell_w - kCellTrailingInsetPx, client_rect.bottom - kCellVerticalInsetPx};
-        if (hovered_zone_ == i + 1) {
+        const auto& cell = StatusBarCell(i, state_.show_emoji);
+        if (active_brush && cell.click_action == LangBarMenuId::OpenEmoji) {
+            ::FillRect(hdc, &cell_rc, active_brush.Get());
+        } else if (hovered_zone_ == i + 1) {
             ::FillRect(hdc, &cell_rc, hover_brush.Get());
         }
-        const auto& cell = gsl::at(kStatusBarCells, gsl::narrow_cast<size_t>(i));
         if (cell.select_text != nullptr) {
             const wchar_t* label = cell.select_text(state_, str);
             ::DrawTextW(hdc, label, -1, &cell_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -475,8 +516,8 @@ void StatusBarUI::OnLeftButtonUp(POINT pt) {
         return;
     }
     const int zone = HitTestZone(pt.x);
-    if (zone >= 1 && zone <= kCellCount) {
-        const auto& cell = gsl::at(kStatusBarCells, gsl::narrow_cast<size_t>(zone - 1));
+    if (zone >= 1 && zone <= CellCount()) {
+        const auto& cell = StatusBarCell(zone - 1, state_.show_emoji);
         action_callback_(cell.click_action);
     }
 }

@@ -155,6 +155,10 @@ struct UiStrings {
     const wchar_t* help_shortcuts_info;
     const wchar_t* dlg_btn_restore_backup;
     const wchar_t* dlg_btn_create_backup;
+    const wchar_t* dlg_chk_emoji;
+    const wchar_t* dlg_chk_emoji_hotkey;
+    const wchar_t* tip_emoji;
+    const wchar_t* tip_emoji_hotkey;
 };
 
 inline constexpr UiStrings kZhCnStrings = {
@@ -323,7 +327,11 @@ inline constexpr UiStrings kZhCnStrings = {
     L"• Ctrl + 数字 1–9：组合态下将对应候选词置顶 / 取消置顶\n"
     L"• Ctrl + Shift + 数字 1–9（或 Ctrl + Delete）：删除用户词 / 屏蔽系统词",
     L"恢复备份...",
-    L"创建备份..."
+    L"创建备份...",
+    L"启用表情输入",
+    L"启用表情热键 Ctrl + Alt + Shift + .",
+    L"表情",
+    L"表情 (Ctrl + Alt + Shift + .)"
 };
 
 inline constexpr UiStrings kEnUsStrings = {
@@ -492,7 +500,11 @@ inline constexpr UiStrings kEnUsStrings = {
     L"• Ctrl + Digit 1–9: Pin / Unpin candidate at that index\n"
     L"• Ctrl + Shift + Digit 1–9 (or Ctrl + Delete): Delete / Block candidate",
     L"Restore backup...",
-    L"Create backup..."
+    L"Create backup...",
+    L"Enable emoji input",
+    L"Enable emoji shortcut Ctrl + Alt + Shift + .",
+    L"Emoji",
+    L"Emoji (Ctrl + Alt + Shift + .)"
 };
 
 inline UiLanguage DetectSystemPreferredUiLanguage() noexcept {

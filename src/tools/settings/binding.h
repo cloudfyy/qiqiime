@@ -49,7 +49,7 @@ struct SettingsCheckboxBinding {
     int width_px;
 };
 
-constexpr std::array<SettingsCheckboxBinding, 23> kSettingsCheckboxes = {{
+constexpr std::array<SettingsCheckboxBinding, 25> kSettingsCheckboxes = {{
     {kIdChkExtraDict, &QiQiConfig::enable_jidian_extra, &UiStrings::dlg_chk_extra,
      layout::kLeftColumn, layout::kDictionaryFirstRow + layout::kDictionaryRowStep, layout::kOptionWidth},
     {kIdChkAutoCommit4, &QiQiConfig::auto_commit_4code, &UiStrings::dlg_chk_auto_commit4,
@@ -76,6 +76,10 @@ constexpr std::array<SettingsCheckboxBinding, 23> kSettingsCheckboxes = {{
      layout::kLeftColumn, layout::kInputFirstRow + 4 * layout::kInputRowStep, layout::kOptionWidth},
     {kIdChkRestrictedAppPersistence, &QiQiConfig::restricted_app_persistence, &UiStrings::dlg_chk_restricted_app_persistence,
      layout::kLeftColumn, layout::kInputFirstRow + 14 * layout::kInputRowStep, layout::kOptionWidth},
+    {kIdChkEmoji, &QiQiConfig::enable_emoji, &UiStrings::dlg_chk_emoji,
+     layout::kLeftColumn, layout::kInputFirstRow + 15 * layout::kInputRowStep, layout::kOptionWidth},
+    {kIdChkEmojiHotkey, &QiQiConfig::emoji_hotkey_enabled, &UiStrings::dlg_chk_emoji_hotkey,
+     layout::kLeftColumn, layout::kInputFirstRow, layout::kOptionWidth},
     {kIdChkDefaultChineseMode, &QiQiConfig::default_chinese_mode,
      &UiStrings::dlg_chk_default_chinese_mode,
      layout::kLeftColumn, layout::kInputFirstRow + 13 * layout::kInputRowStep, layout::kOptionWidth},

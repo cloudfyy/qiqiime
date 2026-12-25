@@ -93,6 +93,13 @@ bool HitTestSettingsGear(double nx, double ny) noexcept {
     return (d_outer <= (kIconStroke * 0.52)) || (d_inner <= (kIconStroke * 0.50));
 }
 
+bool HitTestEmojiSmile(double nx, double ny) noexcept {
+    return std::abs(std::hypot(nx, ny) - 0.69) <= kIconStroke * 0.5 ||
+        std::hypot(std::abs(nx) - 0.24, ny + 0.18) <= 0.08 ||
+        (ny > 0.12 && std::abs(nx) < 0.34 &&
+            std::abs(std::hypot(nx, ny + 0.08) - 0.42) <= kIconStroke * 0.42);
+}
+
 using IconHitTestFn = bool(*)(double nx, double ny) noexcept;
 
 constexpr std::array<IconHitTestFn, StatusBarUI::kIconCount> kIconHitTesters = {
@@ -100,7 +107,8 @@ constexpr std::array<IconHitTestFn, StatusBarUI::kIconCount> kIconHitTesters = {
     &HitTestFullWidthSun,  // StatusBarIconKind::FullWidthSun
     &HitTestChinesePunct,  // StatusBarIconKind::ChinesePunct
     &HitTestEnglishPunct,  // StatusBarIconKind::EnglishPunct
-    &HitTestSettingsGear   // StatusBarIconKind::SettingsGear
+    &HitTestSettingsGear,  // StatusBarIconKind::SettingsGear
+    &HitTestEmojiSmile    // StatusBarIconKind::EmojiSmile
 };
 
 consteval bool AllIconHitTestersBound() noexcept {

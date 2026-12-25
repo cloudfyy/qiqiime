@@ -41,7 +41,8 @@ enum class LangBarMenuId : UINT {
     OpenSettings = 8,
     ToggleUiLanguage = 10,
     OpenAbout = 11,
-    OpenHelp = 12
+    OpenHelp = 12,
+    OpenEmoji = 13
 };
 
 struct LangBarState {
@@ -49,6 +50,8 @@ struct LangBarState {
     bool full_width = false;
     bool chinese_punct = true;
     bool show_status_bar = false;
+    bool show_emoji = false;
+    bool emoji_hotkey_registered = false;
     PrimaryDict primary_dict = PrimaryDict::Jidian;
     bool enable_jidian_extra = true;
     UiLanguage ui_language = UiLanguage::Auto;

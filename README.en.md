@@ -42,6 +42,12 @@ These describe current source capabilities, not a promise that matching release
 assets are already available. Per-version changes remain in the
 [release notes](docs/release-notes.md).
 
+- **Offline emoji input (off by default):** Enable it in **Input** and click
+  the smile between punctuation and Settings on the floating toolbar. The
+  optional `Ctrl+Left Alt+Shift+.` shortcut is in **Shortcuts**. Search with
+  English words or joined pinyin without tones, such as `smile` or `xiaolian`;
+  Tab changes categories, arrows move, Enter or a click inserts, and Esc closes.
+  It does not interrupt Wubi composition or change the taskbar indicator.
 - **Wubi assistance:** Offline Simplified/Traditional output, optional full-code
   practice, single-character mode, phrase-character selection, leading-`z`
   pinyin lookup, Caps Lock switching, and three Space/Enter behaviors.

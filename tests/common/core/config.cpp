@@ -1031,7 +1031,7 @@ void TestConfigJson() {
 }
 
 void TestConfigFieldProjections() {
-    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 43> expected_keys{{
+    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 45> expected_keys{{
         {"primary_dict", L"PrimaryDict"}, {"enable_jidian_extra", L"EnableJidianExtra"},
         {"page_size", L"PageSize"}, {"candidate_layout", L"CandidateLayout"},
         {"auto_commit_4code", L"AutoCommit4Code"},
@@ -1041,7 +1041,8 @@ void TestConfigFieldProjections() {
         {"dynamic_phrase_freq", L"DynamicPhraseFreq"}, {"default_chinese_mode", L"DefaultChineseMode"},
         {"default_full_width", L"DefaultFullWidth"}, {"default_chinese_punct", L"DefaultChinesePunct"},
         {"shift_toggle_mode", L"ShiftToggleMode"}, {"commit_on_english_switch", L"CommitOnEnglishSwitch"},
-        {"show_status_bar", L"ShowStatusBar"}, {"beep_on_empty_4code", L"BeepOnEmpty4Code"},
+        {"show_status_bar", L"ShowStatusBar"}, {"enable_emoji", L"EnableEmoji"},
+        {"emoji_hotkey_enabled", L"EmojiHotkeyEnabled"}, {"beep_on_empty_4code", L"BeepOnEmpty4Code"},
         {"beep_on_dup_4code", L"BeepOnDup4Code"}, {"clear_on_empty_4code", L"ClearOnEmpty4Code"},
         {"enable_key_sound", L"EnableKeySound"}, {"up_down_page_turn", L"UpDownPageTurn"},
         {"ui_language", L"UiLanguage"}, {"underline_style", L"UnderlineStyle"},
@@ -1059,10 +1060,11 @@ void TestConfigFieldProjections() {
         {"restricted_app_persistence", L"RestrictedAppPersistence"}
     }};
     static_assert(expected_keys.size() == std::tuple_size_v<decltype(kConfigFields)>);
-    constexpr std::array<std::string_view, 40> editable_keys{
+    constexpr std::array<std::string_view, 42> editable_keys{
         "primary_dict", "enable_jidian_extra", "page_size", "candidate_layout", "auto_commit_4code",
         "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "show_pinyin_hint", "dynamic_phrase_freq",
-        "shift_toggle_mode", "commit_on_english_switch", "show_status_bar", "beep_on_empty_4code",
+        "shift_toggle_mode", "commit_on_english_switch", "show_status_bar",
+        "enable_emoji", "emoji_hotkey_enabled", "beep_on_empty_4code",
         "beep_on_dup_4code", "clear_on_empty_4code", "enable_key_sound", "up_down_page_turn",
         "ui_language", "underline_style", "bold_underline", "ui_theme", "ui_text_scale", "easy_reading",
         "default_chinese_mode",

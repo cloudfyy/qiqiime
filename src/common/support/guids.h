@@ -88,6 +88,10 @@ inline constexpr GUID kGuidPreservedKeyAddUserWord = {
     0x8e7b9d31, 0x5a42, 0x4c81, {0x9f, 0x11, 0x20, 0x26, 0x10, 0x29, 0x00, 0x08}
 };
 
+inline constexpr GUID kGuidPreservedKeyOpenEmoji = {
+    0xc7b2f817, 0x2c71, 0x48d9, {0x9b, 0x70, 0x74, 0x83, 0x36, 0x46, 0x28, 0x57}
+};
+
 // {8E7B9D31-5A42-4C81-9F11-202610290009}
 // TSF Global Compartment GUID used as a zero-latency cross-process notification bus for config/dictionary updates
 inline constexpr GUID kGuidCompartmentConfigVersion = {

@@ -30,6 +30,7 @@ namespace {
 constexpr const char* LangBarMenuIdToString(LangBarMenuId id) noexcept {
     switch (id) {
         case LangBarMenuId::SyncMenuState:     return "SyncMenuState";
+        case LangBarMenuId::OpenEmoji:         return "OpenEmoji";
         case LangBarMenuId::ToggleChinese:     return "ToggleChinese";
         case LangBarMenuId::ToggleFullWidth:   return "ToggleFullWidth";
         case LangBarMenuId::TogglePunctuation: return "TogglePunctuation";
@@ -1178,6 +1179,13 @@ void QiQiTextService::HandleLangBarMenuAction(LangBarMenuId action_id) {
         case LangBarMenuId::OpenSettings:
             Show(nullptr, kChineseSimplifiedLangId, kGuidProfileWubi86);
             break;
+        case LangBarMenuId::OpenEmoji:
+            if (status_bar_) {
+                if (const auto button = status_bar_->EmojiButtonAnchor()) {
+                    std::ignore = OpenEmojiPicker(nullptr, button);
+                }
+            }
+            break;
         case LangBarMenuId::OpenHelp:
             ShowHelpDialog(g_dll_instance, nullptr, config_.ui_language);
             break;
@@ -1435,11 +1443,14 @@ STDMETHODIMP QiQiTextService::Show(HWND hwndParent, LANGID /*langid*/, REFGUID /
 }
 
 void QiQiTextService::UpdateUiIndicators() {
+    SyncEmojiSettings();
     LangBarState lb_state{};
     lb_state.chinese_mode = engine_.IsChineseMode();
     lb_state.full_width = engine_.IsFullWidthMode();
     lb_state.chinese_punct = engine_.IsChinesePunctuation();
     lb_state.show_status_bar = config_.show_status_bar;
+    lb_state.show_emoji = config_.enable_emoji && (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) == 0;
+    lb_state.emoji_hotkey_registered = config_.emoji_hotkey_enabled && EmojiHotkeyRegistered();
     lb_state.primary_dict = config_.primary_dict;
     lb_state.enable_jidian_extra = config_.enable_jidian_extra;
     lb_state.ui_language = config_.ui_language;

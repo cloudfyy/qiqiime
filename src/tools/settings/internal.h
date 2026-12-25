@@ -219,6 +219,8 @@ constexpr int kIdLblToastNoticeCooldown = 175;
 constexpr int kIdComboToastNoticeCooldown = 176;
 constexpr int kIdChkDefaultChineseMode = 177;
 constexpr int kIdChkRestrictedAppPersistence = 178;
+constexpr int kIdChkEmoji = 179;
+constexpr int kIdChkEmojiHotkey = 180;
 inline constexpr const wchar_t* kSkinPickerWndClass = L"QiQiImeSkinPicker";
 constexpr UINT kSettingsEnsureFocusVisible = WM_APP + 93;
 constexpr UINT kSettingsCyclePage = WM_APP + 94;
@@ -242,7 +244,7 @@ inline constexpr std::array kSettingsInputControls{
     kIdChkAutoCommit4, kIdChkPushCommit5, kIdChkQuickSelect, kIdChkPhraseCharSelection, kIdChkZPinyinLookup, kIdChkDynamicFreq,
     kIdChkRestrictedAppPersistence,
     kIdChkDefaultChineseMode, kIdChkShiftToggle, kIdChkCapsLockToggle, kIdLblOutputConversion, kIdComboOutputConversion,
-    kIdLblEnglishSwitch, kIdComboEnglishSwitch, kIdLblSpaceEnter, kIdComboSpaceEnter};
+    kIdLblEnglishSwitch, kIdComboEnglishSwitch, kIdLblSpaceEnter, kIdComboSpaceEnter, kIdChkEmoji};
 inline constexpr std::array kSettingsDictionaryControls{
     kIdRadioJidian, kIdChkExtraDict, kIdRadioHaifeng, kIdRadioBuiltin,
     kIdRadioCustom, kIdBtnBrowsePrimaryDict, kIdBtnDictManager, kIdLblCustomPrimaryPath,
@@ -273,7 +275,7 @@ inline constexpr std::array kSettingsFeedbackControls{
     kIdChkBeepEmpty4, kIdChkBeepDup4, kIdChkClearEmpty4, kIdChkKeySound,
     kIdLblToastNoticeCooldown, kIdComboToastNoticeCooldown};
 inline constexpr std::array kSettingsShortcutsControls{
-    kIdLblShortcutsTitle, kIdLblShortcutsSubtitle, kIdLblShortcutsBody};
+    kIdLblShortcutsTitle, kIdLblShortcutsSubtitle, kIdChkEmojiHotkey, kIdLblShortcutsBody};
 inline constexpr std::array kSettingsAboutControls{
     kIdAboutIcon, kIdLblAboutTitle, kIdLblAboutVersion,
     kIdLblAboutLicense, kIdBtnOpenGitHub};

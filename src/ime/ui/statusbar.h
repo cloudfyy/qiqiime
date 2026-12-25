@@ -21,6 +21,7 @@ enum class StatusBarIconKind : size_t {
     ChinesePunct,
     EnglishPunct,
     SettingsGear,
+    EmojiSmile,
     Count
 };
 
@@ -66,8 +67,10 @@ public:
         pos_changed_callback_ = std::move(cb);
     }
     UINT CurrentDpi() const noexcept { return dpi_; }
-    int CurrentWidth() const noexcept { return ScaleByDpi(kBarWidth); }
+    int CurrentWidth() const noexcept { return ScaleByDpi(kButtonsOffset + CellCount() * kCellWidth); }
     int CurrentHeight() const noexcept { return ScaleByDpi(kBarHeight); }
+    std::optional<RECT> EmojiButtonAnchor() const noexcept;
+    void SetEmojiActive(bool active) noexcept;
     int HoveredZone() const noexcept { return hovered_zone_; }
     const std::wstring& ActiveTooltipText() const noexcept { return active_tooltip_text_; }
 
@@ -80,6 +83,7 @@ public:
     HBITMAP GetIconBitmap(StatusBarIconKind kind) const noexcept;
 
 private:
+    int CellCount() const noexcept { return kCellCount + (state_.show_emoji ? 1 : 0); }
     int ScaleByDpi(int px) const noexcept;
     void UpdateDpiAndFonts(UINT new_dpi) noexcept;
     void RebuildIconBitmaps(COLORREF fg_color) noexcept;
@@ -114,6 +118,7 @@ private:
     bool visible_ = false;
     bool presentation_enabled_ = true;
     bool destroying_window_ = false;
+    bool emoji_active_ = false;
     POINT pos_{0, 0};
     bool pos_initialized_ = false;
     int hovered_zone_ = -1; // -1 = none, 0 = grip/logo, 1..kCellCount = cells 0..kCellCount-1

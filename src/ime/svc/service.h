@@ -182,6 +182,10 @@ private:
 
     bool InitThreadMgrEventSink() noexcept;
     bool InitKeyEventSink();
+    HRESULT RegisterPreservedKey(ITfKeystrokeMgr& manager, REFGUID guid,
+        const TF_PRESERVEDKEY& key, const wchar_t* description);
+    bool EmojiHotkeyRegistered() const noexcept;
+    void SyncEmojiHotkey();
     void UninitKeyEventSink();
     void RegisterCompositionDisplayAttributeAtom();
     void InitFunctionProvider();
@@ -211,6 +215,8 @@ private:
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);
     bool IsEmojiSessionCurrent(const ITfContext* context) const noexcept;
+    void SyncEmojiSettings();
+    bool OpenEmojiPicker(ITfContext* context, std::optional<RECT> button_anchor = std::nullopt);
     bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog,
         std::optional<RECT> button_anchor = std::nullopt);
     void PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor);
@@ -219,7 +225,7 @@ private:
     HRESULT CommitEmojiSelection(std::wstring_view sequence);
     void ProcessEmojiKey(const KeyEvent& key);
     static bool ShouldEatEmojiKey(const KeyEvent& key) noexcept;
-    static KeyEvent ReadKeyEvent(WPARAM key, LPARAM flags) noexcept;
+    KeyEvent ReadKeyEvent(WPARAM key, LPARAM flags) const noexcept;
     bool ShouldEatCapsLockDown(const KeyEvent& key) const noexcept;
     bool ShouldEatCapsLockUp(ITfContext* context) const noexcept;
     bool EffectiveCapsLock(bool system_locked, bool use_current_composition) const noexcept;
@@ -342,6 +348,7 @@ private:
     uint64_t password_context_revision_ = 0;
     std::optional<bool> password_previous_chinese_;
     bool key_event_sink_registered_ = false;
+    bool emoji_hotkey_requested_ = false;
     std::vector<RegisteredPreservedKey> registered_preserved_keys_;
     bool function_provider_registered_ = false;
     bool langbar_item_added_ = false;
@@ -383,6 +390,11 @@ private:
     std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> dictionary_failure_mailbox_;
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;
+    struct EmojiCatalogLoad {
+        std::atomic<HRESULT> result{E_PENDING};
+        EmojiCatalog catalog;
+    };
+    std::shared_ptr<EmojiCatalogLoad> emoji_catalog_load_;
     std::optional<EmojiSession> emoji_session_;
     uint64_t emoji_session_id_ = 0;
     ShiftTapTracker shift_tap_;

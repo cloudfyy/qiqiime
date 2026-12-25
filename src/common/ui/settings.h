@@ -30,6 +30,9 @@ enum class SettingsToastKind {
     ConfigRefreshFailure,
     AddUserWordFailure,
     DictionaryEditFailure,
+    EmojiLoading,
+    EmojiUnavailable,
+    EmojiHotkeyUnavailable,
 };
 
 using SettingsLauncherForTest =

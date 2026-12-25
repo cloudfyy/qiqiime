@@ -208,6 +208,9 @@
       <Component Id="CmpCharacterSetIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0111">
         <File Id="FileCharacterSetIndex" Source="$(var.StageDir)\data\charset.idx" KeyPath="yes" />
       </Component>
+      <Component Id="CmpEmojiCatalog" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0115">
+        <File Id="FileEmojiCatalog" Source="$(var.StageDir)\data\emoji.tsv" KeyPath="yes" />
+      </Component>
 
       <!-- Management scripts -->
       <Component Id="CmpScripts" Directory="DirScripts" Guid="$(var.ComponentGuidPrefix)0104">

@@ -67,13 +67,13 @@ constexpr bool IsKeyRepeat(LPARAM flags) noexcept {
 
 } // namespace
 
-QiQiTextService::KeyEvent QiQiTextService::ReadKeyEvent(WPARAM key, LPARAM flags) noexcept {
+QiQiTextService::KeyEvent QiQiTextService::ReadKeyEvent(WPARAM key, LPARAM flags) const noexcept {
     return {
         .vk = gsl::narrow_cast<uint32_t>(key),
         .shift = IsKeyDown(VK_SHIFT),
         .ctrl = IsKeyDown(VK_CONTROL),
         .alt = IsKeyDown(VK_MENU),
-        .win = key == VK_CAPITAL && (IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN)),
+        .win = (key == VK_CAPITAL || emoji_session_) && (IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN)),
         .caps = IsCapsLockOn(),
         .flags = flags,
     };
@@ -198,7 +198,7 @@ void QiQiTextService::HandleTestKeyDown(
 }
 
 bool QiQiTextService::ShouldEatEmojiKey(const KeyEvent& key) noexcept {
-    return !key.ctrl && !key.alt && !IsKeyDown(VK_LWIN) && !IsKeyDown(VK_RWIN) &&
+    return !key.ctrl && !key.alt && !key.win &&
         EmojiSession::HandlesKey(key.vk, key.shift);
 }
 
@@ -373,6 +373,11 @@ void QiQiTextService::HandleKeyUp(
 
 void QiQiTextService::HandlePreservedKey(
     ITfContext* pic, REFGUID rguid, gsl::not_null<BOOL*> pfEaten) {
+    if (IsEqualGUID(rguid, kGuidPreservedKeyOpenEmoji)) {
+        *pfEaten = config_.emoji_hotkey_enabled && EmojiHotkeyRegistered() &&
+            !IsKeyDown(VK_RMENU) && OpenEmojiPicker(pic) ? TRUE : FALSE;
+        return;
+    }
     if (GetInputBlockReason() != InputBlockReason::None) {
         *pfEaten = FALSE;
         return;

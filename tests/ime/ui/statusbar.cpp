@@ -382,6 +382,22 @@ void TestStatusBarBoundariesAtDifferentDpis() {
                 ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(x, center_y));
                 QIQI_TEST_CHECK(clicked.size() == previous_clicks);
             }
+            state.show_emoji = true;
+            state.emoji_hotkey_registered = true;
+            bar.UpdateState(state);
+            const int emoji_x = offset + 3 * cell_width + cell_width / 2;
+            const auto anchor = bar.EmojiButtonAnchor();
+            QIQI_TEST_CHECK(anchor && anchor->right - anchor->left == cell_width &&
+                std::wstring_view(bar.GetTooltipTextForX(emoji_x)) == strings.tip_emoji_hotkey);
+            const size_t before = clicked.size();
+            ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(emoji_x, center_y));
+            ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(emoji_x, center_y));
+            QIQI_TEST_CHECK(clicked.size() == before + 1 && clicked.back() == LangBarMenuId::OpenEmoji);
+            state.show_emoji = false;
+            state.emoji_hotkey_registered = false;
+            bar.UpdateState(state);
+            QIQI_TEST_CHECK(!bar.EmojiButtonAnchor() &&
+                std::wstring_view(bar.GetTooltipTextForX(emoji_x)) == strings.tip_settings);
         }
     }
 }

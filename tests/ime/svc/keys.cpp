@@ -9,8 +9,6 @@ namespace qiqi::test::service_cases {
 void TestEmojiSessionRouting() {
     const TsfTestCaseTrace trace(__func__);
     const ServiceFlowTestFixture fixture;
-    EmojiCatalog catalog;
-    QIQI_TEST_CHECK(catalog.OpenBundled() == S_OK);
     const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
     const auto manager = MakeComObject<MockTfThreadMgr>();
     const auto context = MakeComObject<MockTfContext>();
@@ -18,14 +16,35 @@ void TestEmojiSessionRouting() {
     const auto deactivate = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
     });
-    QIQI_TEST_CHECK(service->BeginEmojiSession(context.Get(), catalog));
+    BOOL eaten = TRUE;
+    QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && !eaten);
+    service->config_.enable_emoji = true;
+    service->config_.emoji_hotkey_enabled = true;
+    const auto loaded = std::make_shared<QiQiTextService::EmojiCatalogLoad>();
+    QIQI_TEST_CHECK(loaded->catalog.OpenBundled() == S_OK);
+    loaded->result.store(S_OK, std::memory_order_release);
+    service->emoji_catalog_load_ = loaded;
+    service->SyncEmojiSettings();
+    QIQI_TEST_CHECK(service->EmojiHotkeyRegistered());
+    const auto& shortcut = manager->preserved_keys_.back();
+    QIQI_TEST_CHECK(IsEqualGUID(shortcut.guid, kGuidPreservedKeyOpenEmoji) &&
+        shortcut.key.uVKey == VK_OEM_PERIOD &&
+        shortcut.key.uModifiers == (TF_MOD_CONTROL | TF_MOD_LALT | TF_MOD_SHIFT));
+    {
+        ScopedKeyboardState keyboard;
+        auto altgr = keyboard.CleanState();
+        gsl::at(altgr, VK_RMENU) = 0x80;
+        QIQI_TEST_CHECK(::SetKeyboardState(altgr.data()));
+        QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK &&
+            !eaten && !service->emoji_session_);
+    }
+    QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
     const auto& ui = *service->candidate_ui_.Get();
     const RECT first = ui.CandidateRect(0);
     const RECT sixth = ui.CandidateRect(5);
     const RECT seventh = ui.CandidateRect(6);
     QIQI_TEST_CHECK(first.right > first.left && first.top == sixth.top &&
         sixth.left > first.left && seventh.left == first.left && seventh.top > first.top);
-    BOOL eaten = FALSE;
     QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), 'W', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->emoji_session_->Query().empty());
     for (const auto letter : std::string_view("WOMAN TECHNOLOGIST")) {
@@ -38,10 +57,13 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition());
 
-    QIQI_TEST_CHECK(service->BeginEmojiSession(context.Get(), catalog));
+    QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
     QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB");
+    service->config_.emoji_hotkey_enabled = false;
+    service->SyncEmojiSettings();
+    QIQI_TEST_CHECK(!service->EmojiHotkeyRegistered());
 }
 
 void TestPreferredTouchKeyboardLayout() {
