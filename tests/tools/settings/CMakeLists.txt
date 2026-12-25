@@ -20,6 +20,11 @@ add_executable(qiqi_settings_test
     ${QIQI_SETTINGS_TEST_SOURCES}
     "${PROJECT_SOURCE_DIR}/src/tools/settings/main.cpp"
 )
+# MSBuild names scan reports by source basename; this target has two main.cpp files.
+set_property(SOURCE main.cpp APPEND PROPERTY
+    VS_SETTINGS "ModuleDependenciesFile=$(IntDir)settings-test-main.cpp.module.json")
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/tools/settings/main.cpp" APPEND PROPERTY
+    VS_SETTINGS "ModuleDependenciesFile=$(IntDir)settings-app-main.cpp.module.json")
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_SETTINGS_TEST_SOURCES})
 target_include_directories(qiqi_settings_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_settings_test PRIVATE

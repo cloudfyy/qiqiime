@@ -20,6 +20,11 @@ set(QIQI_ENGINE_TEST_SOURCES
     engine/main.cpp
 )
 add_executable(qiqi_engine_test ${QIQI_ENGINE_TEST_SOURCES})
+# Keep the two lookup.cpp files from writing the same MSBuild scan report.
+set_property(SOURCE engine/lookup.cpp APPEND PROPERTY
+    VS_SETTINGS "ModuleDependenciesFile=$(IntDir)engine-lookup.cpp.module.json")
+set_property(SOURCE engine/dict/lookup.cpp APPEND PROPERTY
+    VS_SETTINGS "ModuleDependenciesFile=$(IntDir)dict-lookup.cpp.module.json")
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_ENGINE_TEST_SOURCES})
 target_include_directories(qiqi_engine_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_engine_test PRIVATE qiqi_engine qiqi_dictclient)

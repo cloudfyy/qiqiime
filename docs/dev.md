@@ -210,6 +210,12 @@ Outputs are under `build\<arch>\<Config>`: `qiqiime.dll`,
 `QiQiIMESettings.exe`, `QiQiIMEDictManager.exe`, and `QiQiIMELogMonitor.exe`,
 plus test executables and matching PDBs.
 
+With the Visual Studio generator, sources with the same basename in one target
+can collide in MSBuild's module-scan JSON even when their object paths differ.
+Give each colliding source a distinct `ModuleDependenciesFile` under `$(IntDir)`
+using its `VS_SETTINGS` property so the build no longer reads the shared report.
+Keep dependency scanning enabled.
+
 ### Focused tests
 
 Build the affected targets, then select tests by name rather than ordinal:
