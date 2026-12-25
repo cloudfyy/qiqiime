@@ -1,3 +1,40 @@
+# QiQiIME 1.6.0 离线表情输入
+
+数字版本：`1.6.0`；发行标签：`v1.6.0`。
+
+- **离线表情输入（默认关闭）**：在「输入习惯」启用后，点击浮动工具条上
+  标点和设置之间的笑脸；也可在「快捷键」单独启用 `Ctrl+左 Alt+Shift+.`。
+  支持英文关键词、无声调连写拼音、分类和键盘选取。不打断五笔组字，
+  切换焦点时不提交搜索词；Windows 任务栏的「中/英」不变。
+- **表情数据**：随包提供 Unicode Emoji 18.0 和 CLDR 49.1 的 3,963 个表情。
+  肤色、旗帜及组合表情按完整序列上屏，不混入五笔词库，不需要联网。
+  实际显示取决于 Windows 字体和接收输入的应用。
+- **其他修正**：仅切换界面语言时不再重新加载词库或弹出无关的词库提示。
+  产品名统一为「奇奇五笔」，现有编码方案保持不变。
+- **验证**：功能基线的 x64/x86 定向回归、五笔候选回放及云端 lint 通过。
+  安装包由标签对应的 Release 工作流构建、测试和发布。
+
+## English
+
+Source version `1.6.0`; release tag `v1.6.0`.
+
+- **Offline emoji input (off by default):** Enable it in **Input** and click
+  the smile between punctuation and Settings on the floating toolbar. The
+  optional `Ctrl+Left Alt+Shift+.` shortcut is in **Shortcuts**. Browse by
+  category or search with English keywords or joined, untoned pinyin.
+  It does not interrupt Wubi composition, submit the query on focus loss,
+  or change the Windows taskbar mode indicator.
+- **Emoji data:** The bundle includes 3,963 entries from Unicode Emoji 18.0 and
+  CLDR 49.1. Skin tones, flags, and joined emoji are inserted as complete
+  sequences, without changing Wubi dictionaries or using the network.
+  Display depends on Windows fonts and the receiving app.
+- **Other fixes:** Changing only the interface language no longer reloads
+  dictionaries or raises unrelated dictionary notices. The product is named
+  QiQi Wubi; the existing input scheme remains unchanged.
+- **Validation:** The feature baseline passed targeted x64/x86 tests, Wubi
+  candidate replay, and cloud lint. The tagged Release workflow builds, tests,
+  and publishes the packages.
+
 # QiQiIME 1.5.1 用户数据路径与卸载清理修复
 
 数字版本：`1.5.1`；发行标签：`v1.5.1`。
