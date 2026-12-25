@@ -321,7 +321,7 @@ struct QiQiConfig {
     // Keep the persisted key for compatibility; it also applies when leaving the IME.
     bool commit_on_english_switch = true;
     bool show_status_bar = false;
-    bool enable_emoji = false;
+    bool enable_emoji = true;
     bool emoji_hotkey_enabled = false;
     bool beep_on_empty_4code = true;
     bool beep_on_dup_4code = false;

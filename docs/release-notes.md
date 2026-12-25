@@ -6,6 +6,8 @@
   分别翻到上一页、下一页，不再把符号插入输入框。临时英文模式仍可输入这两个符号。
 - **构建修正**：为设置和引擎测试中的同名源文件分配各自的 MSBuild 模块依赖
   报告，修复报告冲突引发的 `MSB8074`，不关闭依赖扫描。
+- **浮动工具条**：按钮区域不再把轻微鼠标移动误判为拖动；切换输入法时立即
+  隐藏工具条；Emoji 按钮在焦点查询暂时不可用时可复用当前输入上下文。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -20,6 +22,9 @@ Source version `1.6.1`; release tag `v1.6.1`.
 - **Build fix:** Settings and engine test sources sharing a basename now
   write distinct MSBuild module dependency reports, resolving `MSB8074`
   without disabling dependency scanning.
+- **Floating toolbar:** Minor pointer movement on buttons is no longer treated
+  as dragging. The toolbar hides immediately when switching input methods, and
+  the emoji button can reuse the current input context if a focus query is unavailable.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.
@@ -29,8 +34,9 @@ Source version `1.6.1`; release tag `v1.6.1`.
 
 数字版本：`1.6.0`；发行标签：`v1.6.0`。
 
-- **离线表情输入（默认关闭）**：在「输入习惯」启用后，点击浮动工具条上
-  标点和设置之间的笑脸；也可在「快捷键」单独启用 `Ctrl+左 Alt+Shift+.`。
+- **离线表情输入**：1.6.0 发布时默认关闭；当前新配置默认启用，也可在「输入习惯」关闭。
+  点击浮动工具条上标点和设置之间的笑脸；也可在「快捷键」单独启用
+  `Ctrl+左 Alt+Shift+.`。
   支持英文关键词、无声调连写拼音、分类和键盘选取。不打断五笔组字，
   切换焦点时不提交搜索词；Windows 任务栏的「中/英」不变。
 - **表情数据**：随包提供 Unicode Emoji 18.0 和 CLDR 49.1 的 3,963 个表情。
@@ -45,7 +51,8 @@ Source version `1.6.1`; release tag `v1.6.1`.
 
 Source version `1.6.0`; release tag `v1.6.0`.
 
-- **Offline emoji input (off by default):** Enable it in **Input** and click
+- **Offline emoji input:** Off by default in 1.6.0; enabled by default for new
+  configurations now, and can be turned off in **Input**. Click
   the smile between punctuation and Settings on the floating toolbar. The
   optional `Ctrl+Left Alt+Shift+.` shortcut is in **Shortcuts**. Browse by
   category or search with English keywords or joined, untoned pinyin.

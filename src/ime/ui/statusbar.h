@@ -122,8 +122,10 @@ private:
     POINT pos_{0, 0};
     bool pos_initialized_ = false;
     int hovered_zone_ = -1; // -1 = none, 0 = grip/logo, 1..kCellCount = cells 0..kCellCount-1
+    int pressed_zone_ = -1;
     bool tracking_mouse_ = false;
     bool left_button_down_ = false;
+    bool drag_allowed_from_press_ = false;
     bool is_dragging_ = false;
     POINT drag_start_screen_{0, 0};
     POINT drag_start_pos_{0, 0};

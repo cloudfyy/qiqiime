@@ -40,6 +40,7 @@ class ToolAsyncMailbox;
 
 namespace test::service_cases {
 void TestEmojiSessionRouting();
+void TestInputMethodSwitchCompositionPolicy();
 }
 
 class QiQiTextService final
@@ -145,6 +146,7 @@ public:
 private:
     friend struct QiQiTextServiceBenchmarkAccess;
     friend void test::service_cases::TestEmojiSessionRouting();
+    friend void test::service_cases::TestInputMethodSwitchCompositionPolicy();
 
     enum class FocusNotificationSource { ThreadManager, KeyEvent };
     enum class InputBlockReason { None, Inactive, Resetting, Preparing, NoContext, KeyboardDisabled };

@@ -762,6 +762,12 @@ STDMETHODIMP QiQiTextService::OnActivated(
     if (deactivating_ || !thread_mgr_ || client_id_ == TF_CLIENTID_NULL) return S_OK;
     if (selected) {
         if (!profile_deactivated_) return S_OK;
+        QIQI_LOG_ACT_INFO(
+            log::Level::info,
+            log::Keyword::Lifecycle,
+            &current_lifecycle_activity_,
+            "TsfLifecycle(service={}, stage=profile-selected, type={}, active={})",
+            service_log_id_, type, activated);
         profile_deactivated_ = false;
         composition_lifecycle_.SetActive(true);
         SetUiPresentationEnabled(true);
@@ -769,12 +775,18 @@ STDMETHODIMP QiQiTextService::OnActivated(
         if (composition_lifecycle_.IsActive()) ObserveFocusedPasswordContext();
     } else {
         if (profile_deactivated_ || !composition_lifecycle_.IsActive()) return S_OK;
+        QIQI_LOG_ACT_INFO(
+            log::Level::info,
+            log::Keyword::Lifecycle,
+            &current_lifecycle_activity_,
+            "TsfLifecycle(service={}, stage=profile-deactivated, type={}, active={})",
+            service_log_id_, type, activated);
         profile_deactivated_ = true;
         composition_lifecycle_.SetActive(false);
         composition_lifecycle_.InvalidateActivation();
         SetUiPresentationEnabled(false);
+        if (status_bar_) status_bar_->Show(false);
         ResetCompositionForInputMethodSwitch();
-        if (profile_deactivated_ && status_bar_) status_bar_->Show(false);
     }
     return S_OK;
 }

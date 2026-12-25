@@ -415,7 +415,7 @@ void StatusBarUI::PaintBar(HDC hdc, const RECT& client_rect) noexcept {
 }
 
 void StatusBarUI::OnMouseMove(POINT pt, bool non_client) {
-    if (left_button_down_ && hwnd_) {
+    if (left_button_down_ && drag_allowed_from_press_ && hwnd_) {
         POINT screen_pt = pt;
         ::ClientToScreen(hwnd_.Get(), &screen_pt);
         const int dx = screen_pt.x - drag_start_screen_.x;
@@ -496,6 +496,8 @@ void StatusBarUI::EndDragTracking(bool clamp_position) noexcept {
 
 void StatusBarUI::OnLeftButtonDown(POINT pt) noexcept {
     left_button_down_ = true;
+    pressed_zone_ = HitTestZone(pt.x);
+    drag_allowed_from_press_ = IsDraggableBlankPoint(pt);
     is_dragging_ = false;
     drag_start_pos_ = pos_;
     drag_start_screen_ = pt;
@@ -508,16 +510,21 @@ void StatusBarUI::OnLeftButtonDown(POINT pt) noexcept {
 void StatusBarUI::OnLeftButtonUp(POINT pt) {
     const bool was_down = left_button_down_;
     const bool was_dragging = is_dragging_;
+    const int pressed_zone = pressed_zone_;
     EndDragTracking(true);
     if (!was_down ||
         was_dragging ||
         !action_callback_ ||
+        pressed_zone != HitTestZone(pt.x) ||
         IsDraggableBlankPoint(pt)) {
+        pressed_zone_ = -1;
+        drag_allowed_from_press_ = false;
         return;
     }
-    const int zone = HitTestZone(pt.x);
-    if (zone >= 1 && zone <= CellCount()) {
-        const auto& cell = StatusBarCell(zone - 1, state_.show_emoji);
+    pressed_zone_ = -1;
+    drag_allowed_from_press_ = false;
+    if (pressed_zone >= 1 && pressed_zone <= CellCount()) {
+        const auto& cell = StatusBarCell(pressed_zone - 1, state_.show_emoji);
         action_callback_(cell.click_action);
     }
 }
@@ -557,6 +564,8 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 std::ignore = hwnd_.Detach();
                 visible_ = false;
                 left_button_down_ = false;
+                pressed_zone_ = -1;
+                drag_allowed_from_press_ = false;
                 is_dragging_ = false;
                 hovered_zone_ = -1;
                 tracking_mouse_ = false;
@@ -615,6 +624,8 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             return 0;
         case WM_CAPTURECHANGED:
             left_button_down_ = false;
+            pressed_zone_ = -1;
+            drag_allowed_from_press_ = false;
             is_dragging_ = false;
             return 0;
         case WM_RBUTTONUP:

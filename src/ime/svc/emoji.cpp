@@ -61,10 +61,16 @@ bool QiQiTextService::OpenEmojiPicker(ITfContext* context, std::optional<RECT> b
     if (!target) {
         const auto manager = thread_mgr_;
         ComPtr<ITfDocumentMgr> document;
-        if (!log::CheckHResult(manager->GetFocus(&document), "Emoji::GetFocus") || !document ||
-            focus_revision_ != revision) return false;
-        if (!log::CheckHResult(document->GetTop(&target), "Emoji::GetTop") || !target ||
-            focus_revision_ != revision) return false;
+        const HRESULT focus_result = manager->GetFocus(&document);
+        std::ignore = log::CheckHResult(focus_result, "Emoji::GetFocus");
+        if (document) {
+            const HRESULT top_result = document->GetTop(&target);
+            std::ignore = log::CheckHResult(top_result, "Emoji::GetTop");
+        }
+        if (!target) {
+            target = composition_lifecycle_.Context();
+        }
+        if (!target || focus_revision_ != revision) return false;
     }
     if (!EvaluateContextAccess(target.Get(), true).can_input || focus_revision_ != revision) return false;
     if (IsEmojiSessionCurrent(target.Get())) {

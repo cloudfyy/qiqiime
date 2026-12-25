@@ -209,8 +209,8 @@ void TestStatusBarUI() {
     send_left_click(bar.WindowHandle(), 145, 18);
     QIQI_TEST_CHECK(clicked_action == LangBarMenuId::OpenSettings);
 
-    // 4b. Test press-and-drag on a button cell: dragging beyond threshold moves the bar without firing click_action
-    //     and invokes PositionChangedCallback (also on WM_EXITSIZEMOVE)
+    // 4b. Button cells remain clickable through minor pointer jitter; only press points
+    // in the grip/gap areas start dragging. PositionChangedCallback also runs on WM_EXITSIZEMOVE.
     POINT reported_pos{-9999, -9999};
     bar.SetPositionChangedCallback([&reported_pos](POINT pt) noexcept {
         reported_pos = pt;
@@ -222,16 +222,18 @@ void TestStatusBarUI() {
     clicked_action = static_cast<LangBarMenuId>(0);
     const POINT before_drag = bar.Position();
     ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(40, 18));
-    // Sub-threshold movement (< 4px) does not start dragging
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(42, 18));
+    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(42, 18));
     QIQI_TEST_CHECK(bar.Position().x == before_drag.x && bar.Position().y == before_drag.y);
-    // Movement beyond threshold (>= 4px) drags the window and sets IDC_SIZEALL cursor
+    QIQI_TEST_CHECK(clicked_action == LangBarMenuId::ToggleChinese);
+
+    clicked_action = static_cast<LangBarMenuId>(0);
+    ::SendMessageW(bar.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(40, 18));
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(70, 38));
-    QIQI_TEST_CHECK(::SendMessageW(bar.WindowHandle(), WM_SETCURSOR, reinterpret_cast<WPARAM>(bar.WindowHandle()), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE)) == TRUE);
-    QIQI_TEST_CHECK(bar.Position().x != before_drag.x || bar.Position().y != before_drag.y);
     ::SendMessageW(bar.WindowHandle(), WM_LBUTTONUP, 0, MAKELPARAM(70, 38));
+    QIQI_TEST_CHECK(bar.Position().x == before_drag.x && bar.Position().y == before_drag.y);
     QIQI_TEST_CHECK(clicked_action == static_cast<LangBarMenuId>(0));
-    QIQI_TEST_CHECK(reported_pos.x == bar.Position().x && reported_pos.y == bar.Position().y);
+    QIQI_TEST_CHECK(reported_pos.x == -9999 && reported_pos.y == -9999);
 
     clicked_action = static_cast<LangBarMenuId>(0);
     reported_pos = POINT{-9999, -9999};

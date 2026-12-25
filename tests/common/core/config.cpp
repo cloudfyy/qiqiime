@@ -1080,6 +1080,7 @@ void TestConfigFieldProjections() {
         QIQI_TEST_CHECK(error == ERROR_SUCCESS || error == ERROR_FILE_NOT_FOUND);
     });
     const QiQiConfig defaults;
+    QIQI_TEST_CHECK(defaults.enable_emoji);
     size_t index = 0;
     ForEachConfigField([&](const auto& field) {
         const auto& expected = gsl::at(expected_keys, index++);

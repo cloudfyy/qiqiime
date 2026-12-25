@@ -109,6 +109,10 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition());
 
+    QIQI_TEST_CHECK(service->composition_lifecycle_.Context().Get() == context.Get());
+    QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr) && service->emoji_session_);
+    service->CloseEmojiSession();
+
     QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
@@ -496,6 +500,34 @@ void TestInputMethodSwitchCompositionPolicy() {
     auto clean_keyboard =
         keyboard_guard.CleanState();
     QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
+    {
+        auto config = original;
+        config.primary_dict = PrimaryDict::BuiltinOnly;
+        config.default_chinese_mode = true;
+        config.show_status_bar = true;
+        QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+        const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+        const auto manager = MakeComObject<MockTfThreadMgr>();
+        QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK && manager->profile_sink_);
+        const auto deactivate = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
+        });
+        service->status_bar_->Show(true);
+        QIQI_TEST_CHECK(service->status_bar_->IsVisible());
+        const auto context = MakeComObject<MockTfContext>();
+        BOOL eaten = FALSE;
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'D', 0, &eaten) == S_OK && eaten);
+        const auto composition = context->last_composition_;
+        QIQI_TEST_CHECK(composition && !composition->ended_);
+        bool status_bar_hidden_before_cleanup = false;
+        composition->end_callback_ = [&](TfEditCookie) {
+            status_bar_hidden_before_cleanup = !service->status_bar_->IsVisible();
+        };
+        QIQI_TEST_CHECK(manager->profile_sink_->OnActivated(
+            TF_PROFILETYPE_INPUTPROCESSOR, 0, CLSID_NULL, GUID_TFCAT_TIP_KEYBOARD,
+            GUID_NULL, nullptr, TF_IPSINK_FLAG_ACTIVE) == S_OK);
+        QIQI_TEST_CHECK(status_bar_hidden_before_cleanup && !service->status_bar_->IsVisible());
+    }
     enum class SwitchExit { Deactivation, OwnProfile, OtherProfile, KeyboardLayout };
     for (const bool commit : {false, true}) {
         auto config = original;
