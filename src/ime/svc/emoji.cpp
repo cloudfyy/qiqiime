@@ -3,6 +3,7 @@
 
 #include "ime/svc/service.h"
 #include "common/log/logger.h"
+#include "common/support/i18n.h"
 
 #include <new>
 #include <utility>
@@ -15,26 +16,33 @@ bool QiQiTextService::IsEmojiSessionCurrent(const ITfContext* context) const noe
         GetInputBlockReason() == InputBlockReason::None;
 }
 
-bool QiQiTextService::BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog) {
-    if (!context || profile_deactivated_ || engine_.IsComposing() ||
+bool QiQiTextService::BeginEmojiSession(
+    ITfContext* context, const EmojiCatalog& catalog, std::optional<RECT> button_anchor) {
+    if (!context || profile_deactivated_ || (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) != 0 ||
+        engine_.IsComposing() ||
         composition_lifecycle_.Composition() || !EvaluateContextAccess(context, true).can_input ||
         !PrepareInputContext(context)) return false;
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
     if (!EvaluateContextAccess(context, true).can_input || !IsEditSessionCurrent(ticket) ||
         engine_.IsComposing() || composition_lifecycle_.Composition()) return false;
     emoji_session_.emplace(catalog);
-    return true;
+    ++emoji_session_id_;
+    PositionEmojiSession(context, button_anchor);
+    RefreshEmojiSession();
+    return IsEmojiSessionCurrent(context);
 }
 
 void QiQiTextService::CloseEmojiSession() {
     if (!emoji_session_) return;
     emoji_session_.reset();
+    candidate_ui_->SetEmojiSearch(false);
     EndCandidateUI();
 }
 
 void QiQiTextService::RefreshEmojiSession() {
     if (!emoji_session_) return;
     const auto& session = *emoji_session_;
+    candidate_ui_->SetEmojiSearch(true, session.Group());
     KeyProcessResult snapshot;
     snapshot.composition_text = session.Query();
     snapshot.page_size = EmojiSession::kPageSize;

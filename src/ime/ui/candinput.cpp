@@ -19,6 +19,15 @@ const char* ExceptionMessageNoThrow(const std::exception& error) noexcept {
 
 void CandidateUI::OnLeftButtonDown(POINT pt) {
     pt.y += scroll_offset_;
+    if (emoji_search_ && emoji_group_callback_) {
+        for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
+            if (::PtInRect(&gsl::at(emoji_tab_rects_, index), pt)) {
+                const auto callback = emoji_group_callback_;
+                callback(index == 0 ? std::nullopt : std::optional{static_cast<EmojiGroup>(index - 1)});
+                return;
+            }
+        }
+    }
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     if (total_pages > 1 && page_turn_callback_) {
         if (current_page_ > 0 && ::PtInRect(&prev_page_hit_rect_, pt)) {
@@ -170,7 +179,7 @@ STDMETHODIMP CandidateUI::OnKeyDown(
 
 STDMETHODIMP CandidateUI::ShowCandidateNumbers(BOOL* show) noexcept {
     if (!show) return E_INVALIDARG;
-    *show = TRUE;
+    *show = emoji_search_ ? FALSE : TRUE;
     return S_OK;
 }
 

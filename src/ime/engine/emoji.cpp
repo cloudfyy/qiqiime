@@ -23,7 +23,7 @@ namespace qiqi {
 namespace {
 
 constexpr auto kMaxCatalogBytes = 4u * 1024u * 1024u;
-constexpr std::array<std::wstring_view, 9> kGroupNames = {
+constexpr std::array<std::wstring_view, std::to_underlying(EmojiGroup::Count)> kGroupNames = {
     L"Smileys & Emotion", L"People & Body", L"Animals & Nature", L"Food & Drink",
     L"Travel & Places", L"Activities", L"Objects", L"Symbols", L"Flags",
 };
@@ -283,7 +283,7 @@ void EmojiSession::ReplaceQuery(std::wstring query) {
 bool EmojiSession::HandlesKey(uint32_t vk, bool shift) noexcept {
     if (vk >= 'A' && vk <= 'Z') return true;
     if (shift) return false;
-    return (vk >= '1' && vk <= '9') ||
+    return (vk >= '1' && vk <= '9') || vk == VK_TAB ||
         vk == VK_SPACE || vk == VK_BACK || vk == VK_ESCAPE || vk == VK_RETURN ||
         vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN ||
         vk == VK_PRIOR || vk == VK_NEXT || vk == VK_OEM_MINUS || vk == VK_OEM_PLUS;
@@ -292,6 +292,12 @@ bool EmojiSession::HandlesKey(uint32_t vk, bool shift) noexcept {
 EmojiKeyResult EmojiSession::ProcessKey(uint32_t vk, bool shift) {
     if (!HandlesKey(vk, shift)) return {};
     if (vk == VK_ESCAPE) return {.effect = EmojiKeyEffect::Dismiss};
+    if (vk == VK_TAB) {
+        const auto next = group_ ? std::to_underlying(*group_) + 1 : 0;
+        SetGroup(next < std::to_underlying(EmojiGroup::Count) ?
+            std::optional{static_cast<EmojiGroup>(next)} : std::nullopt);
+        return {.effect = EmojiKeyEffect::Update};
+    }
     if (vk == VK_RETURN || (vk >= '1' && vk <= '9')) {
         const auto* entry = vk == VK_RETURN ? Selected() : AtCell(vk - '1');
         if (entry) return {EmojiKeyEffect::Commit, entry->sequence};

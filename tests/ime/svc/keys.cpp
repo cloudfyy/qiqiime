@@ -19,6 +19,12 @@ void TestEmojiSessionRouting() {
         QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
     });
     QIQI_TEST_CHECK(service->BeginEmojiSession(context.Get(), catalog));
+    const auto& ui = *service->candidate_ui_.Get();
+    const RECT first = ui.CandidateRect(0);
+    const RECT sixth = ui.CandidateRect(5);
+    const RECT seventh = ui.CandidateRect(6);
+    QIQI_TEST_CHECK(first.right > first.left && first.top == sixth.top &&
+        sixth.left > first.left && seventh.left == first.left && seventh.top > first.top);
     BOOL eaten = FALSE;
     QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), 'W', 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(service->emoji_session_->Query().empty());

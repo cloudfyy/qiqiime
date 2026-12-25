@@ -451,7 +451,7 @@ STDMETHODIMP CandidateUI::GetPropertyValue(
             value->lVal = UIA_ListControlTypeId;
             return S_OK;
         case UIA_NamePropertyId:
-            return MakeBstrVariant(L"IME Candidate Window", value);
+            return MakeBstrVariant(emoji_search_ ? EmojiSearchTitle() : L"IME Candidate Window", value);
         case UIA_ItemStatusPropertyId: {
             try {
                 const std::wstring status = AccessiblePageStatus();

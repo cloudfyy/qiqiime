@@ -196,6 +196,12 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     candidate_ui_->SetPageTurnCallback([this](bool next_page) {
         std::ignore = TurnCandidatePage(composition_lifecycle_.Context().Get(), next_page);
     });
+    candidate_ui_->SetEmojiGroupCallback([this](std::optional<EmojiGroup> group) {
+        const ComPtr<QiQiTextService> keep_alive(this);
+        if (!IsEmojiSessionCurrent(composition_lifecycle_.Context().Get())) return;
+        emoji_session_->SetGroup(group);
+        RefreshEmojiSession();
+    });
     candidate_ui_->SetActionCallback(
         [this](CandidateUiAction action, size_t index) {
             return HandleCandidateUiAction(action, index);
@@ -223,6 +229,7 @@ QiQiTextService::~QiQiTextService() noexcept {
     if (candidate_ui_) {
         candidate_ui_->SetSelectCallback({});
         candidate_ui_->SetPageTurnCallback({});
+        candidate_ui_->SetEmojiGroupCallback({});
         candidate_ui_->SetActionCallback({});
         candidate_ui_->SetIntegratedKeyDownCallback({});
         candidate_ui_->ResetIntegrationState();

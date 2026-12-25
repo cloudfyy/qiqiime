@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+
+#include "ime/engine/emoji.h"
 #include <windows.h>
 #include <ctffunc.h>
 #include <msctf.h>
@@ -10,6 +12,7 @@
 #include <uiautomationclient.h>
 #include <gsl/gsl>
 #include <wrl/client.h>
+#include <array>
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -170,6 +173,10 @@ public:
     void MoveWindowTo(
         const RECT& text_rect, HWND host_window = nullptr, bool require_owned_window = false);
     void SetLayout(CandidateLayout layout);
+    void SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group = std::nullopt) noexcept;
+    void SetEmojiGroupCallback(std::function<void(std::optional<EmojiGroup>)> callback) noexcept {
+        emoji_group_callback_ = std::move(callback);
+    }
     void SetDisplayPreferences(DisplayPreferences preferences);
     void SetFontPreferences(const CandidateFontPreferences& preferences);
     void SetSkinSnapshot(const std::optional<ImeSkinSnapshot>& snapshot) noexcept;
@@ -270,6 +277,7 @@ private:
     int MeasureTextWidth(HDC fallback_dc, std::wstring_view text) const noexcept;
     std::wstring WrapText(HDC dc, std::wstring_view text, int width) const;
     std::wstring FormatHeaderText() const;
+    std::wstring_view EmojiSearchTitle() const noexcept;
     std::wstring FormatCandidateLabel(size_t index_in_page, std::wstring_view candidate_text) const;
     void RecalculatePopupLayout();
     void RefreshPopupLayout(UINT dpi = 0);
@@ -356,6 +364,13 @@ private:
     RECT header_rect_{};
     RECT prev_page_hit_rect_{};
     RECT next_page_hit_rect_{};
+    static constexpr size_t kEmojiTabs = std::to_underlying(EmojiGroup::Count) + 1;
+    std::array<RECT, kEmojiTabs> emoji_tab_rects_{};
+    static std::wstring_view EmojiTabIcon(size_t index) noexcept;
+    size_t ActiveEmojiTab() const noexcept;
+    bool emoji_search_ = false;
+    std::optional<EmojiGroup> emoji_group_;
+    std::function<void(std::optional<EmojiGroup>)> emoji_group_callback_;
     int available_width_ = 1280;
     int available_height_ = 720;
     int content_height_ = kPopupHeight;

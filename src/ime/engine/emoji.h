@@ -27,6 +27,7 @@ enum class EmojiGroup {
     Objects,
     Symbols,
     Flags,
+    Count,
 };
 
 struct EmojiEntry {

@@ -130,11 +130,36 @@ std::wstring CandidateUI::WrapText(HDC dc, std::wstring_view text, int width) co
 std::wstring CandidateUI::FormatHeaderText() const {
     const auto& str = GetUiStrings(ui_language_);
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
-    std::wstring header = std::wstring(str.candidate_header_prefix) + raw_code_ + L"]";
+    std::wstring header;
+    if (emoji_search_) {
+        header.assign(EmojiSearchTitle());
+        if (!raw_code_.empty()) {
+            header += L": ";
+            header += raw_code_;
+        }
+    } else {
+        header = std::wstring(str.candidate_header_prefix) + raw_code_ + L"]";
+    }
     if (total_pages > 1) {
         header += L"  (" + std::to_wstring(current_page_ + 1) + L"/" + std::to_wstring(total_pages) + L")";
     }
     return header;
+}
+
+std::wstring_view CandidateUI::EmojiSearchTitle() const noexcept {
+    return LocalizedUiText(ui_language_, L"\u641C\u7D22\u8868\u60C5", L"Search emoji");
+}
+
+std::wstring_view CandidateUI::EmojiTabIcon(size_t index) noexcept {
+    static constexpr std::array<std::wstring_view, kEmojiTabs> icons{
+        L"\u2605", L"\U0001F600", L"\U0001F44B", L"\U0001F436", L"\U0001F34E",
+        L"\U0001F697", L"\u26BD", L"\U0001F4A1", L"\U0001F523", L"\U0001F6A9",
+    };
+    return gsl::at(icons, index);
+}
+
+size_t CandidateUI::ActiveEmojiTab() const noexcept {
+    return emoji_group_ ? gsl::narrow_cast<size_t>(std::to_underlying(*emoji_group_) + 1) : 0;
 }
 
 std::wstring CandidateUI::FormatCandidateLabel(size_t index_in_page, std::wstring_view candidate_text) const {
@@ -156,7 +181,7 @@ void CandidateUI::RecalculatePopupLayout() {
     const int padding = metrics.horizontal_padding;
     const int vertical_padding = metrics.vertical_padding;
     const int row_height = std::max(line_height_ + vertical_padding * 2, ScaleByDpi(preferences_.easy_reading ? 44 : 28));
-    const bool vertical = layout_ == CandidateLayout::Vertical;
+    const bool vertical = !emoji_search_ && layout_ == CandidateLayout::Vertical;
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     const auto page_labels = ResolveCandidatePageLabels(ui_language_, preferences_);
     const int button_width = preferences_.easy_reading
@@ -171,7 +196,7 @@ void CandidateUI::RecalculatePopupLayout() {
     int natural_width = header_width + navigation_width + margin_x * 2 + (navigation_width ? item_gap : 0);
     int candidate_width = vertical ? 0 : margin_x;
     const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
-    for (size_t i = start; i < end; ++i) {
+    for (size_t i = start; !emoji_search_ && i < end; ++i) {
         const int width = std::max(MeasureTextWidth(screen_dc.Get(), FormatCandidateLabel(i - start, gsl::at(all_candidates_, i))) + padding * 2,
                                    ScaleByDpi(preferences_.easy_reading ? 44 : 0));
         candidate_width = vertical ? std::max(candidate_width, width) : candidate_width + width + item_gap;
@@ -213,11 +238,30 @@ void CandidateUI::RecalculatePopupLayout() {
             prev_page_hit_rect_ = {previous_right - actual_button_width, top, previous_right, top + navigation_height};
             row_top = std::max(row_top, next_top + navigation_height + vertical_padding);
         }
+        if (emoji_search_) {
+            const int tabs = gsl::narrow_cast<int>(emoji_tab_rects_.size());
+            for (int index = 0; index < tabs; ++index) {
+                gsl::at(emoji_tab_rects_, index) = {margin_x + inner_width * index / tabs, row_top,
+                    margin_x + inner_width * (index + 1) / tabs, row_top + row_height};
+            }
+            row_top += row_height + vertical_padding;
+        }
         candidate_hit_rects_.clear();
         candidate_labels_.clear();
         int cursor_x = margin_x;
         int row_bottom = row_top + row_height;
         for (size_t i = start; i < end; ++i) {
+            if (emoji_search_) {
+                constexpr int columns = gsl::narrow_cast<int>(EmojiSession::kColumns);
+                const int offset = gsl::narrow_cast<int>(i - start);
+                const int column = offset % columns;
+                const int top = row_top + (offset / columns) * row_height;
+                candidate_hit_rects_.push_back({margin_x + inner_width * column / columns, top,
+                    margin_x + inner_width * (column + 1) / columns, top + row_height});
+                candidate_labels_.push_back(gsl::at(integrated_candidates_, i));
+                row_bottom = top + row_height;
+                continue;
+            }
             const std::wstring label = FormatCandidateLabel(i - start, gsl::at(all_candidates_, i));
             const int width = vertical ? inner_width : std::min(inner_width,
                 std::max(MeasureTextWidth(screen_dc.Get(), label) + padding * 2, ScaleByDpi(preferences_.easy_reading ? 44 : 0)));

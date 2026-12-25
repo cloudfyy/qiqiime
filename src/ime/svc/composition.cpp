@@ -264,7 +264,10 @@ void QiQiTextService::ResetCompositionAndUI(bool try_host_cleanup, CompositionCl
 }
 
 void QiQiTextService::ResetContextAndUI(bool try_host_cleanup, CompositionCleanupMode mode) {
-    emoji_session_.reset();
+    if (emoji_session_) {
+        emoji_session_.reset();
+        candidate_ui_->SetEmojiSearch(false);
+    }
     initial_layout_key_release_key_ = 0;
     DisconnectActiveContextAccessSinks();
     context_access_.Reset();
@@ -633,6 +636,61 @@ void QiQiTextService::UpdateCandidateWindowPositionInSession(
             if (!guard.Current()) return;
             ui->MoveWindowTo(rect, host_window, true);
         });
+}
+
+// qiqi-reentrancy: context
+void QiQiTextService::PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor) {
+    const auto ui = candidate_ui_;
+    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
+    const uint64_t session_id = emoji_session_id_;
+    const auto current = [this, ticket, session_id]() noexcept {
+        return emoji_session_id_ == session_id && IsEmojiSessionCurrent(ticket.target) &&
+            IsEditSessionCurrent(ticket);
+    };
+    HWND host = ::GetFocus();
+    RECT fallback{};
+    if (button_anchor || QueryGuiThreadOrCursorFallbackRect(fallback)) {
+        ui->MoveWindowTo(button_anchor.value_or(fallback), host, true);
+    }
+    if (button_anchor || !current()) return;
+
+    const ComPtr<ITfContext> target(context);
+    const ComPtr<QiQiTextService> self(this);
+    const auto edit = MakeComObject<LambdaEditSession>(
+        [self, target, ui, current](TfEditCookie ec) -> HRESULT {
+            if (!current()) return E_ABORT;
+            TF_SELECTION selection{};
+            ULONG fetched = 0;
+            const HRESULT read = target->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched);
+            ComPtr<ITfRange> range;
+            range.Attach(selection.range);
+            if (read != S_OK) return read;
+            if (fetched != 1 || !range) return E_UNEXPECTED;
+            if (!current()) return E_ABORT;
+            ComPtr<ITfRange> caret;
+            HRESULT result = range->Clone(&caret);
+            if (result != S_OK) return result;
+            if (!caret || !current()) return caret ? E_ABORT : E_UNEXPECTED;
+            result = caret->Collapse(ec, TF_ANCHOR_START);
+            if (result != S_OK || !current()) return result != S_OK ? result : E_ABORT;
+            ComPtr<ITfContextView> view;
+            result = target->GetActiveView(&view);
+            if (result != S_OK) return result;
+            if (!view || !current()) return view ? E_ABORT : E_UNEXPECTED;
+            RECT bounds{};
+            BOOL clipped = FALSE;
+            result = view->GetTextExt(ec, caret.Get(), &bounds, &clipped);
+            if (result != S_OK || !current()) return result != S_OK ? result : E_ABORT;
+            HWND host_window = nullptr;
+            result = view->GetWnd(&host_window);
+            if (!log::CheckHResult(result, "Emoji::GetWnd", log::Level::debug)) host_window = nullptr;
+            if (!current()) return E_ABORT;
+            ui->MoveWindowTo(bounds, host_window ? host_window : ::GetFocus(), true);
+            return S_OK;
+        });
+    RequestCompositionLayoutSession(gsl::not_null<ITfContext*>(context),
+        gsl::not_null<ITfEditSession*>(edit.Get()), client_id_, ticket, service_log_id_,
+        current_lifecycle_activity_);
 }
 
 // qiqi-reentrancy: context

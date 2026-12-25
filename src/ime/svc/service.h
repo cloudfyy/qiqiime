@@ -211,7 +211,9 @@ private:
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);
     bool IsEmojiSessionCurrent(const ITfContext* context) const noexcept;
-    bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog);
+    bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog,
+        std::optional<RECT> button_anchor = std::nullopt);
+    void PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor);
     void CloseEmojiSession();
     void RefreshEmojiSession();
     HRESULT CommitEmojiSelection(std::wstring_view sequence);
@@ -382,6 +384,7 @@ private:
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;
     std::optional<EmojiSession> emoji_session_;
+    uint64_t emoji_session_id_ = 0;
     ShiftTapTracker shift_tap_;
     bool caps_lock_press_handled_ = false;
     UnicodePacketReader unicode_packet_reader_for_test_ = nullptr;

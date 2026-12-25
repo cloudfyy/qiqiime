@@ -23,9 +23,15 @@ CandidatePaintMetrics CandidateUI::PaintMetrics() const noexcept {
 std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
     std::vector<PaintItem> items;
     items.push_back({ViewportRect(header_rect_), header_label_, false, true, true, false, SkinColor::CodeText});
+    if (emoji_search_) {
+        for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
+            items.push_back({ViewportRect(gsl::at(emoji_tab_rects_, index)), std::wstring(EmojiTabIcon(index)),
+                index == ActiveEmojiTab(), true, true, true, SkinColor::CandidateText});
+        }
+    }
     for (size_t i = 0; i < candidate_labels_.size(); ++i) {
         items.push_back({ViewportRect(gsl::at(candidate_hit_rects_, i)), gsl::at(candidate_labels_, i),
-                         i == selected_in_page_});
+                         i == selected_in_page_, false, true, emoji_search_});
     }
     if (candidate_labels_.empty()) {
         items.push_back({ViewportRect(empty_rect_), empty_label_, false, false, true, false, SkinColor::EmptyText});
@@ -73,8 +79,11 @@ bool CandidateUI::PaintPopupDirect2D(HDC hdc, const RECT& client_rect, std::span
                     line_rect.left += std::max(0, (gsl::narrow_cast<int>(line_rect.right - line_rect.left) -
                         MeasureTextWidth(hdc, line)) / 2);
                 }
+                const auto options = emoji_search_ ?
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT :
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP;
                 d2d_dc_target_->DrawTextW(line.data(), gsl::narrow_cast<UINT32>(line.size()),
-                    dwrite_text_format_.Get(), as_d2d(line_rect), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    dwrite_text_format_.Get(), as_d2d(line_rect), brush.Get(), options);
             });
         }
         brush->SetColor(ColorRefToD2DColor(colors.border));

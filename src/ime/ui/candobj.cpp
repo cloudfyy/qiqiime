@@ -109,6 +109,7 @@ CandidateUI::~CandidateUI() noexcept = default;
 
 
 STDMETHODIMP CandidateUI::GetDescription(BSTR* pbstrDescription) noexcept {
+    if (emoji_search_) return CopyToBstr(EmojiSearchTitle(), pbstrDescription);
     return CopyToBstr(L"QiQi Wubi Candidate List", pbstrDescription);
 }
 
@@ -246,14 +247,9 @@ void CandidateUI::SetCandidates(std::wstring code,
     for (size_t index = 0;
          index < all_candidates.size();
          ++index) {
-        accessible_candidates.push_back(
-            AccessibleCandidateText(
-                gsl::at(
-                    integrated_candidates,
-                    index),
-                gsl::at(
-                    all_candidates,
-                    index)));
+        const auto& display = gsl::at(all_candidates, index);
+        accessible_candidates.push_back(emoji_search_ ? display :
+            AccessibleCandidateText(gsl::at(integrated_candidates, index), display));
     }
     const bool integrated_strings_changed =
         integrated_candidates_ != integrated_candidates;
@@ -321,6 +317,11 @@ void CandidateUI::SetLayout(CandidateLayout layout) {
     if (layout_ == layout) return;
     layout_ = layout;
     RefreshPopupLayout();
+}
+
+void CandidateUI::SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group) noexcept {
+    emoji_search_ = enabled;
+    emoji_group_ = group;
 }
 
 void CandidateUI::SetDisplayPreferences(DisplayPreferences preferences) {
