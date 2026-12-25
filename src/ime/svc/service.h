@@ -220,6 +220,7 @@ private:
     bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog,
         std::optional<RECT> button_anchor = std::nullopt);
     void PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor);
+    void ResetEmojiSession() noexcept;
     void CloseEmojiSession();
     void RefreshEmojiSession();
     HRESULT CommitEmojiSelection(std::wstring_view sequence);

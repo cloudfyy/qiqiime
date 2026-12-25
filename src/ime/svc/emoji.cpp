@@ -106,18 +106,23 @@ bool QiQiTextService::BeginEmojiSession(
     if (emoji_session_id_ != session_id || !IsEmojiSessionCurrent(context)) return false;
     RefreshEmojiSession();
     if (emoji_session_id_ != session_id || !IsEmojiSessionCurrent(context)) return false;
-    if (candidate_ui_->UiElementId() == TF_INVALID_UIELEMENTID) {
+    if (candidate_ui_->UiElementId() == TF_INVALID_UIELEMENTID || !candidate_ui_->OwnPopupRequested()) {
         CloseEmojiSession();
         return false;
     }
     return true;
 }
 
-void QiQiTextService::CloseEmojiSession() {
+void QiQiTextService::ResetEmojiSession() noexcept {
     if (!emoji_session_) return;
     emoji_session_.reset();
     if (status_bar_) status_bar_->SetEmojiActive(false);
     candidate_ui_->SetEmojiSearch(false);
+}
+
+void QiQiTextService::CloseEmojiSession() {
+    if (!emoji_session_) return;
+    ResetEmojiSession();
     EndCandidateUI();
 }
 

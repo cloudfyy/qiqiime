@@ -213,6 +213,7 @@ public:
     int ContentHeight() const noexcept { return content_height_; }
     int ScrollOffset() const noexcept { return scroll_offset_; }
     HWND WindowHandle() const noexcept { return hwnd_.Get(); }
+    bool OwnPopupRequested() const noexcept { return show_requested_; }
     bool HasPopupForLayoutRefresh() const noexcept;
 
     CandidateUiElementLifecycle& UiElementLifecycle() noexcept {

@@ -20,11 +20,12 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && !eaten);
     service->config_.enable_emoji = true;
     service->config_.emoji_hotkey_enabled = true;
-    const auto loaded = std::make_shared<QiQiTextService::EmojiCatalogLoad>();
-    QIQI_TEST_CHECK(loaded->catalog.OpenBundled() == S_OK);
-    loaded->result.store(S_OK, std::memory_order_release);
-    service->emoji_catalog_load_ = loaded;
     service->SyncEmojiSettings();
+    const auto loaded = service->emoji_catalog_load_;
+    QIQI_TEST_CHECK(loaded && PumpThreadMessagesUntil([&] {
+        return loaded->result.load(std::memory_order_acquire) != E_PENDING;
+    }));
+    QIQI_TEST_CHECK(loaded->result.load(std::memory_order_acquire) == S_OK);
     QIQI_TEST_CHECK(service->EmojiHotkeyRegistered());
     const auto& shortcut = manager->preserved_keys_.back();
     QIQI_TEST_CHECK(IsEqualGUID(shortcut.guid, kGuidPreservedKeyOpenEmoji) &&
@@ -64,6 +65,21 @@ void TestEmojiSessionRouting() {
     service->config_.emoji_hotkey_enabled = false;
     service->SyncEmojiSettings();
     QIQI_TEST_CHECK(!service->EmojiHotkeyRegistered());
+
+    const auto document = MakeComObject<MockTfDocumentMgr>();
+    const auto focused = document->CreateTestContext();
+    QIQI_TEST_CHECK(document->Push(focused.Get()) == S_OK);
+    manager->focused_document_ = document;
+    constexpr RECT toolbar_button{128, 144, 164, 180};
+    manager->show_own_ui_ = FALSE;
+    QIQI_TEST_CHECK(!service->OpenEmojiPicker(nullptr, toolbar_button) && !service->emoji_session_);
+    manager->show_own_ui_ = TRUE;
+    focused->status_read_only_ = true;
+    QIQI_TEST_CHECK(!service->OpenEmojiPicker(nullptr, toolbar_button) && !service->emoji_session_);
+    focused->status_read_only_ = false;
+    QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr, toolbar_button));
+    QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_ESCAPE, 0, &eaten) == S_OK &&
+        eaten && !service->emoji_session_ && focused->range_->text_.empty());
 }
 
 void TestPreferredTouchKeyboardLayout() {

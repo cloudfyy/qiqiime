@@ -264,11 +264,7 @@ void QiQiTextService::ResetCompositionAndUI(bool try_host_cleanup, CompositionCl
 }
 
 void QiQiTextService::ResetContextAndUI(bool try_host_cleanup, CompositionCleanupMode mode) {
-    if (emoji_session_) {
-        emoji_session_.reset();
-        candidate_ui_->SetEmojiSearch(false);
-        if (status_bar_) status_bar_->SetEmojiActive(false);
-    }
+    ResetEmojiSession();
     initial_layout_key_release_key_ = 0;
     DisconnectActiveContextAccessSinks();
     context_access_.Reset();
