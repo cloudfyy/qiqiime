@@ -527,6 +527,16 @@ void TestZPinyinLookup() {
     QIQI_TEST_CHECK(!engine.AllDisplayCandidates().empty() &&
         engine.AllDisplayCandidates().front() ==
             L"你(abcd)〔nǐ〕");
+    QIQI_TEST_CHECK(!engine.ShouldEatKey(VK_OEM_MINUS, true, false, false) &&
+                    !engine.ShouldEatKey(VK_OEM_PLUS, true, false, false));
+    QIQI_TEST_CHECK(engine.ShouldEatKey(VK_OEM_MINUS, false, false, false) &&
+                    engine.ShouldEatKey(VK_OEM_PLUS, false, false, false));
+    const auto next_page = engine.ProcessKey(VK_OEM_PLUS);
+    QIQI_TEST_CHECK(next_page.action == KeyActionType::UpdateState &&
+                    next_page.current_page == 1 && next_page.composition_text == L"zni");
+    const auto previous_page = engine.ProcessKey(VK_OEM_MINUS);
+    QIQI_TEST_CHECK(previous_page.action == KeyActionType::UpdateState &&
+                    previous_page.current_page == 0 && previous_page.composition_text == L"zni");
     QIQI_TEST_CHECK(engine.ProcessKey(VK_SPACE).committed_text == L"你");
     QIQI_TEST_CHECK(engine.State() == EngineState::Idle && engine.PromotedPhrases().empty());
 
@@ -630,6 +640,9 @@ void TestZPinyinLookup() {
     QIQI_TEST_CHECK(engine.SetZPinyinLookup(false) == S_OK);
     type("Z");
     QIQI_TEST_CHECK(engine.IsTempEnglishMode());
+    engine.ProcessKey(VK_OEM_MINUS);
+    engine.ProcessKey(VK_OEM_PLUS);
+    QIQI_TEST_CHECK(engine.ProcessKey(VK_RETURN).committed_text == L"-=");
 }
 
 void TestOutputConversion() {

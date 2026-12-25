@@ -867,7 +867,22 @@ void TestZPinyinFromSettings() {
         QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
     }
-    QIQI_TEST_CHECK(context->range_->text_ == L"zni" && !context->last_composition_->ended_);
+    ComPtr<ITfCandidateListUIElement> pinyin_candidates;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&pinyin_candidates) == S_OK && pinyin_candidates);
+    const auto check_page = [&](UINT expected) {
+        UINT page = 0;
+        QIQI_TEST_CHECK(pinyin_candidates->GetCurrentPage(&page) == S_OK && page == expected);
+        QIQI_TEST_CHECK(context->range_->text_ == L"zni" && !context->last_composition_->ended_);
+    };
+    check_page(0);
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_OEM_PLUS, 0, &eaten) == S_OK && eaten);
+    check_page(0);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_OEM_PLUS, 0, &eaten) == S_OK && eaten);
+    check_page(1);
+    QIQI_TEST_CHECK(service->OnTestKeyDown(context.Get(), VK_OEM_MINUS, 0, &eaten) == S_OK && eaten);
+    check_page(1);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_OEM_MINUS, 0, &eaten) == S_OK && eaten);
+    check_page(0);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(context->range_->text_ == L"你" && context->last_composition_->ended_);
 }

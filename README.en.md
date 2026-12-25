@@ -239,7 +239,7 @@ sign out and back in, or restart Windows.
 | `1` through `9` | Select a candidate in Wubi composition |
 | `Enter` | Commit the raw Wubi code by default; commit temporary English text |
 | `[` / `]` | When phrase-character selection is enabled, commit the highlighted phrase's first/last character |
-| `-` / `=` or `PageUp` / `PageDown` | Previous/next candidate page |
+| Unshifted `-` / `=` or `PageUp` / `PageDown` | Previous/next candidate page during Wubi composition or `z` pinyin lookup. In temporary English, `-` and `=` are typed as-is |
 | `Ctrl + =` | Read a suitable clipboard phrase and add it to the user dictionary |
 | `Ctrl + 1` through `9` | Pin a candidate |
 | `Ctrl + Delete` or `Ctrl + Shift + 1` through `9` | Remove a user phrase or suppress a dictionary entry |

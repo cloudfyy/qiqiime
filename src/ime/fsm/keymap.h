@@ -231,22 +231,20 @@ constexpr KeyEventKind ClassifyKeyEvent(
             break;
     }
 
+    const bool is_wubi_composing = IsWubiComposingState(state);
+    if (!shift_down && (is_wubi_composing || state == EngineState::PinyinLookup)) {
+        if (vk == VK_OEM_MINUS) return KeyEventKind::PageUp;
+        if (vk == VK_OEM_PLUS) return KeyEventKind::PageDown;
+    }
     if (state == EngineState::PinyinLookup) {
         return !shift_down && ResolveDigitKeyIndex(vk).has_value()
             ? KeyEventKind::DigitSelect : KeyEventKind::None;
     }
 
-    const bool is_wubi_composing = IsWubiComposingState(state);
     if (is_wubi_composing && !shift_down) {
         if (phrase_char_selection) {
             if (vk == VK_OEM_4) return KeyEventKind::PhraseFirstChar;
             if (vk == VK_OEM_6) return KeyEventKind::PhraseLastChar;
-        }
-        if (vk == VK_OEM_MINUS) {
-            return KeyEventKind::PageUp;
-        }
-        if (vk == VK_OEM_PLUS) {
-            return KeyEventKind::PageDown;
         }
         if (ResolveCandidateSelectIndex(vk, false, composing_quick_select).has_value()) {
             return KeyEventKind::DigitSelect;
