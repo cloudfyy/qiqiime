@@ -255,7 +255,9 @@ HRESULT EmojiCatalog::LoadSymbols(
         }
 
         std::vector<Record> additions;
-        std::unordered_set<std::wstring> symbols;
+        std::unordered_set<
+            std::wstring_view>
+            symbols;
         PinyinCache cache;
         for (const auto& existing : records_) {
             symbols.insert(existing.entry.sequence);
@@ -292,7 +294,7 @@ HRESULT EmojiCatalog::LoadSymbols(
                 zh_name.empty() ||
                 zh_keywords.empty() ||
                 !symbols.insert(
-                    std::wstring(sequence)).second) {
+                    sequence).second) {
                 return invalid;
             }
             Record& record =
