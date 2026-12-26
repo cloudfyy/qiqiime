@@ -1305,119 +1305,107 @@ std::string_view LauncherTaskOperationName(BrokerLauncherTaskOperation operation
     return "unknown";
 }
 
-HRESULT ApplyBrokerLauncherTask(
-    const BrokerLauncherTaskRequest& request)
-    noexcept {
-    const auto finish = [operation = request.operation](std::string_view stage, HRESULT result) noexcept {
-        if (FAILED(result)) {
-            QIQI_LOG_CAT_WARN(log::Keyword::Config,
-                "LauncherTask(operation={}, stage={}, hr=0x{:08x})",
-                LauncherTaskOperationName(operation), stage, gsl::narrow_cast<unsigned int>(result));
+struct LauncherTaskResult {
+    std::string_view stage;
+    HRESULT hr;
+};
+
+HRESULT DisableRegisteredLauncherTask(IRegisteredTask& task) noexcept {
+    const HRESULT result = task.put_Enabled(VARIANT_FALSE);
+    return FAILED(result) && !IsTaskMissing(result) ? result : S_OK;
+}
+
+LauncherTaskResult SuspendRegisteredLauncherTask(IRegisteredTask& task) noexcept {
+    HRESULT result = DisableRegisteredLauncherTask(task);
+    if (FAILED(result)) return {"disable-task", result};
+
+    result = StopBrokerLauncher();
+    if (FAILED(result)) return {"stop-listener", result};
+
+    // Drain Scheduler instances that were already starting when the task was disabled.
+    result = task.Stop(0);
+    if (IsTaskMissing(result) || result == SCHED_E_TASK_NOT_RUNNING) return {"stop-task", S_OK};
+    if (result != S_FALSE) return {"stop-task", result};
+
+    ComPtr<IRunningTaskCollection> remaining;
+    result = task.GetInstances(0, remaining.GetAddressOf());
+    if (IsTaskMissing(result)) return {"list-instances", S_OK};
+    if (FAILED(result)) return {"list-instances", result};
+    LONG count = 0;
+    result = remaining->get_Count(&count);
+    if (FAILED(result)) return {"count-instances", result};
+    return {"instances-still-running", count == 0 ? S_OK : E_ACCESSDENIED};
+}
+
+LauncherTaskResult RemoveRegisteredLauncherTask(
+    ITaskFolder& root,
+    std::wstring_view task_name) noexcept {
+    ScopedBstr name;
+    const HRESULT result = AllocateTaskBstr(task_name, name);
+    if (FAILED(result)) {
+        return {"allocate-task-name", result};
+    }
+    const HRESULT deleted = root.DeleteTask(name.Get(), 0);
+    return {"delete-task", IsTaskMissing(deleted) ? S_OK : deleted};
+}
+
+LauncherTaskResult ApplyExistingLauncherTask(
+    ITaskFolder& root,
+    const BrokerLauncherTaskRequest& request) noexcept {
+    ComPtr<IRegisteredTask> task;
+    const HRESULT found = GetRegisteredLauncherTask(&root, request.task_name, task);
+    if (IsTaskMissing(found)) {
+        switch (request.operation) {
+        case BrokerLauncherTaskOperation::Start: return {"find-task", found};
+        case BrokerLauncherTaskOperation::Disable:
+        case BrokerLauncherTaskOperation::Remove: return {"find-task", S_OK};
+        case BrokerLauncherTaskOperation::Suspend: return {"stop-listener", StopBrokerLauncher()};
+        case BrokerLauncherTaskOperation::Register: return {"dispatch-task", E_INVALIDARG};
         }
-        return result;
-    };
-    const auto override_apply =
-        g_broker_launcher_task_apply_override
-            .load(
-                std::memory_order_acquire);
-    if (override_apply) {
-        return finish("apply-override", override_apply(request));
     }
+    if (FAILED(found)) return {"find-task", found};
 
+    switch (request.operation) {
+    case BrokerLauncherTaskOperation::Start: return {"start-task", StartRegisteredLauncherTask(*task.Get())};
+    case BrokerLauncherTaskOperation::Disable: return {"disable-task", DisableRegisteredLauncherTask(*task.Get())};
+    case BrokerLauncherTaskOperation::Suspend: return SuspendRegisteredLauncherTask(*task.Get());
+    case BrokerLauncherTaskOperation::Remove: return RemoveRegisteredLauncherTask(root, request.task_name);
+    case BrokerLauncherTaskOperation::Register: break;
+    }
+    return {"dispatch-task", E_INVALIDARG};
+}
+
+LauncherTaskResult ExecuteLauncherTask(const BrokerLauncherTaskRequest& request) noexcept {
     ScopedKernelHandle token;
-    HRESULT result =
-        OpenCurrentProcessToken(token);
-    if (FAILED(result)) {
-        return finish("open-token", result);
-    }
-    result =
-        RequireUnelevatedDesktopToken(
-            token.Get(),
-            SECURITY_MANDATORY_MEDIUM_RID);
-    if (FAILED(result)) {
-        return finish("check-token", result);
-    }
+    HRESULT result = OpenCurrentProcessToken(token);
+    if (FAILED(result)) return {"open-token", result};
+    result = RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID);
+    if (FAILED(result)) return {"check-token", result};
 
-    const ScopedComInitialization
-        com(COINIT_MULTITHREADED,
-            ComChangedApartmentMode::
-                ReuseExisting);
-    if (FAILED(com.Result())) {
-        return finish("initialize-com", com.Result());
-    }
+    const ScopedComInitialization com(COINIT_MULTITHREADED, ComChangedApartmentMode::ReuseExisting);
+    if (FAILED(com.Result())) return {"initialize-com", com.Result()};
     ComPtr<ITaskService> service;
     ComPtr<ITaskFolder> root;
-    result =
-        OpenTaskScheduler(
-            service,
-            root);
-    if (FAILED(result)) {
-        return finish("open-scheduler", result);
-    }
-    if (request.operation ==
-        BrokerLauncherTaskOperation::
-            Register) {
-        return finish("register-task", RegisterBrokerLauncherTask(
-            service.Get(),
-            root.Get(),
-            request));
-    }
+    result = OpenTaskScheduler(service, root);
+    if (FAILED(result)) return {"open-scheduler", result};
 
-    ComPtr<IRegisteredTask> task;
-    result =
-        GetRegisteredLauncherTask(
-            root.Get(),
-            request.task_name,
-            task);
-    if (IsTaskMissing(result)) {
-        if (request.operation == BrokerLauncherTaskOperation::Suspend) {
-            return finish("stop-listener", StopBrokerLauncher());
-        }
-        return request.operation == BrokerLauncherTaskOperation::Start ? finish("find-task", result) : S_OK;
+    if (request.operation == BrokerLauncherTaskOperation::Register) {
+        return {"register-task", RegisterBrokerLauncherTask(service.Get(), root.Get(), request)};
     }
-    if (FAILED(result)) {
-        return finish("find-task", result);
-    }
-    if (request.operation == BrokerLauncherTaskOperation::Start) {
-        return finish("start-task", StartRegisteredLauncherTask(*task.Get()));
-    }
-    if (request.operation == BrokerLauncherTaskOperation::Disable ||
-        request.operation == BrokerLauncherTaskOperation::Suspend) {
-        result = task->put_Enabled(VARIANT_FALSE);
-        if (FAILED(result) && !IsTaskMissing(result)) return finish("disable-task", result);
-        if (request.operation == BrokerLauncherTaskOperation::Disable) return S_OK;
+    return ApplyExistingLauncherTask(*root.Get(), request);
+}
 
-        result = StopBrokerLauncher();
-        if (FAILED(result)) return finish("stop-listener", result);
-        // Drain Scheduler instances that were already starting when the task was disabled.
-        result = task->Stop(0);
-        if (IsTaskMissing(result) || result == SCHED_E_TASK_NOT_RUNNING) return S_OK;
-        if (result != S_FALSE) return finish("stop-task", result);
-
-        ComPtr<IRunningTaskCollection> remaining;
-        result = task->GetInstances(0, remaining.GetAddressOf());
-        if (IsTaskMissing(result)) return S_OK;
-        if (FAILED(result)) return finish("list-instances", result);
-        LONG count = 0;
-        result = remaining->get_Count(&count);
-        if (FAILED(result)) return finish("count-instances", result);
-        return count == 0 ? S_OK : finish("instances-still-running", E_ACCESSDENIED);
+HRESULT ApplyBrokerLauncherTask(const BrokerLauncherTaskRequest& request) noexcept {
+    const auto override_apply = g_broker_launcher_task_apply_override.load(std::memory_order_acquire);
+    const LauncherTaskResult result = override_apply
+        ? LauncherTaskResult{"apply-override", override_apply(request)}
+        : ExecuteLauncherTask(request);
+    if (FAILED(result.hr)) {
+        QIQI_LOG_CAT_WARN(log::Keyword::Config,
+            "LauncherTask(operation={}, stage={}, hr=0x{:08x})",
+            LauncherTaskOperationName(request.operation), result.stage, gsl::narrow_cast<unsigned int>(result.hr));
     }
-    ScopedBstr task_name;
-    result =
-        AllocateTaskBstr(
-            request.task_name,
-            task_name);
-    if (FAILED(result)) {
-        return finish("allocate-task-name", result);
-    }
-    const HRESULT deleted =
-        root->DeleteTask(
-            task_name.Get(),
-            0);
-    return IsTaskMissing(deleted)
-        ? S_OK
-        : finish("delete-task", deleted);
+    return result.hr;
 }
 
 #pragma warning(pop)
