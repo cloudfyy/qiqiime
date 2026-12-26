@@ -363,23 +363,30 @@ without waiting for input.
   `-BrokerLowOnly` to regenerate the respective icon.
 - `QiQiIMEBrokerLauncher.exe` is an unelevated desktop wake listener built in
   [src/launcher](../src/launcher). It has no COM class or relay API. It reads
-  the saved preference and manages the current user's login entry, but does
-  not link the Broker server or open either authoritative store for writing.
+  the saved preference and manages the current user's scheduled-task entry,
+  but does not link the Broker server or open either authoritative store for
+  writing.
   Its green lightning icon is generated with
   `-BrokerLauncherOnly`. Omit arguments to listen; use `--shutdown` to stop only
   the listener, `--help` for the version and commands, or `--version` for the
   version alone. The per-session wake event carries no payload and only
   requests startup of the existing writer; it does not authorize an operation.
-  MSI installs one native Launcher, but no machine-wide `Run` entry.
+  MSI installs one native Launcher, but no machine-wide startup entry.
   **Save settings and dictionaries in restricted apps** is an opt-in in the
-  desktop Input tab, off by default. The desktop Broker updates that user's
-  `Run` value with the preference in one registry transaction, then starts
-  or stops the listener in the current session. The listener must be an
-  unelevated Medium process; when immediate startup is unavailable, the
-  saved preference takes effect at the next ordinary sign-in. A disabled
-  preference also makes a manually started listener exit without listening.
-  If the quoted Launcher command exceeds Windows' 260-character `Run` limit,
-  enabling the preference fails without saving either registry change.
+  desktop Input tab, off by default. The desktop Broker creates or updates
+  `QiQiIMEBrokerLauncher-<user SID>` in the current user's Task Scheduler
+  root. The task uses the interactive, non-elevated token (`LUA`), starts at
+  logon, ignores a new trigger while the Launcher is already running, and
+  restarts a failed Launcher after one minute, up to 999 times. Battery power
+  does not suppress it, and it has no execution time limit. The Broker updates
+  or disables the task before committing the preference; a registry commit
+  failure restores the previous task state. It then starts or stops the current
+  session's listener. Disabling the preference disables the task, so a later
+  crash cannot keep restarting the process. Explicit uninstall deletes the
+  task. The old `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  `QiQiIMEBrokerLauncher` value is removed during every migration; it is no
+  longer created. A disabled preference also makes a manually started
+  listener exit normally without listening.
   The Launcher waits for relay-specific readiness from an unelevated Medium
   writer; a generic writable desktop Broker is not sufficient.
   `QiQiConfigBrokerWritePullTest` exercises an atomic quick-settings batch,
@@ -501,21 +508,22 @@ without waiting for input.
   interval once no objects or server locks remain.
 - A named singleton prevents duplicate processes for each endpoint in a
   session. MSI maintenance stops the installed Launcher before stopping both
-  endpoints and waits for their shutdown before proceeding. Sign in again
-  after maintenance to start the listener if the account has opted in.
+  endpoints and waits for their shutdown before proceeding. Its commit action
+  refreshes the current user's task and immediately restarts the listener when
+  the account has opted in.
 - Runtime readiness, writability, handoff, stop, and singleton state use
   per-session named events/mutexes. Test-only registry subkeys hash into the
   same names so isolated Low-to-Medium regressions cannot signal the production
   instance.
 - Installation registers both native executable paths and replaces their AppID
   DACLs. Both classes use the existing proxy for each client architecture.
-- Uninstall removes both registrations and executables, and removes the
-  initiating interactive user's Launcher login entry. Windows Installer does
-  not edit other users' offline profiles. If they opted in, their entry points
-  to the removed executable after uninstallation, so no listener can start.
-  The ZIP unregister script also removes the initiating user's logon entry
-  and stops their listener after machine unregistration succeeds, without
-  clearing the saved preference or dictionaries by default.
+- Uninstall removes both registrations and executables, and deletes the
+  initiating interactive user's Launcher task. Windows Installer does not
+  edit other users' offline profiles. If they opted in, their task points to
+  the removed executable after uninstallation, so no listener can start. The
+  ZIP unregister script also deletes the initiating user's task and stops
+  their listener after machine unregistration succeeds, without clearing the
+  saved preference or dictionaries by default.
 
 ## Implementation phases
 
@@ -584,6 +592,9 @@ Implemented process tests cover:
   missing-server restart and the already-writable fast path;
 - signal-only cold startup from an actual Low token, without restarting the
   Reader, when the test launcher is run from an unelevated desktop session;
+- current-user Task Scheduler registration, user SID/LUA binding, logon
+  trigger, restart policy, single-instance policy, disable/re-enable/delete
+  lifecycle, registry-save rollback, and legacy `Run` migration;
 - STA synchronous client use;
 - concurrent writers and stale expected revisions;
 - x86 callers through the architecture-specific proxy to both x64 endpoints:

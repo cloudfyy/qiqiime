@@ -96,6 +96,7 @@ target_include_directories(qiqi_config_broker_store PUBLIC
     "${PROJECT_SOURCE_DIR}/src"
 )
 target_link_libraries(qiqi_config_broker_store PUBLIC
+    qiqi_brokerctrl
     qiqi_cfgreg
     qiqi_cfgsync
     qiqi_cfgwire

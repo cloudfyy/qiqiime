@@ -190,39 +190,43 @@ void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx) {
 
 void RequestSettingsConfigRefresh(
     HWND hwnd,
-    DialogContext& ctx) {
-    if (ctx.done || ctx.applying_draft || !ctx.controls_initialized) return;
-    if (HasConfigRegistrySubKeyOverride()) {
-        SyncSettingsWindowFromExternalConfig(
-            hwnd,
-            ctx);
-        return;
-    }
-    if (IsSettingsOperationInProgress(ctx)) {
-        ctx.config_refresh_pending = true;
-        return;
-    }
-    if (ctx.config_refresh_inflight) {
-        ctx.config_refresh_pending = true;
-        return;
-    }
-    ctx.config_refresh_pending = false;
-    ctx.config_refresh_inflight = true;
-    const HRESULT submit_result =
-        config::ReadSnapshotAsync(
-        [hwnd](
-                HRESULT result,
-                const config::Snapshot&) {
-                if (::IsWindow(hwnd)) {
-                    ::PostMessageW(
-                        hwnd,
-                        kSettingsConfigLoadedMessage,
-                        config::EncodeAsyncResult(
-                            result),
-                        0);
-                }
-            });
-    if (FAILED(submit_result)) {
+    DialogContext& ctx) noexcept {
+    try {
+        if (ctx.done || ctx.applying_draft || !ctx.controls_initialized) return;
+        if (HasConfigRegistrySubKeyOverride()) {
+#pragma warning(suppress : 26447) // This call's allocation/system exceptions are translated below.
+            SyncSettingsWindowFromExternalConfig(
+                hwnd,
+                ctx);
+            return;
+        }
+        if (IsSettingsOperationInProgress(ctx)) {
+            ctx.config_refresh_pending = true;
+            return;
+        }
+        if (ctx.config_refresh_inflight) {
+            ctx.config_refresh_pending = true;
+            return;
+        }
+        ctx.config_refresh_pending = false;
+        ctx.config_refresh_inflight = true;
+        const HRESULT submit_result =
+            config::ReadSnapshotAsync(
+            [hwnd](
+                    HRESULT result,
+                    const config::Snapshot&) {
+                    if (::IsWindow(hwnd)) {
+                        ::PostMessageW(
+                            hwnd,
+                            kSettingsConfigLoadedMessage,
+                            config::EncodeAsyncResult(
+                                result),
+                            0);
+                    }
+                });
+        if (SUCCEEDED(submit_result)) {
+            return;
+        }
         ctx.config_refresh_inflight =
             false;
         if (ctx.save_on_accept) {
@@ -235,6 +239,52 @@ void RequestSettingsConfigRefresh(
             "(hr=0x{:08X})",
             gsl::narrow_cast<unsigned long>(
                 submit_result));
+    } catch (const std::bad_alloc&) {
+        ctx.config_refresh_inflight =
+            false;
+        if (ctx.save_on_accept) {
+            ctx.skin_catalog_result =
+                E_OUTOFMEMORY;
+        }
+        QIQI_LOG_ERROR(
+            "Settings broker refresh "
+            "allocation failed "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(
+                E_OUTOFMEMORY));
+    } catch (const std::length_error&) {
+        ctx.config_refresh_inflight =
+            false;
+        constexpr HRESULT overflow =
+            HRESULT_FROM_WIN32(
+                ERROR_ARITHMETIC_OVERFLOW);
+        if (ctx.save_on_accept) {
+            ctx.skin_catalog_result =
+                overflow;
+        }
+        QIQI_LOG_ERROR(
+            "Settings broker refresh "
+            "size overflowed "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(
+                overflow));
+    } catch (
+        const std::system_error& error) {
+        const HRESULT result =
+            SystemErrorToHResult(
+                error);
+        ctx.config_refresh_inflight =
+            false;
+        if (ctx.save_on_accept) {
+            ctx.skin_catalog_result =
+                result;
+        }
+        QIQI_LOG_ERROR(
+            "Settings broker refresh "
+            "failed "
+            "(hr=0x{:08X})",
+            gsl::narrow_cast<unsigned long>(
+                result));
     }
 }
 

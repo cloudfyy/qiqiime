@@ -91,7 +91,46 @@ HRESULT UpdateLogon(bool remove) noexcept {
         const HRESULT result = ReadRestrictedAppPersistence(enabled);
         if (FAILED(result)) return result;
     }
-    return UpdateLauncherLogonRegistration(enabled, {enabled ? GetModuleFilePath(nullptr) : std::filesystem::path{}});
+    const LauncherLogonRegistration
+        registration{
+            enabled
+                ? GetModuleFilePath(
+                    nullptr)
+                : std::filesystem::
+                    path{}};
+    const HRESULT task_result =
+        remove
+            ? config::
+                RemoveBrokerLauncherTask()
+            : config::
+                SyncBrokerLauncherTask(
+                    enabled,
+                    registration
+                        .executable);
+    if (!remove &&
+        FAILED(task_result)) {
+        return task_result;
+    }
+    const HRESULT legacy_result =
+        RemoveLegacyLauncherRunRegistration(
+            registration);
+    if (FAILED(task_result)) {
+        std::ignore =
+            log::CheckHResult(
+                legacy_result,
+                remove
+                    ? "Launcher remove legacy "
+                      "Run registration"
+                    : "Launcher migrate legacy "
+                      "Run registration");
+        return task_result;
+    }
+    if (FAILED(legacy_result)) {
+        return legacy_result;
+    }
+    return enabled
+        ? config::StartBrokerLauncher()
+        : S_OK;
 }
 
 HRESULT RunListener(std::wstring_view subkey) {

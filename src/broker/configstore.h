@@ -12,6 +12,17 @@
 
 namespace qiqi::broker {
 
+struct LauncherLifecycleOverrideForTest {
+    std::filesystem::path executable;
+    const wchar_t* legacy_run_subkey =
+        nullptr;
+};
+
+const LauncherLifecycleOverrideForTest*
+SetLauncherLifecycleOverrideForTest(
+    const LauncherLifecycleOverrideForTest*
+        override) noexcept;
+
 class ConfigStore final {
 public:
     ConfigStore() noexcept = default;

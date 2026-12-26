@@ -22,6 +22,9 @@ target_link_libraries(qiqi_broker_test PRIVATE
     qiqi_win
     userenv
 )
+add_dependencies(
+    qiqi_broker_test
+    QiQiIMEBrokerLauncher)
 add_test(
     NAME QiQiConfigBrokerStoreTest
     COMMAND qiqi_broker_test
@@ -29,6 +32,16 @@ add_test(
 set_tests_properties(
     QiQiConfigBrokerStoreTest
     PROPERTIES TIMEOUT 30)
+add_test(
+    NAME QiQiConfigBrokerLauncherTaskTest
+    COMMAND qiqi_broker_test
+        --launcher-task-acceptance)
+set_tests_properties(
+    QiQiConfigBrokerLauncherTaskTest
+    PROPERTIES
+        TIMEOUT 30
+        RUN_SERIAL TRUE
+        SKIP_RETURN_CODE 77)
 
 add_executable(qiqi_broker_launchlow
     launchlow.cpp

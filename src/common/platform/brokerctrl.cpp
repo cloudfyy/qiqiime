@@ -9,9 +9,12 @@
 #include "common/log/logger.h"
 
 #include <gsl/gsl>
+#include <taskschd.h>
+#include <wrl/client.h>
 #include <sddl.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -49,6 +52,10 @@ namespace {
 
 constexpr ULONGLONG kHandoffWaitMs = 15'000;
 constexpr DWORD kHandoffPollMs = 50;
+std::atomic<BrokerLauncherTaskApplyOverride>
+    g_broker_launcher_task_apply_override{
+        nullptr};
+using Microsoft::WRL::ComPtr;
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -737,6 +744,608 @@ HRESULT RequestHandoff(std::wstring_view test_store_subkey, std::wstring_view wr
     }
 }
 
+#pragma warning(push)
+#pragma warning(disable : 26447) // Task Scheduler COM and caught allocations report failures through HRESULT.
+
+HRESULT CurrentUserSidString(
+    std::wstring& output) noexcept {
+    ScopedKernelHandle token;
+    HRESULT result =
+        OpenCurrentProcessToken(token);
+    if (FAILED(result)) {
+        return result;
+    }
+    alignas(TOKEN_USER)
+        std::array<
+            BYTE,
+            sizeof(TOKEN_USER) +
+                SECURITY_MAX_SID_SIZE>
+        storage{};
+    DWORD size = 0;
+    if (!::GetTokenInformation(
+            token.Get(),
+            TokenUser,
+            storage.data(),
+            gsl::narrow_cast<DWORD>(
+                storage.size()),
+            &size)) {
+        return LastErrorToHResult();
+    }
+    const auto* const user =
+        reinterpret_cast<
+            const TOKEN_USER*>(
+            storage.data());
+    LPWSTR raw_sid = nullptr;
+    if (!::ConvertSidToStringSidW(
+            user->User.Sid,
+            &raw_sid)) {
+        return LastErrorToHResult();
+    }
+    const ScopedLocalAlloc
+        sid_owner(raw_sid);
+    try {
+        output.assign(raw_sid);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (
+        const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
+HRESULT MakeBrokerLauncherTaskRequest(
+    BrokerLauncherTaskOperation operation,
+    const std::filesystem::path& executable,
+    std::wstring_view task_name,
+    BrokerLauncherTaskRequest& output)
+    noexcept {
+    try {
+        std::wstring user_sid;
+        HRESULT result =
+            CurrentUserSidString(
+                user_sid);
+        if (FAILED(result)) {
+            return result;
+        }
+        std::wstring name(task_name);
+        if (name.empty()) {
+            name =
+                std::wstring(
+                    kBrokerLauncherTaskNamePrefix) +
+                user_sid;
+        }
+        if (name.empty() ||
+            name.contains(L'\\') ||
+            name.contains(L'/') ||
+            name.contains(L'\0')) {
+            return E_INVALIDARG;
+        }
+        BrokerLauncherTaskRequest request{
+            .operation = operation,
+            .executable = {},
+            .working_directory = {},
+            .task_name = std::move(name),
+            .user_sid =
+                std::move(user_sid),
+        };
+        if (operation ==
+            BrokerLauncherTaskOperation::
+                Register) {
+            if (!executable.is_absolute() ||
+                executable.empty()) {
+                return E_INVALIDARG;
+            }
+            const DWORD attributes =
+                ::GetFileAttributesW(
+                    executable.c_str());
+            if (attributes ==
+                INVALID_FILE_ATTRIBUTES) {
+                return LastErrorToHResult();
+            }
+            if (attributes &
+                FILE_ATTRIBUTE_DIRECTORY) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_DIRECTORY);
+            }
+            request.executable =
+                executable;
+            request.working_directory =
+                executable.parent_path();
+        }
+        output =
+            std::move(request);
+        return S_OK;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (
+        const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    } catch (
+        const std::system_error& error) {
+        return SystemErrorToHResult(
+            error);
+    }
+}
+
+HRESULT AllocateTaskBstr(
+    std::wstring_view value,
+    ScopedBstr& output) noexcept {
+    if (value.size() >
+        (std::numeric_limits<UINT>::max)()) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+    output.Reset(
+        ::SysAllocStringLen(
+            value.data(),
+            gsl::narrow_cast<UINT>(
+                value.size())));
+    return output
+        ? S_OK
+        : E_OUTOFMEMORY;
+}
+
+HRESULT OpenTaskScheduler(
+    ComPtr<ITaskService>& service,
+    ComPtr<ITaskFolder>& root) noexcept {
+    HRESULT result =
+        ::CoCreateInstance(
+            __uuidof(TaskScheduler),
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(
+                service.GetAddressOf()));
+    if (FAILED(result)) {
+        return result;
+    }
+    VARIANT empty{};
+    result =
+        service->Connect(
+            empty,
+            empty,
+            empty,
+            empty);
+    if (FAILED(result)) {
+        return result;
+    }
+    ScopedBstr root_path;
+    result =
+        AllocateTaskBstr(
+            L"\\",
+            root_path);
+    if (FAILED(result)) {
+        return result;
+    }
+#pragma warning(suppress : 26447) // Task Scheduler COM methods report failures through HRESULT.
+    return service->GetFolder(
+        root_path.Get(),
+        root.GetAddressOf());
+}
+
+bool IsTaskMissing(HRESULT result) noexcept {
+    return result ==
+            HRESULT_FROM_WIN32(
+                ERROR_FILE_NOT_FOUND) ||
+        result ==
+            HRESULT_FROM_WIN32(
+                ERROR_PATH_NOT_FOUND);
+}
+
+HRESULT GetRegisteredLauncherTask(
+    ITaskFolder* root,
+    std::wstring_view task_name,
+    ComPtr<IRegisteredTask>& task)
+    noexcept {
+    ScopedBstr name;
+    HRESULT result =
+        AllocateTaskBstr(
+            task_name,
+            name);
+    if (FAILED(result)) {
+        return result;
+    }
+#pragma warning(suppress : 26447) // Task Scheduler COM methods report failures through HRESULT.
+    return root->GetTask(
+        name.Get(),
+        task.GetAddressOf());
+}
+
+HRESULT SetTaskStringProperty(
+    std::wstring_view value,
+    auto setter) noexcept {
+    ScopedBstr bstr;
+    HRESULT result =
+        AllocateTaskBstr(
+            value,
+            bstr);
+    if (FAILED(result)) {
+        return result;
+    }
+#pragma warning(suppress : 26447) // Task Scheduler COM methods report failures through HRESULT.
+    return setter(bstr.Get());
+}
+
+HRESULT RegisterBrokerLauncherTask(
+    ITaskService* service,
+    ITaskFolder* root,
+    const BrokerLauncherTaskRequest& request)
+    noexcept {
+    if (!service || !root ||
+        request.executable.empty()) {
+        return E_POINTER;
+    }
+    ComPtr<ITaskDefinition> definition;
+    HRESULT result =
+        service->NewTask(
+            0,
+            definition.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ComPtr<IRegistrationInfo> info;
+    result =
+        definition
+            ->get_RegistrationInfo(
+                info.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            L"QiQiIME",
+            [&](BSTR value) noexcept {
+                return info->put_Author(
+                    value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            L"Starts the QiQiIME Broker "
+            L"Launcher after user logon "
+            L"and restarts it after failure.",
+            [&](BSTR value) noexcept {
+                return info->put_Description(
+                    value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ComPtr<IPrincipal> principal;
+    result =
+        definition
+            ->get_Principal(
+                principal.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            request.user_sid,
+            [&](BSTR value) noexcept {
+                return principal->put_UserId(
+                    value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        principal->put_LogonType(
+            TASK_LOGON_INTERACTIVE_TOKEN);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        principal->put_RunLevel(
+            TASK_RUNLEVEL_LUA);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ComPtr<ITriggerCollection> triggers;
+    result =
+        definition
+            ->get_Triggers(
+                triggers.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    ComPtr<ITrigger> trigger;
+    result =
+        triggers->Create(
+            TASK_TRIGGER_LOGON,
+            trigger.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        trigger->put_Enabled(
+            VARIANT_TRUE);
+    if (FAILED(result)) {
+        return result;
+    }
+    ComPtr<ILogonTrigger> logon_trigger;
+    result =
+        trigger.As(
+            &logon_trigger);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            request.user_sid,
+            [&](BSTR value) noexcept {
+                return logon_trigger
+                    ->put_UserId(
+                        value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ComPtr<ITaskSettings> settings;
+    result =
+        definition
+            ->get_Settings(
+                settings.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_MultipleInstances(
+                TASK_INSTANCES_IGNORE_NEW);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_DisallowStartIfOnBatteries(
+                VARIANT_FALSE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_StopIfGoingOnBatteries(
+                VARIANT_FALSE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_AllowHardTerminate(
+                VARIANT_TRUE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_StartWhenAvailable(
+                VARIANT_TRUE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings
+            ->put_RunOnlyIfNetworkAvailable(
+                VARIANT_FALSE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            kBrokerLauncherTaskRestartInterval,
+            [&](BSTR value) noexcept {
+                return settings
+                    ->put_RestartInterval(
+                        value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings->put_RestartCount(
+            kBrokerLauncherTaskRestartCount);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            L"PT0S",
+            [&](BSTR value) noexcept {
+                return settings
+                    ->put_ExecutionTimeLimit(
+                        value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings->put_AllowDemandStart(
+            VARIANT_TRUE);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        settings->put_Enabled(
+            VARIANT_TRUE);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ComPtr<IActionCollection> actions;
+    result =
+        definition
+            ->get_Actions(
+                actions.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    ComPtr<IAction> action;
+    result =
+        actions->Create(
+            TASK_ACTION_EXEC,
+            action.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    ComPtr<IExecAction> exec_action;
+    result =
+        action.As(
+            &exec_action);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            request.executable.native(),
+            [&](BSTR value) noexcept {
+                return exec_action
+                    ->put_Path(
+                        value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        SetTaskStringProperty(
+            request.working_directory
+                .native(),
+            [&](BSTR value) noexcept {
+                return exec_action
+                    ->put_WorkingDirectory(
+                        value);
+            });
+    if (FAILED(result)) {
+        return result;
+    }
+
+    ScopedBstr task_name;
+    result =
+        AllocateTaskBstr(
+            request.task_name,
+            task_name);
+    if (FAILED(result)) {
+        return result;
+    }
+    VARIANT empty{};
+    ComPtr<IRegisteredTask> registered;
+    result =
+        root->RegisterTaskDefinition(
+            task_name.Get(),
+            definition.Get(),
+            TASK_CREATE_OR_UPDATE,
+            empty,
+            empty,
+            TASK_LOGON_INTERACTIVE_TOKEN,
+            empty,
+            registered.GetAddressOf());
+    if (FAILED(result)) {
+        return result;
+    }
+    return S_OK;
+}
+
+HRESULT ApplyBrokerLauncherTask(
+    const BrokerLauncherTaskRequest& request)
+    noexcept {
+    const auto override_apply =
+        g_broker_launcher_task_apply_override
+            .load(
+                std::memory_order_acquire);
+    if (override_apply) {
+        return override_apply(
+            request);
+    }
+
+    ScopedKernelHandle token;
+    HRESULT result =
+        OpenCurrentProcessToken(token);
+    if (FAILED(result)) {
+        return result;
+    }
+    result =
+        RequireUnelevatedDesktopToken(
+            token.Get(),
+            SECURITY_MANDATORY_MEDIUM_RID);
+    if (FAILED(result)) {
+        return result;
+    }
+
+    const ScopedComInitialization
+        com(COINIT_MULTITHREADED,
+            ComChangedApartmentMode::
+                ReuseExisting);
+    if (FAILED(com.Result())) {
+        return com.Result();
+    }
+    ComPtr<ITaskService> service;
+    ComPtr<ITaskFolder> root;
+    result =
+        OpenTaskScheduler(
+            service,
+            root);
+    if (FAILED(result)) {
+        return result;
+    }
+    if (request.operation ==
+        BrokerLauncherTaskOperation::
+            Register) {
+        return RegisterBrokerLauncherTask(
+            service.Get(),
+            root.Get(),
+            request);
+    }
+
+    ComPtr<IRegisteredTask> task;
+    result =
+        GetRegisteredLauncherTask(
+            root.Get(),
+            request.task_name,
+            task);
+    if (IsTaskMissing(result)) {
+        return S_OK;
+    }
+    if (FAILED(result)) {
+        return result;
+    }
+    if (request.operation ==
+        BrokerLauncherTaskOperation::
+            Disable) {
+        const HRESULT disabled =
+            task->put_Enabled(
+                VARIANT_FALSE);
+        return IsTaskMissing(
+                disabled)
+            ? S_OK
+            : disabled;
+    }
+    ScopedBstr task_name;
+    result =
+        AllocateTaskBstr(
+            request.task_name,
+            task_name);
+    if (FAILED(result)) {
+        return result;
+    }
+    const HRESULT deleted =
+        root->DeleteTask(
+            task_name.Get(),
+            0);
+    return IsTaskMissing(deleted)
+        ? S_OK
+        : deleted;
+}
+
+#pragma warning(pop)
+
 HRESULT SignalBrokerEvent(std::wstring_view signal, std::wstring_view store_subkey) noexcept {
     try {
         const auto name = BrokerSessionObjectName(signal, store_subkey);
@@ -761,6 +1370,53 @@ HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept {
 HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept {
     if (!SupportsBrokerWriteRelay(store_subkey)) return E_ACCESSDENIED;
     return RequestHandoff(store_subkey, kBrokerWriteReadySignal);
+}
+
+HRESULT SyncBrokerLauncherTask(
+    bool enabled,
+    const std::filesystem::path& executable,
+    std::wstring_view task_name) noexcept {
+    BrokerLauncherTaskRequest request;
+    const HRESULT result =
+        MakeBrokerLauncherTaskRequest(
+            enabled
+                ? BrokerLauncherTaskOperation::
+                    Register
+                : BrokerLauncherTaskOperation::
+                    Disable,
+            executable,
+            task_name,
+            request);
+    return FAILED(result)
+        ? result
+        : ApplyBrokerLauncherTask(
+            request);
+}
+
+HRESULT RemoveBrokerLauncherTask(
+    std::wstring_view task_name) noexcept {
+    BrokerLauncherTaskRequest request;
+    const HRESULT result =
+        MakeBrokerLauncherTaskRequest(
+            BrokerLauncherTaskOperation::
+                Remove,
+            {},
+            task_name,
+            request);
+    return FAILED(result)
+        ? result
+        : ApplyBrokerLauncherTask(
+            request);
+}
+
+BrokerLauncherTaskApplyOverride
+SetBrokerLauncherTaskApplyOverrideForTest(
+    BrokerLauncherTaskApplyOverride apply)
+    noexcept {
+    return g_broker_launcher_task_apply_override
+        .exchange(
+            apply,
+            std::memory_order_acq_rel);
 }
 
 HRESULT StartBrokerLauncher() noexcept {

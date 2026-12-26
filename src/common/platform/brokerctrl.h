@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -31,6 +32,13 @@ inline constexpr const wchar_t* kBrokerLauncherExecutable = L"QiQiIMEBrokerLaunc
 inline constexpr std::wstring_view kBrokerWriteWorkSignal = L"ConfigBrokerWriteWork";
 inline constexpr std::wstring_view kBrokerWriteReadySignal = L"ConfigBrokerWriteReady";
 inline constexpr std::wstring_view kBrokerWritePullTestPrefix = L"Software\\QiQiIME_BrokerPull_";
+inline constexpr std::wstring_view kBrokerLauncherTaskNamePrefix =
+    L"QiQiIMEBrokerLauncher-";
+inline constexpr std::wstring_view
+    kBrokerLauncherTaskRestartInterval =
+        L"PT1M";
+inline constexpr int
+    kBrokerLauncherTaskRestartCount = 999;
 
 constexpr const wchar_t* BrokerExecutableName(BrokerEndpoint endpoint) noexcept {
     return endpoint == BrokerEndpoint::Reader ? L"QiQiIMEConfigBrokerLow.exe" : L"QiQiIMEConfigBroker.exe";
@@ -57,6 +65,13 @@ HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT StartBrokerLauncher() noexcept;
 HRESULT StopBrokerLauncher(std::wstring_view store_subkey = {}) noexcept;
+HRESULT SyncBrokerLauncherTask(
+    bool enabled,
+    const std::filesystem::path& executable =
+        {},
+    std::wstring_view task_name = {}) noexcept;
+HRESULT RemoveBrokerLauncherTask(
+    std::wstring_view task_name = {}) noexcept;
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept;
 HRESULT SignalBrokerWriteWakeWithStartupGrace(
     std::wstring_view store_subkey,
@@ -64,5 +79,27 @@ HRESULT SignalBrokerWriteWakeWithStartupGrace(
 HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept;
 bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept;
 bool SupportsBrokerWriteRelay(std::wstring_view store_subkey) noexcept;
+
+enum class BrokerLauncherTaskOperation {
+    Register,
+    Disable,
+    Remove,
+};
+
+struct BrokerLauncherTaskRequest {
+    BrokerLauncherTaskOperation operation =
+        BrokerLauncherTaskOperation::Register;
+    std::filesystem::path executable;
+    std::filesystem::path working_directory;
+    std::wstring task_name;
+    std::wstring user_sid;
+};
+
+using BrokerLauncherTaskApplyOverride =
+    HRESULT (*)(const BrokerLauncherTaskRequest&) noexcept;
+
+BrokerLauncherTaskApplyOverride
+SetBrokerLauncherTaskApplyOverrideForTest(
+    BrokerLauncherTaskApplyOverride apply) noexcept;
 
 } // namespace qiqi::config

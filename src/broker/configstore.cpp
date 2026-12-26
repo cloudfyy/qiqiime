@@ -13,6 +13,7 @@
 #include "common/appearance/skin.h"
 
 #include <gsl/gsl>
+#include <atomic>
 #include <new>
 #include <stdexcept>
 #include <system_error>
@@ -20,6 +21,11 @@
 
 namespace qiqi::broker {
 namespace {
+
+std::atomic<
+    const LauncherLifecycleOverrideForTest*>
+    g_launcher_lifecycle_override{
+        nullptr};
 
 const wchar_t* OptionalSubkey(
     const std::wstring& subkey) noexcept {
@@ -78,6 +84,16 @@ HRESULT Locked(
 }
 
 } // namespace
+
+const LauncherLifecycleOverrideForTest*
+SetLauncherLifecycleOverrideForTest(
+    const LauncherLifecycleOverrideForTest*
+        override) noexcept {
+    return g_launcher_lifecycle_override
+        .exchange(
+            override,
+            std::memory_order_acq_rel);
+}
 
 ConfigStore::ConfigStore(std::wstring subkey) noexcept
     : subkey_(std::move(subkey)) {
@@ -279,21 +295,72 @@ HRESULT ConfigStore::SaveLocked(
     if (FAILED(result)) {
         return result;
     }
-    bool manage_logon = update_logon && subkey_.empty() && !HasConfigRegistrySubKeyOverride();
-    if (manage_logon && !value.restricted_app_persistence) {
-        bool was_enabled = false;
+    const auto* lifecycle_override =
+        g_launcher_lifecycle_override
+            .load(
+                std::memory_order_acquire);
+    bool manage_logon =
+        update_logon &&
+        (lifecycle_override ||
+         subkey_.empty() &&
+             !HasConfigRegistrySubKeyOverride());
+    bool was_enabled = false;
+    if (manage_logon) {
         const HRESULT previous = ReadRestrictedAppPersistence(was_enabled, subkey);
         if (FAILED(previous) && previous != HRESULT_FROM_WIN32(ERROR_INVALID_DATA)) return previous;
-        manage_logon = was_enabled || FAILED(previous);
+        manage_logon =
+            FAILED(previous) ||
+            was_enabled !=
+                value
+                    .restricted_app_persistence;
     }
     LauncherLogonRegistration logon;
-    if (manage_logon && value.restricted_app_persistence) {
-        const auto broker = GetModuleFilePath(nullptr);
-        if (broker.empty()) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-        logon.executable = broker.parent_path() / config::kBrokerLauncherExecutable;
+    if (manage_logon &&
+        lifecycle_override) {
+        logon.run_subkey =
+            lifecycle_override
+                ->legacy_run_subkey;
+        if (!logon.run_subkey ||
+            *logon.run_subkey ==
+                L'\0') {
+            return E_INVALIDARG;
+        }
+    }
+    if (manage_logon &&
+        (value.restricted_app_persistence ||
+         was_enabled)) {
+        if (lifecycle_override) {
+            logon.executable =
+                lifecycle_override
+                    ->executable;
+        } else {
+            const auto broker =
+                GetModuleFilePath(
+                    nullptr);
+            if (broker.empty()) {
+                return HRESULT_FROM_WIN32(
+                    ERROR_FILE_NOT_FOUND);
+            }
+            logon.executable =
+                broker.parent_path() /
+                config::
+                    kBrokerLauncherExecutable;
+        }
         const DWORD attributes = ::GetFileAttributesW(logon.executable.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES) return LastErrorToHResult();
         if (attributes & FILE_ATTRIBUTE_DIRECTORY) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
+    }
+    if (manage_logon) {
+        result =
+            config::
+                SyncBrokerLauncherTask(
+                    value
+                        .restricted_app_persistence,
+                    logon
+                        .executable);
+        if (FAILED(result)) {
+            return result;
+        }
     }
     result =
         SaveConfigToRegistryResult(
@@ -305,6 +372,19 @@ HRESULT ConfigStore::SaveLocked(
             broker_activity_id,
             manage_logon ? &logon : nullptr);
     if (FAILED(result)) {
+        if (manage_logon) {
+            const HRESULT rollback =
+                config::
+                    SyncBrokerLauncherTask(
+                        was_enabled,
+                        logon
+                            .executable);
+            std::ignore =
+                log::CheckHResult(
+                    rollback,
+                    "Restore Launcher task "
+                    "after config save failure");
+        }
         return result;
     }
     return ReadLocked(output);

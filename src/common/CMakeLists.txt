@@ -161,6 +161,8 @@ target_link_libraries(
         Microsoft.GSL::GSL
         advapi32
         ole32
+        oleaut32
+        uuid
         OneCoreUAP)
 qiqi_forbid_link(
     qiqi_brokerctrl

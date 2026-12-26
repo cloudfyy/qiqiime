@@ -26,6 +26,7 @@
 #include <gsl/gsl>
 #include <aclapi.h>
 #include <sddl.h>
+#include <taskschd.h>
 #include <atomic>
 #include <array>
 #include <bit>
@@ -36,7 +37,9 @@
 #include <iostream>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <thread>
+#include <vector>
 
 namespace trace = qiqi::trace;
 
@@ -55,6 +58,131 @@ using qiqi::ImeSkinId;
 using qiqi::DiscoverWindowsSearchPackageSids;
 using qiqi::ScopedLocalAlloc;
 using qiqi::ScopedRegKey;
+
+thread_local
+    qiqi::config::
+        BrokerLauncherTaskRequest
+            captured_launcher_task;
+thread_local size_t
+    captured_launcher_task_calls = 0;
+thread_local HRESULT
+    captured_launcher_task_result =
+        S_OK;
+
+HRESULT CaptureLauncherTaskRequest(
+    const qiqi::config::
+        BrokerLauncherTaskRequest&
+        request) noexcept {
+    try {
+#pragma warning(suppress : 26447) // The caught copy failure is returned as HRESULT.
+        captured_launcher_task =
+            request;
+        ++captured_launcher_task_calls;
+        return captured_launcher_task_result;
+    } catch (
+        const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (
+        const std::length_error&) {
+        return HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW);
+    }
+}
+
+[[noreturn]] void ThrowTaskAcceptance(
+    std::string_view operation,
+    HRESULT result) {
+    throw std::runtime_error(
+        std::format(
+            "{} failed (hr=0x{:08X})",
+            operation,
+            gsl::narrow_cast<
+                unsigned long>(
+                result)));
+}
+
+void RequireTaskAcceptance(
+    HRESULT result,
+    std::string_view operation) {
+    if (FAILED(result)) {
+        ThrowTaskAcceptance(
+            operation,
+            result);
+    }
+}
+
+std::wstring_view TaskBstrValue(
+    BSTR value) {
+    return value
+        ? std::wstring_view(
+            value,
+            ::SysStringLen(
+                value))
+        : std::wstring_view{};
+}
+
+bool TaskUserMatchesSid(
+    std::wstring_view task_user,
+    PSID expected_sid) {
+    if (task_user.empty() ||
+        !expected_sid) {
+        return false;
+    }
+    const std::wstring
+        account(task_user);
+    PSID parsed_sid = nullptr;
+    if (::ConvertStringSidToSidW(
+            account.c_str(),
+            &parsed_sid)) {
+        const qiqi::
+            ScopedLocalAlloc
+                sid_owner(
+                    parsed_sid);
+        return ::EqualSid(
+            expected_sid,
+            parsed_sid) !=
+            FALSE;
+    }
+
+    DWORD sid_size = 0;
+    DWORD domain_size = 0;
+    SID_NAME_USE use =
+        SidTypeUnknown;
+    ::SetLastError(
+        ERROR_SUCCESS);
+    if (::LookupAccountNameW(
+            nullptr,
+            account.c_str(),
+            nullptr,
+            &sid_size,
+            nullptr,
+            &domain_size,
+            &use) ||
+        ::GetLastError() !=
+            ERROR_INSUFFICIENT_BUFFER) {
+        return false;
+    }
+    std::vector<BYTE> sid_bytes(
+        sid_size);
+    std::vector<wchar_t> domain(
+        domain_size);
+    if (!::LookupAccountNameW(
+            nullptr,
+            account.c_str(),
+            sid_bytes.data(),
+            &sid_size,
+            domain.data(),
+            &domain_size,
+            &use)) {
+        return false;
+    }
+    return ::IsValidSid(
+               sid_bytes.data()) &&
+        ::EqualSid(
+            expected_sid,
+            sid_bytes.data()) !=
+            FALSE;
+}
 
 void CheckEqual(
     const QiQiConfig& expected,
@@ -506,48 +634,257 @@ void CheckWindowsSearchPackageAccess(
     }
 }
 
-void CheckLauncherLogonRegistration(const std::wstring& root) {
+void CheckLauncherTaskRequests() {
+    const auto executable =
+        qiqi::GetModuleFilePath(
+            nullptr);
+    QIQI_TEST_CHECK(
+        executable.is_absolute() &&
+        std::filesystem::is_regular_file(
+            executable));
+    const std::wstring task_name =
+        L"QiQiIMEBrokerLauncher-Test-" +
+        std::to_wstring(
+            ::GetCurrentProcessId());
+    const auto previous_apply =
+        qiqi::config::
+            SetBrokerLauncherTaskApplyOverrideForTest(
+                &CaptureLauncherTaskRequest);
+    const auto restore_apply =
+        gsl::finally(
+            [previous_apply]()
+                noexcept {
+                qiqi::config::
+                    SetBrokerLauncherTaskApplyOverrideForTest(
+                        previous_apply);
+            });
+    captured_launcher_task = {};
+    captured_launcher_task_calls = 0;
+    captured_launcher_task_result =
+        S_OK;
+
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    true,
+                    executable,
+                    task_name) ==
+            S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            1 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Register);
+    QIQI_TEST_CHECK(
+        captured_launcher_task
+                .executable ==
+            executable);
+    QIQI_TEST_CHECK(
+        captured_launcher_task
+                .working_directory ==
+            executable
+                .parent_path());
+    QIQI_TEST_CHECK(
+        captured_launcher_task.task_name ==
+            task_name);
+    QIQI_TEST_CHECK(
+        captured_launcher_task
+            .user_sid
+            .starts_with(
+                L"S-1-"));
+
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    false,
+                    {},
+                    task_name) ==
+            S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            2 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Disable &&
+        captured_launcher_task
+            .executable
+            .empty());
+
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                RemoveBrokerLauncherTask(
+                    task_name) ==
+            S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            3 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Remove);
+
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    false) ==
+            S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            4 &&
+        captured_launcher_task.task_name ==
+            std::wstring(
+                qiqi::config::
+                    kBrokerLauncherTaskNamePrefix) +
+                captured_launcher_task
+                    .user_sid);
+
+    captured_launcher_task_result =
+        E_ACCESSDENIED;
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    true,
+                    executable,
+                    task_name) ==
+            E_ACCESSDENIED);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            5);
+    const auto calls_before_invalid =
+        captured_launcher_task_calls;
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    true,
+                    L"relative.exe",
+                    task_name) ==
+            E_INVALIDARG);
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SyncBrokerLauncherTask(
+                    false,
+                    {},
+                    L"nested\\task") ==
+            E_INVALIDARG);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            calls_before_invalid);
+}
+
+void CheckLegacyLauncherRunMigration(const std::wstring& root) {
     const auto settings = root + L"\\OptInSettings";
     const auto run = root + L"\\OptInRun";
-    constexpr size_t kRunCommandLimit = 260;
-    constexpr size_t kCommandQuotes = 2;
-    const auto executable_for = [](size_t command_chars) {
-        constexpr std::wstring_view prefix = L"C:\\QiQi Launcher fixture\\";
-        constexpr std::wstring_view suffix = qiqi::config::kBrokerLauncherExecutable;
-        const size_t padding = command_chars - kCommandQuotes - prefix.size() - suffix.size();
-        return std::filesystem::path(std::wstring(prefix) + std::wstring(padding, L'a') + std::wstring(suffix));
-    };
-    const auto executable = executable_for(kRunCommandLimit);
+    constexpr std::wstring_view long_prefix =
+        L"C:\\QiQi Launcher fixture\\";
+    const std::filesystem::path
+        executable(
+            std::wstring(
+                300,
+                L'a')
+                .insert(
+                    0,
+                    long_prefix) +
+            std::wstring(
+                qiqi::config::
+                    kBrokerLauncherExecutable));
     const qiqi::LauncherLogonRegistration logon{executable, run.c_str()};
     bool enabled = true;
     QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
     qiqi::QiQiConfig config;
     QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
+
+    const auto seed_legacy_run =
+        [&]() {
+            qiqi::ScopedRegKey key;
+            QIQI_TEST_CHECK(
+                ::RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    run.c_str(),
+                    0,
+                    nullptr,
+                    REG_OPTION_NON_VOLATILE,
+                    KEY_READ |
+                        KEY_WRITE,
+                    nullptr,
+                    key.Put(),
+                    nullptr) ==
+                ERROR_SUCCESS);
+            QIQI_TEST_CHECK(
+                qiqi::
+                    WriteRegistryStringResult(
+                        key.Get(),
+                        qiqi::
+                            kLauncherRunValue,
+                        L"legacy") ==
+                S_OK);
+            QIQI_TEST_CHECK(
+                qiqi::
+                    WriteRegistryStringResult(
+                        key.Get(),
+                        L"OtherProgram",
+                        L"keep") ==
+                S_OK);
+        };
+
+    seed_legacy_run();
+    QIQI_TEST_CHECK(
+        qiqi::SaveConfigToRegistryResult(
+            config,
+            settings.c_str(),
+            nullptr,
+            nullptr,
+            &logon) ==
+        S_OK);
     qiqi::ScopedRegKey key;
-    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) ==
-        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
-    const auto initial = qiqi::QueryRegistryConfigSequence(settings.c_str());
-
-    config.restricted_app_persistence = true;
-    const qiqi::LauncherLogonRegistration invalid{L"relative.exe", run.c_str()};
-    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &invalid) == E_INVALIDARG);
-    const qiqi::LauncherLogonRegistration too_long{executable_for(kRunCommandLimit + 1), run.c_str()};
-    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &too_long) ==
-        HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE));
-    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled &&
-        qiqi::QueryRegistryConfigSequence(settings.c_str()) == initial);
-    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_QUERY_VALUE, run.c_str()) ==
-        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
-
-    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
-    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && enabled);
-    QIQI_TEST_CHECK(qiqi::OpenConfigRegistryKeyResult(key.Put(), KEY_READ | KEY_WRITE, run.c_str()) == S_OK);
+    QIQI_TEST_CHECK(
+        qiqi::OpenConfigRegistryKeyResult(
+            key.Put(),
+            KEY_QUERY_VALUE,
+            run.c_str()) ==
+        S_OK);
     std::wstring command;
-    QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) == S_OK &&
-        command == L"\"" + executable.native() + L"\"");
-    QIQI_TEST_CHECK(qiqi::WriteRegistryStringResult(key.Get(), L"OtherProgram", L"keep") == S_OK);
+    QIQI_TEST_CHECK(
+        qiqi::ReadRegistryStringResult(
+            key.Get(),
+            qiqi::kLauncherRunValue,
+            command) ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(
+        qiqi::ReadRegistryStringResult(
+            key.Get(),
+            L"OtherProgram",
+            command) ==
+            S_OK &&
+        command == L"keep");
     key.Reset();
 
+    config.restricted_app_persistence = true;
+    const qiqi::LauncherLogonRegistration invalid{
+        executable,
+        nullptr};
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &invalid) == E_INVALIDARG);
+    QIQI_TEST_CHECK(
+        qiqi::ReadRestrictedAppPersistence(
+            enabled,
+            settings.c_str()) ==
+            S_OK &&
+        !enabled);
+    QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
+    QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && enabled);
+    QIQI_TEST_CHECK(
+        qiqi::OpenConfigRegistryKeyResult(
+            key.Put(),
+            KEY_QUERY_VALUE,
+            run.c_str()) ==
+        S_OK);
+    QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) ==
+        HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+
+    seed_legacy_run();
     config.restricted_app_persistence = false;
     QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == S_OK);
     QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
@@ -563,11 +900,18 @@ void CheckLauncherLogonRegistration(const std::wstring& root) {
     QIQI_TEST_CHECK(::RegSetValueExW(settings_key.Get(), L"ConfigSequence", 0, REG_QWORD, revision_bytes.data(),
         gsl::narrow_cast<DWORD>(revision_bytes.size())) == ERROR_SUCCESS);
     config.restricted_app_persistence = true;
+    seed_legacy_run();
     const auto assert_save_rejected = [&](HRESULT expected) {
         QIQI_TEST_CHECK(qiqi::SaveConfigToRegistryResult(config, settings.c_str(), nullptr, nullptr, &logon) == expected);
         QIQI_TEST_CHECK(qiqi::ReadRestrictedAppPersistence(enabled, settings.c_str()) == S_OK && !enabled);
-        QIQI_TEST_CHECK(qiqi::ReadRegistryStringResult(key.Get(), qiqi::kLauncherRunValue, command) ==
-            HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+        QIQI_TEST_CHECK(
+            qiqi::ReadRegistryStringResult(
+                key.Get(),
+                qiqi::
+                    kLauncherRunValue,
+                command) ==
+                S_OK &&
+            command == L"legacy");
     };
     assert_save_rejected(HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW));
     QIQI_TEST_CHECK(qiqi::QueryRegistryConfigSequence(settings.c_str()) == exhausted);
@@ -581,6 +925,789 @@ void CheckLauncherLogonRegistration(const std::wstring& root) {
     DWORD preserved = 0;
     QIQI_TEST_CHECK(qiqi::ReadRegistryDwordResult(settings_key.Get(), L"ConfigSequence", preserved) == S_OK &&
         preserved == wrong_type_revision);
+}
+
+void CheckConfigStoreLauncherLifecycle(
+    const std::wstring& root) {
+    const std::wstring settings =
+        root + L"\\LifecycleSettings";
+    const std::wstring legacy_run =
+        root + L"\\LifecycleRun";
+    const qiqi::broker::
+        LauncherLifecycleOverrideForTest
+            lifecycle{
+                .executable =
+                    qiqi::
+                        GetModuleFilePath(
+                            nullptr),
+                .legacy_run_subkey =
+                    legacy_run
+                        .c_str(),
+            };
+    const auto previous_lifecycle =
+        qiqi::broker::
+            SetLauncherLifecycleOverrideForTest(
+                &lifecycle);
+    const auto previous_apply =
+        qiqi::config::
+            SetBrokerLauncherTaskApplyOverrideForTest(
+                &CaptureLauncherTaskRequest);
+    const auto restore =
+        gsl::finally(
+            [&]() noexcept {
+                qiqi::broker::
+                    SetLauncherLifecycleOverrideForTest(
+                        previous_lifecycle);
+                qiqi::config::
+                    SetBrokerLauncherTaskApplyOverrideForTest(
+                        previous_apply);
+            });
+    captured_launcher_task = {};
+    captured_launcher_task_calls = 0;
+    captured_launcher_task_result =
+        S_OK;
+
+    qiqi::broker::ConfigStore
+        store(settings);
+    qiqi::config::Snapshot snapshot;
+    QIQI_TEST_CHECK(
+        store.Initialize(
+            snapshot) ==
+        S_OK);
+    const auto context =
+        qiqi::trace::
+            CreateContext();
+    GUID activity{};
+    QIQI_TEST_CHECK(
+        ::CoCreateGuid(
+            &activity) ==
+        S_OK);
+    QiQiConfig enabled =
+        snapshot.value;
+    enabled
+        .restricted_app_persistence =
+            true;
+    const HRESULT enabled_result =
+        store.Save(
+            snapshot.revision,
+            enabled,
+            context,
+            activity,
+            snapshot,
+            true);
+    if (FAILED(enabled_result)) {
+        std::cerr
+            << "Launcher task lifecycle "
+               "enable save failed: 0x"
+            << std::hex
+            << gsl::narrow_cast<
+                unsigned long>(
+                enabled_result)
+            << std::dec
+            << '\n';
+    }
+    QIQI_TEST_CHECK(
+        enabled_result == S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            1 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Register);
+    bool persistence = false;
+    QIQI_TEST_CHECK(
+        qiqi::
+            ReadRestrictedAppPersistence(
+                persistence,
+                settings.c_str()) ==
+            S_OK &&
+        persistence);
+
+    QiQiConfig unrelated_save =
+        snapshot.value;
+    unrelated_save.page_size =
+        unrelated_save.page_size ==
+                5
+            ? 6
+            : 5;
+    QIQI_TEST_CHECK(
+        store.Save(
+            snapshot.revision,
+            unrelated_save,
+            context,
+            activity,
+            snapshot,
+            true) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            1);
+
+    QiQiConfig disabled =
+        snapshot.value;
+    disabled
+        .restricted_app_persistence =
+            false;
+    captured_launcher_task_result =
+        E_ACCESSDENIED;
+    QIQI_TEST_CHECK(
+        store.Save(
+            snapshot.revision,
+            disabled,
+            context,
+            activity,
+            snapshot,
+            true) ==
+        E_ACCESSDENIED);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            2 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Disable);
+    QIQI_TEST_CHECK(
+        qiqi::
+            ReadRestrictedAppPersistence(
+                persistence,
+                settings.c_str()) ==
+            S_OK &&
+        persistence);
+
+    captured_launcher_task_result =
+        S_OK;
+    QIQI_TEST_CHECK(
+        store.Save(
+            snapshot.revision,
+            disabled,
+            context,
+            activity,
+            snapshot,
+            true) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            3 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Disable);
+    QIQI_TEST_CHECK(
+        qiqi::
+            ReadRestrictedAppPersistence(
+                persistence,
+                settings.c_str()) ==
+            S_OK &&
+        !persistence);
+
+    qiqi::ScopedRegKey settings_key;
+    QIQI_TEST_CHECK(
+        qiqi::
+            OpenConfigRegistryKeyResult(
+                settings_key
+                    .Put(),
+                KEY_WRITE,
+                settings.c_str()) ==
+        S_OK);
+    constexpr auto exhausted =
+        (std::numeric_limits<
+            uint64_t>::max)();
+    const auto exhausted_bytes =
+        std::bit_cast<
+            std::array<
+                BYTE,
+                sizeof(exhausted)>>(
+            exhausted);
+    QIQI_TEST_CHECK(
+        ::RegSetValueExW(
+            settings_key.Get(),
+            L"ConfigSequence",
+            0,
+            REG_QWORD,
+            exhausted_bytes
+                .data(),
+            gsl::narrow_cast<
+                DWORD>(
+                exhausted_bytes
+                    .size())) ==
+        ERROR_SUCCESS);
+    captured_launcher_task_calls = 0;
+    QIQI_TEST_CHECK(
+        store.Save(
+            exhausted,
+            enabled,
+            context,
+            activity,
+            snapshot,
+            true) ==
+        HRESULT_FROM_WIN32(
+            ERROR_ARITHMETIC_OVERFLOW));
+    QIQI_TEST_CHECK(
+        captured_launcher_task_calls ==
+            2 &&
+        captured_launcher_task.operation ==
+            qiqi::config::
+                BrokerLauncherTaskOperation::
+                    Disable);
+    QIQI_TEST_CHECK(
+        qiqi::
+            ReadRestrictedAppPersistence(
+                persistence,
+                settings.c_str()) ==
+            S_OK &&
+        !persistence);
+    QIQI_TEST_CHECK(
+        qiqi::
+            QueryRegistryConfigSequence(
+                settings.c_str()) ==
+        exhausted);
+}
+
+void VerifyLauncherScheduledTask(
+    IRegisteredTask* registered,
+    const std::filesystem::path&
+        executable,
+    PSID expected_user_sid) {
+    VARIANT_BOOL enabled =
+        VARIANT_FALSE;
+    RequireTaskAcceptance(
+        registered->get_Enabled(
+            &enabled),
+        "Task enabled");
+    if (enabled !=
+        VARIANT_TRUE) {
+        throw std::runtime_error(
+            "Scheduled task is "
+            "disabled");
+    }
+
+    Microsoft::WRL::ComPtr<
+        ITaskDefinition>
+        definition;
+    RequireTaskAcceptance(
+        registered->get_Definition(
+            definition
+                .GetAddressOf()),
+        "Task definition");
+
+    Microsoft::WRL::ComPtr<
+        IPrincipal>
+        principal;
+    RequireTaskAcceptance(
+        definition->get_Principal(
+            principal
+                .GetAddressOf()),
+        "Task principal");
+    TASK_LOGON_TYPE logon =
+        TASK_LOGON_NONE;
+    TASK_RUNLEVEL_TYPE run_level =
+        TASK_RUNLEVEL_HIGHEST;
+    qiqi::ScopedBstr principal_sid;
+    RequireTaskAcceptance(
+        principal->get_LogonType(
+            &logon),
+        "Task logon type");
+    RequireTaskAcceptance(
+        principal->get_RunLevel(
+            &run_level),
+        "Task run level");
+    RequireTaskAcceptance(
+        principal->get_UserId(
+            principal_sid
+                .Put()),
+        "Task principal user");
+    if (logon !=
+            TASK_LOGON_INTERACTIVE_TOKEN ||
+        run_level !=
+            TASK_RUNLEVEL_LUA ||
+        !TaskUserMatchesSid(
+            TaskBstrValue(
+                principal_sid.Get()),
+            expected_user_sid)) {
+        throw std::runtime_error(
+            "Scheduled task principal "
+            "does not use the current "
+            "unelevated user");
+    }
+
+    Microsoft::WRL::ComPtr<
+        ITriggerCollection>
+        triggers;
+    RequireTaskAcceptance(
+        definition->get_Triggers(
+            triggers
+                .GetAddressOf()),
+        "Task triggers");
+    long trigger_count = 0;
+    RequireTaskAcceptance(
+        triggers->get_Count(
+            &trigger_count),
+        "Task trigger count");
+    if (trigger_count != 1) {
+        throw std::runtime_error(
+            "Scheduled task does not "
+            "have exactly one trigger");
+    }
+    Microsoft::WRL::ComPtr<
+        ITrigger>
+        trigger;
+    RequireTaskAcceptance(
+        triggers->get_Item(
+            1,
+            trigger.GetAddressOf()),
+        "Task trigger item");
+    TASK_TRIGGER_TYPE2 trigger_type =
+        TASK_TRIGGER_REGISTRATION;
+    enabled = VARIANT_FALSE;
+    RequireTaskAcceptance(
+        trigger->get_Type(
+            &trigger_type),
+        "Task trigger type");
+    RequireTaskAcceptance(
+        trigger->get_Enabled(
+            &enabled),
+        "Task trigger enabled");
+    if (trigger_type !=
+            TASK_TRIGGER_LOGON ||
+        enabled !=
+            VARIANT_TRUE) {
+        throw std::runtime_error(
+            "Scheduled task is not "
+            "an enabled logon trigger");
+    }
+    Microsoft::WRL::ComPtr<
+        ILogonTrigger>
+        logon_trigger;
+    RequireTaskAcceptance(
+        trigger.As(
+            &logon_trigger),
+        "Task logon trigger");
+    qiqi::ScopedBstr trigger_sid;
+    RequireTaskAcceptance(
+        logon_trigger->get_UserId(
+            trigger_sid.Put()),
+        "Task trigger user");
+    if (!TaskUserMatchesSid(
+            TaskBstrValue(
+                trigger_sid.Get()),
+            expected_user_sid)) {
+        throw std::runtime_error(
+            "Scheduled task trigger "
+            "targets another user");
+    }
+
+    Microsoft::WRL::ComPtr<
+        ITaskSettings>
+        settings;
+    RequireTaskAcceptance(
+        definition->get_Settings(
+            settings
+                .GetAddressOf()),
+        "Task settings");
+    TASK_INSTANCES_POLICY instances =
+        TASK_INSTANCES_PARALLEL;
+    int restart_count = 0;
+    VARIANT_BOOL battery_start =
+        VARIANT_TRUE;
+    VARIANT_BOOL battery_stop =
+        VARIANT_TRUE;
+    VARIANT_BOOL start_available =
+        VARIANT_FALSE;
+    VARIANT_BOOL network_only =
+        VARIANT_TRUE;
+    qiqi::ScopedBstr restart_interval;
+    qiqi::ScopedBstr execution_limit;
+    RequireTaskAcceptance(
+        settings
+            ->get_MultipleInstances(
+                &instances),
+        "Task multiple instances");
+    RequireTaskAcceptance(
+        settings
+            ->get_RestartCount(
+                &restart_count),
+        "Task restart count");
+    RequireTaskAcceptance(
+        settings
+            ->get_RestartInterval(
+                restart_interval
+                    .Put()),
+        "Task restart interval");
+    RequireTaskAcceptance(
+        settings
+            ->get_DisallowStartIfOnBatteries(
+                &battery_start),
+        "Task battery start");
+    RequireTaskAcceptance(
+        settings
+            ->get_StopIfGoingOnBatteries(
+                &battery_stop),
+        "Task battery stop");
+    RequireTaskAcceptance(
+        settings
+            ->get_StartWhenAvailable(
+                &start_available),
+        "Task start when available");
+    RequireTaskAcceptance(
+        settings
+            ->get_RunOnlyIfNetworkAvailable(
+                &network_only),
+        "Task network availability");
+    RequireTaskAcceptance(
+        settings
+            ->get_ExecutionTimeLimit(
+                execution_limit
+                    .Put()),
+        "Task execution limit");
+    if (instances !=
+            TASK_INSTANCES_IGNORE_NEW ||
+        restart_count !=
+            qiqi::config::
+                kBrokerLauncherTaskRestartCount ||
+        TaskBstrValue(
+            restart_interval.Get()) !=
+            qiqi::config::
+                kBrokerLauncherTaskRestartInterval ||
+        battery_start !=
+            VARIANT_FALSE ||
+        battery_stop !=
+            VARIANT_FALSE ||
+        start_available !=
+            VARIANT_TRUE ||
+        network_only !=
+            VARIANT_FALSE ||
+        TaskBstrValue(
+            execution_limit.Get()) !=
+            L"PT0S") {
+        throw std::runtime_error(
+            "Scheduled task restart "
+            "or runtime policy mismatch");
+    }
+
+    Microsoft::WRL::ComPtr<
+        IActionCollection>
+        actions;
+    RequireTaskAcceptance(
+        definition->get_Actions(
+            actions
+                .GetAddressOf()),
+        "Task actions");
+    long action_count = 0;
+    RequireTaskAcceptance(
+        actions->get_Count(
+            &action_count),
+        "Task action count");
+    if (action_count != 1) {
+        throw std::runtime_error(
+            "Scheduled task action "
+            "count mismatch");
+    }
+    Microsoft::WRL::ComPtr<
+        IAction>
+        action;
+    RequireTaskAcceptance(
+        actions->get_Item(
+            1,
+            action.GetAddressOf()),
+        "Task action item");
+    TASK_ACTION_TYPE action_type =
+        TASK_ACTION_COM_HANDLER;
+    RequireTaskAcceptance(
+        action->get_Type(
+            &action_type),
+        "Task action type");
+    if (action_type !=
+        TASK_ACTION_EXEC) {
+        throw std::runtime_error(
+            "Scheduled task action "
+            "is not executable");
+    }
+    Microsoft::WRL::ComPtr<
+        IExecAction>
+        exec_action;
+    RequireTaskAcceptance(
+        action.As(
+            &exec_action),
+        "Task exec action");
+    qiqi::ScopedBstr action_path;
+    qiqi::ScopedBstr working_directory;
+    RequireTaskAcceptance(
+        exec_action->get_Path(
+            action_path.Put()),
+        "Task action path");
+    RequireTaskAcceptance(
+        exec_action
+            ->get_WorkingDirectory(
+                working_directory
+                    .Put()),
+        "Task working directory");
+    if (TaskBstrValue(
+            action_path.Get()) !=
+            executable.native() ||
+        TaskBstrValue(
+            working_directory
+                .Get()) !=
+            executable
+                .parent_path()
+                .native()) {
+        throw std::runtime_error(
+            "Scheduled task action "
+            "path mismatch");
+    }
+}
+
+int RunLauncherTaskAcceptance() {
+    qiqi::ScopedKernelHandle token;
+    if (!::OpenProcessToken(
+            ::GetCurrentProcess(),
+            TOKEN_QUERY,
+            token.Put())) {
+        ThrowTaskAcceptance(
+            "Open process token",
+            qiqi::
+                LastErrorToHResult());
+    }
+    DWORD session_id = 0;
+    if (!::ProcessIdToSessionId(
+            ::GetCurrentProcessId(),
+            &session_id)) {
+        ThrowTaskAcceptance(
+            "Query process session",
+            qiqi::
+                LastErrorToHResult());
+    }
+    const HRESULT eligible =
+        qiqi::config::
+            RequireUnelevatedDesktopToken(
+                token.Get(),
+                SECURITY_MANDATORY_MEDIUM_RID);
+    if (session_id == 0 ||
+        eligible ==
+            E_ACCESSDENIED) {
+        std::cout
+            << "SKIP: Task Scheduler "
+               "acceptance requires an "
+               "unelevated desktop session.\n";
+        return 77;
+    }
+    RequireTaskAcceptance(
+        eligible,
+        "Task test token");
+
+    const auto launcher =
+        qiqi::GetModuleFilePath(
+            nullptr)
+                .parent_path() /
+        qiqi::config::
+            kBrokerLauncherExecutable;
+    if (!std::filesystem::
+            is_regular_file(
+                launcher)) {
+        throw std::runtime_error(
+            "Broker Launcher test "
+            "executable is missing");
+    }
+    const std::wstring task_name =
+        L"QiQiIMEBrokerLauncher-Acceptance-" +
+        std::to_wstring(
+            ::GetCurrentProcessId());
+    alignas(TOKEN_USER)
+        std::array<
+            BYTE,
+            sizeof(TOKEN_USER) +
+                SECURITY_MAX_SID_SIZE>
+        storage{};
+    DWORD token_size = 0;
+    if (!::GetTokenInformation(
+            token.Get(),
+            TokenUser,
+            storage.data(),
+            gsl::narrow_cast<DWORD>(
+                storage.size()),
+            &token_size)) {
+        ThrowTaskAcceptance(
+            "Read task test SID",
+            qiqi::
+                LastErrorToHResult());
+    }
+    const auto* const token_user =
+        reinterpret_cast<
+            const TOKEN_USER*>(
+            storage.data());
+    bool clean = false;
+    const auto remove_task =
+        gsl::finally(
+            [&]() noexcept {
+                if (clean) return;
+                const HRESULT removed =
+                    qiqi::config::
+                        RemoveBrokerLauncherTask(
+                            task_name);
+                QIQI_TEST_CHECK_CLEANUP(
+                    SUCCEEDED(removed));
+            });
+    RequireTaskAcceptance(
+        qiqi::config::
+            RemoveBrokerLauncherTask(
+                task_name),
+        "Remove stale task");
+    RequireTaskAcceptance(
+        qiqi::config::
+            SyncBrokerLauncherTask(
+                true,
+                launcher,
+                task_name),
+        "Register task");
+
+    const qiqi::
+        ScopedComInitialization com(
+            COINIT_MULTITHREADED,
+            qiqi::
+                ComChangedApartmentMode::
+                    ReuseExisting);
+    RequireTaskAcceptance(
+        com.Result(),
+        "Task acceptance COM");
+    Microsoft::WRL::ComPtr<
+        ITaskService>
+        service;
+    RequireTaskAcceptance(
+        ::CoCreateInstance(
+            __uuidof(TaskScheduler),
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(
+                service
+                    .GetAddressOf())),
+        "Task scheduler COM");
+    VARIANT empty{};
+    RequireTaskAcceptance(
+        service->Connect(
+            empty,
+            empty,
+            empty,
+            empty),
+        "Task scheduler connect");
+    qiqi::ScopedBstr root_name(
+        ::SysAllocString(
+            L"\\"));
+    if (!root_name) {
+        throw std::runtime_error(
+            "Could not allocate task "
+            "root path");
+    }
+    qiqi::ScopedBstr task_bstr(
+        ::SysAllocStringLen(
+            task_name.data(),
+            gsl::narrow_cast<UINT>(
+                task_name.size())));
+    if (!task_bstr) {
+        throw std::runtime_error(
+            "Could not allocate task "
+            "name");
+    }
+    Microsoft::WRL::ComPtr<
+        ITaskFolder>
+        root;
+    RequireTaskAcceptance(
+        service->GetFolder(
+            root_name.Get(),
+            root.GetAddressOf()),
+        "Task scheduler root");
+    Microsoft::WRL::ComPtr<
+        IRegisteredTask>
+        registered;
+    RequireTaskAcceptance(
+        root->GetTask(
+            task_bstr.Get(),
+            registered
+                .GetAddressOf()),
+        "Read registered task");
+    VerifyLauncherScheduledTask(
+        registered.Get(),
+        launcher,
+        token_user
+            ->User.Sid);
+
+    RequireTaskAcceptance(
+        qiqi::config::
+            SyncBrokerLauncherTask(
+                false,
+                {},
+                task_name),
+        "Disable task");
+    qiqi::ResetComPtrNoThrow(
+        registered);
+    RequireTaskAcceptance(
+        root->GetTask(
+            task_bstr.Get(),
+            registered
+                .GetAddressOf()),
+        "Read disabled task");
+    VARIANT_BOOL enabled =
+        VARIANT_TRUE;
+    RequireTaskAcceptance(
+        registered->get_Enabled(
+            &enabled),
+        "Read disabled state");
+    if (enabled !=
+        VARIANT_FALSE) {
+        throw std::runtime_error(
+            "Launcher task remained "
+            "enabled");
+    }
+
+    RequireTaskAcceptance(
+        qiqi::config::
+            SyncBrokerLauncherTask(
+                true,
+                launcher,
+                task_name),
+        "Re-enable task");
+    qiqi::ResetComPtrNoThrow(
+        registered);
+    RequireTaskAcceptance(
+        root->GetTask(
+            task_bstr.Get(),
+            registered
+                .GetAddressOf()),
+        "Read re-enabled task");
+    VerifyLauncherScheduledTask(
+        registered.Get(),
+        launcher,
+        token_user
+            ->User.Sid);
+
+    RequireTaskAcceptance(
+        qiqi::config::
+            RemoveBrokerLauncherTask(
+                task_name),
+        "Remove task");
+    qiqi::ResetComPtrNoThrow(
+        registered);
+    const HRESULT missing =
+        root->GetTask(
+            task_bstr.Get(),
+            registered
+                .GetAddressOf());
+    if (SUCCEEDED(missing)) {
+        throw std::runtime_error(
+            "Launcher task survived "
+            "removal");
+    }
+    clean = true;
+    RequireTaskAcceptance(
+        qiqi::config::
+            RemoveBrokerLauncherTask(
+                task_name),
+        "Remove missing task");
+    std::cout
+        << "[PASS] Launcher task is "
+           "user-scoped, unelevated, "
+           "logon-triggered, and "
+           "restartable.\n";
+    return 0;
 }
 
 void CheckDataStore() {
@@ -1141,6 +2268,32 @@ int wmain(int argc, wchar_t** argv) {
     if (argc > 1) {
         QIQI_TEST_CHECK(argv);
         const std::span<wchar_t* const> args(argv, gsl::narrow_cast<size_t>(argc));
+        if (args.size() == 2 &&
+            std::wstring_view(
+                gsl::at(
+                    args,
+                    1)) ==
+                L"--launcher-task-acceptance") {
+            try {
+                return RunLauncherTaskAcceptance();
+            } catch (
+                const std::exception&
+                    error) {
+                std::cerr
+                    << "Launcher task "
+                       "acceptance failed: "
+                    << error.what()
+                    << '\n';
+                return 1;
+            } catch (...) {
+                std::cerr
+                    << "Launcher task "
+                       "acceptance failed "
+                       "with an unknown "
+                       "exception.\n";
+                return 1;
+            }
+        }
         return qiqi::test::RunWriteProbe(args.subspan<1>());
     }
     CheckCallerSecurityPolicy();
@@ -1163,7 +2316,11 @@ int wmain(int argc, wchar_t** argv) {
                 }
             });
 
-    CheckLauncherLogonRegistration(opt_in_subkey);
+    CheckLauncherTaskRequests();
+    CheckLegacyLauncherRunMigration(
+        opt_in_subkey);
+    CheckConfigStoreLauncherLifecycle(
+        opt_in_subkey);
     CheckCallerReversion(subkey);
     qiqi::broker::Runtime reader(subkey, qiqi::config::BrokerEndpoint::Reader);
     QIQI_TEST_CHECK(reader.InitializeConfiguration() == S_OK);

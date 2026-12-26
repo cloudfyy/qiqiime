@@ -926,13 +926,13 @@ void RunFocusEnvironmentIsolationTest() {
             ComPtr<ITfDisplayAttributeInfo> info;
             QIQI_TEST_CHECK(provider->GetDisplayAttributeInfo(kGuidDisplayAttributeInput, &info) == S_OK && info);
             TF_DISPLAYATTRIBUTE attribute{};
-            // The production DLL must retain the compiled safe
-            // default until its Broker cache is refreshed.
+            // The production DLL uses the durable private registry
+            // snapshot even when Broker startup is unavailable.
             QIQI_TEST_CHECK(
                 info->GetAttributeInfo(&attribute) ==
                     S_OK &&
                 attribute.lsStyle ==
-                    TF_LS_DOT);
+                    TF_LS_NONE);
             check_sentinel();
             if (fail) throw std::runtime_error("injected focus fixture failure");
         } catch (const std::runtime_error& error) {

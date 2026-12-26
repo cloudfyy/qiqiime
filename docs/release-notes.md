@@ -15,6 +15,10 @@
   希腊字母；这些符号也支持英文关键词或无声调拼音检索。
 - **备份恢复**：完整 ZIP 备份保存“表情与符号输入”和独立热键开关，恢复后同步
   设置窗口；旧版备份缺少这两个字段时保留当前值，真正启用功能前还会验证表情/符号数据。
+- **Broker 启动自愈**：设置冷启动优先读取持久注册表快照，随后异步与 Broker
+  对账；受限应用写入只在 Launcher wake 事件缺失时等待 10 秒，不重复提交已发送请求。
+  Launcher 改由当前用户计划任务在登录时启动，异常退出后自动重启；关闭受限保存或卸载时
+  会禁用/删除任务，并迁移清理旧版 `Run` 启动项。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -43,6 +47,12 @@ Source version `1.6.1`; release tag `v1.6.1`.
   and its independent shortcut toggle, and restored values are refreshed in the
   Settings window. Older backups keep the current values when those fields are
   absent; enabling the feature during restore validates the bundled catalog first.
+- **Broker startup recovery:** Settings cold-start from the durable registry
+  snapshot and reconcile with Broker asynchronously. Restricted writes wait only
+  for a missing Launcher wake event, and never replay a submitted request. The
+  Launcher is now maintained by a per-user scheduled task, starts at logon, and
+  restarts after failure; disabling the feature or uninstalling disables or
+  removes the task and migrates away the legacy `Run` entry.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.

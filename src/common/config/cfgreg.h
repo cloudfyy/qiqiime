@@ -117,7 +117,8 @@ HRESULT ReadRegistryStringResult(
     std::wstring& value);
 HRESULT ReadRestrictedAppPersistence(bool& enabled, const wchar_t* subkey = nullptr) noexcept;
 HRESULT RequireRestrictedAppPersistence(const wchar_t* subkey = nullptr) noexcept;
-HRESULT UpdateLauncherLogonRegistration(bool enabled, const LauncherLogonRegistration& registration,
+HRESULT RemoveLegacyLauncherRunRegistration(
+    const LauncherLogonRegistration& registration,
     HANDLE transaction = nullptr) noexcept;
 HRESULT BumpConfigRegistrySequenceResult(
     HKEY key) noexcept;

@@ -470,7 +470,9 @@ HRESULT CaptureSettingsDraft(HWND hwnd, const DialogContext& ctx, QiQiConfig& dr
 HRESULT RenderSettingsDraft(HWND hwnd, DialogContext& ctx, const QiQiConfig& config) noexcept;
 HRESULT ReapplySettingsDraft(HWND hwnd, DialogContext& ctx, QiQiConfig draft) noexcept;
 void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx);
-void RequestSettingsConfigRefresh(HWND hwnd, DialogContext& ctx);
+void RequestSettingsConfigRefresh(
+    HWND hwnd,
+    DialogContext& ctx) noexcept;
 void PaintFluentSettingsWindow(HWND hwnd, HDC hdc, const RECT& client_rc, const DialogContext& ctx) noexcept;
 void UpdateExtraDictCheckboxState(HWND hwnd) noexcept;
 void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) noexcept;
