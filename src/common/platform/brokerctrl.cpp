@@ -874,19 +874,10 @@ HRESULT MakeBrokerLauncherTaskRequest(
 HRESULT AllocateTaskBstr(
     std::wstring_view value,
     ScopedBstr& output) noexcept {
-    if (value.size() >
-        (std::numeric_limits<UINT>::max)()) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
+    if (value.size() > (std::numeric_limits<UINT>::max)()) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
     }
-    output.Reset(
-        ::SysAllocStringLen(
-            value.data(),
-            gsl::narrow_cast<UINT>(
-                value.size())));
-    return output
-        ? S_OK
-        : E_OUTOFMEMORY;
+    return CopyToBstr(value, output.Put());
 }
 
 HRESULT OpenTaskScheduler(
@@ -941,19 +932,13 @@ constexpr HRESULT IgnoreTaskMissing(HRESULT result) noexcept {
     return IsTaskMissing(result) ? S_OK : result;
 }
 
-HRESULT SetTaskStringProperty(
-    std::wstring_view value,
-    auto setter) noexcept {
-    ScopedBstr bstr;
-    const HRESULT result =
-        AllocateTaskBstr(
-            value,
-            bstr);
-    if (FAILED(result)) {
-        return result;
-    }
-#pragma warning(suppress : 26447) // Task Scheduler COM methods report failures through HRESULT.
-    return setter(bstr.Get());
+template <typename Interface>
+HRESULT SetTaskStringProperty(Interface& object, HRESULT (STDMETHODCALLTYPE Interface::*setter)(BSTR),
+    std::wstring_view text) noexcept {
+    ScopedBstr value;
+    const HRESULT result = AllocateTaskBstr(text, value);
+    if (FAILED(result)) return result;
+    return (object.*setter)(value.Get());
 }
 
 HRESULT AddLauncherRecoveryTrigger(ITriggerCollection& triggers) noexcept {
@@ -963,8 +948,8 @@ HRESULT AddLauncherRecoveryTrigger(ITriggerCollection& triggers) noexcept {
     try {
         const auto first_run = std::chrono::ceil<std::chrono::seconds>(
             std::chrono::system_clock::now() + std::chrono::minutes{1});
-        result = SetTaskStringProperty(std::format(L"{:%FT%TZ}", first_run),
-            [&](BSTR value) noexcept { return trigger->put_StartBoundary(value); });
+        result = SetTaskStringProperty(*trigger.Get(), &ITrigger::put_StartBoundary,
+            std::format(L"{:%FT%TZ}", first_run));
         if (FAILED(result)) return result;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -975,8 +960,7 @@ HRESULT AddLauncherRecoveryTrigger(ITriggerCollection& triggers) noexcept {
     ComPtr<IRepetitionPattern> repetition;
     result = trigger->get_Repetition(repetition.GetAddressOf());
     if (FAILED(result)) return result;
-    return SetTaskStringProperty(L"PT1M",
-        [&](BSTR value) noexcept { return repetition->put_Interval(value); });
+    return SetTaskStringProperty(*repetition.Get(), &IRepetitionPattern::put_Interval, L"PT1M");
 }
 
 struct LauncherTaskDefinition {
@@ -992,16 +976,16 @@ HRESULT ConfigureTaskMetadata(
     ComPtr<IRegistrationInfo> info;
     HRESULT result = definition.get_RegistrationInfo(info.GetAddressOf());
     if (FAILED(result)) return result;
-    result = SetTaskStringProperty(L"QiQiIME", [&](BSTR value) noexcept { return info->put_Author(value); });
+    result = SetTaskStringProperty(*info.Get(), &IRegistrationInfo::put_Author, L"QiQiIME");
     if (FAILED(result)) return result;
-    return SetTaskStringProperty(description, [&](BSTR value) noexcept { return info->put_Description(value); });
+    return SetTaskStringProperty(*info.Get(), &IRegistrationInfo::put_Description, description);
 }
 
 HRESULT ConfigureTaskPrincipal(ITaskDefinition& definition, std::wstring_view user_sid) noexcept {
     ComPtr<IPrincipal> principal;
     HRESULT result = definition.get_Principal(principal.GetAddressOf());
     if (FAILED(result)) return result;
-    result = SetTaskStringProperty(user_sid, [&](BSTR value) noexcept { return principal->put_UserId(value); });
+    result = SetTaskStringProperty(*principal.Get(), &IPrincipal::put_UserId, user_sid);
     if (FAILED(result)) return result;
     result = principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
     if (FAILED(result)) return result;
@@ -1020,7 +1004,7 @@ HRESULT ConfigureTaskTriggers(ITaskDefinition& definition, std::wstring_view use
     ComPtr<ILogonTrigger> logon_trigger;
     result = trigger.As(&logon_trigger);
     if (FAILED(result)) return result;
-    result = SetTaskStringProperty(user_sid, [&](BSTR value) noexcept { return logon_trigger->put_UserId(value); });
+    result = SetTaskStringProperty(*logon_trigger.Get(), &ILogonTrigger::put_UserId, user_sid);
     if (FAILED(result)) return result;
     return AddLauncherRecoveryTrigger(*triggers.Get());
 }
@@ -1041,7 +1025,7 @@ HRESULT ConfigureTaskSettings(ITaskDefinition& definition) noexcept {
     if (FAILED(result)) return result;
     result = settings->put_RunOnlyIfNetworkAvailable(VARIANT_FALSE);
     if (FAILED(result)) return result;
-    result = SetTaskStringProperty(L"PT0S", [&](BSTR value) noexcept { return settings->put_ExecutionTimeLimit(value); });
+    result = SetTaskStringProperty(*settings.Get(), &ITaskSettings::put_ExecutionTimeLimit, L"PT0S");
     if (FAILED(result)) return result;
     result = settings->put_AllowDemandStart(VARIANT_TRUE);
     if (FAILED(result)) return result;
@@ -1061,10 +1045,9 @@ HRESULT ConfigureTaskAction(
     ComPtr<IExecAction> exec_action;
     result = action.As(&exec_action);
     if (FAILED(result)) return result;
-    result = SetTaskStringProperty(executable, [&](BSTR value) noexcept { return exec_action->put_Path(value); });
+    result = SetTaskStringProperty(*exec_action.Get(), &IExecAction::put_Path, executable);
     if (FAILED(result)) return result;
-    return SetTaskStringProperty(working_directory,
-        [&](BSTR value) noexcept { return exec_action->put_WorkingDirectory(value); });
+    return SetTaskStringProperty(*exec_action.Get(), &IExecAction::put_WorkingDirectory, working_directory);
 }
 
 Result BuildLauncherTaskDefinition(

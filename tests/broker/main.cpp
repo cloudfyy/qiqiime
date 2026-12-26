@@ -125,7 +125,8 @@ struct RecordingLauncherTaskBackend final : launcher_task::Backend {
 private:
     HRESULT Record(Call call, HRESULT result) noexcept {
         if (call_count_ == calls_.size()) return E_UNEXPECTED;
-        gsl::at(calls_, gsl::narrow_cast<gsl::index>(call_count_++)) = call;
+        std::span(calls_).subspan(call_count_, 1).front() = call;
+        ++call_count_;
         return result;
     }
 
@@ -1165,6 +1166,11 @@ void VerifyLauncherScheduledTask(
             registration_info
                 .GetAddressOf()),
         "Task registration info");
+    qiqi::ScopedBstr author;
+    RequireTaskAcceptance(registration_info->get_Author(author.Put()), "Task author");
+    if (TaskBstrValue(author.Get()) != L"QiQiIME") {
+        throw std::runtime_error("Scheduled task author does not match QiQiIME");
+    }
     qiqi::ScopedBstr description;
     RequireTaskAcceptance(
         registration_info->get_Description(
