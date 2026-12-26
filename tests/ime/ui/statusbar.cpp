@@ -688,6 +688,10 @@ void RunMmcUiTests() {
     QIQI_TEST_CHECK(owners.toolbar == console.Get() && owners.menu == properties.Get());
     const auto disabled = ResolveMmcPopupOwners(console.Get(), unrelated.Get(), unrelated.Get());
     QIQI_TEST_CHECK(disabled.toolbar == console.Get() && !disabled.menu);
+    ::ShowWindow(properties.Get(), SW_HIDE);
+    const auto hidden_context = ResolveMmcPopupOwners(editor.Get(), unrelated.Get(), unrelated.Get());
+    QIQI_TEST_CHECK(hidden_context.toolbar == unrelated.Get() && hidden_context.menu == unrelated.Get());
+    ::ShowWindow(properties.Get(), SW_SHOWNOACTIVATE);
     const auto no_context = ResolveMmcPopupOwners(nullptr, properties.Get(), unrelated.Get());
     QIQI_TEST_CHECK(no_context.toolbar == console.Get() && no_context.menu == properties.Get());
 

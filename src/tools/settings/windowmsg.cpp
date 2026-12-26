@@ -387,6 +387,11 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         case kSettingsConfigLoadedMessage:
         {
             if (!ctx->config_refresh) return 0;
+            if (ctx->done) {
+                CancelSettingsConfigRefresh(hwnd, *ctx);
+                return 0;
+            }
+            if (IsSettingsOperationInProgress(*ctx) || ctx->applying_draft) return 0;
             const auto result = ctx->config_refresh->Result();
             if (!result) return 0;
             CancelSettingsConfigRefresh(hwnd, *ctx);

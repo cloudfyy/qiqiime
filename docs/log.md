@@ -301,7 +301,9 @@ different path; see the [research and validation plan](input-indicator.md).
 For other runtime diagnostics, `LauncherTask` identifies the scheduled-task
 operation, failing stage, and HRESULT (or readiness timeout). Settings refresh
 logs a failed completion notification and uses its window timer to consume the
-result. Emoji insertion records TSF failure stages and debug skip reasons
+result. A result stays pending while the window is busy; a successful refresh
+clears a prior skin-catalog failure even if the configuration revision did not
+change. Emoji insertion records TSF failure stages and debug skip reasons
 without logging the selected content.
 
 ## Offline ETW capture

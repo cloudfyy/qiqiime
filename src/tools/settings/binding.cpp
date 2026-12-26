@@ -150,7 +150,9 @@ void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx) {
             return;
         }
     }
-    if (external.revision == ctx.baseline_revision) {
+    const bool recover_catalog =
+        !registry_override && ctx.save_on_accept && FAILED(ctx.skin_catalog_result);
+    if (external.revision == ctx.baseline_revision && !recover_catalog) {
         RetryRetainedSettingsDraft(hwnd, ctx);
         return;
     }

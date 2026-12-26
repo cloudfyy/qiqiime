@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/configfixture.h"
 #include "common/config/configclient.h"
 #include "common/support/i18n.h"
 #include "common/ui/uiutil.h"
@@ -148,6 +149,48 @@ void TestSaveRetryAndCancel() {
     WaitForSettingsAsyncOperation(edit_only.Get());
     QIQI_TEST_CHECK(GetContext(edit_only.Get()).accepted && cfg.page_size == 7);
     QIQI_TEST_CHECK(!CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, nullptr, true));
+}
+
+void TestBrokerRefreshRecoveryAtSameRevision() {
+    const ConfigRegistryFixture registry;
+    constexpr HRESULT broker_result = REGDB_E_INVALIDVALUE;
+    QiQiConfig cfg;
+    cfg.ui_language = UiLanguage::EnUs;
+    cfg.ime_skin_id = ImeSkinId::PeachBlossom;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(cfg));
+    config::InvalidateCachedSnapshotForTest();
+    const auto reset_cache = gsl::finally([]() noexcept { config::InvalidateCachedSnapshotForTest(); });
+    config::Snapshot cached;
+    QIQI_TEST_CHECK(config::ReadSnapshotFromRegistry(cached) == S_OK && cached.revision != 0);
+    const ScopedWindow window(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &cfg, true));
+    QIQI_TEST_CHECK(window);
+    auto& context = GetContext(window.Get());
+    QIQI_TEST_CHECK(context.baseline_revision == cached.revision);
+    const auto complete_refresh = [&](HRESULT result) {
+        const auto completed = std::make_shared<SettingsConfigRefreshCompletion>();
+        const UINT_PTR timer = ::SetTimer(window.Get(), kSettingsConfigRefreshTimer, USER_TIMER_MAXIMUM, nullptr);
+        QIQI_TEST_CHECK(timer == kSettingsConfigRefreshTimer);
+        context.config_refresh = completed;
+        completed->Publish(result);
+        ::SendMessageW(window.Get(), kSettingsConfigLoadedMessage, 0, 0);
+    };
+    complete_refresh(broker_result);
+    QIQI_TEST_CHECK(context.skin_catalog_result == broker_result);
+    ::SendDlgItemMessageW(window.Get(), kIdComboPageSize, CB_SETCURSEL, 7, 0);
+    context.modal_interaction_in_progress = true;
+    complete_refresh(S_OK);
+    QIQI_TEST_CHECK(context.config_refresh != nullptr && context.skin_catalog_result == broker_result);
+    context.modal_interaction_in_progress = false;
+    {
+        // Exercise the broker cache path with a snapshot read from the test key.
+        SetConfigRegistrySubKeyOverrideForTest(nullptr);
+        const auto restore = gsl::finally([&registry]() noexcept {
+            SetConfigRegistrySubKeyOverrideForTest(registry.Subkey().c_str());
+        });
+        ::SendMessageW(window.Get(), WM_TIMER, kSettingsConfigRefreshTimer, 0);
+    }
+    QIQI_TEST_CHECK(!context.config_refresh && context.skin_catalog_result == S_OK &&
+        ::SendDlgItemMessageW(window.Get(), kIdComboPageSize, CB_GETCURSEL, 0, 0) == 7);
 }
 
 void TestBrokerRefreshErrorPropagation() {
@@ -1115,6 +1158,7 @@ void TestAsyncSettingsOperationLifecycle() {
 
 void RunSettingsSaveTests() {
     TestSaveRetryAndCancel();
+    TestBrokerRefreshRecoveryAtSameRevision();
     TestBrokerRefreshErrorPropagation();
     TestExternalConfigSyncWhileSettingsOpen();
     TestPartialExternalRefreshBlocksSaving();

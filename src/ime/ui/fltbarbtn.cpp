@@ -385,9 +385,9 @@ bool LangBarButton::UsesTsfOwnedMenu() const noexcept {
 
 MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground) noexcept {
     const auto root_of = [](HWND candidate) noexcept -> HWND {
-        if (!IsWindowOnCurrentThread(candidate)) return nullptr;
+        if (!IsWindowOnCurrentThread(candidate) || !::IsWindowVisible(candidate)) return nullptr;
         const HWND root = ::GetAncestor(candidate, GA_ROOTOWNER);
-        return IsWindowOnCurrentThread(root) ? root : nullptr;
+        return IsWindowOnCurrentThread(root) && ::IsWindowVisible(root) ? root : nullptr;
     };
     const HWND context_root = root_of(context);
     HWND toolbar = context_root;
