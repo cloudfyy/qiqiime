@@ -188,6 +188,14 @@ void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx) {
     }
 }
 
+void CancelSettingsConfigRefresh(HWND hwnd, DialogContext& ctx) noexcept {
+    if (!ctx.config_refresh) return;
+    ctx.config_refresh.reset();
+    if (!::KillTimer(hwnd, kSettingsConfigRefreshTimer)) {
+        QIQI_LOG_WARN("Settings broker refresh timer could not be removed");
+    }
+}
+
 void RequestSettingsConfigRefresh(
     HWND hwnd,
     DialogContext& ctx) noexcept {
@@ -204,31 +212,35 @@ void RequestSettingsConfigRefresh(
             ctx.config_refresh_pending = true;
             return;
         }
-        if (ctx.config_refresh_inflight) {
+        if (ctx.config_refresh) {
             ctx.config_refresh_pending = true;
             return;
         }
         ctx.config_refresh_pending = false;
-        ctx.config_refresh_inflight = true;
+        const auto completion = std::make_shared<SettingsConfigRefreshCompletion>();
+        // The timer can consume the result even when the window message cannot be queued.
+        if (!::SetTimer(hwnd, kSettingsConfigRefreshTimer, 250, nullptr)) {
+            const DWORD error = ::GetLastError();
+            if (ctx.save_on_accept) ctx.skin_catalog_result = Win32ErrorToHResult(error, E_FAIL);
+            QIQI_LOG_ERROR("Settings broker refresh timer could not be started (error={})", error);
+            return;
+        }
+        ctx.config_refresh = completion;
         const HRESULT submit_result =
             config::ReadSnapshotAsync(
-            [hwnd](
+            [hwnd, completion](
                     HRESULT result,
                     const config::Snapshot&) {
-                    if (::IsWindow(hwnd)) {
-                        ::PostMessageW(
-                            hwnd,
-                            kSettingsConfigLoadedMessage,
-                            config::EncodeAsyncResult(
-                                result),
-                            0);
+                    completion->Publish(result);
+                    if (::IsWindow(hwnd) && !::PostMessageW(hwnd, kSettingsConfigLoadedMessage, 0, 0)) {
+                        const DWORD error = ::GetLastError();
+                        QIQI_LOG_WARN("Settings broker refresh notification could not be queued (error={})", error);
                     }
                 });
         if (SUCCEEDED(submit_result)) {
             return;
         }
-        ctx.config_refresh_inflight =
-            false;
+        CancelSettingsConfigRefresh(hwnd, ctx);
         if (ctx.save_on_accept) {
             ctx.skin_catalog_result =
                 submit_result;
@@ -240,8 +252,7 @@ void RequestSettingsConfigRefresh(
             gsl::narrow_cast<unsigned long>(
                 submit_result));
     } catch (const std::bad_alloc&) {
-        ctx.config_refresh_inflight =
-            false;
+        CancelSettingsConfigRefresh(hwnd, ctx);
         if (ctx.save_on_accept) {
             ctx.skin_catalog_result =
                 E_OUTOFMEMORY;
@@ -253,8 +264,7 @@ void RequestSettingsConfigRefresh(
             gsl::narrow_cast<unsigned long>(
                 E_OUTOFMEMORY));
     } catch (const std::length_error&) {
-        ctx.config_refresh_inflight =
-            false;
+        CancelSettingsConfigRefresh(hwnd, ctx);
         constexpr HRESULT overflow =
             HRESULT_FROM_WIN32(
                 ERROR_ARITHMETIC_OVERFLOW);
@@ -273,8 +283,7 @@ void RequestSettingsConfigRefresh(
         const HRESULT result =
             SystemErrorToHResult(
                 error);
-        ctx.config_refresh_inflight =
-            false;
+        CancelSettingsConfigRefresh(hwnd, ctx);
         if (ctx.save_on_accept) {
             ctx.skin_catalog_result =
                 result;

@@ -85,6 +85,7 @@ HRESULT ShowImeContextMenu(const LangBarState& state, POINT screen_pt, bool alig
 struct MmcPopupOwners {
     HWND toolbar = nullptr;
     HWND menu = nullptr;
+    bool has_context_root = false;
 };
 
 MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground) noexcept;

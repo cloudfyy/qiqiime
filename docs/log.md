@@ -282,6 +282,9 @@ These IDs are module-local, so also match PID/TID, time and lifecycle activity.
   (the active dialog, when applicable) rather than a new activatable popup.
   `StatusBarHost(stage=close, toolbar_destroyed=...)` records
   cleanup of the console-owned toolbar before MMC handles the close itself.
+  `MmcPopupOwner` distinguishes owner fallback, a missing console root, and a
+  console with no interactive menu owner. `StatusBarHost` also distinguishes
+  an unexpected owner from a failed close-hook registration.
   A missing popup should not be inferred from icon/state updates alone.
 - Search integration `SetIntegrationStyle` records total, exposed count, page
   size, and current page. Searchbox UI elements expose the same complete
@@ -294,6 +297,12 @@ displayed the icon. Compare the sequence with the real taskbar observation;
 do not infer cache corruption or fix it by repeatedly removing/adding items
 without evidence. The registered brand icon and `Win+Space` list follow a
 different path; see the [research and validation plan](input-indicator.md).
+
+For other runtime diagnostics, `LauncherTask` identifies the scheduled-task
+operation, failing stage, and HRESULT (or readiness timeout). Settings refresh
+logs a failed completion notification and uses its window timer to consume the
+result. Emoji insertion records TSF failure stages and debug skip reasons
+without logging the selected content.
 
 ## Offline ETW capture
 
