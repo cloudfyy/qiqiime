@@ -403,6 +403,24 @@ private:
     HWND hwnd_ = nullptr;
 };
 
+inline constexpr UINT_PTR kSettingsConfigRefreshTimer = 0x5149;
+
+struct SettingsConfigRefreshCompletion {
+    void Publish(HRESULT value) noexcept {
+        result = value;
+        ready.store(true, std::memory_order_release);
+    }
+
+    std::optional<HRESULT> Result() const noexcept {
+        if (!ready.load(std::memory_order_acquire)) return std::nullopt;
+        return result;
+    }
+
+private:
+    HRESULT result = S_OK;
+    std::atomic_bool ready = false;
+};
+
 struct DialogContext {
     HINSTANCE instance = nullptr;
     QiQiConfig* config = nullptr;
@@ -418,7 +436,7 @@ struct DialogContext {
     std::wstring custom_primary_dict_path;
     PrimaryDict last_valid_primary_dict = PrimaryDict::Jidian;
     uint64_t baseline_revision = 0; // Revision applied to the window, not the process cache.
-    bool config_refresh_inflight = false;
+    std::shared_ptr<SettingsConfigRefreshCompletion> config_refresh;
     bool config_refresh_pending = false;
     bool controls_initialized = false;
     bool save_on_accept = false;
@@ -470,6 +488,7 @@ HRESULT CaptureSettingsDraft(HWND hwnd, const DialogContext& ctx, QiQiConfig& dr
 HRESULT RenderSettingsDraft(HWND hwnd, DialogContext& ctx, const QiQiConfig& config) noexcept;
 HRESULT ReapplySettingsDraft(HWND hwnd, DialogContext& ctx, QiQiConfig draft) noexcept;
 void SyncSettingsWindowFromExternalConfig(HWND hwnd, DialogContext& ctx);
+void CancelSettingsConfigRefresh(HWND hwnd, DialogContext& ctx) noexcept;
 void RequestSettingsConfigRefresh(
     HWND hwnd,
     DialogContext& ctx) noexcept;

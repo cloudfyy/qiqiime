@@ -109,7 +109,7 @@ bool QiQiTextService::BeginEmojiSession(
             const ComPtr<QiQiTextService> keep_alive(this);
             if (emoji_session_ && index < emoji_session_->Results().size()) {
                 const auto sequence = std::wstring_view(emoji_session_->AtResult(index).sequence);
-                std::ignore = log::CheckHResult(CommitEmojiSelection(sequence), "Emoji::SelectCell");
+                std::ignore = CommitEmojiSelection(sequence);
             }
         });
         ui->SetEmojiGroupCallback([this](std::optional<EmojiGroup> group) {
@@ -223,8 +223,14 @@ HRESULT QiQiTextService::HandleEmojiUiAction(CandidateUiAction action, size_t in
 }
 
 HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence, ITfContext* key_context) {
+    const auto skip = [](std::string_view reason, HRESULT result = S_FALSE) noexcept {
+        QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "Emoji insertion skipped (reason={}, hr=0x{:08x})",
+            reason, gsl::narrow_cast<unsigned int>(result));
+        return result;
+    };
     const auto manager = thread_mgr_;
-    if (sequence.empty() || !emoji_session_ || !manager) return S_FALSE;
+    if (sequence.empty()) return skip("no-selection");
+    if (!emoji_session_ || !manager) return skip("inactive");
     const auto session_id = emoji_session_id_;
     const auto revision = focus_revision_;
     const auto current = [this, session_id, revision]() noexcept {
@@ -237,29 +243,30 @@ HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence, ITfCon
 
     BOOL focused = FALSE;
     HRESULT hr = manager->IsThreadFocus(&focused);
-    if (FAILED(hr)) return hr;
-    if (!current()) return E_ABORT;
-    if (!focused) {
-        QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "Emoji insertion skipped: TSF thread has no focus");
-        return S_FALSE;
-    }
+    if (!log::CheckHResult(hr, "Emoji insertion: IsThreadFocus")) return hr;
+    if (!current()) return skip("focus-or-session-changed", E_ABORT);
+    if (!focused) return skip("thread-not-focused");
     ComPtr<ITfContext> target(key_context);
     if (!target) {
         ComPtr<ITfDocumentMgr> document;
         hr = manager->GetFocus(&document);
-        if (FAILED(hr)) return hr;
-        if (!current()) return E_ABORT;
-        if (!document) return S_FALSE;
+        if (!log::CheckHResult(hr, "Emoji insertion: GetFocus")) return hr;
+        if (!current()) return skip("focus-or-session-changed", E_ABORT);
+        if (!document) return skip("no-focused-document");
         hr = document->GetTop(&target);
-        if (FAILED(hr)) return hr;
-        if (!current()) return E_ABORT;
+        if (!log::CheckHResult(hr, "Emoji insertion: GetTop")) return hr;
+        if (!current()) return skip("focus-or-session-changed", E_ABORT);
     }
-    if (!RoutesEmojiInput(target.Get())) return S_FALSE;
-    if (!EvaluateContextAccess(target.Get(), true).can_input) return E_ACCESSDENIED;
-    if (!current() || !PrepareInputContext(target.Get()) || !current()) return E_ABORT;
+    if (!RoutesEmojiInput(target.Get())) return skip("no-routable-context");
+    if (!EvaluateContextAccess(target.Get(), true).can_input) return skip("context-access-denied", E_ACCESSDENIED);
+    if (!current()) return skip("focus-or-session-changed", E_ABORT);
+    if (!PrepareInputContext(target.Get())) return skip("context-preparation-failed", E_ABORT);
+    if (!current()) return skip("focus-or-session-changed", E_ABORT);
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), target.Get()};
-    if (!EvaluateContextAccess(target.Get(), true).can_input) return E_ACCESSDENIED;
-    if (!current() || !IsEditSessionCurrent(ticket) || !RoutesEmojiInput(target.Get())) return E_ABORT;
+    if (!EvaluateContextAccess(target.Get(), true).can_input) return skip("context-access-denied", E_ACCESSDENIED);
+    if (!current() || !IsEditSessionCurrent(ticket) || !RoutesEmojiInput(target.Get())) {
+        return skip("context-no-longer-current", E_ABORT);
+    }
 
     ApplyEngineResult(target.Get(), result);
     return S_OK;
@@ -276,7 +283,7 @@ void QiQiTextService::ProcessEmojiKey(ITfContext* context, const KeyEvent& key) 
             CloseEmojiSession();
             break;
         case EmojiKeyEffect::Commit:
-            std::ignore = log::CheckHResult(CommitEmojiSelection(result.sequence, context), "Emoji::CommitSelection");
+            std::ignore = CommitEmojiSelection(result.sequence, context);
             break;
         case EmojiKeyEffect::PassThrough:
         case EmojiKeyEffect::Unchanged:

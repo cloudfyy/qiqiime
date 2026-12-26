@@ -186,15 +186,15 @@ void TestBrokerRefreshErrorPropagation() {
             true));
     QIQI_TEST_CHECK(window);
     auto& context = GetContext(window.Get());
-    context.config_refresh_inflight = true;
+    context.config_refresh = std::make_shared<SettingsConfigRefreshCompletion>();
+    QIQI_TEST_CHECK(::SetTimer(window.Get(), kSettingsConfigRefreshTimer, 250, nullptr));
     constexpr HRESULT broker_result =
         REGDB_E_INVALIDVALUE;
-    ::SendMessageW(
-        window.Get(),
-        kSettingsConfigLoadedMessage,
-        qiqi::config::EncodeAsyncResult(
-            broker_result),
-        0);
+    ::SendMessageW(window.Get(), kSettingsConfigLoadedMessage, 0, 0);
+    QIQI_TEST_CHECK(context.config_refresh && context.skin_catalog_result != broker_result);
+    context.config_refresh->Publish(broker_result);
+    ::SendMessageW(window.Get(), WM_TIMER, kSettingsConfigRefreshTimer, 0);
+    QIQI_TEST_CHECK(!context.config_refresh);
     QIQI_TEST_CHECK(
         context.skin_catalog_result ==
         broker_result);

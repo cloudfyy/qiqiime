@@ -195,8 +195,14 @@ private:
     void InitLangBarItem();
     void UninitLangBarItem();
     HWND GetLangBarMenuOwner() const noexcept;
-    HWND GetFocusedContextWindow() const noexcept;
-    MmcPopupOwners GetMmcPopupOwners() const noexcept;
+    struct FocusedContextWindow {
+        HWND window = nullptr;
+        std::string_view stage;
+        HRESULT result = S_OK;
+    };
+    enum class MmcPopupTarget { Toolbar, Menu };
+    FocusedContextWindow GetFocusedContextWindow() const noexcept;
+    HWND GetMmcPopupOwner(MmcPopupTarget target) const noexcept;
     void InitCompartmentSinks();
     void UninitCompartmentSinks() noexcept;
     void InitConfigAsyncWindow() noexcept;

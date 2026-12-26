@@ -389,7 +389,8 @@ MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground)
         const HWND root = ::GetAncestor(candidate, GA_ROOTOWNER);
         return IsWindowOnCurrentThread(root) ? root : nullptr;
     };
-    HWND toolbar = root_of(context);
+    const HWND context_root = root_of(context);
+    HWND toolbar = context_root;
     if (!toolbar) toolbar = root_of(active);
     if (!toolbar) toolbar = root_of(foreground);
     if (!toolbar) return {};
@@ -398,10 +399,10 @@ MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground)
         if (root_of(candidate) != toolbar) continue;
         const HWND top = ::GetAncestor(candidate, GA_ROOT);
         if (IsWindowOnCurrentThread(top) && ::IsWindowVisible(top) && ::IsWindowEnabled(top)) {
-            return {toolbar, top};
+            return {toolbar, top, context_root != nullptr};
         }
     }
-    return {toolbar, nullptr};
+    return {toolbar, nullptr, context_root != nullptr};
 }
 
 NativeMenuTarget LangBarButton::ResolveNativeMenuTarget() {

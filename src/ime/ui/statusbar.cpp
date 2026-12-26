@@ -300,7 +300,6 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
         owner, nullptr, instance_, this));
     if (hwnd_) {
         if (owner && !host_close_binding_.Bind(owner, hwnd_.Get())) {
-            QIQI_LOG_ERROR("StatusBarUI: could not bind toolbar to the console close lifecycle");
             std::ignore = DestroyBarWindow();
             return false;
         }
@@ -320,7 +319,16 @@ StatusBarUI::HostCloseBinding::~HostCloseBinding() noexcept {
 bool StatusBarUI::HostCloseBinding::Bind(HWND owner, HWND bar) noexcept {
     Reset();
     const auto id = reinterpret_cast<UINT_PTR>(bar);
-    if (::GetWindow(bar, GW_OWNER) != owner || !::SetWindowSubclass(owner, &HostCloseSubclass, id, 0)) {
+    const HWND actual = ::GetWindow(bar, GW_OWNER);
+    if (actual != owner) {
+        QIQI_LOG_CAT_ERROR(log::Keyword::UI, "StatusBarHost(stage=owner-mismatch, toolbar={}, expected={}, actual={})",
+            id, reinterpret_cast<UINT_PTR>(owner), reinterpret_cast<UINT_PTR>(actual));
+        return false;
+    }
+    if (!::SetWindowSubclass(owner, &HostCloseSubclass, id, 0)) {
+        // SetWindowSubclass does not document an extended error on failure.
+        QIQI_LOG_CAT_ERROR(log::Keyword::UI, "StatusBarHost(stage=subclass-failed, toolbar={}, owner={})",
+            id, reinterpret_cast<UINT_PTR>(owner));
         return false;
     }
     owner_ = owner;

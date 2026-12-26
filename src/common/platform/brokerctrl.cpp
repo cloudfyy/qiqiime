@@ -1294,30 +1294,48 @@ HRESULT StartRegisteredLauncherTask(IRegisteredTask& task) noexcept {
         nullptr, running.GetAddressOf());
 }
 
+std::string_view LauncherTaskOperationName(BrokerLauncherTaskOperation operation) noexcept {
+    switch (operation) {
+    case BrokerLauncherTaskOperation::Register: return "register";
+    case BrokerLauncherTaskOperation::Start: return "start";
+    case BrokerLauncherTaskOperation::Disable: return "disable";
+    case BrokerLauncherTaskOperation::Suspend: return "suspend";
+    case BrokerLauncherTaskOperation::Remove: return "remove";
+    }
+    return "unknown";
+}
+
 HRESULT ApplyBrokerLauncherTask(
     const BrokerLauncherTaskRequest& request)
     noexcept {
+    const auto finish = [operation = request.operation](std::string_view stage, HRESULT result) noexcept {
+        if (FAILED(result)) {
+            QIQI_LOG_CAT_WARN(log::Keyword::Config,
+                "LauncherTask(operation={}, stage={}, hr=0x{:08x})",
+                LauncherTaskOperationName(operation), stage, gsl::narrow_cast<unsigned int>(result));
+        }
+        return result;
+    };
     const auto override_apply =
         g_broker_launcher_task_apply_override
             .load(
                 std::memory_order_acquire);
     if (override_apply) {
-        return override_apply(
-            request);
+        return finish("apply-override", override_apply(request));
     }
 
     ScopedKernelHandle token;
     HRESULT result =
         OpenCurrentProcessToken(token);
     if (FAILED(result)) {
-        return result;
+        return finish("open-token", result);
     }
     result =
         RequireUnelevatedDesktopToken(
             token.Get(),
             SECURITY_MANDATORY_MEDIUM_RID);
     if (FAILED(result)) {
-        return result;
+        return finish("check-token", result);
     }
 
     const ScopedComInitialization
@@ -1325,7 +1343,7 @@ HRESULT ApplyBrokerLauncherTask(
             ComChangedApartmentMode::
                 ReuseExisting);
     if (FAILED(com.Result())) {
-        return com.Result();
+        return finish("initialize-com", com.Result());
     }
     ComPtr<ITaskService> service;
     ComPtr<ITaskFolder> root;
@@ -1334,15 +1352,15 @@ HRESULT ApplyBrokerLauncherTask(
             service,
             root);
     if (FAILED(result)) {
-        return result;
+        return finish("open-scheduler", result);
     }
     if (request.operation ==
         BrokerLauncherTaskOperation::
             Register) {
-        return RegisterBrokerLauncherTask(
+        return finish("register-task", RegisterBrokerLauncherTask(
             service.Get(),
             root.Get(),
-            request);
+            request));
     }
 
     ComPtr<IRegisteredTask> task;
@@ -1352,36 +1370,38 @@ HRESULT ApplyBrokerLauncherTask(
             request.task_name,
             task);
     if (IsTaskMissing(result)) {
-        if (request.operation == BrokerLauncherTaskOperation::Suspend) return StopBrokerLauncher();
-        return request.operation == BrokerLauncherTaskOperation::Start ? result : S_OK;
+        if (request.operation == BrokerLauncherTaskOperation::Suspend) {
+            return finish("stop-listener", StopBrokerLauncher());
+        }
+        return request.operation == BrokerLauncherTaskOperation::Start ? finish("find-task", result) : S_OK;
     }
     if (FAILED(result)) {
-        return result;
+        return finish("find-task", result);
     }
     if (request.operation == BrokerLauncherTaskOperation::Start) {
-        return StartRegisteredLauncherTask(*task.Get());
+        return finish("start-task", StartRegisteredLauncherTask(*task.Get()));
     }
     if (request.operation == BrokerLauncherTaskOperation::Disable ||
         request.operation == BrokerLauncherTaskOperation::Suspend) {
         result = task->put_Enabled(VARIANT_FALSE);
-        if (FAILED(result) && !IsTaskMissing(result)) return result;
+        if (FAILED(result) && !IsTaskMissing(result)) return finish("disable-task", result);
         if (request.operation == BrokerLauncherTaskOperation::Disable) return S_OK;
 
         result = StopBrokerLauncher();
-        if (FAILED(result)) return result;
+        if (FAILED(result)) return finish("stop-listener", result);
         // Drain Scheduler instances that were already starting when the task was disabled.
         result = task->Stop(0);
         if (IsTaskMissing(result) || result == SCHED_E_TASK_NOT_RUNNING) return S_OK;
-        if (result != S_FALSE) return result;
+        if (result != S_FALSE) return finish("stop-task", result);
 
         ComPtr<IRunningTaskCollection> remaining;
         result = task->GetInstances(0, remaining.GetAddressOf());
         if (IsTaskMissing(result)) return S_OK;
-        if (FAILED(result)) return result;
+        if (FAILED(result)) return finish("list-instances", result);
         LONG count = 0;
         result = remaining->get_Count(&count);
-        if (FAILED(result)) return result;
-        return count == 0 ? S_OK : E_ACCESSDENIED;
+        if (FAILED(result)) return finish("count-instances", result);
+        return count == 0 ? S_OK : finish("instances-still-running", E_ACCESSDENIED);
     }
     ScopedBstr task_name;
     result =
@@ -1389,7 +1409,7 @@ HRESULT ApplyBrokerLauncherTask(
             request.task_name,
             task_name);
     if (FAILED(result)) {
-        return result;
+        return finish("allocate-task-name", result);
     }
     const HRESULT deleted =
         root->DeleteTask(
@@ -1397,7 +1417,7 @@ HRESULT ApplyBrokerLauncherTask(
             0);
     return IsTaskMissing(deleted)
         ? S_OK
-        : deleted;
+        : finish("delete-task", deleted);
 }
 
 #pragma warning(pop)
@@ -1505,7 +1525,11 @@ HRESULT StartBrokerLauncher() noexcept {
         for (;;) {
             result = check_ready();
             if (result != S_FALSE) return result;
-            if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            if (::GetTickCount64() >= deadline) {
+                QIQI_LOG_CAT_WARN(log::Keyword::Config,
+                    "LauncherTask(operation=start, stage=wait-ready, timeout_ms={})", kLauncherReadyWaitMs);
+                return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            }
             ::Sleep(kHandoffPollMs);
         }
     } catch (const std::bad_alloc&) {

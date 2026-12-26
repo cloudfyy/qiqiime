@@ -381,17 +381,20 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 hwnd,
                 *ctx);
             return 0;
+        case WM_TIMER:
+            if (wparam != kSettingsConfigRefreshTimer) return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+            [[fallthrough]];
         case kSettingsConfigLoadedMessage:
         {
+            if (!ctx->config_refresh) return 0;
+            const auto result = ctx->config_refresh->Result();
+            if (!result) return 0;
+            CancelSettingsConfigRefresh(hwnd, *ctx);
             const bool refresh_pending =
                 std::exchange(
                     ctx->config_refresh_pending,
                     false);
-            ctx->config_refresh_inflight =
-                false;
-            const HRESULT refresh_result =
-                config::DecodeAsyncResult(
-                    wparam);
+            const HRESULT refresh_result = *result;
             if (SUCCEEDED(refresh_result)) {
                 SyncSettingsWindowFromExternalConfig(
                     hwnd,
@@ -508,6 +511,7 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             ::PostMessageW(hwnd, WM_NULL, 0, 0);
             return 0;
         case WM_NCDESTROY:
+            CancelSettingsConfigRefresh(hwnd, *ctx);
             ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             ctx->async_mailbox
                 ->UnbindNotificationWindow(hwnd);
