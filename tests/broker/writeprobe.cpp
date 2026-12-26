@@ -564,7 +564,8 @@ struct WriteOutcome {
 };
 
 WriteOutcome RelayTestFrame(std::wstring_view subkey, HANDLE token, const wire::Request& request,
-    std::span<const uint8_t> frame, wire::Receipt& receipt, bool emit_receipt = false) {
+    std::span<const uint8_t> frame, wire::Receipt& receipt, bool emit_receipt = false,
+    bool expect_trace = true) {
     RelayTrace trace{request.trace};
     relay_trace = &trace;
     log::SetExternalLogWriter(&ObserveRelayTrace);
@@ -592,15 +593,32 @@ WriteOutcome RelayTestFrame(std::wstring_view subkey, HANDLE token, const wire::
     } else {
         QIQI_TEST_CHECK(FAILED(submit) && received == 0 && raw == nullptr);
     }
-    QIQI_TEST_CHECK(trace.activity != GUID_NULL && trace.starts == 1 && trace.stops == 1 &&
-        trace.result == outcome);
+    if (expect_trace) {
+        QIQI_TEST_CHECK(trace.activity != GUID_NULL && trace.starts == 1 && trace.stops == 1 &&
+            trace.result == outcome);
+    } else {
+        QIQI_TEST_CHECK(trace.activity == GUID_NULL && trace.starts == 0 && trace.stops == 0);
+    }
     return {submit, outcome};
 }
 
 WriteOutcome RelayTestRequest(std::wstring_view subkey, HANDLE token,
     const wire::Request& request, wire::Receipt& receipt) {
     std::vector<uint8_t> frame;
-    QIQI_TEST_CHECK(wire::EncodeRequest(request, frame) == S_OK);
+    const HRESULT encoded =
+        wire::EncodeRequest(
+            request,
+            frame);
+    if (FAILED(encoded)) {
+        std::cerr
+            << std::format(
+                "Write request encoding failed "
+                "(hr=0x{:08X}).\n",
+                gsl::narrow_cast<
+                    unsigned long>(
+                    encoded));
+    }
+    QIQI_TEST_CHECK(encoded == S_OK);
     return RelayTestFrame(subkey, token, request, frame, receipt);
 }
 
@@ -787,7 +805,72 @@ int RelayQuickSettings(std::wstring_view subkey, HANDLE token, std::span<wchar_t
     }
     const auto request = NewWrite(std::move(change));
     wire::Receipt receipt;
-    const auto result = RelayTestRequest(subkey, token, request, receipt);
+    std::vector<uint8_t> frame;
+    bool malformed_request = false;
+    HRESULT encoded =
+        wire::EncodeRequest(
+            request,
+            frame);
+    if (encoded ==
+        E_INVALIDARG) {
+        malformed_request = true;
+        const auto& invalid =
+            std::get<
+                wire::QuickSettingsChange>(
+                request.value);
+        auto valid = invalid;
+        for (auto& update :
+             valid.fields) {
+            if (update.field ==
+                wire::QuickField::PageSize) {
+                update.value = 5;
+            } else if (
+                update.field ==
+                wire::QuickField::ShowStatusBar) {
+                update.value = 0;
+            }
+        }
+        auto valid_request = request;
+        valid_request.value =
+            std::move(valid);
+        encoded =
+            wire::EncodeRequest(
+                valid_request,
+                frame);
+        QIQI_TEST_CHECK(
+            encoded == S_OK);
+        const size_t fields_offset =
+            frame.size() -
+            invalid.fields.size() *
+                wire::
+                    kQuickSettingUpdateBytes;
+        for (size_t index = 0;
+             index <
+             invalid.fields.size();
+             ++index) {
+            SetWord(
+                frame,
+                fields_offset +
+                    index *
+                        wire::
+                            kQuickSettingUpdateBytes +
+                    sizeof(uint32_t),
+                invalid.fields.at(
+                    index).value);
+        }
+    } else {
+        QIQI_TEST_CHECK(
+            encoded == S_OK);
+    }
+    const auto result =
+        RelayTestFrame(
+            subkey,
+            token,
+            request,
+            frame,
+            receipt,
+            false,
+            !malformed_request);
     wire::QuickSettingReceipt saved;
     if (result.result == S_OK) saved = std::get<wire::QuickSettingReceipt>(receipt);
     std::cout << std::format("submit=0x{:08X} hr=0x{:08X} revision={} notification=0x{:08X}\n",

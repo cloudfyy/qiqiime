@@ -87,6 +87,10 @@ HRESULT QueryProcessCanUseBroker(
     bool& available) noexcept;
 void SetConfigReadRouteOverrideForTest(
     std::optional<ConfigReadRoute> route) noexcept;
+void InvalidateCachedSnapshotForTest() noexcept;
+void SetBrokerReadFailureForTest(
+    std::optional<HRESULT> result) noexcept;
+size_t BrokerReadFailureCountForTest() noexcept;
 
 uint64_t CachedRevision() noexcept;
 HRESULT CopyCachedSnapshot(
@@ -98,6 +102,8 @@ HRESULT ReadSnapshot(
     Snapshot& output) noexcept;
 HRESULT ReadSnapshot(
     const trace::Context& trace,
+    Snapshot& output) noexcept;
+HRESULT ReadSnapshotForStartup(
     Snapshot& output) noexcept;
 HRESULT SaveSnapshot(
     const SaveRequest& request,

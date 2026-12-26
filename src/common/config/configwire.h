@@ -20,6 +20,7 @@ inline constexpr size_t kMaxConfigPathChars = 32 * 1024;
 
 struct Snapshot {
     uint64_t revision = 0;
+    bool loaded_from_registry = false;
     HRESULT notification_result = S_OK;
     GUID commit_trace_id = GUID_NULL;
     GUID commit_activity_id = GUID_NULL;

@@ -34,6 +34,8 @@ constexpr DWORD kMaxPipeInstances = 1;
 constexpr DWORD kExclusivePipeShareMode = 0;
 constexpr DWORD kPullWaitMs = 20'000;
 constexpr DWORD kTransferWaitMs = 3'000;
+constexpr DWORD kLauncherWakeStartupGraceMs =
+    10'000;
 
 struct UserToken {
     TOKEN_USER user{};
@@ -186,7 +188,11 @@ HRESULT ExchangeWriteFrame(std::wstring_view store_subkey, std::span<const uint8
     ScopedFileHandle pipe;
     HRESULT result = CreatePullPipe(PipeName(store_subkey), pipe);
     if (FAILED(result)) return result;
-    result = config::SignalBrokerWriteWake(store_subkey);
+    result =
+        config::
+            SignalBrokerWriteWakeWithStartupGrace(
+                store_subkey,
+                kLauncherWakeStartupGraceMs);
     if (FAILED(result)) return result;
     DWORD transferred = 0;
     result = WaitForIo(pipe.Get(), kPullWaitMs, transferred, [&](OVERLAPPED* pending) noexcept {

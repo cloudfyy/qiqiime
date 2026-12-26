@@ -343,16 +343,14 @@ QiQiConfig LoadConfig(void* /*module_handle*/) noexcept {
     }
 
     config::Snapshot snapshot;
-    HRESULT result =
-        config::CopyCachedSnapshot(snapshot);
-    if (result != S_OK) {
-        result =
-            config::ReadSnapshot(snapshot);
-    }
+    const HRESULT result =
+        config::
+            ReadSnapshotForStartup(
+                snapshot);
     if (SUCCEEDED(result)) {
         QIQI_LOG_INFO(
             "Loaded user configuration "
-            "from broker "
+            "from snapshot "
             "(dict={}, page_size={}, "
             "revision={})",
             PrimaryDictToString(

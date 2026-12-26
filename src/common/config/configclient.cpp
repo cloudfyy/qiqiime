@@ -35,6 +35,10 @@ using Microsoft::WRL::ComPtr;
 namespace wire = broker::cfgproto;
 
 std::atomic<int> g_config_read_route_override{-1};
+std::atomic<LONG> g_broker_read_failure_override{
+    S_OK};
+std::atomic<size_t>
+    g_broker_read_failure_count{0};
 
 static_assert(
     std::is_nothrow_move_assignable_v<
@@ -196,6 +200,18 @@ HRESULT DecodeAndCommit(
         ApplyTraceResult(
             trace_result,
             output);
+        Snapshot confirmed =
+            std::move(output);
+        confirmed.loaded_from_registry =
+            false;
+        const HRESULT commit_result =
+            CommitSnapshot(
+                std::move(confirmed),
+                output);
+        if (FAILED(
+                commit_result)) {
+            return commit_result;
+        }
         LogSnapshotCorrelation(
             context,
             output);
@@ -548,6 +564,20 @@ HRESULT ExecuteAsync(
         return operation.Finish(
             result);
     }
+    const HRESULT broker_read_override =
+        g_broker_read_failure_override.load(
+            std::memory_order_acquire);
+    if (request.operation ==
+            Operation::Read &&
+        FAILED(
+            broker_read_override)) {
+        g_broker_read_failure_count
+            .fetch_add(
+                1,
+                std::memory_order_relaxed);
+        return operation.Finish(
+            broker_read_override);
+    }
     std::vector<uint8_t> input;
     result = EncodeInput(
         request,
@@ -803,6 +833,20 @@ HRESULT ExecuteSync(
         return operation.Finish(
             result);
     }
+    const HRESULT broker_read_override =
+        g_broker_read_failure_override.load(
+            std::memory_order_acquire);
+    if (operation_kind ==
+            Operation::Read &&
+        FAILED(
+            broker_read_override)) {
+        g_broker_read_failure_count
+            .fetch_add(
+                1,
+                std::memory_order_relaxed);
+        return operation.Finish(
+            broker_read_override);
+    }
     const ScopedComInitialization com(
         COINIT_MULTITHREADED,
         ComChangedApartmentMode::ReuseExisting);
@@ -972,6 +1016,43 @@ void SetConfigReadRouteOverrideForTest(
         std::memory_order_release);
 }
 
+void InvalidateCachedSnapshotForTest() noexcept {
+    try {
+        const std::unique_lock lock(
+            g_cache.mutex);
+        g_cache.value = {};
+        g_cache.valid = false;
+    } catch (
+        const std::system_error& error) {
+        QIQI_LOG_CAT_ERROR(
+            log::Keyword::Config,
+            "Config cache invalidation failed "
+            "(error={})",
+            error.code().value());
+    } catch (...) {
+        QIQI_LOG_CAT_ERROR(
+            log::Keyword::Config,
+            "Config cache invalidation failed");
+    }
+}
+
+void SetBrokerReadFailureForTest(
+    std::optional<HRESULT> result) noexcept {
+    g_broker_read_failure_count.store(
+        0,
+        std::memory_order_release);
+    g_broker_read_failure_override.store(
+        result.value_or(S_OK),
+        std::memory_order_release);
+}
+
+size_t BrokerReadFailureCountForTest()
+    noexcept {
+    return g_broker_read_failure_count
+        .load(
+            std::memory_order_acquire);
+}
+
 uint64_t CachedRevision() noexcept {
     try {
         const std::shared_lock lock(
@@ -1040,6 +1121,18 @@ HRESULT ReadSnapshotFromRegistry(
         result =
             LoadImeSkinCatalog(
                 snapshot.skin_catalog);
+        if (result ==
+            HRESULT_FROM_WIN32(
+                ERROR_FILE_NOT_FOUND)) {
+            QIQI_LOG_CAT_WARN(
+                log::Keyword::Config,
+                "Registry snapshot has no skin "
+                "catalog; using built-in skins "
+                "for startup");
+            result =
+                MakeBuiltinImeSkinCatalog(
+                    snapshot.skin_catalog);
+        }
         if (FAILED(result)) {
             return result;
         }
@@ -1077,6 +1170,7 @@ HRESULT ReadSnapshotFromRegistry(
             return HRESULT_FROM_WIN32(
                 ERROR_INVALID_DATA);
         }
+        snapshot.loaded_from_registry = true;
         return CommitSnapshot(
             std::move(snapshot),
             output);
@@ -1126,6 +1220,58 @@ HRESULT ReadSnapshot(
                 &trace_result);
         },
         output);
+}
+
+HRESULT ReadSnapshotForStartup(
+    Snapshot& output) noexcept {
+    Snapshot snapshot;
+    const HRESULT cached_result =
+        CopyCachedSnapshot(snapshot);
+    if (cached_result == S_OK) {
+        output =
+            std::move(snapshot);
+        return cached_result;
+    }
+    if (IsProcessAppContainer()) {
+        return ReadSnapshot(output);
+    }
+
+    Snapshot registry_snapshot;
+    const HRESULT registry_result =
+        ReadSnapshotFromRegistry(
+            registry_snapshot);
+    if (SUCCEEDED(registry_result)) {
+        QIQI_LOG_CAT_INFO(
+            log::Keyword::Config,
+            "Config cold startup using "
+            "durable registry snapshot");
+        output =
+            std::move(
+                registry_snapshot);
+        return registry_result;
+    }
+
+    Snapshot broker_snapshot;
+    const HRESULT broker_result =
+        ReadSnapshot(broker_snapshot);
+    if (SUCCEEDED(broker_result)) {
+        output =
+            std::move(
+                broker_snapshot);
+        return broker_result;
+    }
+    QIQI_LOG_CAT_ERROR(
+        log::Keyword::Config,
+        "Config startup snapshot failed "
+        "(broker_hr=0x{:08X}, "
+        "registry_hr=0x{:08X})",
+        gsl::narrow_cast<
+            unsigned long>(
+            broker_result),
+        gsl::narrow_cast<
+            unsigned long>(
+            registry_result));
+    return registry_result;
 }
 
 HRESULT SaveSnapshot(

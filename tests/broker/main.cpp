@@ -298,6 +298,54 @@ void CheckBrokerHandoffPolicy() {
         BrokerHandoffReason::None);
 }
 
+void CheckBrokerWriteWakeStartupGrace(
+    std::wstring_view subkey) {
+    const std::wstring wake_name =
+        qiqi::config::
+            BrokerSessionObjectName(
+                qiqi::config::
+                    kBrokerWriteWakeSignal,
+                subkey);
+    HANDLE delayed_event = nullptr;
+    std::jthread creator(
+        [&delayed_event,
+         &wake_name]() {
+            ::Sleep(75);
+            delayed_event =
+                ::CreateEventW(
+                    nullptr,
+                    TRUE,
+                    FALSE,
+                    wake_name.c_str());
+        });
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SignalBrokerWriteWakeWithStartupGrace(
+                    subkey,
+                    1'000) ==
+            S_OK);
+    creator.join();
+    const qiqi::ScopedKernelHandle
+        wake(delayed_event);
+    QIQI_TEST_CHECK(wake);
+    QIQI_TEST_CHECK(
+        ::WaitForSingleObject(
+            wake.Get(),
+            0) ==
+        WAIT_OBJECT_0);
+
+    const std::wstring missing_subkey =
+        std::wstring(subkey) +
+        L"_Missing";
+    QIQI_TEST_CHECK(
+        qiqi::config::
+                SignalBrokerWriteWakeWithStartupGrace(
+                    missing_subkey,
+                    75) ==
+        HRESULT_FROM_WIN32(
+            ERROR_FILE_NOT_FOUND));
+}
+
 void CheckBrokerHandoffReleasesMutex(std::wstring_view subkey) {
     const auto handoff_name = qiqi::config::BrokerSessionObjectName(L"ConfigBrokerHandoff", subkey);
     const auto writable_name = qiqi::config::BrokerSessionObjectName(L"ConfigBrokerWritable", subkey);
@@ -1103,6 +1151,8 @@ int wmain(int argc, wchar_t** argv) {
         std::to_wstring(
             ::GetCurrentProcessId());
     const std::wstring opt_in_subkey = subkey + L"_OptIn";
+    CheckBrokerWriteWakeStartupGrace(
+        subkey);
     CheckBrokerHandoffReleasesMutex(subkey);
     const auto cleanup =
         gsl::finally(

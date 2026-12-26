@@ -38,6 +38,84 @@ HRESULT RecordConfigNotification(REFGUID compartment) noexcept {
     return S_OK;
 }
 
+void TestStandaloneBrokerStartupFallback() {
+    using namespace qiqi;
+    QiQiConfig previous;
+    QIQI_TEST_CHECK(
+        LoadConfigFromRegistry(
+            previous));
+    const auto cleanup =
+        gsl::finally(
+            [&]() noexcept {
+                config::SetBrokerReadFailureForTest(
+                    std::nullopt);
+                QIQI_TEST_CHECK_CLEANUP(
+                    SaveConfigToRegistry(
+                        previous));
+                config::InvalidateCachedSnapshotForTest();
+            });
+
+    QiQiConfig persisted;
+    persisted.page_size = 8;
+    persisted.primary_dict =
+        PrimaryDict::Haifeng;
+    persisted.enable_emoji = false;
+    persisted.ui_language =
+        UiLanguage::EnUs;
+    QIQI_TEST_CHECK(
+        SaveConfigToRegistry(
+            persisted));
+    config::InvalidateCachedSnapshotForTest();
+    config::SetBrokerReadFailureForTest(
+        REGDB_E_CLASSNOTREG);
+
+    config::Snapshot loaded;
+    const HRESULT fallback_result =
+        config::
+            ReadSnapshotForStartup(
+                loaded);
+    if (FAILED(fallback_result)) {
+        std::cerr
+            << "Startup registry fallback failed: 0x"
+            << std::hex
+            << gsl::narrow_cast<
+                unsigned long>(
+                fallback_result)
+            << std::dec
+            << '\n';
+    }
+    QIQI_TEST_CHECK(
+        fallback_result == S_OK);
+    QIQI_TEST_CHECK(
+        loaded.value.page_size ==
+        persisted.page_size);
+    QIQI_TEST_CHECK(
+        loaded.value.primary_dict ==
+        persisted.primary_dict);
+    QIQI_TEST_CHECK(
+        loaded.value.enable_emoji ==
+        persisted.enable_emoji);
+    QIQI_TEST_CHECK(
+        loaded.value.ui_language ==
+        persisted.ui_language);
+    QIQI_TEST_CHECK(
+        loaded.loaded_from_registry);
+    QIQI_TEST_CHECK(
+        config::
+                BrokerReadFailureCountForTest() ==
+            0);
+    config::Snapshot cached;
+    QIQI_TEST_CHECK(
+        config::CopyCachedSnapshot(
+            cached) ==
+        S_OK);
+    QIQI_TEST_CHECK(
+        cached.revision != 0);
+    QIQI_TEST_CHECK(
+        cached.value.page_size ==
+        persisted.page_size);
+}
+
 void TestStandaloneSettingsStartup() {
     using namespace qiqi;
     const std::wstring subkey =
@@ -224,6 +302,7 @@ int main(int argc, char* argv[]) {
     }
 
     qiqi::test::RunSettingsIsolationTests();
+    TestStandaloneBrokerStartupFallback();
     TestStandaloneSettingsStartup();
     TestStandaloneRestoreDefaults();
     qiqi::test::RunSettingsCleanupTests();

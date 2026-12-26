@@ -864,6 +864,42 @@ HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept {
     return SignalBrokerEvent(kBrokerWriteWakeSignal, store_subkey);
 }
 
+HRESULT SignalBrokerWriteWakeWithStartupGrace(
+    std::wstring_view store_subkey,
+    DWORD startup_grace_ms) noexcept {
+    constexpr DWORD kPollMs = 50;
+    const ULONGLONG started =
+        ::GetTickCount64();
+    for (;;) {
+        const HRESULT result =
+            SignalBrokerWriteWake(
+                store_subkey);
+        if (result !=
+                HRESULT_FROM_WIN32(
+                    ERROR_FILE_NOT_FOUND) &&
+            result !=
+                HRESULT_FROM_WIN32(
+                    ERROR_PATH_NOT_FOUND)) {
+            return result;
+        }
+        const ULONGLONG elapsed =
+            ::GetTickCount64() -
+            started;
+        if (elapsed >=
+            startup_grace_ms) {
+            return result;
+        }
+        const DWORD remaining =
+            startup_grace_ms -
+            gsl::narrow_cast<
+                DWORD>(elapsed);
+        ::Sleep(
+            std::min(
+                kPollMs,
+                remaining));
+    }
+}
+
 HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept {
     return SignalBrokerEvent(kBrokerWriteWorkSignal, store_subkey);
 }

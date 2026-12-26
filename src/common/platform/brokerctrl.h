@@ -58,6 +58,9 @@ HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT StartBrokerLauncher() noexcept;
 HRESULT StopBrokerLauncher(std::wstring_view store_subkey = {}) noexcept;
 HRESULT SignalBrokerWriteWake(std::wstring_view store_subkey) noexcept;
+HRESULT SignalBrokerWriteWakeWithStartupGrace(
+    std::wstring_view store_subkey,
+    DWORD startup_grace_ms) noexcept;
 HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept;
 bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept;
 bool SupportsBrokerWriteRelay(std::wstring_view store_subkey) noexcept;

@@ -94,8 +94,23 @@ ScopedWindow CreateSettingsWindow(
 
     const bool registry_override = HasConfigRegistrySubKeyOverride();
     config::Snapshot config_snapshot;
-    const HRESULT snapshot_result = registry_override ? S_FALSE : config::CopyCachedSnapshot(config_snapshot);
+    HRESULT snapshot_result =
+        registry_override
+        ? S_FALSE
+        : config::CopyCachedSnapshot(
+            config_snapshot);
+    if (save_on_accept &&
+        !registry_override &&
+        snapshot_result != S_OK) {
+        snapshot_result =
+            config::
+                ReadSnapshotForStartup(
+                    config_snapshot);
+    }
     const bool use_broker_snapshot = save_on_accept && snapshot_result == S_OK;
+    const bool reconcile_registry_snapshot =
+        use_broker_snapshot &&
+        config_snapshot.loaded_from_registry;
     const QiQiConfig defaults;
     const QiQiConfig& initial = use_broker_snapshot ? config_snapshot.value : (bound_config ? *bound_config : defaults);
     const uint64_t initial_revision = registry_override ? QueryRegistryConfigSequence() : config_snapshot.revision;
@@ -185,6 +200,11 @@ ScopedWindow CreateSettingsWindow(
     InitSettingsCompartmentSubscription(hwnd.Get(), *owned_ctx);
     UpdateSettingsWindowTitle(hwnd.Get(), *owned_ctx);
     LayoutSettingsControls(hwnd.Get(), *owned_ctx);
+    if (reconcile_registry_snapshot) {
+        RequestSettingsConfigRefresh(
+            hwnd.Get(),
+            *owned_ctx);
+    }
     return hwnd;
 }
 

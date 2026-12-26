@@ -209,6 +209,15 @@ and does not emit another TSF notification.
 `VT_I4` is notification only. The revision token may wrap; readers compare the
 full broker revision and tolerate notification-token rollover.
 
+Desktop startup is not coupled to Broker activation. If the process cache is
+empty and a Broker read fails, ordinary desktop tools load the durable
+registry snapshot, including its revision, for immediate display. Settings then
+requests an asynchronous Broker refresh and preserves any draft that the user
+has already changed while the refresh is in flight. A save still uses the
+Broker and expected-revision CAS; the registry fallback is a startup snapshot,
+not an authority for writes. Normal IME input follows the same registry-first
+fallback and does not wait for either Broker or Launcher.
+
 DCOM connection points and callback sinks were considered. They add a reverse
 activation path from the broker into UWP/LPAC clients and are therefore more
 dependent on package COM ACLs, marshaling availability, and client liveness.
@@ -380,8 +389,12 @@ without waiting for input.
   It uses the real, unelevated desktop writer and checks both the delivered
   commit status and the re-read private stores. It also checks the request
   size boundary and verifies that the Low endpoint rejects unknown operations
-  with a correlated receipt before it tries to wake the writer. A missing
-  Launcher instead produces a transport failure with no receipt. These tests
+  with a correlated receipt before it tries to wake the writer. If the wake
+  event is temporarily absent during sign-in, the Low submitter waits at most
+  10 seconds for that event. Once the event is available it wakes the writer
+  exactly once; it never replays the operation after pipe connection or receipt
+  uncertainty. A Launcher still absent after the grace period produces the
+  original transport failure with no receipt. These tests
   do not exercise packaged UWP activation or DCOM marshaling. The separate
   [packaged write-relay acceptance](../tests/hosts/uwp/README.md#packaged-write-relay-acceptance)
   reuses the same v3 request and receipt codec on the desktop side.

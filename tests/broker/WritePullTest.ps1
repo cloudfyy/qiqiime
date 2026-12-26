@@ -29,6 +29,7 @@ $previousLocal = $env:LOCALAPPDATA
 $previousTestLocal = $env:QIQI_TEST_LOCALAPPDATA
 $previousLog = [Environment]::GetEnvironmentVariable('QIQI_CONFIG_BROKER_DIAGNOSTIC_LOG', 'Process')
 $launcherProcess = $null
+$delayedWrite = $null
 $broker = Join-Path $root 'QiQiIMEConfigBroker.exe'
 $launcher = Join-Path $root 'QiQiIMEBrokerLauncher.exe'
 $producer = Join-Path $root 'QiQiIMEConfigBrokerLow.exe'
@@ -44,7 +45,6 @@ $phraseCode = 'abcd'
 $learnedPhrase = 'wiretest'
 $noCommittedRevision = 0
 $sOk = '0x00000000'
-$fileNotFound = '0x80070002'
 $revisionMismatch = '0x8007051A'
 $invalidArgument = '0x80070057'
 $accessDenied = '0x80070005'
@@ -74,21 +74,31 @@ function Assert-QuickSettingsUnchanged($Expected, [string] $Context) {
     }
 }
 
-function Send-TestWrite([string] $ProducerPath, [uint64] $Revision, [int] $PageSize, [int] $StatusBar) {
-    $arguments = @($ProducerPath, '--relay-quick-settings', $subkey, $Revision, $PageSize)
-    if ($PSBoundParameters.ContainsKey('StatusBar')) { $arguments += $StatusBar }
-    $output = & $LowLauncherPath @arguments
-    $exitCode = $LASTEXITCODE
-    if ($output -notmatch '^submit=(?<submit>0x[0-9A-F]{8}) hr=(?<hr>0x[0-9A-F]{8}) revision=(?<revision>\d+) notification=(?<notification>0x[0-9A-F]{8})$') {
-        throw "Low producer did not report a receipt (exit=$exitCode): $output"
+function ConvertFrom-TestWriteReceipt([string] $Output, [int] $ExitCode) {
+    if ($Output -notmatch '^submit=(?<submit>0x[0-9A-F]{8}) hr=(?<hr>0x[0-9A-F]{8}) revision=(?<revision>\d+) notification=(?<notification>0x[0-9A-F]{8})$') {
+        throw "Low producer did not report a receipt (exit=$ExitCode): $Output"
     }
     return [pscustomobject]@{
         Submit = $Matches.submit
         Result = $Matches.hr
         Notification = $Matches.notification
         Revision = [uint64]$Matches.revision
-        ExitCode = $exitCode
+        ExitCode = $ExitCode
     }
+}
+
+function Send-TestWrite([string] $ProducerPath, [uint64] $Revision, [int] $PageSize, [int] $StatusBar) {
+    $arguments = @($ProducerPath, '--relay-quick-settings', $subkey, $Revision, $PageSize)
+    if ($PSBoundParameters.ContainsKey('StatusBar')) { $arguments += $StatusBar }
+    $output = & $LowLauncherPath @arguments
+    $exitCode = $LASTEXITCODE
+    return ConvertFrom-TestWriteReceipt `
+        ([string]::Join([Environment]::NewLine, [string[]] $output)) $exitCode
+}
+
+function Read-TestWriteReceipt([string] $Path, [int] $ExitCode) {
+    $output = (Get-Content -LiteralPath $Path -Raw).TrimEnd()
+    return ConvertFrom-TestWriteReceipt $output $ExitCode
 }
 
 function Stop-OwnedProgram([string] $Executable, [string] $Option) {
@@ -139,10 +149,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Malformed-frame checks failed: $LASTEXITCODE." }
     $newSize = if ($before.Size -eq $targetPageSize) { $alternatePageSize } else { $targetPageSize }
     $newStatus = [int](-not $before.StatusBar)
-    $missing = Send-TestWrite $producer $before.Revision $newSize $newStatus
-    if ($missing.Submit -ne $fileNotFound -or $missing.Result -ne $fileNotFound -or
-        $missing.Revision -ne $noCommittedRevision -or $missing.ExitCode -eq 0) {
-        throw "A missing launcher did not report the real wake failure: $($missing.Result)."
+    $delayedReceipt = Join-Path $root 'delayed-write.receipt'
+    $delayedWrite = Start-Process -FilePath $LowLauncherPath `
+        -ArgumentList @("`"$producer`"", '--relay-quick-settings', $subkey, $before.Revision, $newSize, $newStatus) `
+        -RedirectStandardOutput $delayedReceipt -PassThru -NoNewWindow
+    Start-Sleep -Milliseconds 500
+    if ($delayedWrite.HasExited) {
+        throw "The write did not wait for the delayed Launcher (exit=$($delayedWrite.ExitCode))."
+    }
+    if ((Read-QiQiBrokerLogTail -Path $diagnostics) -match 'Broker started ') {
+        throw 'Writer started before the Launcher wake event existed.'
     }
     $launcherProcess = Start-Process -FilePath $launcher -ArgumentList $storeArgument -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds($launcherStartupTimeoutSeconds)
@@ -153,11 +169,12 @@ try {
         if ([DateTime]::UtcNow -ge $deadline) { throw 'Launcher did not start listening.' }
         Start-Sleep -Milliseconds $launcherStartupPollMs
     } while ($true)
-    if ((Read-QiQiBrokerLogTail -Path $diagnostics) -match 'Broker started ') {
-        throw 'Writer started before the first write.'
+    if (!$delayedWrite.WaitForExit(30000)) {
+        throw 'The delayed write did not finish after the Launcher became ready.'
     }
-
-    $committed = Send-TestWrite $producer $before.Revision $newSize $newStatus
+    $committed = Read-TestWriteReceipt $delayedReceipt $delayedWrite.ExitCode
+    $delayedWrite.Dispose()
+    $delayedWrite = $null
     $current = Read-QuickSettings
     if ($committed.ExitCode -ne 0 -or $committed.Submit -ne $sOk -or $committed.Result -ne $sOk -or
         $committed.Notification -ne $sOk -or $committed.Revision -ne ($before.Revision + 1) -or
@@ -241,9 +258,19 @@ try {
     Write-Host "[PASS] Submit committed both quick settings in one revision ($($before.Revision) -> $($committed.Revision))."
     Write-Host '[PASS] Submit returned transport status separately from the rejection receipts; invalid batches did not change the store.'
     Write-Host "[PASS] The same wire protocol persisted phrase learning and returned $learned without a config revision change."
-    Write-Host '[PASS] Missing launcher, stale revision, invalid value, and wrong peer image were rejected.'
+    Write-Host '[PASS] A Launcher started after submit was retried only until wake; stale revision, invalid value, and wrong peer image were rejected.'
 } finally {
     try {
+        if ($delayedWrite) {
+            try {
+                if (!$delayedWrite.HasExited) {
+                    Stop-Process -Id $delayedWrite.Id
+                    [void] $delayedWrite.WaitForExit(5000)
+                }
+            } finally {
+                $delayedWrite.Dispose()
+            }
+        }
         if ($launcherProcess) {
             try {
                 Stop-OwnedProgram $launcher '--shutdown'
