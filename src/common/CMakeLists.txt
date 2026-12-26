@@ -144,6 +144,7 @@ qiqi_forbid_link(
 set(QIQI_BROKERCTRL_SOURCES
     platform/brokerctrl.cpp
     platform/brokerctrl.h
+    platform/launchertask.h
 )
 add_library(qiqi_brokerctrl STATIC
     ${QIQI_BROKERCTRL_SOURCES}

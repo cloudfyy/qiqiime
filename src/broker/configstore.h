@@ -8,25 +8,26 @@
 
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
+
+namespace qiqi::config::launcher_task {
+class Backend;
+}
 
 namespace qiqi::broker {
 
 struct LauncherLifecycleOverrideForTest {
     std::filesystem::path executable;
-    const wchar_t* legacy_run_subkey =
-        nullptr;
+    std::wstring legacy_run_subkey;
+    config::launcher_task::Backend& task_backend; // Must outlive the store.
 };
-
-const LauncherLifecycleOverrideForTest*
-SetLauncherLifecycleOverrideForTest(
-    const LauncherLifecycleOverrideForTest*
-        override) noexcept;
 
 class ConfigStore final {
 public:
     ConfigStore() noexcept = default;
     explicit ConfigStore(std::wstring subkey) noexcept;
+    ConfigStore(std::wstring subkey, LauncherLifecycleOverrideForTest launcher_lifecycle) noexcept;
 
     ConfigStore(const ConfigStore&) = delete;
     ConfigStore& operator=(const ConfigStore&) = delete;
@@ -101,6 +102,7 @@ private:
         config::Snapshot& output);
 
     std::wstring subkey_;
+    std::optional<LauncherLifecycleOverrideForTest> launcher_lifecycle_;
     std::mutex mutex_;
 };
 

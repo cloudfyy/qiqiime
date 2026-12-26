@@ -71,8 +71,11 @@ common façade. `qiqi_config` is the Load/Save façade and sync-directory
 publication coordinator; it depends on the extracted configuration targets
 and no longer lives in `qiqi_common`.
 `qiqi_win` owns AppContainer capability queries and Win32 file/system helpers;
-`qiqi_brokerctrl` owns Broker handoff/process control. Both depend on log and
-system libraries, but not common, UI or storage. `qiqi_paths` owns
+`qiqi_brokerctrl` owns Broker handoff/process control and Launcher task
+coordination. Launcher unit tests inject a task backend per call or per
+isolated ConfigStore; the separate acceptance test validates the definition
+in Windows Task Scheduler. Both targets depend on log and system libraries,
+but not common, UI or storage. `qiqi_paths` owns
 default/shared data path resolution and sync-channel naming.
 `qiqi_engine` receives directory publishers and a `data::MutationWriter` from
 its caller; it does not select configuration routes or call the Broker client.

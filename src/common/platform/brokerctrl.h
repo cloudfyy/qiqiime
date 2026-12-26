@@ -76,28 +76,4 @@ HRESULT SignalBrokerWriteWork(std::wstring_view store_subkey) noexcept;
 bool IsBrokerWritePullTestStore(std::wstring_view store_subkey) noexcept;
 bool SupportsBrokerWriteRelay(std::wstring_view store_subkey) noexcept;
 
-enum class BrokerLauncherTaskOperation {
-    Register,
-    Start,
-    Disable,
-    Suspend,
-    Remove,
-};
-
-struct BrokerLauncherTaskRequest {
-    BrokerLauncherTaskOperation operation =
-        BrokerLauncherTaskOperation::Register;
-    std::filesystem::path executable;
-    std::filesystem::path working_directory;
-    std::wstring task_name;
-    std::wstring user_sid;
-};
-
-using BrokerLauncherTaskApplyOverride =
-    HRESULT (*)(const BrokerLauncherTaskRequest&) noexcept;
-
-BrokerLauncherTaskApplyOverride
-SetBrokerLauncherTaskApplyOverrideForTest(
-    BrokerLauncherTaskApplyOverride apply) noexcept;
-
 } // namespace qiqi::config

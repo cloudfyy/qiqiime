@@ -8,12 +8,12 @@
 #include "common/config/configwire.h"
 #include "common/platform/brokerctrl.h"
 #include "common/platform/fileutil.h"
+#include "common/platform/launchertask.h"
 #include "common/support/comobj.h"
 #include "common/log/logger.h"
 #include "common/appearance/skin.h"
 
 #include <gsl/gsl>
-#include <atomic>
 #include <new>
 #include <stdexcept>
 #include <system_error>
@@ -21,11 +21,6 @@
 
 namespace qiqi::broker {
 namespace {
-
-std::atomic<
-    const LauncherLifecycleOverrideForTest*>
-    g_launcher_lifecycle_override{
-        nullptr};
 
 const wchar_t* OptionalSubkey(
     const std::wstring& subkey) noexcept {
@@ -85,19 +80,12 @@ HRESULT Locked(
 
 } // namespace
 
-const LauncherLifecycleOverrideForTest*
-SetLauncherLifecycleOverrideForTest(
-    const LauncherLifecycleOverrideForTest*
-        override) noexcept {
-    return g_launcher_lifecycle_override
-        .exchange(
-            override,
-            std::memory_order_acq_rel);
-}
-
 ConfigStore::ConfigStore(std::wstring subkey) noexcept
     : subkey_(std::move(subkey)) {
 }
+
+ConfigStore::ConfigStore(std::wstring subkey, LauncherLifecycleOverrideForTest launcher_lifecycle) noexcept
+    : subkey_(std::move(subkey)), launcher_lifecycle_(std::move(launcher_lifecycle)) {}
 
 HRESULT ConfigStore::Read(
     config::Snapshot& output) noexcept {
@@ -295,13 +283,10 @@ HRESULT ConfigStore::SaveLocked(
     if (FAILED(result)) {
         return result;
     }
-    const auto* lifecycle_override =
-        g_launcher_lifecycle_override
-            .load(
-                std::memory_order_acquire);
+    const auto& lifecycle = launcher_lifecycle_;
     bool manage_logon =
         update_logon &&
-        (lifecycle_override ||
+        (lifecycle ||
          subkey_.empty() &&
              !HasConfigRegistrySubKeyOverride());
     bool was_enabled = false;
@@ -315,24 +300,17 @@ HRESULT ConfigStore::SaveLocked(
                     .restricted_app_persistence;
     }
     LauncherLogonRegistration logon;
-    if (manage_logon &&
-        lifecycle_override) {
-        logon.run_subkey =
-            lifecycle_override
-                ->legacy_run_subkey;
-        if (!logon.run_subkey ||
-            *logon.run_subkey ==
-                L'\0') {
+    if (manage_logon && lifecycle) {
+        logon.run_subkey = lifecycle->legacy_run_subkey.c_str();
+        if (*logon.run_subkey == L'\0') {
             return E_INVALIDARG;
         }
     }
     if (manage_logon &&
         (value.restricted_app_persistence ||
          was_enabled)) {
-        if (lifecycle_override) {
-            logon.executable =
-                lifecycle_override
-                    ->executable;
+        if (lifecycle) {
+            logon.executable = lifecycle->executable;
         } else {
             const auto broker =
                 GetModuleFilePath(
@@ -350,14 +328,12 @@ HRESULT ConfigStore::SaveLocked(
         if (attributes == INVALID_FILE_ATTRIBUTES) return LastErrorToHResult();
         if (attributes & FILE_ATTRIBUTE_DIRECTORY) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
     }
+    const auto sync_launcher_task = [&](bool enabled) noexcept {
+        return config::launcher_task::Sync(enabled, logon.executable, {},
+            lifecycle ? &lifecycle->task_backend : nullptr);
+    };
     if (manage_logon) {
-        result =
-            config::
-                SyncBrokerLauncherTask(
-                    value
-                        .restricted_app_persistence,
-                    logon
-                        .executable);
+        result = sync_launcher_task(value.restricted_app_persistence);
         if (FAILED(result)) {
             return result;
         }
@@ -373,12 +349,7 @@ HRESULT ConfigStore::SaveLocked(
             manage_logon ? &logon : nullptr);
     if (FAILED(result)) {
         if (manage_logon) {
-            const HRESULT rollback =
-                config::
-                    SyncBrokerLauncherTask(
-                        was_enabled,
-                        logon
-                            .executable);
+            const HRESULT rollback = sync_launcher_task(was_enabled);
             std::ignore =
                 log::CheckHResult(
                     rollback,

@@ -12,6 +12,7 @@
 #include "common/support/comobj.h"
 #include "common/config/config.h"
 #include "common/platform/brokerctrl.h"
+#include "common/platform/launchertask.h"
 #include "common/config/configclient.h"
 #include "common/config/configrpc.h"
 #include "common/config/configwire.h"
@@ -61,35 +62,52 @@ using qiqi::DiscoverWindowsSearchPackageSids;
 using qiqi::ScopedLocalAlloc;
 using qiqi::ScopedRegKey;
 
-thread_local
-    qiqi::config::
-        BrokerLauncherTaskRequest
-            captured_launcher_task;
-thread_local size_t
-    captured_launcher_task_calls = 0;
-thread_local HRESULT
-    captured_launcher_task_result =
-        S_OK;
+namespace launcher_task = qiqi::config::launcher_task;
 
-HRESULT CaptureLauncherTaskRequest(
-    const qiqi::config::
-        BrokerLauncherTaskRequest&
-        request) noexcept {
+template <typename Target, typename Value>
+HRESULT CaptureTaskValue(Target& target, const Value& value) noexcept {
     try {
 #pragma warning(suppress : 26447) // The caught copy failure is returned as HRESULT.
-        captured_launcher_task =
-            request;
-        ++captured_launcher_task_calls;
-        return captured_launcher_task_result;
-    } catch (
-        const std::bad_alloc&) {
+        target = value;
+        return S_OK;
+    } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
-    } catch (
-        const std::length_error&) {
-        return HRESULT_FROM_WIN32(
-            ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
     }
 }
+
+struct RecordingLauncherTaskBackend final : launcher_task::Backend {
+    launcher_task::Request registered;
+    std::wstring found_task_name;
+    size_t mutations = 0;
+    launcher_task::Operation last_mutation = launcher_task::Operation::Register;
+    HRESULT mutation_hr = S_OK;
+
+    launcher_task::Result Register(const launcher_task::Request& request) noexcept override {
+        const HRESULT result = CaptureTaskValue(registered, request);
+        if (FAILED(result)) return {"capture-request", result};
+        return {"register-task", RecordMutation(launcher_task::Operation::Register)};
+    }
+    HRESULT Find(std::wstring_view task_name) noexcept override {
+        return CaptureTaskValue(found_task_name, task_name);
+    }
+    HRESULT Start() noexcept override { return E_NOTIMPL; }
+    HRESULT Disable() noexcept override { return RecordMutation(launcher_task::Operation::Disable); }
+    HRESULT StopListener() noexcept override { return E_NOTIMPL; }
+    HRESULT StopTask() noexcept override { return E_NOTIMPL; }
+    launcher_task::Result CountTaskInstances(LONG&) noexcept override { return {"count-instances", E_NOTIMPL}; }
+    launcher_task::Result Remove(std::wstring_view) noexcept override {
+        return {"delete-task", RecordMutation(launcher_task::Operation::Remove)};
+    }
+
+private:
+    HRESULT RecordMutation(launcher_task::Operation operation) noexcept {
+        last_mutation = operation;
+        ++mutations;
+        return mutation_hr;
+    }
+};
 
 [[noreturn]] void ThrowTaskAcceptance(
     std::string_view operation,
@@ -637,152 +655,55 @@ void CheckWindowsSearchPackageAccess(
 }
 
 void CheckLauncherTaskRequests() {
-    const auto executable =
-        qiqi::GetModuleFilePath(
-            nullptr);
-    QIQI_TEST_CHECK(
-        executable.is_absolute() &&
-        std::filesystem::is_regular_file(
-            executable));
-    const std::wstring task_name =
-        L"QiQiIMEBrokerLauncher-Test-" +
-        std::to_wstring(
-            ::GetCurrentProcessId());
-    const auto previous_apply =
-        qiqi::config::
-            SetBrokerLauncherTaskApplyOverrideForTest(
-                &CaptureLauncherTaskRequest);
-    const auto restore_apply =
-        gsl::finally(
-            [previous_apply]()
-                noexcept {
-                qiqi::config::
-                    SetBrokerLauncherTaskApplyOverrideForTest(
-                        previous_apply);
-            });
-    captured_launcher_task = {};
-    captured_launcher_task_calls = 0;
-    captured_launcher_task_result =
-        S_OK;
+    const auto executable = qiqi::GetModuleFilePath(nullptr);
+    QIQI_TEST_CHECK(executable.is_absolute() && std::filesystem::is_regular_file(executable));
+    constexpr std::wstring_view task_name = L"QiQiIMEBrokerLauncher-Test";
+    RecordingLauncherTaskBackend backend;
+    using launcher_task::Operation;
 
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    true,
-                    executable,
-                    task_name) ==
-            S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            1 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Register);
-    QIQI_TEST_CHECK(
-        captured_launcher_task
-                .executable ==
-            executable);
-    QIQI_TEST_CHECK(
-        captured_launcher_task
-                .working_directory ==
-            executable
-                .parent_path());
-    QIQI_TEST_CHECK(
-        captured_launcher_task.task_name ==
-            task_name);
-    QIQI_TEST_CHECK(
-        captured_launcher_task
-            .user_sid
-            .starts_with(
-                L"S-1-"));
+    QIQI_TEST_CHECK(launcher_task::Sync(true, executable, task_name, &backend) == S_OK);
+    QIQI_TEST_CHECK(backend.mutations == 1 && backend.last_mutation == Operation::Register);
+    QIQI_TEST_CHECK(backend.registered.executable == executable);
+    QIQI_TEST_CHECK(backend.registered.working_directory == executable.parent_path());
+    QIQI_TEST_CHECK(backend.registered.task_name == task_name);
+    QIQI_TEST_CHECK(backend.registered.user_sid.starts_with(L"S-1-"));
 
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    false,
-                    {},
-                    task_name) ==
-            S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            2 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Disable &&
-        captured_launcher_task
-            .executable
-            .empty());
+    QIQI_TEST_CHECK(launcher_task::Sync(false, {}, task_name, &backend) == S_OK);
+    QIQI_TEST_CHECK(backend.mutations == 2 && backend.last_mutation == Operation::Disable);
+    QIQI_TEST_CHECK(backend.found_task_name == task_name);
+    QIQI_TEST_CHECK(launcher_task::Run(Operation::Remove, {}, task_name, &backend) == S_OK);
+    QIQI_TEST_CHECK(backend.mutations == 3 && backend.last_mutation == Operation::Remove);
 
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                RemoveBrokerLauncherTask(
-                    task_name) ==
-            S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            3 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Remove);
+    RecordingLauncherTaskBackend other;
+    QIQI_TEST_CHECK(launcher_task::Sync(false, {}, {}, &other) == S_OK);
+    QIQI_TEST_CHECK(other.mutations == 1 && other.last_mutation == Operation::Disable);
+    QIQI_TEST_CHECK(other.found_task_name ==
+        std::wstring(qiqi::config::kBrokerLauncherTaskNamePrefix) + backend.registered.user_sid);
+    QIQI_TEST_CHECK(backend.mutations == 3 && backend.last_mutation == Operation::Remove);
 
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    false) ==
-            S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            4 &&
-        captured_launcher_task.task_name ==
-            std::wstring(
-                qiqi::config::
-                    kBrokerLauncherTaskNamePrefix) +
-                captured_launcher_task
-                    .user_sid);
-
-    captured_launcher_task_result =
-        E_ACCESSDENIED;
+    backend.mutation_hr = E_ACCESSDENIED;
     {
-        static thread_local bool saw_task_failure = false;
-        saw_task_failure = false;
+        static thread_local bool saw_register_failure = false;
+        static thread_local bool saw_prepare_failure = false;
+        saw_register_failure = false;
+        saw_prepare_failure = false;
         qiqi::log::SetExternalLogWriter([](qiqi::log::Level level, std::string_view message,
                                           const qiqi::log::LogContext& context) noexcept {
-            if (level == qiqi::log::Level::warn && context.keyword == qiqi::log::Keyword::Config &&
-                message.contains("LauncherTask(operation=register, stage=apply-override, hr=0x80070005)")) {
-                saw_task_failure = true;
-            }
+            if (level != qiqi::log::Level::warn || context.keyword != qiqi::log::Keyword::Config) return;
+            if (message.contains("LauncherTask(operation=register, stage=register-task, hr=0x80070005)"))
+                saw_register_failure = true;
+            if (message.contains("LauncherTask(operation=register, stage=prepare-request, hr=0x80070057)"))
+                saw_prepare_failure = true;
         });
         const auto restore_log_writer = gsl::finally([]() noexcept {
             qiqi::log::SetExternalLogWriter(nullptr);
         });
-        QIQI_TEST_CHECK(qiqi::config::SyncBrokerLauncherTask(true, executable, task_name) == E_ACCESSDENIED);
-        QIQI_TEST_CHECK(saw_task_failure);
+        QIQI_TEST_CHECK(launcher_task::Sync(true, executable, task_name, &backend) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(launcher_task::Sync(true, L"relative.exe", task_name, &backend) == E_INVALIDARG);
+        QIQI_TEST_CHECK(saw_register_failure && saw_prepare_failure);
     }
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            5);
-    const auto calls_before_invalid =
-        captured_launcher_task_calls;
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    true,
-                    L"relative.exe",
-                    task_name) ==
-            E_INVALIDARG);
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    false,
-                    {},
-                    L"nested\\task") ==
-            E_INVALIDARG);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            calls_before_invalid);
+    QIQI_TEST_CHECK(launcher_task::Sync(false, {}, L"nested\\task", &backend) == E_INVALIDARG);
+    QIQI_TEST_CHECK(backend.mutations == 4);
 }
 
 void CheckLegacyLauncherRunMigration(const std::wstring& root) {
@@ -942,44 +863,13 @@ void CheckConfigStoreLauncherLifecycle(
     const std::wstring& root) {
     const std::wstring settings =
         root + L"\\LifecycleSettings";
-    const std::wstring legacy_run =
-        root + L"\\LifecycleRun";
-    const qiqi::broker::
-        LauncherLifecycleOverrideForTest
-            lifecycle{
-                .executable =
-                    qiqi::
-                        GetModuleFilePath(
-                            nullptr),
-                .legacy_run_subkey =
-                    legacy_run
-                        .c_str(),
-            };
-    const auto previous_lifecycle =
-        qiqi::broker::
-            SetLauncherLifecycleOverrideForTest(
-                &lifecycle);
-    const auto previous_apply =
-        qiqi::config::
-            SetBrokerLauncherTaskApplyOverrideForTest(
-                &CaptureLauncherTaskRequest);
-    const auto restore =
-        gsl::finally(
-            [&]() noexcept {
-                qiqi::broker::
-                    SetLauncherLifecycleOverrideForTest(
-                        previous_lifecycle);
-                qiqi::config::
-                    SetBrokerLauncherTaskApplyOverrideForTest(
-                        previous_apply);
-            });
-    captured_launcher_task = {};
-    captured_launcher_task_calls = 0;
-    captured_launcher_task_result =
-        S_OK;
-
-    qiqi::broker::ConfigStore
-        store(settings);
+    RecordingLauncherTaskBackend backend;
+    using launcher_task::Operation;
+    qiqi::broker::ConfigStore store(settings, {
+        .executable = qiqi::GetModuleFilePath(nullptr),
+        .legacy_run_subkey = root + L"\\LifecycleRun",
+        .task_backend = backend,
+    });
     qiqi::config::Snapshot snapshot;
     QIQI_TEST_CHECK(
         store.Initialize(
@@ -1019,13 +909,7 @@ void CheckConfigStoreLauncherLifecycle(
     }
     QIQI_TEST_CHECK(
         enabled_result == S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            1 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Register);
+    QIQI_TEST_CHECK(backend.mutations == 1 && backend.last_mutation == Operation::Register);
     bool persistence = false;
     QIQI_TEST_CHECK(
         qiqi::
@@ -1051,17 +935,14 @@ void CheckConfigStoreLauncherLifecycle(
             snapshot,
             true) ==
         S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            1);
+    QIQI_TEST_CHECK(backend.mutations == 1);
 
     QiQiConfig disabled =
         snapshot.value;
     disabled
         .restricted_app_persistence =
             false;
-    captured_launcher_task_result =
-        E_ACCESSDENIED;
+    backend.mutation_hr = E_ACCESSDENIED;
     QIQI_TEST_CHECK(
         store.Save(
             snapshot.revision,
@@ -1071,13 +952,7 @@ void CheckConfigStoreLauncherLifecycle(
             snapshot,
             true) ==
         E_ACCESSDENIED);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            2 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Disable);
+    QIQI_TEST_CHECK(backend.mutations == 2 && backend.last_mutation == Operation::Disable);
     QIQI_TEST_CHECK(
         qiqi::
             ReadRestrictedAppPersistence(
@@ -1086,8 +961,7 @@ void CheckConfigStoreLauncherLifecycle(
             S_OK &&
         persistence);
 
-    captured_launcher_task_result =
-        S_OK;
+    backend.mutation_hr = S_OK;
     QIQI_TEST_CHECK(
         store.Save(
             snapshot.revision,
@@ -1097,13 +971,7 @@ void CheckConfigStoreLauncherLifecycle(
             snapshot,
             true) ==
         S_OK);
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            3 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Disable);
+    QIQI_TEST_CHECK(backend.mutations == 3 && backend.last_mutation == Operation::Disable);
     QIQI_TEST_CHECK(
         qiqi::
             ReadRestrictedAppPersistence(
@@ -1143,7 +1011,7 @@ void CheckConfigStoreLauncherLifecycle(
                 exhausted_bytes
                     .size())) ==
         ERROR_SUCCESS);
-    captured_launcher_task_calls = 0;
+    backend.mutations = 0;
     QIQI_TEST_CHECK(
         store.Save(
             exhausted,
@@ -1154,13 +1022,7 @@ void CheckConfigStoreLauncherLifecycle(
             true) ==
         HRESULT_FROM_WIN32(
             ERROR_ARITHMETIC_OVERFLOW));
-    QIQI_TEST_CHECK(
-        captured_launcher_task_calls ==
-            2 &&
-        captured_launcher_task.operation ==
-            qiqi::config::
-                BrokerLauncherTaskOperation::
-                    Disable);
+    QIQI_TEST_CHECK(backend.mutations == 2 && backend.last_mutation == Operation::Disable);
     QIQI_TEST_CHECK(
         qiqi::
             ReadRestrictedAppPersistence(
