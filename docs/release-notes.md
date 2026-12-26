@@ -1,3 +1,29 @@
+# QiQiIME 1.6.4 Launcher 调度与运行时修复
+
+数字版本：`1.6.4`；发行标签：`v1.6.4`。
+
+- **Launcher 计划任务**：分离任务定义构建与操作流程，统一处理任务缺失和挂起顺序。
+  保持每分钟恢复和非提升登录策略不变；任务失败时记录具体阶段和原始 HRESULT。
+- **设置刷新与 MMC**：保留待处理的设置刷新请求，避免在重复请求中丢失更新。
+  MMC 隐藏窗口不再被选为右键菜单宿主，控制台关闭时只清理奇奇自己的工具条。
+- **验证**：x64/x86 Broker 定向回归、真实计划任务验收和 MMC 定向回归通过；
+  双架构云端 Nightly Lint 通过。发行附件由标签触发的 Release 工作流构建。
+
+## English
+
+Source version `1.6.4`; release tag `v1.6.4`.
+
+- **Launcher scheduled task:** Task definition building is separate from task
+  operations, with consistent missing-task handling and suspension ordering.
+  One-minute recovery and unelevated logon are unchanged. Failures report the
+  stage and original HRESULT.
+- **Settings refresh and MMC:** Pending Settings refreshes survive repeated
+  requests. Hidden MMC windows are no longer picked to host context menus, and
+  console close cleans up only QiQi's own toolbar.
+- **Validation:** Focused Broker and MMC regressions, real Task Scheduler
+  acceptance, and cloud Nightly Lint passed on x64 and x86. The tag triggers
+  the Release workflow to build the published assets.
+
 # QiQiIME 1.6.3 工具条兼容性与 Launcher 恢复
 
 数字版本：`1.6.3`；发行标签：`v1.6.3`。
