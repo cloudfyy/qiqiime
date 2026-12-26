@@ -1,3 +1,51 @@
+# QiQiIME 1.6.2 表情符号与 Broker 启动加固
+
+数字版本：`1.6.2`；发行标签：`v1.6.2`。
+
+- **浮动工具条与表情激活**：切换输入法时立即隐藏工具条，按钮区域不再把轻微
+  鼠标移动误判为拖动；焦点查询暂时不可用时，Emoji 按钮可复用当前输入上下文。
+  新配置默认启用表情与符号输入，独立热键保持可选。
+- **表情和输入符号面板**：搜索框显示提示和实际查询，分类提供悬停提示，选中状态
+  使用边框/下划线。窗口支持标题栏移动、关闭按钮、滚动全部结果及主题切换。
+  新增独立「输入符号」分类，提供 191 个标点、货币、数学、箭头、几何、版权和
+  希腊字母，支持英文关键词及无声调拼音检索。
+- **备份恢复**：完整 ZIP 备份保存“表情与符号输入”和独立热键开关，恢复后刷新设置
+  窗口；旧备份缺少字段时保留当前值，启用时验证表情和符号数据。
+- **Broker 启动自愈**：设置冷启动先读取持久注册表快照，再异步与 Broker 对账；
+  受限应用写入只在 Launcher wake 事件缺失时等待 10 秒，不重复提交已发送请求。
+- **Launcher 计划任务**：Launcher 改由当前用户计划任务在登录时启动，异常退出后
+  按一分钟间隔自动重试，使用非提升 Interactive Token 和单实例策略。关闭受限保存
+  时禁用任务，卸载时删除任务，并迁移清理旧版 HKCU `Run` 启动项。
+- **验证**：x64/x86 Broker、Settings、TSF Focus、Installer 和计划任务真实验收通过；
+  云端双架构 CI 与 Nightly Lint 通过。安装包由 `v1.6.2` 对应 Release 工作流构建。
+
+## English
+
+Source version `1.6.2`; release tag `v1.6.2`.
+
+- **Toolbar and emoji activation:** The floating toolbar hides immediately when
+  switching input methods, button clicks are no longer confused with dragging,
+  and emoji activation can reuse the current input context when a focus query
+  temporarily fails. Emoji-and-symbol input is enabled for new configurations;
+  its shortcut remains independently optional.
+- **Emoji and input-symbol panel:** Search displays both its hint and query,
+  categories have hover tooltips, selection uses outlines, and the movable window
+  supports close, scrolling, skin-aware themes, and full result navigation. A
+  separate input-symbol category adds 191 common symbols, searchable by English
+  keyword or untoned pinyin.
+- **Backup and restore:** Complete ZIP backups include both emoji-and-symbol
+  settings. Older backups preserve current values for absent fields, and enabling
+  the feature during restore validates its bundled catalog.
+- **Broker startup recovery:** Settings cold-start from a durable registry
+  snapshot and reconcile asynchronously. Restricted writes wait only for a
+  missing Launcher wake event and never replay a submitted request.
+- **Launcher scheduled task:** A per-user task starts the Launcher at logon and
+  retries failed exits, using an unelevated interactive token and single-instance
+  policy. Disabling restricted persistence disables the task; uninstall removes
+  it and migrates away the legacy HKCU `Run` entry.
+- **Validation:** Focused x64/x86 Broker, Settings, TSF, Installer, and real Task
+  Scheduler acceptance tests passed, as did cloud CI and Nightly Lint.
+
 # QiQiIME 1.6.1 拼音反查翻页修复
 
 数字版本：`1.6.1`；发行标签：`v1.6.1`。
@@ -6,19 +54,6 @@
   分别翻到上一页、下一页，不再把符号插入输入框。临时英文模式仍可输入这两个符号。
 - **构建修正**：为设置和引擎测试中的同名源文件分配各自的 MSBuild 模块依赖
   报告，修复报告冲突引发的 `MSB8074`，不关闭依赖扫描。
-- **浮动工具条**：按钮区域不再把轻微鼠标移动误判为拖动；切换输入法时立即
-  隐藏工具条；Emoji 按钮在焦点查询暂时不可用时可复用当前输入上下文。
-- **表情面板**：搜索框会显示输入提示和实际查询，分类支持悬停提示；选中状态
-  使用边框/下划线而非实心深色块，窗口可从标题栏移动并可关闭。筛选结果
-  完整显示并随内容启用滚动条，主题与当前输入法皮肤、系统明暗模式保持一致。
-  新增独立「输入符号」分类，提供 191 个常用标点、货币、数学、箭头、几何、版权和
-  希腊字母；这些符号也支持英文关键词或无声调拼音检索。
-- **备份恢复**：完整 ZIP 备份保存“表情与符号输入”和独立热键开关，恢复后同步
-  设置窗口；旧版备份缺少这两个字段时保留当前值，真正启用功能前还会验证表情/符号数据。
-- **Broker 启动自愈**：设置冷启动优先读取持久注册表快照，随后异步与 Broker
-  对账；受限应用写入只在 Launcher wake 事件缺失时等待 10 秒，不重复提交已发送请求。
-  Launcher 改由当前用户计划任务在登录时启动，异常退出后自动重启；关闭受限保存或卸载时
-  会禁用/删除任务，并迁移清理旧版 `Run` 启动项。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -33,26 +68,6 @@ Source version `1.6.1`; release tag `v1.6.1`.
 - **Build fix:** Settings and engine test sources sharing a basename now
   write distinct MSBuild module dependency reports, resolving `MSB8074`
   without disabling dependency scanning.
-- **Floating toolbar:** Minor pointer movement on buttons is no longer treated
-  as dragging. The toolbar hides immediately when switching input methods, and
-  the emoji button can reuse the current input context if a focus query is unavailable.
-- **Emoji panel:** The search box now shows both its hint and the typed query,
-  categories provide hover tooltips, and selection uses outlines/underlines
-  instead of solid dark fills. The title bar can move the window, a close button
-  dismisses it, and all filtered results are available through scrolling with
-  the active skin and display theme. A separate **Input symbols** category adds
-  191 common punctuation, currency, math, arrows, geometry, copyright, and Greek
-  symbols, searchable by English keyword or untoned pinyin.
-- **Backup and restore:** Complete ZIP backups include the emoji-and-symbol toggle
-  and its independent shortcut toggle, and restored values are refreshed in the
-  Settings window. Older backups keep the current values when those fields are
-  absent; enabling the feature during restore validates the bundled catalog first.
-- **Broker startup recovery:** Settings cold-start from the durable registry
-  snapshot and reconcile with Broker asynchronously. Restricted writes wait only
-  for a missing Launcher wake event, and never replay a submitted request. The
-  Launcher is now maintained by a per-user scheduled task, starts at logon, and
-  restarts after failure; disabling the feature or uninstalling disables or
-  removes the task and migrates away the legacy `Run` entry.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.
