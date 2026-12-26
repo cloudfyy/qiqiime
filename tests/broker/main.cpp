@@ -17,6 +17,7 @@
 #include "common/config/configwire.h"
 #include "common/support/RAII.h"
 #include "common/support.h"
+#include "common/support/i18n.h"
 #include "common/storage/datawire.h"
 #include "common/support/dictcodec.h"
 #include "common/support/wubicode.h"
@@ -1195,6 +1196,33 @@ void VerifyLauncherScheduledTask(
             definition
                 .GetAddressOf()),
         "Task definition");
+
+    Microsoft::WRL::ComPtr<
+        IRegistrationInfo>
+        registration_info;
+    RequireTaskAcceptance(
+        definition->get_RegistrationInfo(
+            registration_info
+                .GetAddressOf()),
+        "Task registration info");
+    qiqi::ScopedBstr description;
+    RequireTaskAcceptance(
+        registration_info->get_Description(
+            description.Put()),
+        "Task description");
+    const wchar_t* const expected_description =
+        qiqi::DetectSystemPreferredUiLanguage() ==
+                qiqi::UiLanguage::ZhCn
+            ? L"用户登录后启动 QiQiIME Broker Launcher，并在失败后重新启动。"
+            : L"Starts the QiQiIME Broker "
+              L"Launcher after user logon "
+              L"and restarts it after failure.";
+    if (TaskBstrValue(description.Get()) !=
+        expected_description) {
+        throw std::runtime_error(
+            "Scheduled task description "
+            "does not match the user UI language");
+    }
 
     Microsoft::WRL::ComPtr<
         IPrincipal>

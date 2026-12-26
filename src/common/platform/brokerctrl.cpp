@@ -6,6 +6,7 @@
 
 #include "common/support/RAII.h"
 #include "common/support/comobj.h"
+#include "common/support/i18n.h"
 #include "common/log/logger.h"
 
 #include <gsl/gsl>
@@ -1009,11 +1010,16 @@ HRESULT RegisterBrokerLauncherTask(
     if (FAILED(result)) {
         return result;
     }
+    const wchar_t* const description =
+        qiqi::DetectSystemPreferredUiLanguage() ==
+                qiqi::UiLanguage::ZhCn
+            ? L"用户登录后启动 QiQiIME Broker Launcher，并在失败后重新启动。"
+            : L"Starts the QiQiIME Broker "
+              L"Launcher after user logon "
+              L"and restarts it after failure.";
     result =
         SetTaskStringProperty(
-            L"Starts the QiQiIME Broker "
-            L"Launcher after user logon "
-            L"and restarts it after failure.",
+            description,
             [&](BSTR value) noexcept {
                 return info->put_Description(
                     value);
