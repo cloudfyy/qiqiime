@@ -143,6 +143,8 @@ void TestSettingsZipBackupFlow() {
     archived.output_conversion = OutputConversion::SimplifiedToTraditional;
     archived.commit_on_english_switch = false;
     archived.restricted_app_persistence = true;
+    archived.enable_emoji = false;
+    archived.emoji_hotkey_enabled = true;
     QIQI_TEST_CHECK(WriteFileAtomically(
         custom, codec::AsByteSpan(std::string_view("abcd 自定义主词条\n"))));
     QIQI_TEST_CHECK(SaveConfig(archived));
@@ -206,6 +208,9 @@ void TestSettingsZipBackupFlow() {
     BackupArchiveReadStage legacy_stage{};
     QIQI_TEST_CHECK(ReadBackupArchiveFileResult(legacy_backup, archived, custom, legacy_plan, legacy_stage) == S_OK);
     QIQI_TEST_CHECK(!legacy_plan.config.restricted_app_persistence && legacy_plan.config_changed);
+    QIQI_TEST_CHECK(
+        !legacy_plan.config.enable_emoji &&
+        legacy_plan.config.emoji_hotkey_enabled);
 
     QiQiConfig current = archived;
     current.primary_dict = PrimaryDict::BuiltinOnly;
@@ -223,6 +228,8 @@ void TestSettingsZipBackupFlow() {
     current.enable_z_pinyin_lookup = false;
     current.caps_lock_toggle_mode = false;
     current.restricted_app_persistence = false;
+    current.enable_emoji = true;
+    current.emoji_hotkey_enabled = false;
     QIQI_TEST_CHECK(SaveConfig(current));
     QIQI_TEST_CHECK(source.AddUserEntryResult(L"mnop", L"本机保留词", user) == S_OK);
 
@@ -308,6 +315,7 @@ void TestSettingsZipBackupFlow() {
         !restored.enable_code_completion && restored.single_character_mode && restored.full_code_practice &&
         restored.phrase_char_selection && restored.show_pinyin_hint &&
         restored.enable_z_pinyin_lookup && restored.caps_lock_toggle_mode &&
+        !restored.enable_emoji && restored.emoji_hotkey_enabled &&
         restored.output_conversion == archived.output_conversion && !restored.commit_on_english_switch &&
         restored.restricted_app_persistence);
     QiQiConfig visible;
@@ -316,6 +324,7 @@ void TestSettingsZipBackupFlow() {
         visible.ui_theme == restored.ui_theme && visible.single_character_mode && visible.full_code_practice &&
         visible.phrase_char_selection && visible.show_pinyin_hint &&
         visible.enable_z_pinyin_lookup && visible.caps_lock_toggle_mode &&
+        !visible.enable_emoji && visible.emoji_hotkey_enabled &&
         visible.output_conversion == restored.output_conversion && visible.restricted_app_persistence);
     QIQI_TEST_CHECK(QueryRegistryConfigSequence() > before_restore);
     QIQI_TEST_CHECK(
@@ -430,7 +439,9 @@ void TestSettingsZipBackupFlow() {
     QiQiConfig still_restored;
     QIQI_TEST_CHECK(LoadConfigFromRegistry(still_restored) &&
         still_restored.page_size == 7 &&
-        still_restored.primary_dict == PrimaryDict::Custom);
+        still_restored.primary_dict == PrimaryDict::Custom &&
+        !still_restored.enable_emoji &&
+        still_restored.emoji_hotkey_enabled);
 }
 
 } // namespace

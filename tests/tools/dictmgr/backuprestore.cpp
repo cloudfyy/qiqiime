@@ -81,6 +81,15 @@ void TestBackupConfig(BackupFixture& fixture) {
         QIQI_TEST_CHECK(!config_bytes.contains("user_dict_path") &&
             !config_bytes.contains("not-in-backup.txt") &&
             !config_bytes.contains("log_level"));
+        QIQI_TEST_CHECK(
+            config_bytes.contains(
+                maximum
+                    ? "\"enable_emoji\": true"
+                    : "\"enable_emoji\": false") &&
+            config_bytes.contains(
+                maximum
+                    ? "\"emoji_hotkey_enabled\": true"
+                    : "\"emoji_hotkey_enabled\": false"));
         ConfigJsonError config_error;
         QiQiConfig archived{};
         QIQI_TEST_CHECK(SUCCEEDED(ParseConfigJson(
@@ -89,7 +98,12 @@ void TestBackupConfig(BackupFixture& fixture) {
             QIQI_TEST_CHECK(
                 field.Value(archived) == field.Value(expected));
         });
-        QIQI_TEST_CHECK(SaveConfig(QiQiConfig{}));
+        QiQiConfig before_restore;
+        before_restore.enable_emoji =
+            !expected.enable_emoji;
+        before_restore.emoji_hotkey_enabled =
+            !expected.emoji_hotkey_enabled;
+        QIQI_TEST_CHECK(SaveConfig(before_restore));
         QIQI_TEST_CHECK(model.RestoreBackupBundle(config_backup, BackupConflictMode::Merge).status ==
             BackupRestoreStatus::Success);
         const auto restored = LoadConfig();
@@ -97,6 +111,11 @@ void TestBackupConfig(BackupFixture& fixture) {
             QIQI_TEST_CHECK(field.Value(restored) == field.Value(expected));
         });
         QIQI_TEST_CHECK(restored.user_dict_path.empty());
+        QIQI_TEST_CHECK(
+            restored.enable_emoji ==
+                expected.enable_emoji &&
+            restored.emoji_hotkey_enabled ==
+                expected.emoji_hotkey_enabled);
     }
 }
 

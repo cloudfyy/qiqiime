@@ -13,6 +13,8 @@
   完整显示并随内容启用滚动条，主题与当前输入法皮肤、系统明暗模式保持一致。
   新增独立「输入符号」分类，提供 191 个常用标点、货币、数学、箭头、几何、版权和
   希腊字母；这些符号也支持英文关键词或无声调拼音检索。
+- **备份恢复**：完整 ZIP 备份保存“表情与符号输入”和独立热键开关，恢复后同步
+  设置窗口；旧版备份缺少这两个字段时保留当前值，真正启用功能前还会验证表情/符号数据。
 - **回归测试**：覆盖无候选时的拼音翻页、Emoji 的延迟定位与提交，以及 TSF 选中表情后上屏。
   x64/x86 引擎、TSF 生命周期和搜索集成定向测试通过；安装包由标签对应的 Release 工作流构建和发布。
 
@@ -37,6 +39,10 @@ Source version `1.6.1`; release tag `v1.6.1`.
   the active skin and display theme. A separate **Input symbols** category adds
   191 common punctuation, currency, math, arrows, geometry, copyright, and Greek
   symbols, searchable by English keyword or untoned pinyin.
+- **Backup and restore:** Complete ZIP backups include the emoji-and-symbol toggle
+  and its independent shortcut toggle, and restored values are refreshed in the
+  Settings window. Older backups keep the current values when those fields are
+  absent; enabling the feature during restore validates the bundled catalog first.
 - **Regression tests:** Cover pinyin page keys with no candidates, deferred
   emoji positioning and insertion, and committing a selected emoji through TSF.
   Focused x64/x86 engine, TSF lifecycle, and search integration tests passed.

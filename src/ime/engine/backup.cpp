@@ -16,6 +16,7 @@
 #include "ime/engine/pinyin.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/charset.h"
+#include "ime/engine/emoji.h"
 
 #include <gsl/gsl>
 #include <algorithm>
@@ -309,6 +310,23 @@ BackupRestoreResult CompleteBackup::RestoreFile(
                     opened,
                     "Backup restore::"
                     "CharacterSetIndex");
+            result.stage =
+                BackupRestoreStage::Validate;
+            result.error = opened;
+            return result;
+        }
+    }
+    if (plan.config.enable_emoji &&
+        !current.enable_emoji) {
+        EmojiCatalog catalog;
+        const HRESULT opened =
+            catalog.OpenBundled();
+        if (FAILED(opened)) {
+            std::ignore =
+                log::CheckHResult(
+                    opened,
+                    "Backup restore::"
+                    "EmojiCatalog");
             result.stage =
                 BackupRestoreStage::Validate;
             result.error = opened;
