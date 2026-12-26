@@ -661,9 +661,14 @@ HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
                 ? window
                 : HWND{};
         };
-    if (is_mmc_host_) {
-        if (const HWND active = current_thread_window(::GetActiveWindow())) return active;
-    }
+    const auto mmc_root_owner =
+        [current_thread_window](HWND window) noexcept {
+            window = current_thread_window(window);
+            if (!window) return HWND{};
+            const HWND root = ::GetAncestor(window, GA_ROOT);
+            const HWND root_owner = ::GetAncestor(window, GA_ROOTOWNER);
+            return current_thread_window(root_owner ? root_owner : root);
+        };
     if (thread_mgr_) {
         ComPtr<ITfDocumentMgr> document;
         if (SUCCEEDED(
@@ -685,8 +690,9 @@ HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
                             view->GetWnd(
                                 &owner))) {
                         const HWND valid =
-                            current_thread_window(
-                                is_mmc_host_ ? ::GetAncestor(owner, GA_ROOT) : owner);
+                            is_mmc_host_
+                                ? mmc_root_owner(owner)
+                                : current_thread_window(owner);
                         if (valid) {
                             return valid;
                         }
@@ -695,8 +701,13 @@ HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
             }
         }
     }
-    return current_thread_window(
-        ::GetForegroundWindow());
+    if (is_mmc_host_) {
+        if (const HWND active = mmc_root_owner(::GetActiveWindow())) return active;
+    }
+    const HWND foreground = ::GetForegroundWindow();
+    return is_mmc_host_
+        ? mmc_root_owner(foreground)
+        : current_thread_window(foreground);
 }
 #pragma warning(pop)
 
@@ -837,9 +848,7 @@ bool QiQiTextService::CanShowStatusBar(HWND& popup_owner) const {
     const HRESULT hr = manager->IsThreadFocus(&focused);
     if (!log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") || !focused) return false;
     if (!is_mmc_host_) return true;
-    if (const HWND active = GetLangBarMenuOwner()) {
-        popup_owner = ::GetAncestor(active, GA_ROOTOWNER);
-    }
+    popup_owner = GetLangBarMenuOwner();
     return popup_owner != nullptr;
 }
 

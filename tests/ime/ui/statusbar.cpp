@@ -737,12 +737,39 @@ void RunMmcUiTests() {
     const auto remove_observer = gsl::finally([&]() noexcept {
         if (::IsWindow(console.Get())) ::RemoveWindowSubclass(console.Get(), observe_close, 1);
     });
+    StatusBarUI second_bar(instance);
+    second_bar.Show(true, console.Get());
+    QIQI_TEST_CHECK(second_bar.WindowHandle());
+    const SUBCLASSPROC check_nested_close = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                              UINT_PTR /*id*/, DWORD_PTR data) noexcept -> LRESULT {
+        const LRESULT result = ::DefSubclassProc(hwnd, msg, wp, lp);
+        if (msg == WM_SYSCOMMAND && (wp & 0xfff0u) == SC_CLOSE) {
+            auto& primary_bar = *reinterpret_cast<StatusBarUI*>(data);
+            primary_bar.Show(true, hwnd);
+            QIQI_TEST_CHECK(!primary_bar.WindowHandle());
+        }
+        return result;
+    };
+    QIQI_TEST_CHECK(::SetWindowSubclass(console.Get(), check_nested_close, 1,
+        reinterpret_cast<DWORD_PTR>(&bar)));
+    const auto remove_nested_check = gsl::finally([&]() noexcept {
+        if (::IsWindow(console.Get())) ::RemoveWindowSubclass(console.Get(), check_nested_close, 1);
+    });
     bar.Show(true, console.Get());
     const int button_x = ScalePxByDpi(StatusBarUI::kButtonsOffset + 1, bar.CurrentDpi());
     ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, 0, MAKELPARAM(button_x, 1));
     QIQI_TEST_CHECK(bar.TooltipWindowHandle());
+    ScopedWindow other_properties(::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"",
+        WS_POPUP | WS_CAPTION, 30, 30, 160, 80, console.Get(), nullptr, instance, nullptr));
+    QIQI_TEST_CHECK(other_properties);
+    const HWND toolbar = bar.WindowHandle();
+    const HWND closed_properties = other_properties.Detach();
+    ::SendMessageW(closed_properties, WM_CLOSE, 0, 0);
+    QIQI_TEST_CHECK(!::IsWindow(closed_properties));
+    QIQI_TEST_CHECK(bar.WindowHandle() == toolbar && ::IsWindowVisible(toolbar));
     ::SendMessageW(console.Get(), WM_SYSCOMMAND, SC_CLOSE, 0);
     QIQI_TEST_CHECK(probe.dispatched == 1 && ::IsWindow(console.Get()) && ::IsWindow(properties.Get()));
+    QIQI_TEST_CHECK(!second_bar.WindowHandle());
     QIQI_TEST_CHECK(::DestroyWindow(properties.Get()));
     bar.Show(true, console.Get());
     QIQI_TEST_CHECK(::IsWindowVisible(bar.WindowHandle()));
