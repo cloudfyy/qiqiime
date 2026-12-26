@@ -8,6 +8,7 @@
 #include "tools/settings/internal.h"
 #include "test.h"
 
+#include <commctrl.h>
 #include <array>
 #include <format>
 #include <string>
@@ -186,18 +187,48 @@ void TestBrokerRefreshErrorPropagation() {
             true));
     QIQI_TEST_CHECK(window);
     auto& context = GetContext(window.Get());
-    context.config_refresh = std::make_shared<SettingsConfigRefreshCompletion>();
-    QIQI_TEST_CHECK(::SetTimer(window.Get(), kSettingsConfigRefreshTimer, 250, nullptr));
-    constexpr HRESULT broker_result =
-        REGDB_E_INVALIDVALUE;
-    ::SendMessageW(window.Get(), kSettingsConfigLoadedMessage, 0, 0);
-    QIQI_TEST_CHECK(context.config_refresh && context.skin_catalog_result != broker_result);
-    context.config_refresh->Publish(broker_result);
-    ::SendMessageW(window.Get(), WM_TIMER, kSettingsConfigRefreshTimer, 0);
-    QIQI_TEST_CHECK(!context.config_refresh);
-    QIQI_TEST_CHECK(
-        context.skin_catalog_result ==
-        broker_result);
+    constexpr HRESULT broker_result = REGDB_E_INVALIDVALUE;
+    struct DeliveryProbe {
+        bool drop_notification = true;
+        unsigned notifications = 0;
+    } delivery;
+    const SUBCLASSPROC control_delivery = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                             UINT_PTR, DWORD_PTR data) noexcept -> LRESULT {
+        auto& probe = *reinterpret_cast<DeliveryProbe*>(data);
+        if (msg == kSettingsConfigLoadedMessage) {
+            ++probe.notifications;
+            if (probe.drop_notification) return 0;
+        }
+        if (msg == WM_TIMER && wp == kSettingsConfigRefreshTimer && !probe.drop_notification) return 0;
+        return ::DefSubclassProc(hwnd, msg, wp, lp);
+    };
+    QIQI_TEST_CHECK(::SetWindowSubclass(window.Get(), control_delivery, 1, reinterpret_cast<DWORD_PTR>(&delivery)));
+    const auto remove_delivery_probe = gsl::finally([&]() noexcept {
+        std::ignore = ::RemoveWindowSubclass(window.Get(), control_delivery, 1);
+    });
+    {
+        qiqi::config::SetConfigReadRouteOverrideForTest(qiqi::config::ConfigReadRoute::Broker);
+        SetConfigRegistrySubKeyOverrideForTest(nullptr);
+        const auto reset_broker = gsl::finally([&]() noexcept {
+            qiqi::config::SetBrokerReadFailureForTest(std::nullopt);
+            qiqi::config::SetConfigReadRouteOverrideForTest(std::nullopt);
+            SetConfigRegistrySubKeyOverrideForTest(subkey.c_str());
+        });
+        const auto request_refresh = [&](HRESULT failure) {
+            qiqi::config::SetBrokerReadFailureForTest(failure);
+            RequestSettingsConfigRefresh(window.Get(), context);
+            QIQI_TEST_CHECK(context.config_refresh != nullptr);
+            QIQI_TEST_CHECK(PumpThreadMessagesUntil([&] {
+                return !context.config_refresh && context.skin_catalog_result == failure;
+            }, 5000, window.Get()));
+            QIQI_TEST_CHECK(qiqi::config::BrokerReadFailureCountForTest() == 1);
+        };
+        request_refresh(E_ACCESSDENIED);
+        delivery.drop_notification = false;
+        const auto before = delivery.notifications;
+        request_refresh(broker_result);
+        QIQI_TEST_CHECK(delivery.notifications > before);
+    }
     ::SendDlgItemMessageW(
         window.Get(),
         kIdComboImeSkin,

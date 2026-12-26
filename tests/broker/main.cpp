@@ -15,6 +15,7 @@
 #include "common/config/configclient.h"
 #include "common/config/configrpc.h"
 #include "common/config/configwire.h"
+#include "common/log/logger.h"
 #include "common/support/RAII.h"
 #include "common/support.h"
 #include "common/support/i18n.h"
@@ -744,13 +745,22 @@ void CheckLauncherTaskRequests() {
 
     captured_launcher_task_result =
         E_ACCESSDENIED;
-    QIQI_TEST_CHECK(
-        qiqi::config::
-                SyncBrokerLauncherTask(
-                    true,
-                    executable,
-                    task_name) ==
-            E_ACCESSDENIED);
+    {
+        static thread_local bool saw_task_failure = false;
+        saw_task_failure = false;
+        qiqi::log::SetExternalLogWriter([](qiqi::log::Level level, std::string_view message,
+                                          const qiqi::log::LogContext& context) noexcept {
+            if (level == qiqi::log::Level::warn && context.keyword == qiqi::log::Keyword::Config &&
+                message.contains("LauncherTask(operation=register, stage=apply-override, hr=0x80070005)")) {
+                saw_task_failure = true;
+            }
+        });
+        const auto restore_log_writer = gsl::finally([]() noexcept {
+            qiqi::log::SetExternalLogWriter(nullptr);
+        });
+        QIQI_TEST_CHECK(qiqi::config::SyncBrokerLauncherTask(true, executable, task_name) == E_ACCESSDENIED);
+        QIQI_TEST_CHECK(saw_task_failure);
+    }
     QIQI_TEST_CHECK(
         captured_launcher_task_calls ==
             5);
