@@ -1,3 +1,41 @@
+# QiQiIME 1.6.3 工具条兼容性与 Launcher 恢复
+
+数字版本：`1.6.3`；发行标签：`v1.6.3`。
+
+- **任务计划程序与 MMC**：系统中英指示器和奇奇浮动工具条均使用原生右键菜单。
+  浮动工具条关联到控制台，退出前只清理奇奇的浮窗，不干预仍打开的 MMC 对话框。
+- **浮动工具条**：仅有 TSF 输入焦点的线程可以显示工具条，避免后台应用刷新时
+  弹出重复工具条，或在切换输入法后残留。
+- **表情与符号**：初始窗口更大，无需搜索即可滚动浏览完整目录。灰色提示与查询文字
+  区分。面板失焦或选中上屏后保持打开，可用 Esc 或 × 关闭；上屏只写入当前可写的
+  TSF 输入目标，不写回已失焦的旧输入框。
+- **Launcher 自动恢复**：计划任务保留登录触发，新增每分钟触发。已运行时不重复
+  启动，结束后由下一次触发恢复。任务说明跟随 Windows 显示语言选择中文或英文；
+  升级或卸载换文件时暂停任务。
+- **验证**：x64/x86 MMC 专项和云端 Nightly Lint 通过。真实 MMC 须加载新版 DLL
+  后再按[宿主测试步骤](hosts.md#mmc--task-scheduler)复测。
+
+## English
+
+Source version `1.6.3`; release tag `v1.6.3`.
+
+- **Task Scheduler and MMC:** Both the taskbar mode indicator and the floating
+  toolbar use native context menus. Console close cleans up only QiQi's
+  console-owned popups; it does not interfere with open MMC dialogs.
+- **Floating toolbar:** Only the thread with TSF input focus can show the
+  toolbar. Background refreshes no longer bring back duplicate or stale bars.
+- **Emoji and symbols:** The larger initial panel can scroll through the entire
+  catalog without a search. A gray hint is distinct from typed text. The panel
+  stays open after focus loss or insertion; use Esc or × to close it. Insertion
+  targets the current writable TSF field, not a field that lost focus.
+- **Launcher recovery:** The per-user task still starts at logon and now also
+  triggers once a minute. It skips a running instance and recovers a stopped
+  one on the next trigger. Its description follows the Windows display
+  language (Chinese or English). Installer maintenance pauses the task.
+- **Validation:** The focused MMC regression and cloud Nightly Lint passed on
+  x64 and x86. Repeat the [host checks](hosts.md#mmc--task-scheduler) after loading
+  the new DLL in MMC.
+
 # QiQiIME 1.6.2 表情符号与 Broker 启动加固
 
 数字版本：`1.6.2`；发行标签：`v1.6.2`。
