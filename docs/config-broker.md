@@ -380,7 +380,9 @@ without waiting for input.
   logon and has a time trigger that repeats every minute without expiring.
   If the task is already running, it skips the trigger; otherwise it starts the
   Launcher regardless of the previous exit code. Battery power does not
-  suppress it, and it has no execution time limit. The Broker updates or
+  suppress it, and it has no execution time limit. Failed task registration
+  logs the operation, failing configuration stage and original HRESULT, not
+  the task name, user SID or executable path. The Broker updates or
   disables the task before committing the preference; a registry commit
   failure restores the previous task state. After a successful commit, the
   Broker requests an immediate run of the same task or stops the current

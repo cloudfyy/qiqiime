@@ -998,281 +998,140 @@ HRESULT AddLauncherRecoveryTrigger(ITriggerCollection& triggers) noexcept {
         [&](BSTR value) noexcept { return repetition->put_Interval(value); });
 }
 
-HRESULT RegisterBrokerLauncherTask(
-    ITaskService* service,
-    ITaskFolder* root,
-    const BrokerLauncherTaskRequest& request)
-    noexcept {
-    if (!service || !root ||
-        request.executable.empty()) {
-        return E_POINTER;
-    }
-    ComPtr<ITaskDefinition> definition;
-    HRESULT result =
-        service->NewTask(
-            0,
-            definition.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
+struct LauncherTaskDefinition {
+    std::wstring_view description;
+    std::wstring_view user_sid;
+    std::wstring_view executable;
+    std::wstring_view working_directory;
+};
 
+struct LauncherTaskResult {
+    std::string_view stage;
+    HRESULT hr;
+};
+
+HRESULT ConfigureTaskMetadata(
+    ITaskDefinition& definition,
+    std::wstring_view description) noexcept {
     ComPtr<IRegistrationInfo> info;
-    result =
-        definition
-            ->get_RegistrationInfo(
-                info.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            L"QiQiIME",
-            [&](BSTR value) noexcept {
-                return info->put_Author(
-                    value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    const wchar_t* const description =
-        qiqi::DetectSystemPreferredUiLanguage() ==
-                qiqi::UiLanguage::ZhCn
-            ? L"用户登录后启动 QiQiIME Broker Launcher，并在它停止后重新启动。"
-            : L"Starts the QiQiIME Broker Launcher after user logon "
-              L"and starts it again if it stops.";
-    result =
-        SetTaskStringProperty(
-            description,
-            [&](BSTR value) noexcept {
-                return info->put_Description(
-                    value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
+    HRESULT result = definition.get_RegistrationInfo(info.GetAddressOf());
+    if (FAILED(result)) return result;
+    result = SetTaskStringProperty(L"QiQiIME", [&](BSTR value) noexcept { return info->put_Author(value); });
+    if (FAILED(result)) return result;
+    return SetTaskStringProperty(description, [&](BSTR value) noexcept { return info->put_Description(value); });
+}
 
+HRESULT ConfigureTaskPrincipal(ITaskDefinition& definition, std::wstring_view user_sid) noexcept {
     ComPtr<IPrincipal> principal;
-    result =
-        definition
-            ->get_Principal(
-                principal.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            request.user_sid,
-            [&](BSTR value) noexcept {
-                return principal->put_UserId(
-                    value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        principal->put_LogonType(
-            TASK_LOGON_INTERACTIVE_TOKEN);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        principal->put_RunLevel(
-            TASK_RUNLEVEL_LUA);
-    if (FAILED(result)) {
-        return result;
-    }
+    HRESULT result = definition.get_Principal(principal.GetAddressOf());
+    if (FAILED(result)) return result;
+    result = SetTaskStringProperty(user_sid, [&](BSTR value) noexcept { return principal->put_UserId(value); });
+    if (FAILED(result)) return result;
+    result = principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
+    if (FAILED(result)) return result;
+    return principal->put_RunLevel(TASK_RUNLEVEL_LUA);
+}
 
+HRESULT ConfigureTaskTriggers(ITaskDefinition& definition, std::wstring_view user_sid) noexcept {
     ComPtr<ITriggerCollection> triggers;
-    result =
-        definition
-            ->get_Triggers(
-                triggers.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
+    HRESULT result = definition.get_Triggers(triggers.GetAddressOf());
+    if (FAILED(result)) return result;
     ComPtr<ITrigger> trigger;
-    result =
-        triggers->Create(
-            TASK_TRIGGER_LOGON,
-            trigger.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        trigger->put_Enabled(
-            VARIANT_TRUE);
-    if (FAILED(result)) {
-        return result;
-    }
+    result = triggers->Create(TASK_TRIGGER_LOGON, trigger.GetAddressOf());
+    if (FAILED(result)) return result;
+    result = trigger->put_Enabled(VARIANT_TRUE);
+    if (FAILED(result)) return result;
     ComPtr<ILogonTrigger> logon_trigger;
-    result =
-        trigger.As(
-            &logon_trigger);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            request.user_sid,
-            [&](BSTR value) noexcept {
-                return logon_trigger
-                    ->put_UserId(
-                        value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    result = AddLauncherRecoveryTrigger(*triggers.Get());
-    if (FAILED(result)) {
-        return result;
-    }
+    result = trigger.As(&logon_trigger);
+    if (FAILED(result)) return result;
+    result = SetTaskStringProperty(user_sid, [&](BSTR value) noexcept { return logon_trigger->put_UserId(value); });
+    if (FAILED(result)) return result;
+    return AddLauncherRecoveryTrigger(*triggers.Get());
+}
 
+HRESULT ConfigureTaskSettings(ITaskDefinition& definition) noexcept {
     ComPtr<ITaskSettings> settings;
-    result =
-        definition
-            ->get_Settings(
-                settings.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_MultipleInstances(
-                TASK_INSTANCES_IGNORE_NEW);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_DisallowStartIfOnBatteries(
-                VARIANT_FALSE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_StopIfGoingOnBatteries(
-                VARIANT_FALSE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_AllowHardTerminate(
-                VARIANT_TRUE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_StartWhenAvailable(
-                VARIANT_TRUE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings
-            ->put_RunOnlyIfNetworkAvailable(
-                VARIANT_FALSE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            L"PT0S",
-            [&](BSTR value) noexcept {
-                return settings
-                    ->put_ExecutionTimeLimit(
-                        value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings->put_AllowDemandStart(
-            VARIANT_TRUE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings->put_Enabled(
-            VARIANT_TRUE);
-    if (FAILED(result)) {
-        return result;
-    }
+    HRESULT result = definition.get_Settings(settings.GetAddressOf());
+    if (FAILED(result)) return result;
+    result = settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
+    if (FAILED(result)) return result;
+    result = settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
+    if (FAILED(result)) return result;
+    result = settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
+    if (FAILED(result)) return result;
+    result = settings->put_AllowHardTerminate(VARIANT_TRUE);
+    if (FAILED(result)) return result;
+    result = settings->put_StartWhenAvailable(VARIANT_TRUE);
+    if (FAILED(result)) return result;
+    result = settings->put_RunOnlyIfNetworkAvailable(VARIANT_FALSE);
+    if (FAILED(result)) return result;
+    result = SetTaskStringProperty(L"PT0S", [&](BSTR value) noexcept { return settings->put_ExecutionTimeLimit(value); });
+    if (FAILED(result)) return result;
+    result = settings->put_AllowDemandStart(VARIANT_TRUE);
+    if (FAILED(result)) return result;
+    return settings->put_Enabled(VARIANT_TRUE);
+}
 
+HRESULT ConfigureTaskAction(
+    ITaskDefinition& definition,
+    std::wstring_view executable,
+    std::wstring_view working_directory) noexcept {
     ComPtr<IActionCollection> actions;
-    result =
-        definition
-            ->get_Actions(
-                actions.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
+    HRESULT result = definition.get_Actions(actions.GetAddressOf());
+    if (FAILED(result)) return result;
     ComPtr<IAction> action;
-    result =
-        actions->Create(
-            TASK_ACTION_EXEC,
-            action.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
+    result = actions->Create(TASK_ACTION_EXEC, action.GetAddressOf());
+    if (FAILED(result)) return result;
     ComPtr<IExecAction> exec_action;
-    result =
-        action.As(
-            &exec_action);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            request.executable.native(),
-            [&](BSTR value) noexcept {
-                return exec_action
-                    ->put_Path(
-                        value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            request.working_directory
-                .native(),
-            [&](BSTR value) noexcept {
-                return exec_action
-                    ->put_WorkingDirectory(
-                        value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
+    result = action.As(&exec_action);
+    if (FAILED(result)) return result;
+    result = SetTaskStringProperty(executable, [&](BSTR value) noexcept { return exec_action->put_Path(value); });
+    if (FAILED(result)) return result;
+    return SetTaskStringProperty(working_directory,
+        [&](BSTR value) noexcept { return exec_action->put_WorkingDirectory(value); });
+}
 
-    ScopedBstr task_name;
-    result =
-        AllocateTaskBstr(
-            request.task_name,
-            task_name);
-    if (FAILED(result)) {
-        return result;
-    }
+LauncherTaskResult BuildLauncherTaskDefinition(
+    ITaskDefinition& definition, const LauncherTaskDefinition& properties) noexcept {
+    HRESULT result = ConfigureTaskMetadata(definition, properties.description);
+    if (FAILED(result)) return {"configure-metadata", result};
+    result = ConfigureTaskPrincipal(definition, properties.user_sid);
+    if (FAILED(result)) return {"configure-principal", result};
+    result = ConfigureTaskTriggers(definition, properties.user_sid);
+    if (FAILED(result)) return {"configure-triggers", result};
+    result = ConfigureTaskSettings(definition);
+    if (FAILED(result)) return {"configure-settings", result};
+    return {"configure-action", ConfigureTaskAction(definition, properties.executable, properties.working_directory)};
+}
+
+LauncherTaskResult RegisterBrokerLauncherTask(
+    ITaskService& service,
+    ITaskFolder& root,
+    const BrokerLauncherTaskRequest& request) noexcept {
+    ComPtr<ITaskDefinition> definition;
+    HRESULT result = service.NewTask(0, definition.GetAddressOf());
+    if (FAILED(result)) return {"create-definition", result};
+
+    const LauncherTaskDefinition properties{
+        .description = DetectSystemPreferredUiLanguage() == UiLanguage::ZhCn
+            ? L"用户登录后启动 QiQiIME Broker Launcher，并在它停止后重新启动。"
+            : L"Starts the QiQiIME Broker Launcher after user logon and starts it again if it stops.",
+        .user_sid = request.user_sid,
+        .executable = request.executable.native(),
+        .working_directory = request.working_directory.native(),
+    };
+    const auto built = BuildLauncherTaskDefinition(*definition.Get(), properties);
+    if (FAILED(built.hr)) return built;
+
+    ScopedBstr name;
+    result = AllocateTaskBstr(request.task_name, name);
+    if (FAILED(result)) return {"allocate-task-name", result};
     VARIANT empty;
     ::VariantInit(&empty);
     ComPtr<IRegisteredTask> registered;
-    result =
-        root->RegisterTaskDefinition(
-            task_name.Get(),
-            definition.Get(),
-            TASK_CREATE_OR_UPDATE,
-            empty,
-            empty,
-            TASK_LOGON_INTERACTIVE_TOKEN,
-            empty,
-            registered.GetAddressOf());
-    if (FAILED(result)) {
-        return result;
-    }
-    return S_OK;
+    result = root.RegisterTaskDefinition(name.Get(), definition.Get(), TASK_CREATE_OR_UPDATE,
+        empty, empty, TASK_LOGON_INTERACTIVE_TOKEN, empty, registered.GetAddressOf());
+    return {"register-task", FAILED(result) ? result : S_OK};
 }
 
 HRESULT StartRegisteredLauncherTask(IRegisteredTask& task) noexcept {
@@ -1304,11 +1163,6 @@ std::string_view LauncherTaskOperationName(BrokerLauncherTaskOperation operation
     }
     return "unknown";
 }
-
-struct LauncherTaskResult {
-    std::string_view stage;
-    HRESULT hr;
-};
 
 HRESULT DisableRegisteredLauncherTask(IRegisteredTask& task) noexcept {
     const HRESULT result = task.put_Enabled(VARIANT_FALSE);
@@ -1390,7 +1244,7 @@ LauncherTaskResult ExecuteLauncherTask(const BrokerLauncherTaskRequest& request)
     if (FAILED(result)) return {"open-scheduler", result};
 
     if (request.operation == BrokerLauncherTaskOperation::Register) {
-        return {"register-task", RegisterBrokerLauncherTask(service.Get(), root.Get(), request)};
+        return RegisterBrokerLauncherTask(*service.Get(), *root.Get(), request);
     }
     return ApplyExistingLauncherTask(*root.Get(), request);
 }
