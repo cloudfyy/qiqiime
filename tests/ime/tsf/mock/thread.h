@@ -74,7 +74,11 @@ public:
     }
     STDMETHODIMP SetFocus(ITfDocumentMgr*) noexcept override { return S_OK; }
     STDMETHODIMP AssociateFocus(HWND, ITfDocumentMgr*, ITfDocumentMgr**) noexcept override { return E_NOTIMPL; }
-    STDMETHODIMP IsThreadFocus(BOOL* pfThreadFocus) noexcept override { if (pfThreadFocus) *pfThreadFocus = TRUE; return S_OK; }
+    STDMETHODIMP IsThreadFocus(BOOL* pfThreadFocus) noexcept override {
+        if (!pfThreadFocus) return E_INVALIDARG;
+        *pfThreadFocus = thread_has_focus_;
+        return S_OK;
+    }
     STDMETHODIMP GetFunctionProvider(REFCLSID, ITfFunctionProvider**) noexcept override { return E_NOTIMPL; }
     STDMETHODIMP EnumFunctionProviders(IEnumTfFunctionProviders**) noexcept override { return E_NOTIMPL; }
     STDMETHODIMP GetGlobalCompartment(ITfCompartmentMgr** ppCompMgr) override {
@@ -280,6 +284,7 @@ public:
     ComPtr<MockTfCompartment> compartment_;
     ComPtr<MockTfCompartment> openclose_compartment_;
     ComPtr<ITfDocumentMgr> focused_document_;
+    BOOL thread_has_focus_ = TRUE;
     ComPtr<MockTfCompartment> convmode_compartment_;
     ComPtr<MockTfCompartment> global_config_compartment_;
     ComPtr<MockTfCompartment> global_pos_compartment_;

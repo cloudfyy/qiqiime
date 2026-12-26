@@ -192,7 +192,7 @@ void StatusBarUI::Show(bool visible) noexcept {
     }
 }
 
-void StatusBarUI::UpdateState(const LangBarState& state) noexcept {
+void StatusBarUI::UpdateState(const LangBarState& state, bool allow_show) noexcept {
     const bool language_changed = state_.ui_language != state.ui_language;
     const bool width_changed = state_.show_emoji != state.show_emoji;
     state_ = state;
@@ -201,7 +201,7 @@ void StatusBarUI::UpdateState(const LangBarState& state) noexcept {
         OnMouseLeave();
         ClampToCurrentMonitor();
     }
-    Show(state.show_status_bar);
+    Show(state.show_status_bar && allow_show);
     if (visible_ && hwnd_) {
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     }

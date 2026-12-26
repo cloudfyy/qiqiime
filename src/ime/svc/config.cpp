@@ -1464,7 +1464,12 @@ void QiQiTextService::UpdateUiIndicators() {
         langbar_btn_->UpdateState(lb_state);
     }
     if (status_bar_ && thread_mgr_) {
-        status_bar_->UpdateState(lb_state);
+        const auto revision = focus_revision_;
+        const auto activation = composition_lifecycle_.Epoch().activation;
+        const bool focused = lb_state.show_status_bar && HasStatusBarThreadFocus();
+        if (revision == focus_revision_ && activation == composition_lifecycle_.Epoch().activation) {
+            status_bar_->UpdateState(lb_state, focused);
+        }
     }
     if (const auto candidate_ui = candidate_ui_) {
         candidate_ui->SetSkinSnapshot(ime_skin_snapshot_);

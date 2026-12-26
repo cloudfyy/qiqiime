@@ -55,7 +55,7 @@ public:
 
     void Show(bool visible) noexcept;
     bool IsVisible() const noexcept { return visible_; }
-    void UpdateState(const LangBarState& state) noexcept;
+    void UpdateState(const LangBarState& state, bool allow_show = true) noexcept;
     bool DestroyBarWindow() noexcept;
     void SetPresentationEnabled(bool enabled) noexcept { presentation_enabled_ = enabled; }
 

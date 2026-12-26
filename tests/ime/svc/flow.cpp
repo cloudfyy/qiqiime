@@ -1471,7 +1471,7 @@ void TestQiQiTextServiceLifecycleAndKeyFlow() {
         QIQI_TEST_CHECK(mock_tm->global_pos_compartment_ != nullptr);
         const LONG packed_pos = PackScreenPointToLong(POINT{280, 360});
         QIQI_TEST_CHECK(SUCCEEDED(WriteCompartmentInt4(mock_tm->global_pos_compartment_.Get(), 1, packed_pos)));
-        if (const HWND sb_hwnd = ::FindWindowW(kStatusBarWndClass, nullptr)) {
+        if (const HWND sb_hwnd = FindThreadWindowByClass(kStatusBarWndClass)) {
             ::SendMessageW(sb_hwnd, WM_MOVE, 0, MAKELPARAM(240, 320));
             ::SendMessageW(sb_hwnd, WM_EXITSIZEMOVE, 0, 0);
             const POINT saved_pt = UnpackLongToScreenPoint(

@@ -820,6 +820,14 @@ bool QiQiTextService::ReconcileDocumentTarget(ITfDocumentMgr* document, std::str
         [this](EditSessionTicket ticket) noexcept { return IsEditSessionCurrent(ticket); });
 }
 
+bool QiQiTextService::HasStatusBarThreadFocus() const {
+    const auto manager = thread_mgr_;
+    if (!manager) return false;
+    BOOL focused = FALSE;
+    const HRESULT hr = manager->IsThreadFocus(&focused);
+    return log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") && focused != FALSE;
+}
+
 void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource source) {
     if (!composition_lifecycle_.IsActive()) return;
     const uint64_t focus_revision = ++focus_revision_;
@@ -920,7 +928,12 @@ void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource
             position_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - reload_finished).count();
         }
         if (status_bar_) {
-            status_bar_->Show(config_.show_status_bar);
+            const bool show = config_.show_status_bar && HasStatusBarThreadFocus();
+            if (current_outcome() != metrics::Outcome::Success) {
+                set_result(focus_metric, result);
+                return;
+            }
+            status_bar_->Show(show);
         }
     }
     completed = true;

@@ -213,6 +213,7 @@ private:
     void SaveGlobalStatusBarPosition(POINT pos) noexcept;
     HRESULT SyncStatusBarPositionFromGlobalCompartment(bool* changed = nullptr) noexcept;
     void SyncEngineFromSystemCompartments(REFGUID changed_guid);
+    bool HasStatusBarThreadFocus() const;
     void UpdateUiIndicators();
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);

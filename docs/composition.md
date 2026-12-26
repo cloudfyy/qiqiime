@@ -521,6 +521,9 @@ deactivated. Speech/handwriting and unrelated deactivation notifications are
 ignored. A profile-sink registration failure is diagnosed and activation is
 unwound; registration participates in the existing reentrant activation-cancel
 ownership protocol. The implementation does not intercept Win+Space.
+The floating toolbar also requires TSF thread focus. Activating or refreshing
+the service in a background host cannot show its toolbar even if that host has
+not received the keyboard-profile switch notification.
 
 The callback applies the captured discard policy if requested, clears the old
 display attribute, then ends the old composition. Text deletion is attempted at
