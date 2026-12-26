@@ -13,6 +13,7 @@
 #include "ime/ui/statusbar.h"
 
 #include <windows.h>
+#include <commctrl.h>
 #include <gsl/gsl>
 #include <array>
 #include <string>
@@ -664,6 +665,89 @@ void RunStatusBarUITests() {
     TestStatusBarContextMenuState();
     TestStatusBarTooltipLifecycle();
     TestMultiMonitorAndPerMonitorDpi();
+}
+
+void RunMmcUiTests() {
+    const TsfTestCaseTrace trace(__func__);
+    const HINSTANCE instance = ::GetModuleHandleW(nullptr);
+    const ScopedWindow console(::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"",
+        WS_OVERLAPPEDWINDOW, 20, 20, 240, 160, nullptr, nullptr, instance, nullptr));
+    const ScopedWindow properties(::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"",
+        WS_POPUP | WS_CAPTION, 30, 30, 160, 80, console.Get(), nullptr, instance, nullptr));
+    QIQI_TEST_CHECK(console && properties);
+    ::ShowWindow(console.Get(), SW_SHOWNOACTIVATE);
+    StatusBarUI bar(instance);
+    unsigned int sync_count = 0;
+    const auto button = MakeComObject<LangBarButton>(
+        [&](LangBarMenuId id) {
+            QIQI_TEST_CHECK(id == LangBarMenuId::SyncMenuState);
+            ++sync_count;
+        },
+        [&] { return console.Get(); }, LangBarButton::PopupMode::Native);
+    bar.SetContextMenuCallback([&](POINT point) {
+        QIQI_TEST_CHECK(button->ShowContextMenu(point, false) == S_OK);
+    });
+    bar.Show(true, console.Get());
+    QIQI_TEST_CHECK(::IsWindowVisible(bar.WindowHandle()) &&
+        ::GetWindow(bar.WindowHandle(), GW_OWNER) == console.Get());
+    for (const bool from_tray : {true, false}) {
+        static thread_local bool native_menu_seen = false;
+        native_menu_seen = false;
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
+            ::KillTimer(nullptr, id);
+            if (const HWND themed = FindQuickSettingsMenu()) {
+                ::SendMessageW(themed, WM_CLOSE, 0, 0);
+                return;
+            }
+            GUITHREADINFO info{.cbSize = sizeof(info)};
+            native_menu_seen = ::GetGUIThreadInfo(::GetCurrentThreadId(), &info) &&
+                (info.flags & GUI_POPUPMENUMODE) != 0;
+            ::EndMenu();
+        });
+        QIQI_TEST_CHECK(timer != 0);
+        const auto stop_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
+        if (from_tray) {
+            QIQI_TEST_CHECK(button->OnClick(TF_LBI_CLK_RIGHT, POINT{200, 200}, nullptr) == S_OK);
+        } else {
+            ::SendMessageW(bar.WindowHandle(), WM_RBUTTONUP, 0, MAKELPARAM(25, 15));
+        }
+        QIQI_TEST_CHECK(native_menu_seen && !FindQuickSettingsMenu());
+    }
+    QIQI_TEST_CHECK(sync_count == 2);
+
+    struct CloseProbe {
+        gsl::not_null<StatusBarUI*> bar;
+        HWND properties;
+        int dispatched = 0;
+    } probe{gsl::not_null<StatusBarUI*>(&bar), properties.Get()};
+    const SUBCLASSPROC observe_close = [](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                         UINT_PTR /*id*/, DWORD_PTR data) noexcept -> LRESULT {
+        if (msg == WM_CLOSE || (msg == WM_SYSCOMMAND && (wp & 0xfff0u) == SC_CLOSE)) {
+            auto& state = *reinterpret_cast<CloseProbe*>(data);
+            ++state.dispatched;
+            QIQI_TEST_CHECK(!state.bar->WindowHandle() && !state.bar->TooltipWindowHandle());
+            state.bar->Show(true, hwnd);
+            QIQI_TEST_CHECK(!state.bar->WindowHandle());
+            if (::IsWindow(state.properties)) return 0;
+        }
+        return ::DefSubclassProc(hwnd, msg, wp, lp);
+    };
+    QIQI_TEST_CHECK(bar.DestroyBarWindow());
+    QIQI_TEST_CHECK(::SetWindowSubclass(console.Get(), observe_close, 1, reinterpret_cast<DWORD_PTR>(&probe)));
+    const auto remove_observer = gsl::finally([&]() noexcept {
+        if (::IsWindow(console.Get())) ::RemoveWindowSubclass(console.Get(), observe_close, 1);
+    });
+    bar.Show(true, console.Get());
+    const int button_x = ScalePxByDpi(StatusBarUI::kButtonsOffset + 1, bar.CurrentDpi());
+    ::SendMessageW(bar.WindowHandle(), WM_MOUSEMOVE, 0, MAKELPARAM(button_x, 1));
+    QIQI_TEST_CHECK(bar.TooltipWindowHandle());
+    ::SendMessageW(console.Get(), WM_SYSCOMMAND, SC_CLOSE, 0);
+    QIQI_TEST_CHECK(probe.dispatched == 1 && ::IsWindow(console.Get()) && ::IsWindow(properties.Get()));
+    QIQI_TEST_CHECK(::DestroyWindow(properties.Get()));
+    bar.Show(true, console.Get());
+    QIQI_TEST_CHECK(::IsWindowVisible(bar.WindowHandle()));
+    ::SendMessageW(console.Get(), WM_CLOSE, 0, 0);
+    QIQI_TEST_CHECK(probe.dispatched == 2 && !::IsWindow(console.Get()) && !bar.WindowHandle());
 }
 
 } // namespace qiqi::test

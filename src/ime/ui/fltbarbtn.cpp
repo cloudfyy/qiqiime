@@ -152,8 +152,10 @@ ScopedMenu LangBarButton::
 
 LangBarButton::LangBarButton(
     ActionCallback callback,
-    MenuOwnerCallback menu_owner_callback) noexcept
+    MenuOwnerCallback menu_owner_callback,
+    PopupMode popup_mode) noexcept
     : log_id_(++next_langbar_log_id),
+      popup_mode_(popup_mode),
       action_callback_(std::move(callback)),
       menu_owner_callback_(std::move(menu_owner_callback)) {}
 
@@ -224,19 +226,32 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT* /*pr
     }
     if (click == TF_LBI_CLK_RIGHT) {
         if (pt.x == 0 && pt.y == 0) {
-            ::GetCursorPos(&pt);
+            POINT cursor{};
+            if (::GetCursorPos(&cursor)) {
+                pt = cursor;
+            } else {
+                QIQI_LOG_WARN("LangBarButton::OnClick GetCursorPos failed; using the supplied point (error={})",
+                    ::GetLastError());
+            }
         }
-        std::ignore = OnMenuSelect(std::to_underlying(LangBarMenuId::SyncMenuState));
-        if (!action_callback_) return S_OK;
-        if (UsesTsfOwnedMenu()) {
-            return ShowNativePopupMenu(
-                pt,
-                true);
-        }
-        ShowSharedPopupMenu(state_, pt, [self_holder](LangBarMenuId id) {
-            std::ignore = self_holder->OnMenuSelect(std::to_underlying(id));
-        }, true);
+        return ShowContextMenu(pt, true);
     }
+    return S_OK;
+}
+
+HRESULT LangBarButton::ShowContextMenu(POINT screen_pt, bool align_bottom) {
+    const ComPtr<LangBarButton> self_holder(this);
+    if (!action_callback_) return S_OK;
+    std::ignore = OnMenuSelect(std::to_underlying(LangBarMenuId::SyncMenuState));
+    if (!action_callback_) return S_OK;
+    if (popup_mode_ == PopupMode::Native || UsesTsfOwnedMenu()) {
+        const HRESULT result = ShowNativePopupMenu(screen_pt, align_bottom);
+        std::ignore = log::CheckHResult(result, "LangBarButton::ShowContextMenu(native)");
+        return result;
+    }
+    ShowSharedPopupMenu(state_, screen_pt, [self_holder](LangBarMenuId id) {
+        std::ignore = self_holder->OnMenuSelect(std::to_underlying(id));
+    }, align_bottom);
     return S_OK;
 }
 
@@ -414,7 +429,8 @@ HRESULT LangBarButton::ShowNativePopupMenu(
     const HWND owner =
         ResolveNativeMenuOwner();
     if (!owner ||
-        !::IsWindow(owner)) {
+        !::IsWindow(owner) ||
+        (popup_mode_ == PopupMode::Native && owner == theme_window_.Get())) {
         return HRESULT_FROM_WIN32(
             ERROR_INVALID_WINDOW_HANDLE);
     }
@@ -455,20 +471,14 @@ HRESULT LangBarButton::ShowNativePopupMenu(
             ERROR_INVALID_DATA);
     }
 
-    const bool set_foreground =
+    const bool set_foreground = ::GetForegroundWindow() == owner ||
         ::SetForegroundWindow(owner) != FALSE;
-    const DWORD foreground_error =
-        set_foreground
-            ? ERROR_SUCCESS
-            : ::GetLastError();
     if (!set_foreground) {
         QIQI_LOG_WARN(
             "LangBarButton::"
             "ShowNativePopupMenu"
-            "(item={}, owner_foreground=false, "
-            "error={})",
-            log_id_,
-            foreground_error);
+            "(item={}, owner_foreground=false)",
+            log_id_);
     }
     ::SetLastError(ERROR_SUCCESS);
     const UINT flags =
@@ -526,7 +536,7 @@ HRESULT LangBarButton::ShowNativePopupMenu(
         "ShowNativePopupMenu"
         "(item={}, owner={}, "
         "owner_source={}, command={}, "
-        "foreground_error={}, "
+        "owner_foreground={}, "
         "track_error={}, post_error={})",
         log_id_,
         std::bit_cast<uintptr_t>(
@@ -535,7 +545,7 @@ HRESULT LangBarButton::ShowNativePopupMenu(
             ? "fallback"
             : "context",
         command,
-        foreground_error,
+        set_foreground,
         error,
         post_error);
     if (command != 0) {

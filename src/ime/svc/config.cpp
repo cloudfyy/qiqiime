@@ -1466,9 +1466,10 @@ void QiQiTextService::UpdateUiIndicators() {
     if (status_bar_ && thread_mgr_) {
         const auto revision = focus_revision_;
         const auto activation = composition_lifecycle_.Epoch().activation;
-        const bool focused = lb_state.show_status_bar && HasStatusBarThreadFocus();
+        HWND popup_owner = nullptr;
+        const bool allow_show = lb_state.show_status_bar && CanShowStatusBar(popup_owner);
         if (revision == focus_revision_ && activation == composition_lifecycle_.Epoch().activation) {
-            status_bar_->UpdateState(lb_state, focused);
+            status_bar_->UpdateState(lb_state, allow_show, popup_owner);
         }
     }
     if (const auto candidate_ui = candidate_ui_) {

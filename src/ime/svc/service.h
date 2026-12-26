@@ -213,7 +213,7 @@ private:
     void SaveGlobalStatusBarPosition(POINT pos) noexcept;
     HRESULT SyncStatusBarPositionFromGlobalCompartment(bool* changed = nullptr) noexcept;
     void SyncEngineFromSystemCompartments(REFGUID changed_guid);
-    bool HasStatusBarThreadFocus() const;
+    bool CanShowStatusBar(HWND& popup_owner) const;
     void UpdateUiIndicators();
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);
@@ -379,6 +379,7 @@ private:
     std::optional<CandidateUiRequest> pending_candidate_ui_request_;
     ComPtr<LangBarButton> langbar_btn_;
     std::unique_ptr<StatusBarUI> status_bar_;
+    bool is_mmc_host_ = false;
     QiQiConfig config_{};
     uint64_t config_registry_sequence_ = 0;
     std::atomic_bool quick_settings_save_inflight_{false};

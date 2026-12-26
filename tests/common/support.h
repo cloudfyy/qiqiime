@@ -438,6 +438,7 @@ void RunEngineModesPunctTests();
 void RunLangBarMenuTests();
 void RunCandidateUITests();
 void RunStatusBarUITests();
+void RunMmcUiTests();
 void RunTsfComTests();
 void RunTsfServiceTests();
 void RunTsfFocusDiagnosticsScenario();

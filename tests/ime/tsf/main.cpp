@@ -377,6 +377,12 @@ int wmain(int argc, wchar_t* argv[]) {
         qiqi::test::RunTsfTestStage("ui.statusbar", qiqi::test::RunStatusBarUITests);
         return 0;
     }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--mmc-ui-tests") {
+        const qiqi::test::TsfTestTrace trace("mmc-ui");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        qiqi::test::RunTsfTestStage("ui.mmc", qiqi::test::RunMmcUiTests);
+        return 0;
+    }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--com-lifetime-tests") {
         const qiqi::test::TsfTestTrace trace("com-lifetime");
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));

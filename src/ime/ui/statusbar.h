@@ -31,6 +31,7 @@ enum class StatusBarIconKind : size_t {
 class StatusBarUI final {
 public:
     using ActionCallback = std::function<void(LangBarMenuId action_id)>;
+    using ContextMenuCallback = std::function<void(POINT screen_pt)>;
     using PositionChangedCallback = std::function<void(POINT new_pos)>;
 
     static constexpr int kGripWidth = 22;
@@ -53,11 +54,14 @@ public:
     StatusBarUI(StatusBarUI&&) = delete;
     StatusBarUI& operator=(StatusBarUI&&) = delete;
 
-    void Show(bool visible) noexcept;
+    void Show(bool visible, HWND owner = nullptr) noexcept;
     bool IsVisible() const noexcept { return visible_; }
-    void UpdateState(const LangBarState& state, bool allow_show = true) noexcept;
+    void UpdateState(const LangBarState& state, bool allow_show = true, HWND owner = nullptr) noexcept;
     bool DestroyBarWindow() noexcept;
     void SetPresentationEnabled(bool enabled) noexcept { presentation_enabled_ = enabled; }
+    void SetContextMenuCallback(ContextMenuCallback callback) noexcept {
+        context_menu_callback_ = std::move(callback);
+    }
 
     HWND WindowHandle() const noexcept { return hwnd_.Get(); }
     HWND TooltipWindowHandle() const noexcept { return tooltip_hwnd_.Get(); }
@@ -89,7 +93,7 @@ private:
     void RebuildIconBitmaps(COLORREF fg_color) noexcept;
     void ClampToCurrentMonitor() noexcept;
     int HitTestZone(int client_x) const noexcept;
-    bool EnsureBarWindow() noexcept;
+    bool EnsureBarWindow(HWND owner) noexcept;
     bool EnsureTooltipWindow() noexcept;
     bool IsDraggableBlankPoint(POINT client_pt) const noexcept;
     void UpdateTooltipForZone(int zone, int client_x);
@@ -106,8 +110,11 @@ private:
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK TooltipWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept;
+    static LRESULT CALLBACK HostCloseSubclass(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+        UINT_PTR id, DWORD_PTR data) noexcept;
 
     HINSTANCE instance_ = nullptr;
+    HWND popup_owner_ = nullptr;
     ScopedGdiHandle<HFONT> font_;
     ScopedGdiHandle<HFONT> tooltip_font_;
     UiLanguage font_language_ = UiLanguage::Auto;
@@ -132,6 +139,7 @@ private:
     std::wstring active_tooltip_text_;
     LangBarState state_{};
     ActionCallback action_callback_;
+    ContextMenuCallback context_menu_callback_;
     PositionChangedCallback pos_changed_callback_;
     // Destroy tooltip and bar windows first before releasing fonts, bitmaps, and state.
     ScopedWindow hwnd_;

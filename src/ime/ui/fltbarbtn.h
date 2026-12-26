@@ -76,10 +76,12 @@ public:
     using ActionCallback = std::function<void(LangBarMenuId action_id)>;
     using MenuOwnerCallback = std::function<HWND()>;
     using MenuItems = std::array<LangBarMenuItem, 9>;
+    enum class PopupMode { Themed, Native };
 
     explicit LangBarButton(
         ActionCallback callback = {},
-        MenuOwnerCallback menu_owner_callback = {}) noexcept;
+        MenuOwnerCallback menu_owner_callback = {},
+        PopupMode popup_mode = PopupMode::Themed) noexcept;
     ~LangBarButton() noexcept;
 
     LangBarButton(const LangBarButton&) = delete;
@@ -112,6 +114,7 @@ public:
 
     void UpdateState(const LangBarState& state) noexcept;
     void Disconnect() noexcept;
+    HRESULT ShowContextMenu(POINT screen_pt, bool align_bottom);
     const LangBarState& State() const noexcept { return state_; }
     uint64_t LogId() const noexcept { return log_id_; }
     void ForceAppContainerForTest(
@@ -159,6 +162,7 @@ private:
         bool align_bottom = false);
 
     const uint64_t log_id_;
+    const PopupMode popup_mode_;
     ComPtr<ITfLangBarItemSink> sink_;
     DWORD sink_cookie_ = 0;
     bool visible_ = true;

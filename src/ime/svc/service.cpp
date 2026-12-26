@@ -290,7 +290,17 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
     engine_.SetChineseMode(
         config_.default_chinese_mode);
 
-    const std::string host_exe = WideToUtf8(GetModuleFilePath(nullptr).filename().wstring());
+    const auto host_filename = GetModuleFilePath(nullptr).filename();
+    is_mmc_host_ = _wcsicmp(host_filename.c_str(), L"mmc.exe") == 0;
+    const std::string host_exe = WideToUtf8(host_filename.native());
+    if (is_mmc_host_) {
+        status_bar_->SetContextMenuCallback([this](POINT screen_pt) {
+            const ComPtr<QiQiTextService> keep_alive(this);
+            if (const auto button = langbar_btn_) {
+                std::ignore = button->ShowContextMenu(screen_pt, false);
+            }
+        });
+    }
     QIQI_LOG_ACT_START(
         log::Level::info,
         log::Keyword::Lifecycle,
@@ -651,6 +661,9 @@ HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
                 ? window
                 : HWND{};
         };
+    if (is_mmc_host_) {
+        if (const HWND active = current_thread_window(::GetActiveWindow())) return active;
+    }
     if (thread_mgr_) {
         ComPtr<ITfDocumentMgr> document;
         if (SUCCEEDED(
@@ -673,7 +686,7 @@ HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
                                 &owner))) {
                         const HWND valid =
                             current_thread_window(
-                                owner);
+                                is_mmc_host_ ? ::GetAncestor(owner, GA_ROOT) : owner);
                         if (valid) {
                             return valid;
                         }
@@ -700,7 +713,8 @@ void QiQiTextService::InitLangBarItem() {
         [this]() -> HWND {
             const ComPtr<QiQiTextService> self_holder(this);
             return GetLangBarMenuOwner();
-        });
+        },
+        is_mmc_host_ ? LangBarButton::PopupMode::Native : LangBarButton::PopupMode::Themed);
     ComPtr<ITfLangBarItemMgr> lb_mgr;
     HRESULT hr = thread_mgr_.As(&lb_mgr);
     if (SUCCEEDED(hr) && !lb_mgr) hr = E_UNEXPECTED;
@@ -815,12 +829,18 @@ bool QiQiTextService::ReconcileDocumentTarget(ITfDocumentMgr* document, std::str
         [this](EditSessionTicket ticket) noexcept { return IsEditSessionCurrent(ticket); });
 }
 
-bool QiQiTextService::HasStatusBarThreadFocus() const {
+bool QiQiTextService::CanShowStatusBar(HWND& popup_owner) const {
+    popup_owner = nullptr;
     const auto manager = thread_mgr_;
     if (!manager) return false;
     BOOL focused = FALSE;
     const HRESULT hr = manager->IsThreadFocus(&focused);
-    return log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") && focused != FALSE;
+    if (!log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") || !focused) return false;
+    if (!is_mmc_host_) return true;
+    if (const HWND active = GetLangBarMenuOwner()) {
+        popup_owner = ::GetAncestor(active, GA_ROOTOWNER);
+    }
+    return popup_owner != nullptr;
 }
 
 void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource source) {
@@ -923,12 +943,13 @@ void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource
             position_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - reload_finished).count();
         }
         if (status_bar_) {
-            const bool show = config_.show_status_bar && HasStatusBarThreadFocus();
+            HWND popup_owner = nullptr;
+            const bool show = config_.show_status_bar && CanShowStatusBar(popup_owner);
             if (current_outcome() != metrics::Outcome::Success) {
                 set_result(focus_metric, result);
                 return;
             }
-            status_bar_->Show(show);
+            status_bar_->Show(show, popup_owner);
         }
     }
     completed = true;

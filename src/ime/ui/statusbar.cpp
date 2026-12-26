@@ -8,14 +8,15 @@
 #include "common/ui/dpi.h"
 #include "common/ui/theme.h"
 
+#include <commctrl.h>
 #include <gsl/gsl>
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace qiqi {
-
 namespace {
+thread_local HWND closing_status_bar_host = nullptr;
 
 constexpr int kStatusFontHeight = 18;
 constexpr int kTooltipFontHeight = 13;
@@ -175,15 +176,14 @@ void StatusBarUI::ClampToCurrentMonitor() noexcept {
     }
 }
 
-void StatusBarUI::Show(bool visible) noexcept {
-    visible = visible && presentation_enabled_ && !destroying_window_;
-    visible_ = visible;
-    if (visible) {
-        if (EnsureBarWindow()) {
-            ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
-            ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
-            ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
-        }
+void StatusBarUI::Show(bool visible, HWND owner) noexcept {
+    const bool can_show = visible && presentation_enabled_ && !destroying_window_ &&
+        (!owner || owner != closing_status_bar_host);
+    visible_ = can_show && EnsureBarWindow(owner);
+    if (visible_) {
+        ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
+        ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
+        ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     } else {
         HideTooltip();
         if (hwnd_) {
@@ -192,7 +192,7 @@ void StatusBarUI::Show(bool visible) noexcept {
     }
 }
 
-void StatusBarUI::UpdateState(const LangBarState& state, bool allow_show) noexcept {
+void StatusBarUI::UpdateState(const LangBarState& state, bool allow_show, HWND owner) noexcept {
     const bool language_changed = state_.ui_language != state.ui_language;
     const bool width_changed = state_.show_emoji != state.show_emoji;
     state_ = state;
@@ -201,7 +201,7 @@ void StatusBarUI::UpdateState(const LangBarState& state, bool allow_show) noexce
         OnMouseLeave();
         ClampToCurrentMonitor();
     }
-    Show(state.show_status_bar && allow_show);
+    Show(state.show_status_bar && allow_show, owner);
     if (visible_ && hwnd_) {
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     }
@@ -225,10 +225,15 @@ void StatusBarUI::SetEmojiActive(bool active) noexcept {
     if (hwnd_) ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
 }
 
-bool StatusBarUI::EnsureBarWindow() noexcept {
+bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
     if (!presentation_enabled_ || destroying_window_) return false;
+    if (owner && ::GetWindowThreadProcessId(owner, nullptr) != ::GetCurrentThreadId()) {
+        QIQI_LOG_WARN("StatusBarUI: popup owner is not a valid window on the current thread");
+        return false;
+    }
     if (hwnd_ && ::IsWindow(hwnd_.Get())) {
-        return true;
+        if (popup_owner_ == owner) return true;
+        if (!DestroyBarWindow()) return false;
     }
 
     if (!pos_initialized_) {
@@ -260,8 +265,17 @@ bool StatusBarUI::EnsureBarWindow() noexcept {
         L"",
         WS_POPUP,
         pos_.x, pos_.y, CurrentWidth(), CurrentHeight(),
-        nullptr, nullptr, instance_, this));
+        owner, nullptr, instance_, this));
     if (hwnd_) {
+        if (owner) {
+            if (::GetWindow(hwnd_.Get(), GW_OWNER) != owner ||
+                !::SetWindowSubclass(owner, &HostCloseSubclass, reinterpret_cast<UINT_PTR>(hwnd_.Get()), 0)) {
+                QIQI_LOG_ERROR("StatusBarUI: could not bind toolbar to the console close lifecycle");
+                std::ignore = DestroyBarWindow();
+                return false;
+            }
+            popup_owner_ = owner;
+        }
         ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
         QIQI_LOG_DEBUG("StatusBarUI window created (pos=({}, {}), size={}x{}, dpi={})",
                        pos_.x, pos_.y, CurrentWidth(), CurrentHeight(), dpi_);
@@ -269,6 +283,28 @@ bool StatusBarUI::EnsureBarWindow() noexcept {
         QIQI_LOG_ERROR("StatusBarUI::EnsureBarWindow CreateWindowExW failed (error={})", ::GetLastError());
     }
     return hwnd_.IsValid();
+}
+
+LRESULT CALLBACK StatusBarUI::HostCloseSubclass(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
+    UINT_PTR id, DWORD_PTR /*data*/) noexcept {
+    if (msg == WM_NCDESTROY) {
+        std::ignore = ::RemoveWindowSubclass(hwnd, &HostCloseSubclass, id);
+    } else if (msg == WM_CLOSE || (msg == WM_SYSCOMMAND && (wparam & 0xfff0u) == SC_CLOSE)) {
+        // Keep focus notifications during the host's close handler from recreating the toolbar.
+        const HWND previous = std::exchange(closing_status_bar_host, hwnd);
+        const auto restore = gsl::finally([previous]() noexcept { closing_status_bar_host = previous; });
+        const HWND bar = reinterpret_cast<HWND>(id);
+        if (::GetWindow(bar, GW_OWNER) == hwnd &&
+            ::GetClassLongPtrW(bar, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(&WndProc)) {
+            const BOOL destroyed = ::DestroyWindow(bar);
+            if (!destroyed) {
+                QIQI_LOG_ERROR("StatusBarUI::DestroyWindow on console close failed (error={})", ::GetLastError());
+            }
+            QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "StatusBarHost(stage=close, toolbar_destroyed={})", destroyed != FALSE);
+        }
+        return ::DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
+    return ::DefSubclassProc(hwnd, msg, wparam, lparam);
 }
 
 bool StatusBarUI::DestroyBarWindow() noexcept {
@@ -534,15 +570,19 @@ ScopedMenu StatusBarUI::BuildContextMenu(ScopedGdiHandle<HBRUSH>& out_bg_brush) 
 }
 
 void StatusBarUI::OnRightButtonUp(POINT client_pt) const {
-    if (!hwnd_) {
+    if (!hwnd_) return;
+    if (!::ClientToScreen(hwnd_.Get(), &client_pt)) {
+        QIQI_LOG_WARN("StatusBarUI::ClientToScreen for context menu failed (error={})", ::GetLastError());
+        return;
+    }
+    if (const auto callback = context_menu_callback_) {
+        callback(client_pt);
         return;
     }
     if (action_callback_) {
         action_callback_(LangBarMenuId::SyncMenuState);
     }
-    POINT screen_pt = client_pt;
-    ::ClientToScreen(hwnd_.Get(), &screen_pt);
-    LangBarButton::ShowSharedPopupMenu(state_, screen_pt, action_callback_);
+    if (hwnd_) LangBarButton::ShowSharedPopupMenu(state_, client_pt, action_callback_);
 }
 
 void StatusBarUI::OnDpiChanged(UINT new_dpi, const RECT* suggested_rect) noexcept {
@@ -561,6 +601,11 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
     switch (msg) {
         case WM_NCDESTROY:
             if (hwnd_.Get() == hwnd) {
+                const HWND owner = std::exchange(popup_owner_, nullptr);
+                if (owner && ::IsWindow(owner) &&
+                    !::RemoveWindowSubclass(owner, &HostCloseSubclass, reinterpret_cast<UINT_PTR>(hwnd))) {
+                    QIQI_LOG_WARN("StatusBarUI::RemoveWindowSubclass(console) returned FALSE");
+                }
                 std::ignore = hwnd_.Detach();
                 visible_ = false;
                 left_button_down_ = false;
