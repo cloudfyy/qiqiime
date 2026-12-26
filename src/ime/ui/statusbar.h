@@ -31,7 +31,7 @@ enum class StatusBarIconKind : size_t {
 class StatusBarUI final {
 public:
     using ActionCallback = std::function<void(LangBarMenuId action_id)>;
-    using ContextMenuCallback = std::function<void(POINT screen_pt)>;
+    using ContextMenuCallback = std::function<void(const LangBarState&, POINT screen_pt)>;
     using PositionChangedCallback = std::function<void(POINT new_pos)>;
 
     static constexpr int kGripWidth = 22;
@@ -87,6 +87,23 @@ public:
     HBITMAP GetIconBitmap(StatusBarIconKind kind) const noexcept;
 
 private:
+    class HostCloseBinding final {
+    public:
+        HostCloseBinding() noexcept = default;
+        ~HostCloseBinding() noexcept;
+        HostCloseBinding(const HostCloseBinding&) = delete;
+        HostCloseBinding& operator=(const HostCloseBinding&) = delete;
+        HostCloseBinding(HostCloseBinding&&) = delete;
+        HostCloseBinding& operator=(HostCloseBinding&&) = delete;
+        bool Bind(HWND owner, HWND bar) noexcept;
+        void Reset() noexcept;
+        HWND Owner() const noexcept { return owner_; }
+
+    private:
+        HWND owner_ = nullptr;
+        UINT_PTR id_ = 0;
+    };
+
     int CellCount() const noexcept { return kCellCount + (state_.show_emoji ? 1 : 0); }
     int ScaleByDpi(int px) const noexcept;
     void UpdateDpiAndFonts(UINT new_dpi) noexcept;
@@ -114,7 +131,6 @@ private:
         UINT_PTR id, DWORD_PTR data) noexcept;
 
     HINSTANCE instance_ = nullptr;
-    HWND popup_owner_ = nullptr;
     ScopedGdiHandle<HFONT> font_;
     ScopedGdiHandle<HFONT> tooltip_font_;
     UiLanguage font_language_ = UiLanguage::Auto;
@@ -144,6 +160,7 @@ private:
     // Destroy tooltip and bar windows first before releasing fonts, bitmaps, and state.
     ScopedWindow hwnd_;
     ScopedWindow tooltip_hwnd_;
+    HostCloseBinding host_close_binding_;
 };
 
 } // namespace qiqi

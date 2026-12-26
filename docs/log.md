@@ -278,8 +278,9 @@ These IDs are module-local, so also match PID/TID, time and lifecycle activity.
   AppContainer right-clicks use a native `TrackPopupMenuEx` menu on the original
   TSF thread; `ShowNativePopupMenu` records owner, command and Win32 error details.
   MMC uses the same native menu for both the taskbar indicator and the floating
-  toolbar, with the console root window as owner rather than a new
-  activatable popup. `StatusBarHost(stage=close, toolbar_destroyed=...)` records
+  toolbar. The menu uses an enabled window in the same console's owner chain
+  (the active dialog, when applicable) rather than a new activatable popup.
+  `StatusBarHost(stage=close, toolbar_destroyed=...)` records
   cleanup of the console-owned toolbar before MMC handles the close itself.
   A missing popup should not be inferred from icon/state updates alone.
 - Search integration `SetIntegrationStyle` records total, exposed count, page

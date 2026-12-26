@@ -294,12 +294,20 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
     is_mmc_host_ = _wcsicmp(host_filename.c_str(), L"mmc.exe") == 0;
     const std::string host_exe = WideToUtf8(host_filename.native());
     if (is_mmc_host_) {
-        status_bar_->SetContextMenuCallback([this](POINT screen_pt) {
+        status_bar_->SetContextMenuCallback([this](const LangBarState& state, POINT screen_pt) {
             const ComPtr<QiQiTextService> keep_alive(this);
-            if (const auto button = langbar_btn_) {
-                std::ignore = button->ShowContextMenu(screen_pt, false);
-            }
+            const auto activation = composition_lifecycle_.Epoch().activation;
+            const auto is_current = [this, activation] {
+                return composition_lifecycle_.IsActive() && composition_lifecycle_.Epoch().activation == activation;
+            };
+            std::ignore = ShowImeContextMenu(state, screen_pt, false, [this, &is_current](LangBarMenuId id) {
+                if (!is_current()) return false;
+                HandleLangBarMenuAction(id);
+                return is_current();
+            }, [this] { return NativeMenuTarget{.owner = GetMmcPopupOwners().menu}; });
         });
+    } else {
+        status_bar_->SetContextMenuCallback({});
     }
     QIQI_LOG_ACT_START(
         log::Level::info,
@@ -642,74 +650,31 @@ void QiQiTextService::UninitFunctionProvider() {
 
 #pragma warning(push)
 #pragma warning(disable : 26447) // COM vtable methods report failures through HRESULT.
-HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
-    const auto current_thread_window =
-        [](HWND window) noexcept {
-            if (!window ||
-                !::IsWindow(window)) {
-                return HWND{};
-            }
-            DWORD process_id = 0;
-            const DWORD thread_id =
-                ::GetWindowThreadProcessId(
-                    window,
-                    &process_id);
-            return thread_id ==
-                        ::GetCurrentThreadId() &&
-                    process_id ==
-                        ::GetCurrentProcessId()
-                ? window
-                : HWND{};
-        };
-    const auto mmc_root_owner =
-        [current_thread_window](HWND window) noexcept {
-            window = current_thread_window(window);
-            if (!window) return HWND{};
-            const HWND root = ::GetAncestor(window, GA_ROOT);
-            const HWND root_owner = ::GetAncestor(window, GA_ROOTOWNER);
-            return current_thread_window(root_owner ? root_owner : root);
-        };
-    if (thread_mgr_) {
-        ComPtr<ITfDocumentMgr> document;
-        if (SUCCEEDED(
-                thread_mgr_->GetFocus(
-                    &document)) &&
-            document) {
-            ComPtr<ITfContext> context;
-            if (SUCCEEDED(
-                    document->GetTop(
-                        &context)) &&
-                context) {
-                ComPtr<ITfContextView> view;
-                if (SUCCEEDED(
-                        context->GetActiveView(
-                            &view)) &&
-                    view) {
-                    HWND owner = nullptr;
-                    if (SUCCEEDED(
-                            view->GetWnd(
-                                &owner))) {
-                        const HWND valid =
-                            is_mmc_host_
-                                ? mmc_root_owner(owner)
-                                : current_thread_window(owner);
-                        if (valid) {
-                            return valid;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (is_mmc_host_) {
-        if (const HWND active = mmc_root_owner(::GetActiveWindow())) return active;
-    }
-    const HWND foreground = ::GetForegroundWindow();
-    return is_mmc_host_
-        ? mmc_root_owner(foreground)
-        : current_thread_window(foreground);
+HWND QiQiTextService::GetFocusedContextWindow() const noexcept {
+    const auto manager = thread_mgr_;
+    ComPtr<ITfDocumentMgr> document;
+    if (!manager || FAILED(manager->GetFocus(&document)) || !document) return nullptr;
+    ComPtr<ITfContext> context;
+    if (FAILED(document->GetTop(&context)) || !context) return nullptr;
+    ComPtr<ITfContextView> view;
+    if (FAILED(context->GetActiveView(&view)) || !view) return nullptr;
+    HWND window = nullptr;
+    return SUCCEEDED(view->GetWnd(&window)) ? window : nullptr;
 }
 #pragma warning(pop)
+
+MmcPopupOwners QiQiTextService::GetMmcPopupOwners() const noexcept {
+    const HWND context = GetFocusedContextWindow();
+    return ResolveMmcPopupOwners(context, ::GetActiveWindow(), ::GetForegroundWindow());
+}
+
+HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
+    if (is_mmc_host_) return GetMmcPopupOwners().menu;
+    const HWND context = GetFocusedContextWindow();
+    if (IsWindowOnCurrentThread(context)) return context;
+    const HWND foreground = ::GetForegroundWindow();
+    return IsWindowOnCurrentThread(foreground) ? foreground : nullptr;
+}
 
 void QiQiTextService::InitLangBarItem() {
     if (!thread_mgr_) {
@@ -848,7 +813,7 @@ bool QiQiTextService::CanShowStatusBar(HWND& popup_owner) const {
     const HRESULT hr = manager->IsThreadFocus(&focused);
     if (!log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") || !focused) return false;
     if (!is_mmc_host_) return true;
-    popup_owner = GetLangBarMenuOwner();
+    popup_owner = GetMmcPopupOwners().toolbar;
     return popup_owner != nullptr;
 }
 

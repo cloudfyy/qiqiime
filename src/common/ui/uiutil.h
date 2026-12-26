@@ -290,6 +290,10 @@ T* BindOrGetWindowUserData(HWND hwnd, UINT msg, LPARAM lparam) noexcept {
     return reinterpret_cast<T*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 }
 
+inline bool IsWindowOnCurrentThread(HWND hwnd) noexcept {
+    return hwnd && ::GetWindowThreadProcessId(hwnd, nullptr) == ::GetCurrentThreadId();
+}
+
 inline bool CheckWindowOwnerThread(HWND hwnd, std::string_view operation) noexcept {
     if (!hwnd) return true;
     const DWORD owner_thread = ::GetWindowThreadProcessId(hwnd, nullptr);

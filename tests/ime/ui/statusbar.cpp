@@ -674,20 +674,37 @@ void RunMmcUiTests() {
         WS_OVERLAPPEDWINDOW, 20, 20, 240, 160, nullptr, nullptr, instance, nullptr));
     const ScopedWindow properties(::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"",
         WS_POPUP | WS_CAPTION, 30, 30, 160, 80, console.Get(), nullptr, instance, nullptr));
-    QIQI_TEST_CHECK(console && properties);
+    const ScopedWindow editor(::CreateWindowExW(0, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE, 5, 5, 100, 20, properties.Get(), nullptr, instance, nullptr));
+    const ScopedWindow unrelated(::CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"",
+        WS_OVERLAPPEDWINDOW, 80, 80, 100, 80, nullptr, nullptr, instance, nullptr));
+    QIQI_TEST_CHECK(console && properties && editor && unrelated);
     ::ShowWindow(console.Get(), SW_SHOWNOACTIVATE);
+    ::ShowWindow(properties.Get(), SW_SHOWNOACTIVATE);
+    ::ShowWindow(unrelated.Get(), SW_SHOWNOACTIVATE);
+    ::EnableWindow(console.Get(), FALSE);
+    const auto owners = ResolveMmcPopupOwners(editor.Get(), unrelated.Get(), unrelated.Get());
+    QIQI_TEST_CHECK(owners.toolbar == console.Get() && owners.menu == properties.Get());
+    const auto disabled = ResolveMmcPopupOwners(console.Get(), unrelated.Get(), unrelated.Get());
+    QIQI_TEST_CHECK(disabled.toolbar == console.Get() && !disabled.menu);
+    const auto no_context = ResolveMmcPopupOwners(nullptr, properties.Get(), unrelated.Get());
+    QIQI_TEST_CHECK(no_context.toolbar == console.Get() && no_context.menu == properties.Get());
+
     StatusBarUI bar(instance);
     unsigned int sync_count = 0;
-    const auto button = MakeComObject<LangBarButton>(
-        [&](LangBarMenuId id) {
-            QIQI_TEST_CHECK(id == LangBarMenuId::SyncMenuState);
-            ++sync_count;
-        },
-        [&] { return console.Get(); }, LangBarButton::PopupMode::Native);
-    bar.SetContextMenuCallback([&](POINT point) {
-        QIQI_TEST_CHECK(button->ShowContextMenu(point, false) == S_OK);
+    const auto dispatch = [&](LangBarMenuId id) {
+        QIQI_TEST_CHECK(id == LangBarMenuId::SyncMenuState);
+        ++sync_count;
+        return true;
+    };
+    auto button = MakeComObject<LangBarButton>(dispatch,
+        [&] { return owners.menu; }, LangBarButton::PopupMode::Native);
+    bar.SetContextMenuCallback([&](const LangBarState& state, POINT point) {
+        QIQI_TEST_CHECK(!button);
+        QIQI_TEST_CHECK(ShowImeContextMenu(state, point, false, dispatch,
+            [&] { return NativeMenuTarget{.owner = owners.menu}; }) == S_OK);
     });
-    bar.Show(true, console.Get());
+    bar.Show(true, owners.toolbar);
     QIQI_TEST_CHECK(::IsWindowVisible(bar.WindowHandle()) &&
         ::GetWindow(bar.WindowHandle(), GW_OWNER) == console.Get());
     for (const bool from_tray : {true, false}) {
@@ -708,12 +725,14 @@ void RunMmcUiTests() {
         const auto stop_timer = gsl::finally([timer]() noexcept { ::KillTimer(nullptr, timer); });
         if (from_tray) {
             QIQI_TEST_CHECK(button->OnClick(TF_LBI_CLK_RIGHT, POINT{200, 200}, nullptr) == S_OK);
+            button.Reset();
         } else {
             ::SendMessageW(bar.WindowHandle(), WM_RBUTTONUP, 0, MAKELPARAM(25, 15));
         }
         QIQI_TEST_CHECK(native_menu_seen && !FindQuickSettingsMenu());
     }
     QIQI_TEST_CHECK(sync_count == 2);
+    ::EnableWindow(console.Get(), TRUE);
 
     struct CloseProbe {
         gsl::not_null<StatusBarUI*> bar;
