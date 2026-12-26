@@ -740,7 +740,7 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case kCheckMmcForegroundMessage:
-            if (const HWND owner = host_close_binding_.Owner();
+            if (const auto* const owner = host_close_binding_.Owner();
                 owner && ResolveMmcConsoleRoot(::GetForegroundWindow()) != owner) Show(false);
             return 0;
         case WM_NCHITTEST:
