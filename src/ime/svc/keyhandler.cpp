@@ -157,8 +157,12 @@ bool QiQiTextService::HandleShiftTapKeyUp(std::string_view stage, uint32_t vk, c
 void QiQiTextService::HandleTestKeyDown(
     ITfContext* pic, const KeyEvent& key, gsl::not_null<BOOL*> pfEaten) noexcept {
     const uint32_t vk = key.vk;
+    if (emoji_session_ && vk == VK_ESCAPE && ShouldEatEmojiKey(key)) {
+        *pfEaten = TRUE;
+        return;
+    }
     if (IsShiftVirtualKey(vk)) {
-        if (IsEmojiSessionCurrent(pic)) shift_tap_.Reset();
+        if (RoutesEmojiInput(pic)) shift_tap_.Reset();
         else TrackShiftTapKeyDown("OnTestKeyDown", vk, pic, key.flags);
         *pfEaten = FALSE;
         return;
@@ -180,7 +184,7 @@ void QiQiTextService::HandleTestKeyDown(
     if (shift_tap_.IsCandidate()) LogShiftTap("OnTestKeyDown", 0, pic, false, "other-key-cancelled");
     shift_tap_.Reset();
 
-    if (IsEmojiSessionCurrent(pic) && vk != VK_CAPITAL) {
+    if (RoutesEmojiInput(pic) && vk != VK_CAPITAL) {
         *pfEaten = ShouldEatEmojiKey(key) ? TRUE : FALSE;
         return;
     }
@@ -219,8 +223,13 @@ bool QiQiTextService::CheckShiftContextAccess(
 void QiQiTextService::HandleKeyDown(
     ITfContext* pic, const KeyEvent& key, gsl::not_null<BOOL*> pfEaten) {
     const uint32_t vk = key.vk;
+    if (emoji_session_ && vk == VK_ESCAPE && ShouldEatEmojiKey(key)) {
+        *pfEaten = TRUE;
+        CloseEmojiSession();
+        return;
+    }
     if (IsShiftVirtualKey(vk)) {
-        if (IsEmojiSessionCurrent(pic)) {
+        if (RoutesEmojiInput(pic)) {
             shift_tap_.Reset();
         } else if (CheckShiftContextAccess(pic, "OnKeyDown", vk)) {
             // Hosts may dispatch directly, without the test callback. Do not bind a context for Shift.
@@ -256,9 +265,9 @@ void QiQiTextService::HandleKeyDown(
         return;
     }
 
-    if (IsEmojiSessionCurrent(pic)) {
+    if (RoutesEmojiInput(pic)) {
         *pfEaten = ShouldEatEmojiKey(key) ? TRUE : FALSE;
-        if (*pfEaten != FALSE) ProcessEmojiKey(key);
+        if (*pfEaten != FALSE) ProcessEmojiKey(pic, key);
         return;
     }
     if (!engine_.IsComposing()) {
@@ -454,7 +463,6 @@ void QiQiTextService::HandlePreservedKey(
 
 void QiQiTextService::SetChineseModeAndFinishComposition(ITfContext* context, bool enabled) {
     if (enabled == engine_.IsChineseMode()) return;
-    CloseEmojiSession();
     const ComPtr<ITfContext> target(context ? context : composition_lifecycle_.Context().Get());
     const AccessPolicy policy = target ? EvaluateContextAccess(target.Get(), false) : AccessPolicy{};
     KeyProcessResult result{};

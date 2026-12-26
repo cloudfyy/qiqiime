@@ -217,17 +217,18 @@ private:
     void UpdateUiIndicators();
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);
-    bool IsEmojiSessionCurrent(const ITfContext* context) const noexcept;
+    bool RoutesEmojiInput(const ITfContext* context) const noexcept;
     void SyncEmojiSettings();
     bool OpenEmojiPicker(ITfContext* context, std::optional<RECT> button_anchor = std::nullopt);
     bool BeginEmojiSession(ITfContext* context, const EmojiCatalog& catalog,
         std::optional<RECT> button_anchor = std::nullopt);
     void PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor);
-    void ResetEmojiSession() noexcept;
+    void ApplyEmojiAppearance(CandidateUI& ui);
     void CloseEmojiSession();
     void RefreshEmojiSession();
-    HRESULT CommitEmojiSelection(std::wstring_view sequence);
-    void ProcessEmojiKey(const KeyEvent& key);
+    HRESULT HandleEmojiUiAction(CandidateUiAction action, size_t index);
+    HRESULT CommitEmojiSelection(std::wstring_view sequence, ITfContext* key_context = nullptr);
+    void ProcessEmojiKey(ITfContext* context, const KeyEvent& key);
     static bool ShouldEatEmojiKey(const KeyEvent& key) noexcept;
     KeyEvent ReadKeyEvent(WPARAM key, LPARAM flags) const noexcept;
     bool ShouldEatCapsLockDown(const KeyEvent& key) const noexcept;
@@ -399,8 +400,10 @@ private:
         EmojiCatalog catalog;
     };
     std::shared_ptr<EmojiCatalogLoad> emoji_catalog_load_;
+    ComPtr<CandidateUI> emoji_ui_;
     std::optional<EmojiSession> emoji_session_;
     uint64_t emoji_session_id_ = 0;
+    bool closing_emoji_session_ = false;
     ShiftTapTracker shift_tap_;
     bool caps_lock_press_handled_ = false;
     UnicodePacketReader unicode_packet_reader_for_test_ = nullptr;

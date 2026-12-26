@@ -18,7 +18,6 @@ void RunTsfServiceTests() {
         "service.async-primary-publish",
         TestAsyncPrimaryDictionaryPublishAfterConfigChange);
     RunTsfTestStage("service.key-flow", TestQiQiTextServiceLifecycleAndKeyFlow);
-    RunTsfTestStage("service.emoji", TestEmojiSessionRouting);
     RunTsfTestStage("service.focus-performance", TestFocusPerformanceLogs);
     RunTsfTestStage("service.focus-performance-repeat", TestFocusPerformanceLogs);
 }

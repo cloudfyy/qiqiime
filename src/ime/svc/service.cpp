@@ -176,12 +176,6 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     candidate_ui_ = MakeComObject<CandidateUI>(instance);
     candidate_ui_->SetFontPreferences(GetCandidateFontPreferences(config_));
     candidate_ui_->SetSelectCallback([this](size_t index_in_page) {
-        if (emoji_session_) {
-            if (const auto* entry = emoji_session_->AtCell(index_in_page)) {
-                std::ignore = log::CheckHResult(CommitEmojiSelection(entry->sequence), "Emoji::SelectCell");
-            }
-            return;
-        }
         if (index_in_page < 9 && composition_lifecycle_.Context() && engine_.IsComposing()) {
             const ComPtr<ITfContext> target = composition_lifecycle_.Context();
             const AccessPolicy policy = EvaluateContextAccess(target.Get(), true);
@@ -196,12 +190,6 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
     });
     candidate_ui_->SetPageTurnCallback([this](bool next_page) {
         std::ignore = TurnCandidatePage(composition_lifecycle_.Context().Get(), next_page);
-    });
-    candidate_ui_->SetEmojiGroupCallback([this](std::optional<EmojiGroup> group) {
-        const ComPtr<QiQiTextService> keep_alive(this);
-        if (!IsEmojiSessionCurrent(composition_lifecycle_.Context().Get())) return;
-        emoji_session_->SetGroup(group);
-        RefreshEmojiSession();
     });
     candidate_ui_->SetActionCallback(
         [this](CandidateUiAction action, size_t index) {
@@ -230,32 +218,39 @@ QiQiTextService::~QiQiTextService() noexcept {
     if (candidate_ui_) {
         candidate_ui_->SetSelectCallback({});
         candidate_ui_->SetPageTurnCallback({});
-        candidate_ui_->SetEmojiGroupCallback({});
         candidate_ui_->SetActionCallback({});
         candidate_ui_->SetIntegratedKeyDownCallback({});
         candidate_ui_->ResetIntegrationState();
+    }
+    if (emoji_ui_) {
+        emoji_ui_->SetSelectCallback({});
+        emoji_ui_->SetEmojiGroupCallback({});
+        emoji_ui_->SetActionCallback({});
     }
     std::ignore = DestroyUIWindows();
 }
 
 void QiQiTextService::SetUiPresentationEnabled(bool enabled) noexcept {
     if (candidate_ui_) candidate_ui_->SetPresentationEnabled(enabled);
+    if (emoji_ui_) emoji_ui_->SetPresentationEnabled(enabled && emoji_session_.has_value());
     if (status_bar_) status_bar_->SetPresentationEnabled(enabled);
 }
 
 bool QiQiTextService::DestroyUIWindows() noexcept {
     SetUiPresentationEnabled(false);
     const bool candidate_destroyed = !candidate_ui_ || candidate_ui_->DestroyPopupWindow();
+    const bool emoji_destroyed = !emoji_ui_ || emoji_ui_->DestroyPopupWindow();
     const bool status_destroyed = !status_bar_ || status_bar_->DestroyBarWindow();
     QIQI_LOG_ACT_INFO(
         log::Level::debug,
         log::Keyword::UI,
         &current_lifecycle_activity_,
-        "TsfLifecycle(service={}, stage=ui-windows-destroyed, candidate_destroyed={}, status_destroyed={})",
+        "TsfLifecycle(service={}, stage=ui-windows-destroyed, candidate_destroyed={}, emoji_destroyed={}, status_destroyed={})",
         service_log_id_,
         candidate_destroyed,
+        emoji_destroyed,
         status_destroyed);
-    return candidate_destroyed && status_destroyed;
+    return candidate_destroyed && emoji_destroyed && status_destroyed;
 }
 
 STDMETHODIMP QiQiTextService::Activate(ITfThreadMgr* ptim, TfClientId tid) {
@@ -1110,7 +1105,7 @@ STDMETHODIMP QiQiTextService::SetResult(
 }
 
 bool QiQiTextService::TurnCandidatePage(const ITfContext* context, bool next) {
-    if (IsEmojiSessionCurrent(context)) {
+    if (RoutesEmojiInput(context)) {
         if (!emoji_session_->TurnPage(next)) return false;
         RefreshEmojiSession();
         return true;
@@ -1132,23 +1127,6 @@ bool QiQiTextService::TurnCandidatePage(const ITfContext* context, bool next) {
 HRESULT QiQiTextService::HandleCandidateUiAction(
     CandidateUiAction action, size_t index) {
     const ComPtr<ITfContext> context = composition_lifecycle_.Context();
-    if (IsEmojiSessionCurrent(context.Get())) {
-        switch (action) {
-        case CandidateUiAction::SetSelection:
-            if (!emoji_session_->Select(index)) return S_FALSE;
-            RefreshEmojiSession();
-            return S_OK;
-        case CandidateUiAction::Finalize:
-            if (const auto* entry = emoji_session_->Selected()) return CommitEmojiSelection(entry->sequence);
-            return S_FALSE;
-        case CandidateUiAction::Abort:
-            CloseEmojiSession();
-            return S_OK;
-        case CandidateUiAction::FinalizeExact:
-            return S_FALSE;
-        }
-        return E_INVALIDARG;
-    }
     if (!context || !composition_lifecycle_.IsActive() ||
         !engine_.IsComposing()) {
         return E_ILLEGAL_METHOD_CALL;

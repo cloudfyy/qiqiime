@@ -247,6 +247,7 @@ CompositionCleanupMode QiQiTextService::UnfinishedInputCleanupMode() const noexc
 }
 
 void QiQiTextService::ResetCompositionForInputMethodSwitch() {
+    CloseEmojiSession();
     QIQI_LOG_CAT_DEBUG(log::Keyword::Composition,
         "Unfinished input on input-method switch: preserve_text={}", config_.commit_on_english_switch);
     ResetCompositionAndUI(true, UnfinishedInputCleanupMode());
@@ -264,7 +265,6 @@ void QiQiTextService::ResetCompositionAndUI(bool try_host_cleanup, CompositionCl
 }
 
 void QiQiTextService::ResetContextAndUI(bool try_host_cleanup, CompositionCleanupMode mode) {
-    ResetEmojiSession();
     initial_layout_key_release_key_ = 0;
     DisconnectActiveContextAccessSinks();
     context_access_.Reset();
@@ -637,11 +637,11 @@ void QiQiTextService::UpdateCandidateWindowPositionInSession(
 
 // qiqi-reentrancy: context
 void QiQiTextService::PositionEmojiSession(ITfContext* context, std::optional<RECT> button_anchor) {
-    const auto ui = candidate_ui_;
+    const auto ui = emoji_ui_;
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
     const uint64_t session_id = emoji_session_id_;
     const auto current = [this, ticket, session_id]() noexcept {
-        return emoji_session_id_ == session_id && IsEmojiSessionCurrent(ticket.target) &&
+        return emoji_session_id_ == session_id && RoutesEmojiInput(ticket.target) &&
             IsEditSessionCurrent(ticket);
     };
     HWND host = ::GetFocus();

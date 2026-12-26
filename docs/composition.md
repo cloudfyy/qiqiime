@@ -525,6 +525,16 @@ The floating toolbar also requires TSF thread focus. Activating or refreshing
 the service in a background host cannot show its toolbar even if that host has
 not received the keyboard-profile switch notification.
 
+The Emoji and input-symbol panel is separate from the ordinary composition
+popup. Its empty search shows the full catalog with common emoji first and
+supports scrolling before any search. A gray cue distinguishes the hint from
+typed text. Losing input focus preserves the panel, query, and scroll position.
+Selections leave the panel open, and mouse or accessibility insertion resolves
+the currently focused, writable TSF context in the hosting application instead
+of using the opening context. Close the panel with Esc or the close button.
+Deactivating QiQi or disabling Emoji still ends the panel. `QiQiEmojiPickerTest`
+exercises these window and input-routing behaviors in an isolated TSF fixture.
+
 The callback applies the captured discard policy if requested, clears the old
 display attribute, then ends the old composition. Text deletion is attempted at
 most once, including reentrant host termination; a failed deletion retains its

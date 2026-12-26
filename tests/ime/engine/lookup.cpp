@@ -54,8 +54,18 @@ void TestEmojiCatalog() {
         includes(L"thumbs up: medium skin tone", L"\U0001F44D\U0001F3FD") &&
         includes(L"smiling face", L"\u263A\uFE0F"));
 
-    const auto common = catalog.Search(L"");
-    QIQI_TEST_CHECK(common.size() == 12 && catalog.Search(L"   ") == common);
+    const auto initial_results = catalog.Search(L"");
+    size_t grouped_count = 0;
+    for (int group = 0; group < std::to_underlying(EmojiGroup::Count); ++group) {
+        grouped_count += catalog.Search(L"", static_cast<EmojiGroup>(group)).size();
+    }
+    QIQI_TEST_CHECK(initial_results.size() == grouped_count &&
+        initial_results.size() > EmojiSession::kPageSize &&
+        catalog.Search(L"   ") == initial_results &&
+        catalog.At(initial_results.front()).sequence == L"\U0001F60A");
+    auto ordered = initial_results;
+    std::ranges::sort(ordered);
+    QIQI_TEST_CHECK(std::ranges::adjacent_find(ordered) == ordered.end());
     const auto flags = catalog.Search(L"china", EmojiGroup::Flags);
     QIQI_TEST_CHECK(!flags.empty() && catalog.At(flags.front()).sequence == L"\U0001F1E8\U0001F1F3");
     QIQI_TEST_CHECK(catalog.Search(L"china", EmojiGroup::Smileys).empty() &&
@@ -93,7 +103,7 @@ void TestEmojiCatalog() {
     QIQI_TEST_CHECK(catalog.Load(prefix, pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Load(prefix + "# records: 2\n", pinyin) == invalid);
     QIQI_TEST_CHECK(catalog.Load(std::string(prefix).append(row).append("# records: 2\n"), pinyin) == invalid);
-    QIQI_TEST_CHECK(catalog.Search(L"") == common);
+    QIQI_TEST_CHECK(catalog.Search(L"") == initial_results);
     constexpr std::string_view symbol_header =
         "# QiQi Symbol Catalog 1\n"
         "# symbol\ten_name\ten_keywords"

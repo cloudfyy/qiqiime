@@ -26,7 +26,7 @@ void TestDeferredEmojiEditing(QiQiTextService& service) {
     // Closing and reopening keeps the context, but invalidates the old caret request.
     toggle(true);
     QIQI_TEST_CHECK(queue->PendingCount() == 1);
-    toggle(true);
+    press(VK_ESCAPE);
     toggle(true);
     QIQI_TEST_CHECK(queue->PendingCount() == 2);
     QIQI_TEST_CHECK(queue->RunNext() == E_ABORT &&
@@ -37,6 +37,11 @@ void TestDeferredEmojiEditing(QiQiTextService& service) {
 
     press(VK_RETURN);
     QIQI_TEST_CHECK(queue->PendingCount() == 1 && context->range_->text_.empty());
+    QIQI_TEST_CHECK(service.OnSetFocus(FALSE) == S_OK);
+    QIQI_TEST_CHECK(queue->RunNext() == S_OK && context->insert_at_selection_calls_ == 0);
+    press(VK_RETURN);
+    QIQI_TEST_CHECK(queue->PendingCount() == 1 && context->range_->text_.empty());
+    press(VK_ESCAPE);
     context->SetDeferredEditSessions(false);
     press('D');
     toggle(false);
@@ -56,16 +61,21 @@ void TestEmojiSessionRouting() {
     const ServiceFlowTestFixture fixture;
     const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
     const auto manager = MakeComObject<MockTfThreadMgr>();
-    const auto context = MakeComObject<MockTfContext>();
+    const auto source_document = MakeComObject<MockTfDocumentMgr>();
+    const auto context = source_document->CreateTestContext();
+    QIQI_TEST_CHECK(source_document->Push(context.Get()) == S_OK);
     QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
     const auto deactivate = gsl::finally([&]() noexcept {
         QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
     });
     BOOL eaten = TRUE;
     QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && !eaten);
-    service->config_.enable_emoji = true;
-    service->config_.emoji_hotkey_enabled = true;
-    service->SyncEmojiSettings();
+    auto config = LoadConfig();
+    config.enable_emoji = true;
+    config.emoji_hotkey_enabled = true;
+    config.ui_language = UiLanguage::EnUs;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     const auto loaded = service->emoji_catalog_load_;
     QIQI_TEST_CHECK(loaded && PumpThreadMessagesUntil([&] {
         return loaded->result.load(std::memory_order_acquire) != E_PENDING;
@@ -84,14 +94,13 @@ void TestEmojiSessionRouting() {
         QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK &&
             !eaten && !service->emoji_session_);
     }
-    service->candidate_ui_->SetUiLanguage(UiLanguage::EnUs);
     QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
     service->CloseEmojiSession();
     constexpr RECT emoji_toolbar_button{100, 120, 136, 156};
     QIQI_TEST_CHECK(
         service->OpenEmojiPicker(context.Get(), emoji_toolbar_button) &&
         service->emoji_session_);
-    auto& ui = *service->candidate_ui_.Get();
+    auto& ui = *service->emoji_ui_.Get();
     ui.MoveWindowTo(emoji_toolbar_button);
     auto paint_items = ui.PaintItemsForTest();
     QIQI_TEST_CHECK(paint_items.size() >= 3 + ui.kEmojiTabsForTest() + 1);
@@ -112,6 +121,11 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(search_box != paint_items.end() &&
         search_box->text.contains(
             L"search emoji and symbols"));
+    if (!ui.Appearance().high_contrast) {
+        const auto color = search_box->text_color_override;
+        QIQI_TEST_CHECK(color && GetRValue(*color) == GetGValue(*color) &&
+            GetGValue(*color) == GetBValue(*color));
+    }
     QIQI_TEST_CHECK(close_button != paint_items.end());
     QIQI_TEST_CHECK(title_bar != paint_items.end());
     QIQI_TEST_CHECK(active_tab != paint_items.end());
@@ -128,6 +142,36 @@ void TestEmojiSessionRouting() {
     const RECT first_tab = active_tab->rect;
     const RECT title_rect = title_bar->rect;
     const RECT close_rect = close_button->rect;
+    const auto click = [&ui](RECT rect) {
+        ::SendMessageW(ui.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
+            MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+    };
+    QIQI_TEST_CHECK(service->emoji_session_->Query().empty() &&
+        (::GetWindowLongPtrW(ui.WindowHandle(), GWL_STYLE) & WS_VSCROLL) != 0 &&
+        ui.ContentHeight() > ui.CurrentHeight() &&
+        ui.CandidateRect(3 * EmojiSession::kColumns).bottom <= ui.CurrentHeight());
+    ::SendMessageW(ui.WindowHandle(), WM_VSCROLL, SB_PAGEDOWN, 0);
+    QIQI_TEST_CHECK(ui.ScrollOffset() > 0);
+    manager->focused_document_ = source_document;
+    click(search_box->rect);
+    QIQI_TEST_CHECK(context->range_->text_.empty());
+    size_t scrolled_index = EmojiSession::kPageSize;
+    for (; scrolled_index < service->emoji_session_->Results().size(); ++scrolled_index) {
+        const RECT cell = ui.CandidateRect(scrolled_index);
+        if (cell.top >= first_tab.bottom && cell.bottom <= ui.CurrentHeight()) break;
+    }
+    QIQI_TEST_CHECK(scrolled_index < service->emoji_session_->Results().size());
+    const std::wstring scrolled_selection = service->emoji_session_->AtResult(scrolled_index).sequence;
+    click(ui.CandidateRect(scrolled_index));
+    QIQI_TEST_CHECK(context->range_->text_ == scrolled_selection &&
+        service->emoji_session_ && ui.ScrollOffset() > 0 && ::IsWindowVisible(ui.WindowHandle()));
+    const int scrolled_offset = ui.ScrollOffset();
+    manager->thread_has_focus_ = FALSE;
+    QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK &&
+        service->emoji_session_ && ui.ScrollOffset() == scrolled_offset && ::IsWindowVisible(ui.WindowHandle()));
+    manager->thread_has_focus_ = TRUE;
+    context->range_->text_.clear();
+
     ::SendMessageW(
         ui.WindowHandle(),
         WM_MOUSEMOVE,
@@ -165,10 +209,11 @@ void TestEmojiSessionRouting() {
             context.Get(), VK_RETURN, 0, &eaten) ==
             S_OK &&
         eaten &&
-        !service->emoji_session_ &&
+        service->emoji_session_ &&
         context->range_->text_ ==
             L"\u2014");
     context->range_->text_.clear();
+    service->CloseEmojiSession();
     QIQI_TEST_CHECK(
         service->OpenEmojiPicker(
             context.Get(),
@@ -219,10 +264,13 @@ void TestEmojiSessionRouting() {
     };
     QIQI_TEST_CHECK(
         ::PtInRect(&close_hit_rect, close_point));
+    manager->thread_has_focus_ = FALSE;
+    QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK && ::IsWindowVisible(ui.WindowHandle()));
     ::SendMessageW(
         ui.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
         MAKELPARAM(close_point.x, close_point.y));
     QIQI_TEST_CHECK(!service->emoji_session_);
+    manager->thread_has_focus_ = TRUE;
     QIQI_TEST_CHECK(service->OnPreservedKey(
         context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
     ui.MoveWindowTo(emoji_toolbar_button);
@@ -313,7 +361,9 @@ void TestEmojiSessionRouting() {
     const auto updated_search_box = std::ranges::find_if(
         paint_items, [](const CandidatePaintItem& item) { return item.boxed; });
     QIQI_TEST_CHECK(updated_search_box != paint_items.end() &&
-        updated_search_box->text.contains(L"woman technologist"));
+        updated_search_box->text.contains(L"woman technologist") &&
+        !updated_search_box->text_color_override &&
+        updated_search_box->color_role == SkinColor::CodeText);
     QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition() &&
         context->range_->text_.empty());
@@ -324,26 +374,41 @@ void TestEmojiSessionRouting() {
             context->range_->text_.empty());
     }
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_RETURN, 0, &eaten) == S_OK && eaten);
-    QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
+    QIQI_TEST_CHECK(service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
         !service->engine_.IsComposing() && !service->composition_lifecycle_.Composition());
-
-    QIQI_TEST_CHECK(service->composition_lifecycle_.Context().Get() == context.Get());
-    QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr) && service->emoji_session_);
-    service->CloseEmojiSession();
-
-    QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), kGuidPreservedKeyOpenEmoji, &eaten) == S_OK && eaten);
-    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == S_OK && eaten);
+    const auto before_focus_loss = context->insert_at_selection_calls_;
+    ComPtr<ITfCandidateListUIElementBehavior> candidates;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
+    manager->thread_has_focus_ = FALSE;
     QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
-    QIQI_TEST_CHECK(!service->emoji_session_ && context->range_->text_ == L"\U0001F469\u200D\U0001F4BB");
-    TestDeferredEmojiEditing(*service.Get());
-    service->config_.emoji_hotkey_enabled = false;
-    service->SyncEmojiSettings();
-    QIQI_TEST_CHECK(!service->EmojiHotkeyRegistered());
+    QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
+        ::IsWindowVisible(ui.WindowHandle()) && candidates->Finalize() == S_FALSE &&
+        context->insert_at_selection_calls_ == before_focus_loss);
 
     const auto document = MakeComObject<MockTfDocumentMgr>();
     const auto focused = document->CreateTestContext();
     QIQI_TEST_CHECK(document->Push(focused.Get()) == S_OK);
     manager->focused_document_ = document;
+    manager->thread_has_focus_ = TRUE;
+    QIQI_TEST_CHECK(service->OnSetFocus(document.Get(), source_document.Get()) == S_OK);
+    focused->status_read_only_ = true;
+    QIQI_TEST_CHECK(candidates->Finalize() == E_ACCESSDENIED && focused->range_->text_.empty());
+    focused->status_read_only_ = false;
+    QIQI_TEST_CHECK(candidates->Finalize() == S_OK &&
+        focused->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
+        context->insert_at_selection_calls_ == before_focus_loss &&
+        service->emoji_session_ && ::IsWindowVisible(ui.WindowHandle()));
+    QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_RETURN, 0, &eaten) == S_OK && eaten &&
+        focused->insert_at_selection_calls_ == 2 && service->emoji_session_);
+    QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_ESCAPE, 0, &eaten) == S_OK && eaten &&
+        !service->emoji_session_ && !::IsWindowVisible(ui.WindowHandle()));
+
+    TestDeferredEmojiEditing(*service.Get());
+    service->config_.emoji_hotkey_enabled = false;
+    service->SyncEmojiSettings();
+    QIQI_TEST_CHECK(!service->EmojiHotkeyRegistered());
+
+    focused->range_->text_.clear();
     constexpr RECT toolbar_button{128, 144, 164, 180};
     manager->show_own_ui_ = FALSE;
     QIQI_TEST_CHECK(!service->OpenEmojiPicker(nullptr, toolbar_button) && !service->emoji_session_);
@@ -356,10 +421,10 @@ void TestEmojiSessionRouting() {
         eaten && !service->emoji_session_ && focused->range_->text_.empty());
 
     QIQI_TEST_CHECK(service->OpenEmojiPicker(nullptr, toolbar_button));
-    ComPtr<ITfCandidateListUIElementBehavior> candidates;
+    candidates.Reset();
     QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
     QIQI_TEST_CHECK(candidates->SetSelection(1) == S_OK && focused->range_->text_.empty());
-    QIQI_TEST_CHECK(candidates->Finalize() == S_OK && !service->emoji_session_ &&
+    QIQI_TEST_CHECK(candidates->Finalize() == S_OK && service->emoji_session_ &&
         focused->range_->text_ == L"\U0001F602" && !focused->last_composition_);
 }
 

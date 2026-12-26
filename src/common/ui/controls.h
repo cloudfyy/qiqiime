@@ -36,6 +36,7 @@ struct CandidatePaintItem {
     SelectionStyle selection_style = SelectionStyle::Filled;
     bool boxed = false;
     bool opaque_background = false;
+    std::optional<COLORREF> text_color_override;
 };
 
 struct CandidatePaintMetrics {
@@ -100,6 +101,7 @@ CandidatePageLabels ResolveCandidatePageLabels(
     UiLanguage language, const DisplayPreferences& display) noexcept;
 
 inline COLORREF CandidatePaintTextColor(const SkinPalette& palette, const CandidatePaintItem& item) noexcept {
+    if (item.text_color_override) return *item.text_color_override;
     const bool filled_selection =
         item.selected && item.selection_style == CandidatePaintItem::SelectionStyle::Filled;
     return palette.Get(filled_selection ? SkinColor::SelectedText :

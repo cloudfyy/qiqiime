@@ -32,6 +32,7 @@ void CandidateUI::OnLeftButtonDown(POINT pt) {
             }
         }
     }
+    if (emoji_search_ && pt.y < emoji_chrome_bottom_) return;
     pt.y += scroll_offset_;
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     if (total_pages > 1 && page_turn_callback_) {

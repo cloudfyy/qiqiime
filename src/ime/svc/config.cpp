@@ -1477,6 +1477,9 @@ void QiQiTextService::UpdateUiIndicators() {
         candidate_ui->SetFontPreferences(GetCandidateFontPreferences(config_));
         candidate_ui->SetLayout(config_.candidate_layout);
     }
+    if (const auto emoji_ui = emoji_ui_; emoji_ui && emoji_session_) {
+        ApplyEmojiAppearance(*emoji_ui.Get());
+    }
 }
 
 void QiQiTextService::SyncTsfCompartments() {

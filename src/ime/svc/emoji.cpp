@@ -6,6 +6,7 @@
 #include "common/support/i18n.h"
 #include "common/support/threadpool.h"
 #include "common/ui/settings.h"
+#include "ime/comp/presentation.h"
 
 #include <algorithm>
 #include <new>
@@ -13,10 +14,9 @@
 
 namespace qiqi {
 
-bool QiQiTextService::IsEmojiSessionCurrent(const ITfContext* context) const noexcept {
+bool QiQiTextService::RoutesEmojiInput(const ITfContext* context) const noexcept {
     return emoji_session_.has_value() && context && !profile_deactivated_ &&
-        !engine_.IsComposing() &&
-        context == composition_lifecycle_.Context().Get() &&
+        !engine_.IsComposing() && !composition_lifecycle_.Composition() &&
         GetInputBlockReason() == InputBlockReason::None;
 }
 
@@ -52,10 +52,11 @@ void QiQiTextService::SyncEmojiSettings() {
 }
 
 bool QiQiTextService::OpenEmojiPicker(ITfContext* context, std::optional<RECT> button_anchor) {
-    if (!config_.enable_emoji || !thread_mgr_ || profile_deactivated_ || engine_.IsComposing() ||
+    if (!config_.enable_emoji || !thread_mgr_ || profile_deactivated_ || closing_emoji_session_ || engine_.IsComposing() ||
         GetInputBlockReason() != InputBlockReason::None || (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) != 0) {
         return false;
     }
+    if (emoji_session_) return true;
     const ComPtr<QiQiTextService> keep_alive(this);
     const auto revision = focus_revision_;
     ComPtr<ITfContext> target(context);
@@ -74,10 +75,6 @@ bool QiQiTextService::OpenEmojiPicker(ITfContext* context, std::optional<RECT> b
         if (!target || focus_revision_ != revision) return false;
     }
     if (!EvaluateContextAccess(target.Get(), true).can_input || focus_revision_ != revision) return false;
-    if (IsEmojiSessionCurrent(target.Get())) {
-        CloseEmojiSession();
-        return true;
-    }
     SyncEmojiSettings();
     if (focus_revision_ != revision) return false;
     const auto load = emoji_catalog_load_;
@@ -106,37 +103,80 @@ bool QiQiTextService::BeginEmojiSession(
     const EditSessionTicket ticket{composition_lifecycle_.Epoch(), context};
     if (!EvaluateContextAccess(context, true).can_input || !IsEditSessionCurrent(ticket) ||
         engine_.IsComposing() || composition_lifecycle_.Composition()) return false;
+    if (!emoji_ui_) {
+        auto ui = MakeComObject<CandidateUI>(g_dll_instance);
+        ui->SetSelectCallback([this](size_t index) {
+            const ComPtr<QiQiTextService> keep_alive(this);
+            if (emoji_session_ && index < emoji_session_->Results().size()) {
+                const auto sequence = std::wstring_view(emoji_session_->AtResult(index).sequence);
+                std::ignore = log::CheckHResult(CommitEmojiSelection(sequence), "Emoji::SelectCell");
+            }
+        });
+        ui->SetEmojiGroupCallback([this](std::optional<EmojiGroup> group) {
+            const ComPtr<QiQiTextService> keep_alive(this);
+            if (!emoji_session_) return;
+            try {
+                emoji_session_->SetGroup(group);
+                RefreshEmojiSession();
+            } catch (const std::bad_alloc&) {
+                QIQI_LOG_ERROR("Emoji category refresh failed (hr=0x{:08x})", gsl::narrow_cast<unsigned int>(E_OUTOFMEMORY));
+                CloseEmojiSession();
+            }
+        });
+        ui->SetActionCallback([this](CandidateUiAction action, size_t index) {
+            const ComPtr<QiQiTextService> keep_alive(this);
+            return HandleEmojiUiAction(action, index);
+        });
+        emoji_ui_ = std::move(ui);
+    }
+    const auto ui = emoji_ui_;
+    ApplyEmojiAppearance(*ui.Get());
+    if (!IsEditSessionCurrent(ticket)) return false;
+
     emoji_session_.emplace(catalog);
     const auto session_id = ++emoji_session_id_;
+    ui->SetEmojiSearch(true);
+    ui->SetPresentationEnabled(true);
     if (status_bar_) status_bar_->SetEmojiActive(true);
     PositionEmojiSession(context, button_anchor);
-    if (emoji_session_id_ != session_id || !IsEmojiSessionCurrent(context)) return false;
+    if (!emoji_session_ || emoji_session_id_ != session_id) return false;
     RefreshEmojiSession();
-    if (emoji_session_id_ != session_id || !IsEmojiSessionCurrent(context)) return false;
-    if (candidate_ui_->UiElementId() == TF_INVALID_UIELEMENTID || !candidate_ui_->OwnPopupRequested()) {
+    if (!emoji_session_ || emoji_session_id_ != session_id) return false;
+    if (ui->UiElementId() == TF_INVALID_UIELEMENTID || !ui->OwnPopupRequested()) {
         CloseEmojiSession();
         return false;
     }
     return true;
 }
 
-void QiQiTextService::ResetEmojiSession() noexcept {
-    if (!emoji_session_) return;
-    emoji_session_.reset();
-    if (status_bar_) status_bar_->SetEmojiActive(false);
-    candidate_ui_->SetEmojiSearch(false);
+void QiQiTextService::ApplyEmojiAppearance(CandidateUI& ui) {
+    ui.SetUiLanguage(config_.ui_language);
+    ui.SetSkinSnapshot(ime_skin_snapshot_);
+    ui.SetDisplayPreferences(GetDisplayPreferences(config_));
+    ui.SetFontPreferences(GetCandidateFontPreferences(config_));
 }
 
 void QiQiTextService::CloseEmojiSession() {
     if (!emoji_session_) return;
-    ResetEmojiSession();
-    EndCandidateUI();
+    const auto ui = emoji_ui_;
+    closing_emoji_session_ = true;
+    const auto finish = gsl::finally([this]() noexcept { closing_emoji_session_ = false; });
+    emoji_session_.reset();
+    if (status_bar_) status_bar_->SetEmojiActive(false);
+    ui->SetPresentationEnabled(false);
+    ui->SetEmojiSearch(false);
+    const HRESULT hr = EndCompositionCandidatePresentation(
+        *ui.Get(), thread_mgr_, service_log_id_, current_lifecycle_activity_);
+    std::ignore = log::CheckHResult(hr, "Emoji::EndUIElement");
 }
 
 void QiQiTextService::RefreshEmojiSession() {
-    if (!emoji_session_) return;
+    if (!emoji_session_ || !thread_mgr_) return;
+    const auto ui = emoji_ui_;
+    const auto document = composition_lifecycle_.Document();
+    const auto session_id = emoji_session_id_;
     const auto& session = *emoji_session_;
-    candidate_ui_->SetEmojiSearch(true, session.Group());
+    ui->SetEmojiSearch(true, session.Group());
     KeyProcessResult snapshot;
     snapshot.composition_text = session.Query();
     snapshot.page_size = std::max<size_t>(session.Results().size(), 1);
@@ -154,24 +194,78 @@ void QiQiTextService::RefreshEmojiSession() {
         snapshot.all_display_candidates.push_back(entry.sequence + L" " +
             (chinese ? entry.chinese_name : entry.english_name));
     }
-    BeginOrUpdateCandidateUI(snapshot);
+    PresentCompositionCandidates(*ui.Get(), activate_flags_, snapshot, document.Get(),
+        composition_lifecycle_.Epoch(), service_log_id_, current_lifecycle_activity_,
+        [this]() noexcept { return thread_mgr_.Get(); },
+        [this, session_id]() noexcept {
+            return emoji_session_ && emoji_session_id_ == session_id && thread_mgr_ &&
+                composition_lifecycle_.IsActive() && !profile_deactivated_;
+        });
 }
 
-HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence) {
-    const auto target = composition_lifecycle_.Context();
-    if (sequence.empty() || !IsEmojiSessionCurrent(target.Get())) return S_FALSE;
-    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), target.Get()};
+HRESULT QiQiTextService::HandleEmojiUiAction(CandidateUiAction action, size_t index) {
+    if (!emoji_session_) return S_FALSE;
+    switch (action) {
+    case CandidateUiAction::SetSelection:
+        if (!emoji_session_->Select(index)) return S_FALSE;
+        RefreshEmojiSession();
+        return S_OK;
+    case CandidateUiAction::Finalize:
+        if (const auto* entry = emoji_session_->Selected()) return CommitEmojiSelection(entry->sequence);
+        return S_FALSE;
+    case CandidateUiAction::Abort:
+        CloseEmojiSession();
+        return S_OK;
+    case CandidateUiAction::FinalizeExact:
+        return S_FALSE;
+    }
+    return E_INVALIDARG;
+}
+
+HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence, ITfContext* key_context) {
+    const auto manager = thread_mgr_;
+    if (sequence.empty() || !emoji_session_ || !manager) return S_FALSE;
+    const auto session_id = emoji_session_id_;
+    const auto revision = focus_revision_;
+    const auto current = [this, session_id, revision]() noexcept {
+        return emoji_session_ && emoji_session_id_ == session_id && focus_revision_ == revision;
+    };
     KeyProcessResult result;
     result.action = KeyActionType::Commit;
     result.committed_text = sequence;
     result.direct_insert_only = true;
-    CloseEmojiSession();
-    if (!IsEditSessionCurrent(ticket)) return E_ABORT;
+
+    BOOL focused = FALSE;
+    HRESULT hr = manager->IsThreadFocus(&focused);
+    if (FAILED(hr)) return hr;
+    if (!current()) return E_ABORT;
+    if (!focused) {
+        QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "Emoji insertion skipped: TSF thread has no focus");
+        return S_FALSE;
+    }
+    ComPtr<ITfContext> target(key_context);
+    if (!target) {
+        ComPtr<ITfDocumentMgr> document;
+        hr = manager->GetFocus(&document);
+        if (FAILED(hr)) return hr;
+        if (!current()) return E_ABORT;
+        if (!document) return S_FALSE;
+        hr = document->GetTop(&target);
+        if (FAILED(hr)) return hr;
+        if (!current()) return E_ABORT;
+    }
+    if (!RoutesEmojiInput(target.Get())) return S_FALSE;
+    if (!EvaluateContextAccess(target.Get(), true).can_input) return E_ACCESSDENIED;
+    if (!current() || !PrepareInputContext(target.Get()) || !current()) return E_ABORT;
+    const EditSessionTicket ticket{composition_lifecycle_.Epoch(), target.Get()};
+    if (!EvaluateContextAccess(target.Get(), true).can_input) return E_ACCESSDENIED;
+    if (!current() || !IsEditSessionCurrent(ticket) || !RoutesEmojiInput(target.Get())) return E_ABORT;
+
     ApplyEngineResult(target.Get(), result);
     return S_OK;
 }
 
-void QiQiTextService::ProcessEmojiKey(const KeyEvent& key) {
+void QiQiTextService::ProcessEmojiKey(ITfContext* context, const KeyEvent& key) {
     try {
         const auto result = emoji_session_->ProcessKey(key.vk, key.shift);
         switch (result.effect) {
@@ -182,7 +276,7 @@ void QiQiTextService::ProcessEmojiKey(const KeyEvent& key) {
             CloseEmojiSession();
             break;
         case EmojiKeyEffect::Commit:
-            std::ignore = log::CheckHResult(CommitEmojiSelection(result.sequence), "Emoji::CommitSelection");
+            std::ignore = log::CheckHResult(CommitEmojiSelection(result.sequence, context), "Emoji::CommitSelection");
             break;
         case EmojiKeyEffect::PassThrough:
         case EmojiKeyEffect::Unchanged:

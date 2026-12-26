@@ -346,7 +346,14 @@ const EmojiEntry& EmojiCatalog::At(size_t index) const noexcept {
 std::vector<size_t> EmojiCatalog::Search(
     std::wstring_view query, std::optional<EmojiGroup> group) const {
     query = TrimAsciiSpaces(query);
-    if (query.empty() && !group) return common_;
+    if (query.empty() && !group) {
+        auto results = common_;
+        results.reserve(records_.size());
+        for (size_t index = 0; index < records_.size(); ++index) {
+            if (!std::ranges::contains(common_, index)) results.push_back(index);
+        }
+        return results;
+    }
     const auto normalized = LowerAscii(query);
     std::array<std::vector<size_t>, static_cast<size_t>(MatchRank::None)> ranked;
     size_t index = 0;

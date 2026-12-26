@@ -67,6 +67,13 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
         PaintItem::SelectionStyle::Filled,
         emoji_search_,
     });
+    if (emoji_search_ && raw_code_.empty()) {
+        const COLORREF gray = appearance_.high_contrast ? ::GetSysColor(COLOR_GRAYTEXT) :
+            appearance_.palette.is_dark ? RGB(176, 176, 176) : RGB(105, 105, 105);
+        if (appearance_.high_contrast || ColorContrastRatio(gray, skin_colors_.Get(SkinColor::Background)) >= 4.5) {
+            fixed_items.back().text_color_override = gray;
+        }
+    }
     if (emoji_search_) {
         for (size_t index = 0; index < emoji_tab_rects_.size(); ++index) {
             fixed_items.push_back({gsl::at(emoji_tab_rects_, index), std::wstring(EmojiTabIcon(index)),
@@ -75,7 +82,12 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
         }
     }
     for (size_t i = 0; i < candidate_labels_.size(); ++i) {
-        items.push_back({ViewportRect(gsl::at(candidate_hit_rects_, i)), gsl::at(candidate_labels_, i),
+        const RECT rect = ViewportRect(gsl::at(candidate_hit_rects_, i));
+        if (emoji_search_) {
+            if (rect.top >= popup_height_) break;
+            if (rect.bottom <= emoji_chrome_bottom_) continue;
+        }
+        items.push_back({rect, gsl::at(candidate_labels_, i),
                          i == selected_in_page_, false, true, emoji_search_,
                          SkinColor::CandidateText,
                          emoji_search_ ? PaintItem::SelectionStyle::Outline :

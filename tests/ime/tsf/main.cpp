@@ -358,6 +358,12 @@ int wmain(int argc, wchar_t* argv[]) {
         std::cout << "[PASS] QiQi native TSF UILess tests succeeded.\n";
         return 0;
     }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--emoji-picker-tests") {
+        const qiqi::test::TsfTestTrace trace("emoji-picker");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        qiqi::test::RunTsfTestStage("service.emoji", qiqi::test::service_cases::TestEmojiSessionRouting);
+        return 0;
+    }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--ime-icon-tests") {
         const qiqi::test::TsfTestTrace trace("ime-icons");
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));

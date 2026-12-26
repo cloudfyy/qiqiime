@@ -20,6 +20,7 @@ constexpr int kHeaderTop = 6;
 constexpr int kCandidateRowTop = 32;
 constexpr int kBottomPadding = 4;
 constexpr int kEmojiPopupMaxHeight = 480;
+constexpr int kEmojiPopupMinWidth = 440;
 constexpr int kPageButtonWidth = 20;
 constexpr int kPageButtonGap = 4;
 constexpr int kCaretGapPx = 4;
@@ -167,7 +168,7 @@ std::wstring_view CandidateUI::EmojiTabIcon(size_t index) noexcept {
 
 std::wstring_view CandidateUI::EmojiTabName(size_t index) const noexcept {
     constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, kEmojiTabs> names{{
-        {L"\u5168\u90E8", L"All emoji"},
+        {L"\u5168\u90E8", L"All emoji and symbols"},
         {L"\u7B11\u8138\u4E0E\u60C5\u7EEA", L"Smileys & emotion"},
         {L"\u4EBA\u7269\u4E0E\u8EAB\u4F53", L"People & body"},
         {L"\u52A8\u7269\u4E0E\u81EA\u7136", L"Animals & nature"},
@@ -220,7 +221,9 @@ void CandidateUI::RecalculatePopupLayout() {
         : ScaleByDpi(kPageButtonWidth);
     const int button_gap = ScaleByDpi(kPageButtonGap);
     const int navigation_width = total_pages > 1 ? button_width * 2 + button_gap : 0;
-    const int header_width = MeasureTextWidth(screen_dc.Get(), FormatHeaderText());
+    const auto header_text = FormatHeaderText();
+    const int search_padding = emoji_search_ ? padding * 2 : 0;
+    const int header_width = MeasureTextWidth(screen_dc.Get(), header_text) + search_padding;
     int natural_width = header_width + navigation_width + margin_x * 2 + (navigation_width ? item_gap : 0);
     int candidate_width = vertical ? 0 : margin_x;
     const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
@@ -231,7 +234,12 @@ void CandidateUI::RecalculatePopupLayout() {
     }
     if (start >= end) candidate_width = MeasureTextWidth(screen_dc.Get(), GetUiStrings(ui_language_).candidate_empty);
     natural_width = std::max(natural_width, candidate_width + margin_x * 2);
-    if (!vertical) natural_width = std::max(ScaleByDpi(kPopupWidth), natural_width);
+    if (emoji_search_) {
+        natural_width = std::max(ScaleByDpi(kEmojiPopupMinWidth), natural_width +
+            ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_));
+    } else if (!vertical) {
+        natural_width = std::max(ScaleByDpi(kPopupWidth), natural_width);
+    }
     popup_width_ = std::clamp(natural_width, 1, available_width_);
 
     // A second pass reserves the native scrollbar before wrapping, not after sizing.
@@ -259,7 +267,7 @@ void CandidateUI::RecalculatePopupLayout() {
         }
         const bool nav_same_row = navigation_width > 0 && navigation_width + item_gap < inner_width;
         const int header_available = nav_same_row ? inner_width - navigation_width - item_gap : inner_width;
-        header_label_ = WrapText(screen_dc.Get(), FormatHeaderText(), header_available);
+        header_label_ = WrapText(screen_dc.Get(), header_text, std::max(1, header_available - search_padding));
         const int header_text_height =
             (gsl::narrow_cast<int>(std::count(header_label_.begin(), header_label_.end(), L'\n')) + 1) *
             line_height_;
