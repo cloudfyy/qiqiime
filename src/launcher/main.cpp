@@ -37,11 +37,12 @@ constexpr std::string_view kHelp =
     "  QiQiIMEBrokerLauncher.exe            Wait for a writer request.\r\n"
     "  QiQiIMEBrokerLauncher.exe --shutdown Stop the launcher in this session.\r\n"
     "  QiQiIMEBrokerLauncher.exe --sync-logon Apply the current user's saved logon preference.\r\n"
+    "  QiQiIMEBrokerLauncher.exe --suspend-logon Disable the current user's task and stop the launcher.\r\n"
     "  QiQiIMEBrokerLauncher.exe --remove-logon Remove the current user's logon entry.\r\n"
     "  QiQiIMEBrokerLauncher.exe --help     Print this help and the version.\r\n"
     "  QiQiIMEBrokerLauncher.exe --version  Print the version only.\r\n";
 
-enum class Command { Listen, Shutdown, SyncLogon, RemoveLogon, Help, Version };
+enum class Command { Listen, Shutdown, SyncLogon, SuspendLogon, RemoveLogon, Help, Version };
 
 HRESULT OpenWakeToken(ScopedKernelHandle& token) noexcept {
     DWORD session = 0;
@@ -78,7 +79,7 @@ HRESULT CreateWakeEvent(HANDLE token, const std::wstring& name, ScopedKernelHand
     return error == ERROR_ALREADY_EXISTS ? HRESULT_FROM_WIN32(error) : S_OK;
 }
 
-HRESULT UpdateLogon(bool remove) noexcept {
+HRESULT UpdateLogon(Command command) noexcept {
     if (IsProcessAppContainer()) return E_ACCESSDENIED;
     DWORD session = 0;
     if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
@@ -86,6 +87,9 @@ HRESULT UpdateLogon(bool remove) noexcept {
         QIQI_LOG_CAT_INFO(log::Keyword::Config, "Launcher logon maintenance skipped in service session");
         return S_FALSE;
     }
+    if (command == Command::SuspendLogon) return config::SuspendBrokerLauncher();
+
+    const bool remove = command == Command::RemoveLogon;
     bool enabled = false;
     if (!remove) {
         const HRESULT result = ReadRestrictedAppPersistence(enabled);
@@ -222,6 +226,8 @@ HRESULT Run() noexcept {
             command = Command::Shutdown;
         } else if (command == Command::Listen && argument == L"--sync-logon") {
             command = Command::SyncLogon;
+        } else if (command == Command::Listen && argument == L"--suspend-logon") {
+            command = Command::SuspendLogon;
         } else if (command == Command::Listen && argument == L"--remove-logon") {
             command = Command::RemoveLogon;
         } else if (command == Command::Listen && (argument == L"--help" || argument == L"-h" || argument == L"/?")) {
@@ -239,8 +245,9 @@ HRESULT Run() noexcept {
             case Command::Listen: return RunListener(subkey);
             case Command::Shutdown: return config::StopBrokerLauncher(subkey);
             case Command::SyncLogon:
+            case Command::SuspendLogon:
             case Command::RemoveLogon:
-                return subkey.empty() ? UpdateLogon(command == Command::RemoveLogon) : E_INVALIDARG;
+                return subkey.empty() ? UpdateLogon(command) : E_INVALIDARG;
             case Command::Help:
             case Command::Version:
                 if (!subkey.empty()) return E_INVALIDARG;

@@ -251,14 +251,17 @@ try {
                 Assert-True ($ordered.ShutdownConfigBroker -lt $ordered.DeactivateUserProfile) "Broker must stop before uninstall lock checks in $path"
                 $launcherShutdown = @($actions | Where-Object Action -eq 'ShutdownBrokerLauncher')
                 $launcherSequence = @($sequence | Where-Object Action -eq 'ShutdownBrokerLauncher')
+                $launcherMaintenance = 'Installed AND (?CmpBrokerLauncher=3) AND (REMOVE="ALL" OR REINSTALL)'
                 Assert-True ($launcherShutdown.Count -eq 1 -and [int]$launcherShutdown[0].Type -eq 34 -and
                     $launcherShutdown[0].Source -eq $nativeDirectory -and
                     $launcherShutdown[0].Target -eq "`"[$nativeDirectory]QiQiIMEBrokerLauncher.exe`" --shutdown" -and
                     $launcherSequence.Count -eq 1 -and $ordered.ShutdownBrokerLauncher -lt $ordered.ShutdownConfigBroker -and
-                    $launcherSequence[0].Condition -eq 'Installed AND (?CmpBrokerLauncher=3) AND (REMOVE="ALL" OR REINSTALL)') `
+                    $launcherSequence[0].Condition -eq $launcherMaintenance) `
                     "Maintenance must stop the installed Launcher before stopping the Broker."
                 $syncLogon = @($sequence | Where-Object Action -eq 'SyncLauncherLogon')
                 $syncAction = @($actions | Where-Object Action -eq 'SyncLauncherLogon')
+                $suspendLogon = @($sequence | Where-Object Action -eq 'SuspendLauncherLogon')
+                $suspendAction = @($actions | Where-Object Action -eq 'SuspendLauncherLogon')
                 $removeLogon = @($sequence | Where-Object Action -eq 'RemoveLauncherLogon')
                 $rollbackLogon = @($sequence | Where-Object Action -eq 'RestoreLauncherLogonOnRollback')
                 $fullRemoval = 'Installed AND (?CmpBrokerLauncher=3) AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
@@ -267,9 +270,14 @@ try {
                     $syncLogon[0].Condition -eq '(NOT Installed OR REINSTALL) AND QIQI_RESTRICTED_APP_PERSISTENCE="#1"') `
                     "Only an already opted-in user should receive a login entry at commit, without elevation."
                 Assert-True ($removeLogon.Count -eq 1 -and $rollbackLogon.Count -eq 1 -and
-                    $removeLogon[0].Condition -eq $fullRemoval -and $rollbackLogon[0].Condition -eq $fullRemoval -and
+                    $removeLogon[0].Condition -eq $fullRemoval -and $rollbackLogon[0].Condition -eq $launcherMaintenance -and
+                    $suspendAction.Count -eq 1 -and ([int]$suspendAction[0].Type -band 3584) -eq 1024 -and
+                    $suspendAction[0].Source -eq $nativeDirectory -and
+                    $suspendAction[0].Target -eq "`"[$nativeDirectory]QiQiIMEBrokerLauncher.exe`" --suspend-logon" -and
+                    $suspendLogon.Count -eq 1 -and $suspendLogon[0].Condition -eq $launcherMaintenance -and
                     $ordered.InstallInitialize -lt $ordered.RestoreLauncherLogonOnRollback -and
-                    $ordered.RestoreLauncherLogonOnRollback -lt $ordered.RemoveLauncherLogon -and
+                    $ordered.RestoreLauncherLogonOnRollback -lt $ordered.SuspendLauncherLogon -and
+                    $ordered.SuspendLauncherLogon -lt $ordered.RemoveLauncherLogon -and
                     $ordered.RemoveLauncherLogon -lt $ordered.RemoveFiles) "Cleanup must preserve upgrades and support rollback."
                 Assert-True ($ordered.ChooseUninstallData -lt $ordered.PrepareUninstall -and $ordered.PrepareUninstall -lt $ordered.DeactivateUserProfile) "Ask before changing the user's active input profile."
                 Assert-True ($ordered.InstallInitialize -lt $ordered.UnregX86) "Unregister must run inside the install transaction."

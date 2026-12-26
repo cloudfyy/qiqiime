@@ -34,11 +34,6 @@ inline constexpr std::wstring_view kBrokerWriteReadySignal = L"ConfigBrokerWrite
 inline constexpr std::wstring_view kBrokerWritePullTestPrefix = L"Software\\QiQiIME_BrokerPull_";
 inline constexpr std::wstring_view kBrokerLauncherTaskNamePrefix =
     L"QiQiIMEBrokerLauncher-";
-inline constexpr std::wstring_view
-    kBrokerLauncherTaskRestartInterval =
-        L"PT1M";
-inline constexpr int
-    kBrokerLauncherTaskRestartCount = 999;
 
 constexpr const wchar_t* BrokerExecutableName(BrokerEndpoint endpoint) noexcept {
     return endpoint == BrokerEndpoint::Reader ? L"QiQiIMEConfigBrokerLow.exe" : L"QiQiIMEConfigBroker.exe";
@@ -65,6 +60,7 @@ HRESULT RequestBrokerHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT RequestBrokerWriteHandoff(std::wstring_view store_subkey) noexcept;
 HRESULT StartBrokerLauncher() noexcept;
 HRESULT StopBrokerLauncher(std::wstring_view store_subkey = {}) noexcept;
+HRESULT SuspendBrokerLauncher() noexcept;
 HRESULT SyncBrokerLauncherTask(
     bool enabled,
     const std::filesystem::path& executable =
@@ -82,7 +78,9 @@ bool SupportsBrokerWriteRelay(std::wstring_view store_subkey) noexcept;
 
 enum class BrokerLauncherTaskOperation {
     Register,
+    Start,
     Disable,
+    Suspend,
     Remove,
 };
 

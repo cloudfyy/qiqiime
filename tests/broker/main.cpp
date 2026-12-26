@@ -1213,10 +1213,9 @@ void VerifyLauncherScheduledTask(
     const wchar_t* const expected_description =
         qiqi::DetectSystemPreferredUiLanguage() ==
                 qiqi::UiLanguage::ZhCn
-            ? L"用户登录后启动 QiQiIME Broker Launcher，并在失败后重新启动。"
-            : L"Starts the QiQiIME Broker "
-              L"Launcher after user logon "
-              L"and restarts it after failure.";
+            ? L"用户登录后启动 QiQiIME Broker Launcher，并在它停止后重新启动。"
+            : L"Starts the QiQiIME Broker Launcher after user logon "
+              L"and starts it again if it stops.";
     if (TaskBstrValue(description.Get()) !=
         expected_description) {
         throw std::runtime_error(
@@ -1277,10 +1276,9 @@ void VerifyLauncherScheduledTask(
         triggers->get_Count(
             &trigger_count),
         "Task trigger count");
-    if (trigger_count != 1) {
+    if (trigger_count != 2) {
         throw std::runtime_error(
-            "Scheduled task does not "
-            "have exactly one trigger");
+            "Scheduled task must have logon and recovery triggers");
     }
     Microsoft::WRL::ComPtr<
         ITrigger>
@@ -1330,6 +1328,33 @@ void VerifyLauncherScheduledTask(
             "targets another user");
     }
 
+    Microsoft::WRL::ComPtr<ITrigger> recovery;
+    RequireTaskAcceptance(triggers->get_Item(2, recovery.GetAddressOf()), "Task recovery trigger");
+    TASK_TRIGGER_TYPE2 recovery_type = TASK_TRIGGER_LOGON;
+    VARIANT_BOOL recovery_enabled = VARIANT_FALSE;
+    qiqi::ScopedBstr start_boundary;
+    qiqi::ScopedBstr end_boundary;
+    RequireTaskAcceptance(recovery->get_Type(&recovery_type), "Recovery trigger type");
+    RequireTaskAcceptance(recovery->get_Enabled(&recovery_enabled), "Recovery trigger enabled");
+    RequireTaskAcceptance(recovery->get_StartBoundary(start_boundary.Put()), "Recovery start boundary");
+    RequireTaskAcceptance(recovery->get_EndBoundary(end_boundary.Put()), "Recovery end boundary");
+    Microsoft::WRL::ComPtr<IRepetitionPattern> repeat;
+    RequireTaskAcceptance(recovery->get_Repetition(repeat.GetAddressOf()), "Recovery repetition");
+    qiqi::ScopedBstr interval;
+    qiqi::ScopedBstr duration;
+    VARIANT_BOOL stop_at_duration_end = VARIANT_TRUE;
+    RequireTaskAcceptance(repeat->get_Interval(interval.Put()), "Recovery repetition interval");
+    RequireTaskAcceptance(repeat->get_Duration(duration.Put()), "Recovery repetition duration");
+    RequireTaskAcceptance(repeat->get_StopAtDurationEnd(&stop_at_duration_end), "Recovery stop policy");
+    DATE next_run = 0;
+    RequireTaskAcceptance(registered->get_NextRunTime(&next_run), "Recovery next run");
+    if (recovery_type != TASK_TRIGGER_TIME || recovery_enabled != VARIANT_TRUE ||
+        TaskBstrValue(start_boundary.Get()).empty() || !TaskBstrValue(end_boundary.Get()).empty() ||
+        TaskBstrValue(interval.Get()) != L"PT1M" || !TaskBstrValue(duration.Get()).empty() ||
+        stop_at_duration_end != VARIANT_FALSE || next_run == 0) {
+        throw std::runtime_error("Scheduled task must repeat every minute without expiring");
+    }
+
     Microsoft::WRL::ComPtr<
         ITaskSettings>
         settings;
@@ -1340,7 +1365,6 @@ void VerifyLauncherScheduledTask(
         "Task settings");
     TASK_INSTANCES_POLICY instances =
         TASK_INSTANCES_PARALLEL;
-    int restart_count = 0;
     VARIANT_BOOL battery_start =
         VARIANT_TRUE;
     VARIANT_BOOL battery_stop =
@@ -1349,24 +1373,12 @@ void VerifyLauncherScheduledTask(
         VARIANT_FALSE;
     VARIANT_BOOL network_only =
         VARIANT_TRUE;
-    qiqi::ScopedBstr restart_interval;
     qiqi::ScopedBstr execution_limit;
     RequireTaskAcceptance(
         settings
             ->get_MultipleInstances(
                 &instances),
         "Task multiple instances");
-    RequireTaskAcceptance(
-        settings
-            ->get_RestartCount(
-                &restart_count),
-        "Task restart count");
-    RequireTaskAcceptance(
-        settings
-            ->get_RestartInterval(
-                restart_interval
-                    .Put()),
-        "Task restart interval");
     RequireTaskAcceptance(
         settings
             ->get_DisallowStartIfOnBatteries(
@@ -1395,13 +1407,6 @@ void VerifyLauncherScheduledTask(
         "Task execution limit");
     if (instances !=
             TASK_INSTANCES_IGNORE_NEW ||
-        restart_count !=
-            qiqi::config::
-                kBrokerLauncherTaskRestartCount ||
-        TaskBstrValue(
-            restart_interval.Get()) !=
-            qiqi::config::
-                kBrokerLauncherTaskRestartInterval ||
         battery_start !=
             VARIANT_FALSE ||
         battery_stop !=
@@ -1738,9 +1743,8 @@ int RunLauncherTaskAcceptance() {
         "Remove missing task");
     std::cout
         << "[PASS] Launcher task is "
-           "user-scoped, unelevated, "
-           "logon-triggered, and "
-           "restartable.\n";
+           "user-scoped and unelevated, with logon startup "
+           "and one-minute recovery triggers.\n";
     return 0;
 }
 

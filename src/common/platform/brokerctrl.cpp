@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -974,6 +975,29 @@ HRESULT SetTaskStringProperty(
     return setter(bstr.Get());
 }
 
+HRESULT AddLauncherRecoveryTrigger(ITriggerCollection& triggers) noexcept {
+    ComPtr<ITrigger> trigger;
+    HRESULT result = triggers.Create(TASK_TRIGGER_TIME, trigger.GetAddressOf());
+    if (FAILED(result)) return result;
+    try {
+        const auto first_run = std::chrono::ceil<std::chrono::seconds>(
+            std::chrono::system_clock::now() + std::chrono::minutes{1});
+        result = SetTaskStringProperty(std::format(L"{:%FT%TZ}", first_run),
+            [&](BSTR value) noexcept { return trigger->put_StartBoundary(value); });
+        if (FAILED(result)) return result;
+    } catch (const std::bad_alloc&) {
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
+
+    ComPtr<IRepetitionPattern> repetition;
+    result = trigger->get_Repetition(repetition.GetAddressOf());
+    if (FAILED(result)) return result;
+    return SetTaskStringProperty(L"PT1M",
+        [&](BSTR value) noexcept { return repetition->put_Interval(value); });
+}
+
 HRESULT RegisterBrokerLauncherTask(
     ITaskService* service,
     ITaskFolder* root,
@@ -1013,10 +1037,9 @@ HRESULT RegisterBrokerLauncherTask(
     const wchar_t* const description =
         qiqi::DetectSystemPreferredUiLanguage() ==
                 qiqi::UiLanguage::ZhCn
-            ? L"用户登录后启动 QiQiIME Broker Launcher，并在失败后重新启动。"
-            : L"Starts the QiQiIME Broker "
-              L"Launcher after user logon "
-              L"and restarts it after failure.";
+            ? L"用户登录后启动 QiQiIME Broker Launcher，并在它停止后重新启动。"
+            : L"Starts the QiQiIME Broker Launcher after user logon "
+              L"and starts it again if it stops.";
     result =
         SetTaskStringProperty(
             description,
@@ -1099,6 +1122,10 @@ HRESULT RegisterBrokerLauncherTask(
     if (FAILED(result)) {
         return result;
     }
+    result = AddLauncherRecoveryTrigger(*triggers.Get());
+    if (FAILED(result)) {
+        return result;
+    }
 
     ComPtr<ITaskSettings> settings;
     result =
@@ -1147,23 +1174,6 @@ HRESULT RegisterBrokerLauncherTask(
         settings
             ->put_RunOnlyIfNetworkAvailable(
                 VARIANT_FALSE);
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        SetTaskStringProperty(
-            kBrokerLauncherTaskRestartInterval,
-            [&](BSTR value) noexcept {
-                return settings
-                    ->put_RestartInterval(
-                        value);
-            });
-    if (FAILED(result)) {
-        return result;
-    }
-    result =
-        settings->put_RestartCount(
-            kBrokerLauncherTaskRestartCount);
     if (FAILED(result)) {
         return result;
     }
@@ -1265,6 +1275,25 @@ HRESULT RegisterBrokerLauncherTask(
     return S_OK;
 }
 
+HRESULT StartRegisteredLauncherTask(IRegisteredTask& task) noexcept {
+    DWORD session = 0;
+    if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
+    if (session == 0) return E_ACCESSDENIED;
+    if (session > gsl::narrow_cast<DWORD>((std::numeric_limits<LONG>::max)())) {
+        return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    }
+    VARIANT_BOOL enabled = VARIANT_FALSE;
+    const HRESULT result = task.get_Enabled(&enabled);
+    if (FAILED(result)) return result;
+    if (enabled == VARIANT_FALSE) return SCHED_E_TASK_DISABLED;
+
+    VARIANT empty;
+    ::VariantInit(&empty);
+    ComPtr<IRunningTask> running;
+    return task.RunEx(empty, TASK_RUN_USE_SESSION_ID, gsl::narrow_cast<LONG>(session),
+        nullptr, running.GetAddressOf());
+}
+
 HRESULT ApplyBrokerLauncherTask(
     const BrokerLauncherTaskRequest& request)
     noexcept {
@@ -1323,21 +1352,36 @@ HRESULT ApplyBrokerLauncherTask(
             request.task_name,
             task);
     if (IsTaskMissing(result)) {
-        return S_OK;
+        if (request.operation == BrokerLauncherTaskOperation::Suspend) return StopBrokerLauncher();
+        return request.operation == BrokerLauncherTaskOperation::Start ? result : S_OK;
     }
     if (FAILED(result)) {
         return result;
     }
-    if (request.operation ==
-        BrokerLauncherTaskOperation::
-            Disable) {
-        const HRESULT disabled =
-            task->put_Enabled(
-                VARIANT_FALSE);
-        return IsTaskMissing(
-                disabled)
-            ? S_OK
-            : disabled;
+    if (request.operation == BrokerLauncherTaskOperation::Start) {
+        return StartRegisteredLauncherTask(*task.Get());
+    }
+    if (request.operation == BrokerLauncherTaskOperation::Disable ||
+        request.operation == BrokerLauncherTaskOperation::Suspend) {
+        result = task->put_Enabled(VARIANT_FALSE);
+        if (FAILED(result) && !IsTaskMissing(result)) return result;
+        if (request.operation == BrokerLauncherTaskOperation::Disable) return S_OK;
+
+        result = StopBrokerLauncher();
+        if (FAILED(result)) return result;
+        // Drain Scheduler instances that were already starting when the task was disabled.
+        result = task->Stop(0);
+        if (IsTaskMissing(result) || result == SCHED_E_TASK_NOT_RUNNING) return S_OK;
+        if (result != S_FALSE) return result;
+
+        ComPtr<IRunningTaskCollection> remaining;
+        result = task->GetInstances(0, remaining.GetAddressOf());
+        if (IsTaskMissing(result)) return S_OK;
+        if (FAILED(result)) return result;
+        LONG count = 0;
+        result = remaining->get_Count(&count);
+        if (FAILED(result)) return result;
+        return count == 0 ? S_OK : E_ACCESSDENIED;
     }
     ScopedBstr task_name;
     result =
@@ -1421,6 +1465,13 @@ HRESULT RemoveBrokerLauncherTask(
             request);
 }
 
+HRESULT SuspendBrokerLauncher() noexcept {
+    BrokerLauncherTaskRequest request;
+    const HRESULT result =
+        MakeBrokerLauncherTaskRequest(BrokerLauncherTaskOperation::Suspend, {}, {}, request);
+    return FAILED(result) ? result : ApplyBrokerLauncherTask(request);
+}
+
 BrokerLauncherTaskApplyOverride
 SetBrokerLauncherTaskApplyOverrideForTest(
     BrokerLauncherTaskApplyOverride apply)
@@ -1443,49 +1494,19 @@ HRESULT StartBrokerLauncher() noexcept {
         HRESULT result = check_ready();
         if (result != S_FALSE) return result;
 
-        ScopedKernelHandle token;
-        result = OpenCurrentProcessToken(token);
+        BrokerLauncherTaskRequest request;
+        result = MakeBrokerLauncherTaskRequest(BrokerLauncherTaskOperation::Start, {}, {}, request);
         if (FAILED(result)) return result;
-        result = RequireUnelevatedDesktopToken(token.Get(), SECURITY_MANDATORY_MEDIUM_RID);
+        result = ApplyBrokerLauncherTask(request);
         if (FAILED(result)) return result;
-        DWORD session = 0;
-        if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) return LastErrorToHResult();
-        if (session == 0) return E_ACCESSDENIED;
 
-        std::wstring module(kWin32PathBufferChars, L'\0');
-        const DWORD length = ::GetModuleFileNameW(nullptr, module.data(), gsl::narrow_cast<DWORD>(module.size()));
-        if (length == 0) return LastErrorToHResult();
-        if (length >= module.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
-        module.resize(length);
-        const auto directory = std::filesystem::path(module).parent_path();
-        const auto executable = directory / kBrokerLauncherExecutable;
-        std::wstring command = L"\"" + executable.native() + L"\"";
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
-        if (!::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-                nullptr, directory.c_str(), &startup, &process)) {
-            return LastErrorToHResult();
-        }
-        const ScopedKernelHandle child(process.hProcess);
-        const ScopedKernelHandle thread(process.hThread);
         constexpr ULONGLONG kLauncherReadyWaitMs = 5'000;
         const ULONGLONG deadline = ::GetTickCount64() + kLauncherReadyWaitMs;
         for (;;) {
             result = check_ready();
             if (result != S_FALSE) return result;
-            const DWORD wait = ::WaitForSingleObject(child.Get(), kHandoffPollMs);
-            if (wait == WAIT_FAILED) return LastErrorToHResult();
-            if (wait == WAIT_OBJECT_0) {
-                DWORD exit_code = 0;
-                if (!::GetExitCodeProcess(child.Get(), &exit_code)) return LastErrorToHResult();
-                if (exit_code != 0) {
-                    QIQI_LOG_CAT_ERROR(log::Keyword::Config, "Launcher exited before readiness (exit_code={})", exit_code);
-                    return HRESULT_FROM_WIN32(ERROR_PROCESS_ABORTED);
-                }
-                ::Sleep(kHandoffPollMs);
-            }
             if (::GetTickCount64() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            ::Sleep(kHandoffPollMs);
         }
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;

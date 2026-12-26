@@ -368,22 +368,26 @@ without waiting for input.
   writing.
   Its green lightning icon is generated with
   `-BrokerLauncherOnly`. Omit arguments to listen; use `--shutdown` to stop only
-  the listener, `--help` for the version and commands, or `--version` for the
-  version alone. The per-session wake event carries no payload and only
-  requests startup of the existing writer; it does not authorize an operation.
+  the listener (an enabled task may start it again), `--help` for the version
+  and commands, or `--version` for the version alone. The per-session wake event
+  carries no payload and only requests startup of the existing writer; it does
+  not authorize an operation.
   MSI installs one native Launcher, but no machine-wide startup entry.
   **Save settings and dictionaries in restricted apps** is an opt-in in the
   desktop Input tab, off by default. The desktop Broker creates or updates
   `QiQiIMEBrokerLauncher-<user SID>` in the current user's Task Scheduler
-  root. The task uses the interactive, non-elevated token (`LUA`), starts at
-  logon, ignores a new trigger while the Launcher is already running, and
-  restarts a failed Launcher after one minute, up to 999 times. Battery power
-  does not suppress it, and it has no execution time limit. The Broker updates
-  or disables the task before committing the preference; a registry commit
-  failure restores the previous task state. It then starts or stops the current
-  session's listener. Disabling the preference disables the task, so a later
-  crash cannot keep restarting the process. Explicit uninstall deletes the
-  task. The old `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  root. The task uses the interactive, non-elevated token (`LUA`). It starts at
+  logon and has a time trigger that repeats every minute without expiring.
+  If the task is already running, it skips the trigger; otherwise it starts the
+  Launcher regardless of the previous exit code. Battery power does not
+  suppress it, and it has no execution time limit. The Broker updates or
+  disables the task before committing the preference; a registry commit
+  failure restores the previous task state. After a successful commit, the
+  Broker requests an immediate run of the same task or stops the current
+  session's listener. MSI maintenance uses `--suspend-logon` to disable the task
+  and stop the listener before files are replaced or removed. Upgrade or
+  rollback reapplies the saved preference; explicit uninstall deletes the task.
+  The old `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
   `QiQiIMEBrokerLauncher` value is removed during every migration; it is no
   longer created. A disabled preference also makes a manually started
   listener exit normally without listening.
@@ -592,8 +596,8 @@ Implemented process tests cover:
   missing-server restart and the already-writable fast path;
 - signal-only cold startup from an actual Low token, without restarting the
   Reader, when the test launcher is run from an unelevated desktop session;
-- current-user Task Scheduler registration, user SID/LUA binding, logon
-  trigger, restart policy, single-instance policy, disable/re-enable/delete
+- current-user Task Scheduler registration, user SID/LUA binding, logon and
+  one-minute recovery triggers, single-instance policy, disable/re-enable/delete
   lifecycle, registry-save rollback, and legacy `Run` migration;
 - STA synchronous client use;
 - concurrent writers and stale expected revisions;

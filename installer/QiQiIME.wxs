@@ -335,6 +335,10 @@
                   Directory="$(var.NativeDirectory)" Execute="commit" Impersonate="yes"
                   ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --sync-logon"
                   Return="check" />
+    <CustomAction Id="SuspendLauncherLogon"
+                  Directory="$(var.NativeDirectory)" Execute="deferred" Impersonate="yes"
+                  ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --suspend-logon"
+                  Return="check" />
     <CustomAction Id="RemoveLauncherLogon"
                   Directory="$(var.NativeDirectory)" Execute="deferred" Impersonate="yes"
                   ExeCommand="&quot;[$(var.NativeDirectory)]QiQiIMEBrokerLauncher.exe&quot; --remove-logon"
@@ -424,8 +428,10 @@
               Condition="Installed AND (?CmpBrokerLauncher=3) AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
       <Custom Action="SyncLauncherLogon" After="InstallFiles"
               Condition="(NOT Installed OR REINSTALL) AND QIQI_RESTRICTED_APP_PERSISTENCE=&quot;#1&quot;" />
-      <Custom Action="RestoreLauncherLogonOnRollback" Before="RemoveLauncherLogon"
-              Condition="Installed AND (?CmpBrokerLauncher=3) AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RestoreLauncherLogonOnRollback" Before="SuspendLauncherLogon"
+              Condition="Installed AND (?CmpBrokerLauncher=3) AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
+      <Custom Action="SuspendLauncherLogon" Before="RemoveLauncherLogon"
+              Condition="Installed AND (?CmpBrokerLauncher=3) AND (REMOVE=&quot;ALL&quot; OR REINSTALL)" />
       <Custom Action="RemoveLauncherLogon" Before="RemoveFiles"
               Condition="Installed AND (?CmpBrokerLauncher=3) AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="GrantAppContainerAcl" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
