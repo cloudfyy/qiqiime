@@ -280,6 +280,12 @@ These IDs are module-local, so also match PID/TID, time and lifecycle activity.
   MMC uses the same native menu for both the taskbar indicator and the floating
   toolbar. The menu uses an enabled window in the same console's owner chain
   (the active dialog, when applicable) rather than a new activatable popup.
+  `owner_monitor=true` means the native menu used that window's work area
+  and per-monitor DPI; `anchor_adjusted=true` means the original point was
+  off that display. The mixed-DPI path disables the opening animation.
+  `StatusBarHost(stage=position, ...)` reports the toolbar position and DPI
+  on the console's monitor; `MmcStatusBarFocus` distinguishes document focus
+  from whether a console on this thread remains in the foreground.
   `StatusBarHost(stage=close, toolbar_destroyed=...)` records
   cleanup of the console-owned toolbar before MMC handles the close itself.
   `MmcPopupOwner` distinguishes owner fallback, a missing console root, and a
@@ -304,7 +310,9 @@ logs a failed completion notification and uses its window timer to consume the
 result. A result stays pending while the window is busy; a successful refresh
 clears a prior skin-catalog failure even if the configuration revision did not
 change. Emoji insertion records TSF failure stages and debug skip reasons
-without logging the selected content.
+without logging the selected content. `DirectCommit::InsertTextAtSelection`
+reports insertion failure; `SetCaretAtRangeEnd::Collapse` and `SetSelection`
+distinguish failures to advance the caret after text has already been written.
 
 ## Offline ETW capture
 

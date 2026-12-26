@@ -205,9 +205,8 @@ private:
         std::string_view stage;
         HRESULT result = S_OK;
     };
-    enum class MmcPopupTarget { Toolbar, Menu };
     FocusedContextWindow GetFocusedContextWindow() const noexcept;
-    HWND GetMmcPopupOwner(MmcPopupTarget target) const noexcept;
+    HWND GetMmcMenuOwner() const noexcept;
     void InitCompartmentSinks();
     void UninitCompartmentSinks() noexcept;
     void InitConfigAsyncWindow() noexcept;
@@ -226,7 +225,8 @@ private:
     void SaveGlobalStatusBarPosition(POINT pos) noexcept;
     HRESULT SyncStatusBarPositionFromGlobalCompartment(bool* changed = nullptr) noexcept;
     void SyncEngineFromSystemCompartments(REFGUID changed_guid);
-    bool CanShowStatusBar(HWND& popup_owner) const;
+    bool CanShowStatusBar(HWND& popup_owner, HWND foreground) const;
+    void RefreshStatusBarAfterFocusChange(bool has_document_or_key_focus, HWND foreground);
     void UpdateUiIndicators();
     void HandleLangBarMenuAction(LangBarMenuId action_id);
     void HandleFocusChanged(bool has_focus, FocusNotificationSource source);

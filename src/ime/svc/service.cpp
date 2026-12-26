@@ -204,7 +204,7 @@ QiQiTextService::QiQiTextService(HINSTANCE instance)
         HandleLangBarMenuAction(action_id);
     });
     status_bar_->SetPositionChangedCallback([this](POINT new_pos) {
-        SaveGlobalStatusBarPosition(new_pos);
+        if (!is_mmc_host_) SaveGlobalStatusBarPosition(new_pos);
     });
     SetUiPresentationEnabled(false);
     LoadExternalDictionaryNextToDll();
@@ -304,7 +304,9 @@ STDMETHODIMP QiQiTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWO
                 if (!is_current()) return false;
                 HandleLangBarMenuAction(id);
                 return is_current();
-            }, [this] { return NativeMenuTarget{.owner = GetMmcPopupOwner(MmcPopupTarget::Menu)}; });
+            }, [this] {
+                return NativeMenuTarget{.owner = GetMmcMenuOwner(), .follow_owner_monitor = true};
+            });
         });
     } else {
         status_bar_->SetContextMenuCallback({});
@@ -668,24 +670,24 @@ QiQiTextService::FocusedContextWindow QiQiTextService::GetFocusedContextWindow()
 }
 #pragma warning(pop)
 
-HWND QiQiTextService::GetMmcPopupOwner(MmcPopupTarget target) const noexcept {
+HWND QiQiTextService::GetMmcMenuOwner() const noexcept {
     const auto context = GetFocusedContextWindow();
-    const auto owners = ResolveMmcPopupOwners(context.window, ::GetActiveWindow(), ::GetForegroundWindow());
-    const bool for_menu = target == MmcPopupTarget::Menu;
-    const HWND owner = for_menu ? owners.menu : owners.toolbar;
-    if (!owner || (for_menu && !owners.has_context_root)) {
+    const HWND foreground = ::GetForegroundWindow();
+    const HWND active = ::GetActiveWindow();
+    const auto owners = ResolveMmcPopupOwners(context.window, active, foreground);
+    if (!owners.menu || !owners.has_context_root) {
         const char* outcome = !owners.toolbar ? "no-console-root"
-            : !owner ? "no-interactive-menu-owner" : "fallback";
+            : !owners.menu ? "no-interactive-menu-owner" : "fallback";
         QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
-            "MmcPopupOwner(target={}, outcome={}, context_stage={}, context_hr=0x{:08x}, context_window={})",
-            for_menu ? "menu" : "toolbar", outcome, context.stage,
+            "MmcPopupOwner(target=menu, outcome={}, context_stage={}, context_hr=0x{:08x}, context_window={})",
+            outcome, context.stage,
             gsl::narrow_cast<unsigned int>(context.result), context.window != nullptr);
     }
-    return owner;
+    return owners.menu;
 }
 
 HWND QiQiTextService::GetLangBarMenuOwner() const noexcept {
-    if (is_mmc_host_) return GetMmcPopupOwner(MmcPopupTarget::Menu);
+    if (is_mmc_host_) return GetMmcMenuOwner();
     const HWND context = GetFocusedContextWindow().window;
     if (IsWindowOnCurrentThread(context)) return context;
     const HWND foreground = ::GetForegroundWindow();
@@ -821,16 +823,35 @@ bool QiQiTextService::ReconcileDocumentTarget(ITfDocumentMgr* document, std::str
         [this](EditSessionTicket ticket) noexcept { return IsEditSessionCurrent(ticket); });
 }
 
-bool QiQiTextService::CanShowStatusBar(HWND& popup_owner) const {
+bool QiQiTextService::CanShowStatusBar(HWND& popup_owner, HWND foreground) const {
     popup_owner = nullptr;
     const auto manager = thread_mgr_;
     if (!manager) return false;
+    if (is_mmc_host_) {
+        popup_owner = ResolveMmcConsoleRoot(foreground);
+        return popup_owner != nullptr;
+    }
     BOOL focused = FALSE;
     const HRESULT hr = manager->IsThreadFocus(&focused);
-    if (!log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") || !focused) return false;
-    if (!is_mmc_host_) return true;
-    popup_owner = GetMmcPopupOwner(MmcPopupTarget::Toolbar);
-    return popup_owner != nullptr;
+    return log::CheckHResult(hr, "Status bar: ITfThreadMgr::IsThreadFocus") && focused;
+}
+
+void QiQiTextService::RefreshStatusBarAfterFocusChange(bool has_document_or_key_focus, HWND foreground) {
+    if (!status_bar_) return;
+    const auto revision = focus_revision_;
+    const auto activation = composition_lifecycle_.Epoch().activation;
+    HWND popup_owner = nullptr;
+    const bool show = config_.show_status_bar && (has_document_or_key_focus || is_mmc_host_) &&
+        CanShowStatusBar(popup_owner, foreground);
+    if (composition_lifecycle_.IsActive() && revision == focus_revision_ &&
+        activation == composition_lifecycle_.Epoch().activation) {
+        if (is_mmc_host_ && status_bar_->IsVisible() != show) {
+            QIQI_LOG_CAT_DEBUG(log::Keyword::UI,
+                "MmcStatusBarFocus(show={}, tsf_focus={}, console_foreground={})",
+                show, has_document_or_key_focus, popup_owner != nullptr);
+        }
+        status_bar_->Show(show, popup_owner);
+    }
 }
 
 void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource source) {
@@ -898,9 +919,6 @@ void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource
             set_result(focus_metric, result);
             return;
         }
-        if (status_bar_) {
-            status_bar_->Show(false);
-        }
     } else {
         const auto reload_started = measure ? Clock::now() : Clock::time_point{};
         {
@@ -932,16 +950,8 @@ void QiQiTextService::HandleFocusChanged(bool has_focus, FocusNotificationSource
             reload_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(reload_finished - reload_started).count();
             position_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - reload_finished).count();
         }
-        if (status_bar_) {
-            HWND popup_owner = nullptr;
-            const bool show = config_.show_status_bar && CanShowStatusBar(popup_owner);
-            if (current_outcome() != metrics::Outcome::Success) {
-                set_result(focus_metric, result);
-                return;
-            }
-            status_bar_->Show(show, popup_owner);
-        }
     }
+    RefreshStatusBarAfterFocusChange(has_focus, is_mmc_host_ ? ::GetForegroundWindow() : nullptr);
     completed = true;
     set_result(focus_metric, result);
 }

@@ -406,12 +406,39 @@ void TestEmojiSessionRouting() {
     focused->status_read_only_ = true;
     QIQI_TEST_CHECK(candidates->Finalize() == E_ACCESSDENIED && focused->range_->text_.empty());
     focused->status_read_only_ = false;
-    QIQI_TEST_CHECK(candidates->Finalize() == S_OK &&
-        focused->range_->text_ == L"\U0001F469\u200D\U0001F4BB" &&
-        context->insert_at_selection_calls_ == before_focus_loss &&
-        service->emoji_session_ && ::IsWindowVisible(ui.WindowHandle()));
-    QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_RETURN, 0, &eaten) == S_OK && eaten &&
-        focused->insert_at_selection_calls_ == 2 && service->emoji_session_);
+    constexpr std::wstring_view emoji = L"\U0001F469\u200D\U0001F4BB";
+    constexpr std::wstring_view next_emoji = L"\U0001F602";
+    {
+        // Model a text store that inserts successfully but leaves the selection unchanged.
+        std::wstring text = L"left|right";
+        size_t caret = 4;
+        size_t inserted_end = caret;
+        focused->insert_observer_ = [&](TfEditCookie, DWORD, const WCHAR* input, LONG length, ITfRange**) {
+            QIQI_TEST_CHECK(input && length > 0);
+            const size_t units = gsl::narrow_cast<size_t>(length);
+            text.insert(caret, input, units);
+            inserted_end = caret + units;
+            focused->range_->collapsed_anchor_.reset();
+        };
+        focused->selection_observer_ = [&](TfEditCookie, ULONG count, const TF_SELECTION* selection) {
+            QIQI_TEST_CHECK(count == 1 && selection && selection->range == focused->range_.Get() &&
+                focused->range_->collapsed_anchor_ == TF_ANCHOR_END);
+            caret = inserted_end;
+        };
+        const auto clear_caret_observers = gsl::finally([&]() noexcept {
+            focused->insert_observer_ = {};
+            focused->selection_observer_ = {};
+        });
+        QIQI_TEST_CHECK(candidates->Finalize() == S_OK &&
+            focused->range_->text_ == emoji && caret == 4 + emoji.size() &&
+            context->insert_at_selection_calls_ == before_focus_loss &&
+            service->emoji_session_ && ::IsWindowVisible(ui.WindowHandle()));
+        QIQI_TEST_CHECK(service->CommitEmojiSelection(next_emoji, focused.Get()) == S_OK &&
+            focused->insert_at_selection_calls_ == 2 && focused->set_selection_calls_ == 2 &&
+            text == L"left\U0001F469\u200D\U0001F4BB\U0001F602|right" &&
+            caret == 4 + emoji.size() + next_emoji.size() &&
+            service->emoji_session_);
+    }
     QIQI_TEST_CHECK(service->OnKeyDown(focused.Get(), VK_ESCAPE, 0, &eaten) == S_OK && eaten &&
         !service->emoji_session_ && !::IsWindowVisible(ui.WindowHandle()));
 

@@ -17,6 +17,7 @@
 #include <commctrl.h>
 #include <gsl/gsl>
 #include <array>
+#include <limits>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -711,10 +712,19 @@ void RunMmcUiTests() {
         service->is_mmc_host_ = true;
         manager->thread_has_focus_ = TRUE;
         HWND toolbar_owner = nullptr;
-        QIQI_TEST_CHECK(service->CanShowStatusBar(toolbar_owner) && toolbar_owner == console.Get());
+        QIQI_TEST_CHECK(service->CanShowStatusBar(toolbar_owner, properties.Get()) && toolbar_owner == console.Get());
         QIQI_TEST_CHECK(service->GetLangBarMenuOwner() == properties.Get());
         manager->thread_has_focus_ = FALSE;
-        QIQI_TEST_CHECK(!service->CanShowStatusBar(toolbar_owner) && !toolbar_owner);
+        service->config_.show_status_bar = true;
+        service->RefreshStatusBarAfterFocusChange(true, console.Get());
+        const HWND toolbar = service->status_bar_->WindowHandle();
+        QIQI_TEST_CHECK(::IsWindowVisible(toolbar) && ::GetWindow(toolbar, GW_OWNER) == console.Get());
+        service->RefreshStatusBarAfterFocusChange(false, properties.Get());
+        QIQI_TEST_CHECK(service->status_bar_->WindowHandle() == toolbar && ::IsWindowVisible(toolbar));
+        service->RefreshStatusBarAfterFocusChange(false, nullptr);
+        QIQI_TEST_CHECK(!::IsWindowVisible(toolbar));
+        service->RefreshStatusBarAfterFocusChange(true, properties.Get());
+        QIQI_TEST_CHECK(service->status_bar_->WindowHandle() == toolbar && ::IsWindowVisible(toolbar));
         context->view_->get_wnd_result_ = E_ACCESSDENIED;
         const auto lookup = service->GetFocusedContextWindow();
         QIQI_TEST_CHECK(!lookup.window && lookup.stage == "GetWnd" && lookup.result == E_ACCESSDENIED);
@@ -732,14 +742,72 @@ void RunMmcUiTests() {
     bar.SetContextMenuCallback([&](const LangBarState& state, POINT point) {
         QIQI_TEST_CHECK(!button);
         QIQI_TEST_CHECK(ShowImeContextMenu(state, point, false, dispatch,
-            [&] { return NativeMenuTarget{.owner = owners.menu}; }) == S_OK);
+            [&] { return NativeMenuTarget{.owner = owners.menu, .follow_owner_monitor = true}; }) == S_OK);
     });
+    HMONITOR other_monitor = nullptr;
+    const HMONITOR console_monitor = ::MonitorFromWindow(console.Get(), MONITOR_DEFAULTTONEAREST);
+    POINT other_center{};
+    {
+        const ScopedThreadDpiAwareness physical(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        QIQI_TEST_CHECK(physical.Result() == S_OK);
+        struct MonitorSearch {
+            HMONITOR source;
+            HMONITOR other = nullptr;
+        } search{console_monitor};
+        QIQI_TEST_CHECK(::EnumDisplayMonitors(nullptr, nullptr,
+            [](HMONITOR monitor, HDC, LPRECT, LPARAM data) noexcept -> BOOL {
+                auto& query = *reinterpret_cast<MonitorSearch*>(data);
+                if (monitor != query.source && !query.other) query.other = monitor;
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&search)));
+        other_monitor = search.other;
+        if (other_monitor) {
+            RECT work{};
+            QIQI_TEST_CHECK(ReadMonitorWorkArea(other_monitor, work) == S_OK);
+            other_center = {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2};
+            QIQI_TEST_CHECK(::SetWindowPos(properties.Get(), nullptr, other_center.x, other_center.y, 0, 0,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE));
+            QIQI_TEST_CHECK(::MonitorFromWindow(properties.Get(), MONITOR_DEFAULTTONULL) == other_monitor);
+        }
+    }
+    const ScopedThreadDpiAwareness mixed_dpi(DPI_AWARENESS_CONTEXT_UNAWARE);
+    QIQI_TEST_CHECK(mixed_dpi.Result() == S_OK);
+    const auto original_context = ::GetThreadDpiAwarenessContext();
+    bar.SetPosition({(std::numeric_limits<LONG>::min)() / 2, (std::numeric_limits<LONG>::min)() / 2});
+    if (other_monitor) {
+        const ScopedThreadDpiAwareness physical(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        QIQI_TEST_CHECK(physical.Result() == S_OK);
+        bar.SetPosition(other_center);
+    }
     bar.Show(true, owners.toolbar);
+    QIQI_TEST_CHECK(::AreDpiAwarenessContextsEqual(::GetThreadDpiAwarenessContext(), original_context));
     QIQI_TEST_CHECK(::IsWindowVisible(bar.WindowHandle()) &&
         ::GetWindow(bar.WindowHandle(), GW_OWNER) == console.Get());
+    QIQI_TEST_CHECK(::AreDpiAwarenessContextsEqual(
+        ::GetWindowDpiAwarenessContext(bar.WindowHandle()), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
+    QIQI_TEST_CHECK(bar.CurrentDpi() == ::GetDpiForWindow(bar.WindowHandle()));
+    const auto verify_bar_monitor = [&](HMONITOR monitor) {
+        const ScopedThreadDpiAwareness physical(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        QIQI_TEST_CHECK(physical.Result() == S_OK);
+        RECT work{};
+        QIQI_TEST_CHECK(ReadMonitorWorkArea(monitor, work) == S_OK);
+        RECT bar_bounds{};
+        QIQI_TEST_CHECK(::GetWindowRect(bar.WindowHandle(), &bar_bounds));
+        QIQI_TEST_CHECK(bar_bounds.left >= work.left && bar_bounds.right <= work.right &&
+            bar_bounds.top >= work.top && bar_bounds.bottom <= work.bottom);
+        QIQI_TEST_CHECK(bar_bounds.right < work.right && bar_bounds.bottom < work.bottom);
+        QIQI_TEST_CHECK(bar.CurrentDpi() == ::GetDpiForWindow(bar.WindowHandle()));
+    };
+    verify_bar_monitor(console_monitor);
     for (const bool from_tray : {true, false}) {
         static thread_local bool native_menu_seen = false;
+        static thread_local bool per_monitor_context = false;
+        static thread_local bool correct_menu_monitor = false;
+        static thread_local HMONITOR expected_menu_monitor = nullptr;
         native_menu_seen = false;
+        per_monitor_context = false;
+        correct_menu_monitor = false;
+        expected_menu_monitor = ::MonitorFromWindow(properties.Get(), MONITOR_DEFAULTTONEAREST);
         const UINT_PTR timer = ::SetTimer(nullptr, 0, 20, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
             ::KillTimer(nullptr, id);
             if (const HWND themed = FindQuickSettingsMenu()) {
@@ -749,6 +817,11 @@ void RunMmcUiTests() {
             GUITHREADINFO info{.cbSize = sizeof(info)};
             native_menu_seen = ::GetGUIThreadInfo(::GetCurrentThreadId(), &info) &&
                 (info.flags & GUI_POPUPMENUMODE) != 0;
+            if (const HWND popup = FindThreadWindowByClass(L"#32768")) {
+                per_monitor_context = ::AreDpiAwarenessContextsEqual(
+                    ::GetWindowDpiAwarenessContext(popup), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                correct_menu_monitor = ::MonitorFromWindow(popup, MONITOR_DEFAULTTONULL) == expected_menu_monitor;
+            }
             ::EndMenu();
         });
         QIQI_TEST_CHECK(timer != 0);
@@ -760,8 +833,26 @@ void RunMmcUiTests() {
             ::SendMessageW(bar.WindowHandle(), WM_RBUTTONUP, 0, MAKELPARAM(25, 15));
         }
         QIQI_TEST_CHECK(native_menu_seen && !FindQuickSettingsMenu());
+        QIQI_TEST_CHECK(per_monitor_context && correct_menu_monitor);
+        QIQI_TEST_CHECK(::AreDpiAwarenessContextsEqual(::GetThreadDpiAwarenessContext(), original_context));
     }
     QIQI_TEST_CHECK(sync_count == 2);
+    if (other_monitor) {
+        const ScopedThreadDpiAwareness physical(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        QIQI_TEST_CHECK(physical.Result() == S_OK);
+        RECT original{};
+        QIQI_TEST_CHECK(::GetWindowRect(console.Get(), &original));
+        const auto move_console = [&](LONG x, LONG y) {
+            QIQI_TEST_CHECK(::SetWindowPos(console.Get(), nullptr, x, y, 0, 0,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOOWNERZORDER));
+        };
+        const HWND toolbar = bar.WindowHandle();
+        move_console(other_center.x, other_center.y);
+        QIQI_TEST_CHECK(bar.WindowHandle() == toolbar);
+        verify_bar_monitor(other_monitor);
+        move_console(original.left, original.top);
+        verify_bar_monitor(console_monitor);
+    }
     ::EnableWindow(console.Get(), TRUE);
 
     struct CloseProbe {

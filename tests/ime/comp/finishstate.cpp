@@ -125,7 +125,10 @@ void TestFinishStateProtocol() {
                 if (empty) {
                     if (commit && !text.empty()) {
                         expected = {Event::Interface, Event::Check};
-                        if (!stale) expected.push_back(Event::Insert);
+                        if (!stale) {
+                            expected.insert(expected.end(),
+                                {Event::Insert, Event::Check, Event::Collapse, Event::Check, Event::Selection});
+                        }
                     }
                 } else if (stale || scenario == State::ReplaceRange) {
                     expected = {Event::Range, Event::Check};

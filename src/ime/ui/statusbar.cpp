@@ -55,6 +55,7 @@ private:
 constexpr int kStatusFontHeight = 18;
 constexpr int kTooltipFontHeight = 13;
 constexpr int kInitialWorkAreaMargin = 24;
+constexpr UINT kCheckMmcForegroundMessage = WM_APP + 1;
 constexpr int kDraggableMargin = 3;
 constexpr int kMinimumDraggableMarginPx = 2;
 constexpr int kCornerDiameter = 10;
@@ -193,21 +194,57 @@ void StatusBarUI::SetPosition(POINT new_pos) noexcept {
 }
 
 void StatusBarUI::ClampToCurrentMonitor() noexcept {
+    const bool owned = host_close_binding_.Owner() != nullptr;
+    const ScopedThreadDpiAwareness dpi(owned ? DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 : nullptr);
+    if (!log::CheckHResult(dpi.Result(), "StatusBarUI::ClampToCurrentMonitor DPI context")) return;
     const MonitorMetrics mon = QueryMonitorForPoint(pos_, hwnd_.Get());
-    if (mon.dpi != dpi_) {
+    if (!owned && mon.dpi != dpi_) {
         UpdateDpiAndFonts(mon.dpi);
     }
-    pos_ = ClampPointToWorkArea(pos_, CurrentWidth(), CurrentHeight(), mon.work_area);
-    if (hwnd_ && ::IsWindow(hwnd_.Get())) {
-        ::SetWindowPos(
-            hwnd_.Get(),
-            HWND_TOPMOST,
-            pos_.x,
-            pos_.y,
-            CurrentWidth(),
-            CurrentHeight(),
-            SWP_NOACTIVATE | (visible_ ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    std::ignore = ApplyBarBounds(mon.work_area);
+}
+
+void StatusBarUI::SetInitialPosition(const RECT& work_area) noexcept {
+    pos_ = {work_area.right - CurrentWidth() - ScaleByDpi(kInitialWorkAreaMargin),
+        work_area.bottom - CurrentHeight() - ScaleByDpi(kInitialWorkAreaMargin)};
+    pos_initialized_ = true;
+}
+
+bool StatusBarUI::ApplyBarBounds(const RECT& work_area) noexcept {
+    pos_ = ClampPointToWorkArea(pos_, CurrentWidth(), CurrentHeight(), work_area);
+    if (!hwnd_ || !::IsWindow(hwnd_.Get())) return true;
+    if (::SetWindowPos(hwnd_.Get(), HWND_TOPMOST, pos_.x, pos_.y, CurrentWidth(), CurrentHeight(),
+        SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+        return true;
     }
+    QIQI_LOG_WARN("StatusBarUI::SetWindowPos failed (error={})", ::GetLastError());
+    return false;
+}
+
+bool StatusBarUI::FollowOwnerMonitor(HWND owner, bool force) noexcept {
+    const HMONITOR monitor = ::MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    if (!force && monitor && monitor == owner_monitor_) return true;
+    RECT work_area{};
+    if (!log::CheckHResult(ReadMonitorWorkArea(monitor, work_area), "StatusBarUI::FollowOwnerMonitor work area")) {
+        return false;
+    }
+    SetInitialPosition(work_area);
+    if (!ApplyBarBounds(work_area)) return false;
+    if (!hwnd_) return true;
+    // The owned popup reports the new monitor's DPI even when the MMC console is system-aware.
+    ::SetLastError(ERROR_SUCCESS);
+    const UINT dpi = ::GetDpiForWindow(hwnd_.Get());
+    if (dpi == 0) {
+        std::ignore = log::CheckHResult(LastErrorToHResult(), "StatusBarUI::FollowOwnerMonitor window DPI");
+        return false;
+    }
+    UpdateDpiAndFonts(dpi);
+    // WM_DPICHANGED during the move can replace the position with its suggested bounds.
+    SetInitialPosition(work_area);
+    if (!ApplyBarBounds(work_area)) return false;
+    owner_monitor_ = monitor;
+    QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "StatusBarHost(stage=position, pos=({}, {}), dpi={})", pos_.x, pos_.y, dpi_);
+    return true;
 }
 
 void StatusBarUI::Show(bool visible, HWND owner) noexcept {
@@ -265,21 +302,20 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
         QIQI_LOG_WARN("StatusBarUI: popup owner is not a valid window on the current thread");
         return false;
     }
+    const ScopedThreadDpiAwareness dpi(owner ? DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 : nullptr);
+    if (!log::CheckHResult(dpi.Result(), "StatusBarUI::EnsureBarWindow DPI context")) return false;
     if (hwnd_ && ::IsWindow(hwnd_.Get())) {
-        if (host_close_binding_.Owner() == owner) return true;
+        if (host_close_binding_.Owner() == owner) return !owner || FollowOwnerMonitor(owner);
         if (!DestroyBarWindow()) return false;
     }
 
-    if (!pos_initialized_) {
-        const MonitorMetrics active_mon = QueryActiveMonitor();
-        UpdateDpiAndFonts(active_mon.dpi);
-        pos_.x = active_mon.work_area.right - CurrentWidth() - ScaleByDpi(kInitialWorkAreaMargin);
-        pos_.y = active_mon.work_area.bottom - CurrentHeight() - ScaleByDpi(kInitialWorkAreaMargin);
-        pos_ = ClampPointToWorkArea(pos_, CurrentWidth(), CurrentHeight(), active_mon.work_area);
-        pos_initialized_ = true;
+    if (owner) {
+        if (!FollowOwnerMonitor(owner)) return false;
     } else {
-        const MonitorMetrics mon = QueryMonitorForPoint(pos_);
+        owner_monitor_ = nullptr;
+        const MonitorMetrics mon = pos_initialized_ ? QueryMonitorForPoint(pos_) : QueryActiveMonitor();
         UpdateDpiAndFonts(mon.dpi);
+        if (!pos_initialized_) SetInitialPosition(mon.work_area);
         pos_ = ClampPointToWorkArea(pos_, CurrentWidth(), CurrentHeight(), mon.work_area);
     }
 
@@ -301,7 +337,7 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
         pos_.x, pos_.y, CurrentWidth(), CurrentHeight(),
         owner, nullptr, instance_, this));
     if (hwnd_) {
-        if (owner && !host_close_binding_.Bind(owner, hwnd_.Get())) {
+        if (owner && (!host_close_binding_.Bind(owner, hwnd_.Get()) || !FollowOwnerMonitor(owner))) {
             std::ignore = DestroyBarWindow();
             return false;
         }
@@ -369,6 +405,23 @@ LRESULT CALLBACK StatusBarUI::HostCloseSubclass(HWND hwnd, UINT msg, WPARAM wpar
             QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "StatusBarHost(stage=close, toolbar_destroyed={})", destroyed);
         }
         return ::DefSubclassProc(hwnd, msg, wparam, lparam);
+    } else if (msg == WM_ACTIVATEAPP && !wparam && gsl::narrow_cast<DWORD>(lparam) != ::GetCurrentThreadId()) {
+        // The new foreground window can be an owned dialog, and may not be active yet.
+        if (const auto* bar = find_bar(); bar && !::PostMessageW(bar->WindowHandle(), kCheckMmcForegroundMessage, 0, 0)) {
+            QIQI_LOG_WARN("StatusBarUI::PostMessageW(foreground recheck) failed (error={})", ::GetLastError());
+        }
+    } else if (msg == WM_WINDOWPOSCHANGED) {
+        const auto* const position = reinterpret_cast<const WINDOWPOS*>(lparam);
+        constexpr UINT unchanged_bounds = SWP_NOMOVE | SWP_NOSIZE;
+        const bool bounds_changed = position && (position->flags & unchanged_bounds) != unchanged_bounds;
+        const LRESULT result = ::DefSubclassProc(hwnd, msg, wparam, lparam);
+        if (bounds_changed) {
+            if (auto* bar = find_bar(); bar && bar->IsVisible() && !::IsIconic(hwnd) &&
+                ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != bar->owner_monitor_) {
+                bar->Show(true, hwnd);
+            }
+        }
+        return result;
     }
     return ::DefSubclassProc(hwnd, msg, wparam, lparam);
 }
@@ -384,6 +437,7 @@ bool StatusBarUI::DestroyBarWindow() noexcept {
     EndDragTracking(false);
     const bool tooltip_destroyed = DestroyWindowOnOwnerThread(tooltip_hwnd_, "StatusBarUI::DestroyTooltipWindow");
     const bool bar_destroyed = DestroyWindowOnOwnerThread(hwnd_, "StatusBarUI::DestroyBarWindow");
+    if (bar_destroyed) owner_monitor_ = nullptr;
     hovered_zone_ = -1;
     tracking_mouse_ = false;
     return tooltip_destroyed && bar_destroyed;
@@ -672,6 +726,7 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             if (hwnd_.Get() == hwnd) {
                 host_close_binding_.Reset();
                 std::ignore = hwnd_.Detach();
+                owner_monitor_ = nullptr;
                 visible_ = false;
                 left_button_down_ = false;
                 pressed_zone_ = -1;
@@ -684,6 +739,10 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
+        case kCheckMmcForegroundMessage:
+            if (const HWND owner = host_close_binding_.Owner();
+                owner && ResolveMmcConsoleRoot(::GetForegroundWindow()) != owner) Show(false);
+            return 0;
         case WM_NCHITTEST:
             return HTCLIENT;
         case WM_SETCURSOR: {
@@ -710,7 +769,11 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
             }
             return 0;
         case WM_DISPLAYCHANGE:
-            ClampToCurrentMonitor();
+            if (const HWND owner = host_close_binding_.Owner()) {
+                if (!FollowOwnerMonitor(owner, true)) Show(false);
+            } else {
+                ClampToCurrentMonitor();
+            }
             return 0;
         case WM_DPICHANGED:
             OnDpiChanged(HIWORD(wparam), reinterpret_cast<const RECT*>(lparam));

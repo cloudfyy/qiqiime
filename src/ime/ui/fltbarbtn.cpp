@@ -7,6 +7,7 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "common/support/RAII.h"
+#include "common/ui/dpi.h"
 
 #include <gsl/gsl>
 #include <oleauto.h>
@@ -225,7 +226,14 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT* /*pr
         return OnMenuSelect(std::to_underlying(LangBarMenuId::ToggleChinese));
     }
     if (click == TF_LBI_CLK_RIGHT) {
-        if (pt.x == 0 && pt.y == 0) {
+        if (popup_mode_ == PopupMode::Native) {
+            ::SetLastError(ERROR_SUCCESS);
+            if (!::GetPhysicalCursorPos(&pt)) {
+                const HRESULT result = LastErrorToHResult();
+                std::ignore = log::CheckHResult(result, "LangBarButton::OnClick GetPhysicalCursorPos");
+                return result;
+            }
+        } else if (pt.x == 0 && pt.y == 0) {
             POINT cursor{};
             if (::GetCursorPos(&cursor)) {
                 pt = cursor;
@@ -383,20 +391,21 @@ bool LangBarButton::UsesTsfOwnedMenu() const noexcept {
         IsProcessAppContainer();
 }
 
+HWND ResolveMmcConsoleRoot(HWND window) noexcept {
+    if (!::IsWindowVisible(window)) return nullptr;
+    const HWND root = ::GetAncestor(window, GA_ROOTOWNER);
+    return IsWindowOnCurrentThread(root) && ::IsWindowVisible(root) && !::IsIconic(root) ? root : nullptr;
+}
+
 MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground) noexcept {
-    const auto root_of = [](HWND candidate) noexcept -> HWND {
-        if (!IsWindowOnCurrentThread(candidate) || !::IsWindowVisible(candidate)) return nullptr;
-        const HWND root = ::GetAncestor(candidate, GA_ROOTOWNER);
-        return IsWindowOnCurrentThread(root) && ::IsWindowVisible(root) ? root : nullptr;
-    };
-    const HWND context_root = root_of(context);
+    const HWND context_root = ResolveMmcConsoleRoot(context);
     HWND toolbar = context_root;
-    if (!toolbar) toolbar = root_of(active);
-    if (!toolbar) toolbar = root_of(foreground);
+    if (!toolbar) toolbar = ResolveMmcConsoleRoot(active);
+    if (!toolbar) toolbar = ResolveMmcConsoleRoot(foreground);
     if (!toolbar) return {};
 
     for (const HWND candidate : {active, context, foreground, toolbar}) {
-        if (root_of(candidate) != toolbar) continue;
+        if (ResolveMmcConsoleRoot(candidate) != toolbar) continue;
         const HWND top = ::GetAncestor(candidate, GA_ROOT);
         if (IsWindowOnCurrentThread(top) && ::IsWindowVisible(top) && ::IsWindowEnabled(top)) {
             return {toolbar, top, context_root != nullptr};
@@ -411,7 +420,7 @@ NativeMenuTarget LangBarButton::ResolveNativeMenuTarget() {
     const HWND owner = IsWindowOnCurrentThread(candidate) ? candidate : nullptr;
     if (popup_mode_ == PopupMode::Native) {
         return {.owner = owner == theme_window_.Get() ? nullptr : owner,
-            .theme_window = theme_window_.Get(), .log_id = log_id_};
+            .theme_window = theme_window_.Get(), .log_id = log_id_, .follow_owner_monitor = true};
     }
     const HRESULT result = StartThemeNotifications();
     if (FAILED(result)) return {.log_id = log_id_, .result = result};
@@ -424,13 +433,32 @@ NativeMenuTarget LangBarButton::ResolveNativeMenuTarget() {
 
 namespace {
 
-HRESULT ShowNativePopupMenu(const LangBarState& state, POINT screen_pt, bool align_bottom,
-    const NativeMenuTarget& target, const ContextMenuAction& dispatch) {
+HRESULT TrackNativePopupMenu(const LangBarState& state, POINT screen_pt, bool align_bottom,
+    const NativeMenuTarget& target, UINT& command) noexcept {
     if (FAILED(target.result)) return target.result;
     const HWND owner = target.owner;
     const uint64_t log_id = target.log_id;
     if (!IsWindowOnCurrentThread(owner)) {
         return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
+    }
+    const ScopedThreadDpiAwareness dpi(
+        target.follow_owner_monitor ? DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 : nullptr);
+    if (!log::CheckHResult(dpi.Result(), "ShowNativePopupMenu::SetThreadDpiAwarenessContext")) return dpi.Result();
+
+    bool anchor_adjusted = false;
+    if (target.follow_owner_monitor) {
+        RECT work_area{};
+        const HMONITOR monitor = ::MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+        const HRESULT result = ReadMonitorWorkArea(monitor, work_area);
+        if (!log::CheckHResult(result, "ShowNativePopupMenu::ReadMonitorWorkArea")) return result;
+        anchor_adjusted = ::MonitorFromPoint(screen_pt, MONITOR_DEFAULTTONULL) != monitor;
+        if (anchor_adjusted) {
+            screen_pt = align_bottom ? POINT{work_area.right - 1, work_area.bottom - 1}
+                                     : POINT{work_area.left + (work_area.right - work_area.left) / 2,
+                                           work_area.top + (work_area.bottom - work_area.top) / 2};
+        } else {
+            screen_pt = ClampPointToWorkArea(screen_pt, 1, 1, work_area);
+        }
     }
     ScopedGdiHandle<HBRUSH> background;
     ScopedMenu menu =
@@ -481,12 +509,12 @@ HRESULT ShowNativePopupMenu(const LangBarState& state, POINT screen_pt, bool ali
         TPM_NONOTIFY |
         TPM_RETURNCMD |
         TPM_RIGHTBUTTON |
-        TPM_LEFTALIGN |
-        TPM_HORPOSANIMATION |
+        (target.follow_owner_monitor ? TPM_NOANIMATION : TPM_HORPOSANIMATION) |
+        (target.follow_owner_monitor && anchor_adjusted && align_bottom ? TPM_RIGHTALIGN : TPM_LEFTALIGN) |
         (align_bottom
              ? TPM_BOTTOMALIGN
              : TPM_TOPALIGN);
-    const UINT command =
+    command =
         ::TrackPopupMenuEx(
             menu.Get(),
             flags,
@@ -533,6 +561,7 @@ HRESULT ShowNativePopupMenu(const LangBarState& state, POINT screen_pt, bool ali
         "(item={}, owner={}, "
         "owner_source={}, command={}, "
         "owner_foreground={}, "
+        "owner_monitor={}, anchor_adjusted={}, "
         "track_error={}, post_error={})",
         log_id,
         std::bit_cast<uintptr_t>(
@@ -542,11 +571,10 @@ HRESULT ShowNativePopupMenu(const LangBarState& state, POINT screen_pt, bool ali
             : "context",
         command,
         set_foreground,
+        target.follow_owner_monitor,
+        anchor_adjusted,
         error,
         post_error);
-    if (command != 0) {
-        std::ignore = dispatch(static_cast<LangBarMenuId>(command));
-    }
     return S_OK;
 }
 
@@ -556,8 +584,11 @@ HRESULT ShowImeContextMenu(const LangBarState& state, POINT screen_pt, bool alig
     const ContextMenuAction& dispatch, const NativeMenuTargetResolver& native_target) {
     if (!dispatch || !dispatch(LangBarMenuId::SyncMenuState)) return S_OK;
     if (native_target) {
-        const HRESULT result = ShowNativePopupMenu(state, screen_pt, align_bottom, native_target(), dispatch);
-        std::ignore = log::CheckHResult(result, "ShowImeContextMenu(native)");
+        UINT command = 0;
+        const HRESULT result = TrackNativePopupMenu(state, screen_pt, align_bottom, native_target(), command);
+        if (log::CheckHResult(result, "ShowImeContextMenu(native)") && command != 0) {
+            std::ignore = dispatch(static_cast<LangBarMenuId>(command));
+        }
         return result;
     }
     LangBarButton::ShowSharedPopupMenu(state, screen_pt, [&dispatch](LangBarMenuId id) {

@@ -73,6 +73,8 @@ struct NativeMenuTarget {
     HWND theme_window = nullptr;
     uint64_t log_id = 0;
     HRESULT result = S_OK;
+    // MMC requests arrive in physical screen coordinates.
+    bool follow_owner_monitor = false;
 };
 
 // Returning false after SyncMenuState cancels opening the menu.
@@ -89,6 +91,7 @@ struct MmcPopupOwners {
 };
 
 MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground) noexcept;
+HWND ResolveMmcConsoleRoot(HWND window) noexcept;
 
 // Implements ITfLangBarItemButton + ITfSource registered with GUID_LBI_INPUTMODE
 // to render the Windows taskbar tray "中/英" icon and right-click context menu.

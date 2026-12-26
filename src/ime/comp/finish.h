@@ -194,10 +194,17 @@ HRESULT InsertCommittedTextInSession(
             gsl::narrow_cast<LONG>(
                 text.size()),
             &inserted_range);
-    std::ignore = log::CheckHResult(
-        result,
-        "DirectCommit::InsertTextAtSelection");
-    return result;
+    if (!log::CheckHResult(result, "DirectCommit::InsertTextAtSelection")) return result;
+    if (!is_current()) return E_ABORT;
+    if (!inserted_range) {
+        QIQI_LOG_CAT_WARN(log::Keyword::Composition,
+            "DirectCommit::InsertTextAtSelection returned no inserted range (hr=0x{:08x})",
+            gsl::narrow_cast<unsigned int>(result));
+        return E_UNEXPECTED;
+    }
+    // Hosts may insert text without advancing their selection.
+    const HRESULT caret = SetCaretAtRangeEndInSession(ec, context, *inserted_range.Get(), std::ref(is_current));
+    return caret == S_OK ? result : caret;
 }
 
 template <typename IsCurrent>

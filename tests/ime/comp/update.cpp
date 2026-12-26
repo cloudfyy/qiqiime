@@ -24,6 +24,10 @@ constexpr std::array kCloneFailureTrace{
     Event::Range, Event::Check, Event::Text, Event::Check, Event::Clone, Event::Check,
     Event::Property, Event::Check, Event::Attribute,
 };
+constexpr std::array kCollapseFailureTrace{
+    Event::Range, Event::Check, Event::Text, Event::Check, Event::Clone, Event::Check,
+    Event::Collapse, Event::Check, Event::Check, Event::Property, Event::Check, Event::Attribute,
+};
 
 std::vector<Event> TracePrefix(std::span<const Event> trace, size_t count, bool extra_check = false) {
     const auto prefix = trace.first(count);
@@ -66,7 +70,7 @@ void TestCompositionUpdates() {
         Case{.text_hr = TS_E_INVALIDPOS, .events = TracePrefix(kTrace, 4, true)},
         Case{.clone_hr = E_ACCESSDENIED, .events = TracePrefix(kCloneFailureTrace, 9)},
         Case{.null_clone = true, .events = TracePrefix(kCloneFailureTrace, 9)},
-        Case{.collapse_hr = E_ACCESSDENIED},
+        Case{.collapse_hr = E_ACCESSDENIED, .events = {kCollapseFailureTrace.begin(), kCollapseFailureTrace.end()}},
         Case{.selection_hr = E_ACCESSDENIED},
         Case{.property_hr = E_ACCESSDENIED, .events = TracePrefix(kTrace, 11)},
         Case{.null_property = true, .events = TracePrefix(kTrace, 11)},

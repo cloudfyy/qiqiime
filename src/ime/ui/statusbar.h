@@ -109,6 +109,9 @@ private:
     void UpdateDpiAndFonts(UINT new_dpi) noexcept;
     void RebuildIconBitmaps(COLORREF fg_color) noexcept;
     void ClampToCurrentMonitor() noexcept;
+    void SetInitialPosition(const RECT& work_area) noexcept;
+    bool ApplyBarBounds(const RECT& work_area) noexcept;
+    bool FollowOwnerMonitor(HWND owner, bool force = false) noexcept;
     int HitTestZone(int client_x) const noexcept;
     bool EnsureBarWindow(HWND owner) noexcept;
     bool EnsureTooltipWindow() noexcept;
@@ -144,6 +147,7 @@ private:
     bool emoji_active_ = false;
     POINT pos_{0, 0};
     bool pos_initialized_ = false;
+    HMONITOR owner_monitor_ = nullptr;
     int hovered_zone_ = -1; // -1 = none, 0 = grip/logo, 1..kCellCount = cells 0..kCellCount-1
     int pressed_zone_ = -1;
     bool tracking_mouse_ = false;

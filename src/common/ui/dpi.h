@@ -6,8 +6,42 @@
 #include <gsl/gsl>
 #include <algorithm>
 #include <optional>
+#include "common/log/logger.h"
+#include "common/support/RAII.h"
 
 namespace qiqi {
+
+class ScopedThreadDpiAwareness final {
+public:
+    explicit ScopedThreadDpiAwareness(DPI_AWARENESS_CONTEXT context) noexcept {
+        if (!context) return;
+        const ScopedLastErrorRestore preserve_error;
+        ::SetLastError(ERROR_SUCCESS);
+        previous_ = ::SetThreadDpiAwarenessContext(context);
+        if (!previous_) result_ = LastErrorToHResult();
+    }
+
+    ~ScopedThreadDpiAwareness() noexcept {
+        if (!previous_) return;
+        const ScopedLastErrorRestore preserve_error;
+        ::SetLastError(ERROR_SUCCESS);
+        if (!::SetThreadDpiAwarenessContext(previous_)) {
+            QIQI_LOG_WARN("Restore thread DPI awareness failed (hr=0x{:08x})",
+                gsl::narrow_cast<unsigned int>(LastErrorToHResult()));
+        }
+    }
+
+    ScopedThreadDpiAwareness(const ScopedThreadDpiAwareness&) = delete;
+    ScopedThreadDpiAwareness& operator=(const ScopedThreadDpiAwareness&) = delete;
+    ScopedThreadDpiAwareness(ScopedThreadDpiAwareness&&) = delete;
+    ScopedThreadDpiAwareness& operator=(ScopedThreadDpiAwareness&&) = delete;
+
+    HRESULT Result() const noexcept { return result_; }
+
+private:
+    DPI_AWARENESS_CONTEXT previous_ = nullptr;
+    HRESULT result_ = S_OK;
+};
 
 struct MonitorMetrics {
     RECT work_area{0, 0, 1280, 720};
@@ -84,21 +118,27 @@ inline UINT GetDpiForMonitorHandle(HMONITOR mon, HWND fallback_hwnd = nullptr) n
         awareness, monitor_dpi, ::GetDpiForSystem(), window_dpi);
 }
 
+inline HRESULT ReadMonitorWorkArea(HMONITOR monitor, RECT& work_area) noexcept {
+    if (!monitor) return E_INVALIDARG;
+    const ScopedLastErrorRestore preserve_error;
+    MONITORINFO info{.cbSize = sizeof(info)};
+    ::SetLastError(ERROR_SUCCESS);
+    if (!::GetMonitorInfoW(monitor, &info)) return LastErrorToHResult();
+    work_area = info.rcWork;
+    return S_OK;
+}
+
 inline MonitorMetrics QueryMonitorForPoint(POINT screen_pt, HWND fallback_hwnd = nullptr) noexcept {
     if (const auto& ov = detail::MonitorMetricsOverrideStorage(); ov.has_value()) {
         return *ov;
     }
 
     MonitorMetrics result{};
-    const HMONITOR mon = ::MonitorFromPoint(screen_pt, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    if (mon && ::GetMonitorInfoW(mon, &mi)) {
-        result.work_area = mi.rcWork;
-    } else {
+    const HMONITOR monitor = ::MonitorFromPoint(screen_pt, MONITOR_DEFAULTTONEAREST);
+    if (FAILED(ReadMonitorWorkArea(monitor, result.work_area))) {
         ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &result.work_area, 0);
     }
-    result.dpi = GetDpiForMonitorHandle(mon, fallback_hwnd);
+    result.dpi = GetDpiForMonitorHandle(monitor, fallback_hwnd);
     return result;
 }
 

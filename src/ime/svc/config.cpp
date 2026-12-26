@@ -1029,7 +1029,7 @@ void QiQiTextService::SaveGlobalStatusBarPosition(POINT pos) noexcept {
 
 HRESULT QiQiTextService::SyncStatusBarPositionFromGlobalCompartment(bool* changed) noexcept {
     if (changed) *changed = false;
-    if (!global_pos_comp_ || !status_bar_) {
+    if (is_mmc_host_ || !global_pos_comp_ || !status_bar_) {
         return S_FALSE;
     }
     const uint64_t revision = focus_revision_;
@@ -1467,7 +1467,8 @@ void QiQiTextService::UpdateUiIndicators() {
         const auto revision = focus_revision_;
         const auto activation = composition_lifecycle_.Epoch().activation;
         HWND popup_owner = nullptr;
-        const bool allow_show = lb_state.show_status_bar && CanShowStatusBar(popup_owner);
+        const bool allow_show = lb_state.show_status_bar &&
+            CanShowStatusBar(popup_owner, is_mmc_host_ ? ::GetForegroundWindow() : nullptr);
         if (revision == focus_revision_ && activation == composition_lifecycle_.Epoch().activation) {
             status_bar_->UpdateState(lb_state, allow_show, popup_owner);
         }

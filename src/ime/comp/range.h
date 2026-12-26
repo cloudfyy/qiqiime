@@ -15,6 +15,21 @@ namespace qiqi {
 
 // The caller validates entry and retains the target/guard owners for this synchronous operation.
 template <typename IsCurrent>
+HRESULT SetCaretAtRangeEndInSession(
+    TfEditCookie ec, gsl::not_null<ITfContext*> context, ITfRange& range, IsCurrent is_current) {
+    const HRESULT collapsed = range.Collapse(ec, TF_ANCHOR_END);
+    const bool succeeded = log::CheckHResult(collapsed, "SetCaretAtRangeEnd::Collapse");
+    const bool current = is_current();
+    if (!succeeded) return collapsed;
+    if (!current) return E_ABORT;
+
+    const TF_SELECTION caret{.range = &range, .style = {TF_AE_NONE, FALSE}};
+    const HRESULT selected = context->SetSelection(ec, 1, &caret);
+    std::ignore = log::CheckHResult(selected, "SetCaretAtRangeEnd::SetSelection");
+    return selected;
+}
+
+template <typename IsCurrent>
 HRESULT WriteCompositionTextAndCaret(
     TfEditCookie ec, gsl::not_null<ITfContext*> context, gsl::not_null<ITfRange*> range,
     std::wstring_view text, IsCurrent is_current) {
@@ -36,15 +51,7 @@ HRESULT WriteCompositionTextAndCaret(
         return text_result;
     }
     if (!is_current()) return text_result;
-    std::ignore = log::CheckHResult(caret_range->Collapse(ec, TF_ANCHOR_END),
-                                   "SetRangeTextAndCollapseCaret::Collapse");
-    if (!is_current()) return text_result;
-    TF_SELECTION sel{};
-    sel.range = caret_range.Get();
-    sel.style.ase = TF_AE_NONE;
-    sel.style.fInterimChar = FALSE;
-    std::ignore = log::CheckHResult(context->SetSelection(ec, 1, &sel),
-                                   "SetRangeTextAndCollapseCaret::SetSelection");
+    std::ignore = SetCaretAtRangeEndInSession(ec, context, *caret_range.Get(), std::ref(is_current));
     return text_result;
 }
 

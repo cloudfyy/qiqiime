@@ -217,7 +217,8 @@ With the Visual Studio generator, sources with the same basename in one target
 can collide in MSBuild's module-scan JSON even when their object paths differ.
 Give each colliding source a distinct `ModuleDependenciesFile` under `$(IntDir)`
 using its `VS_SETTINGS` property so the build no longer reads the shared report.
-Keep dependency scanning enabled.
+The TSF UI test target does this for colliding sources, including its Skin
+entry point. Keep dependency scanning enabled.
 
 ### Focused tests
 

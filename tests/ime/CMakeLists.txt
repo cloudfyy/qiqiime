@@ -267,6 +267,26 @@ add_executable(qiqi_tsf_ui_test
     ${QIQI_TSF_UI_IMPL_SOURCES}
     "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp"
 )
+# MSBuild shares module-scan reports by basename inside a target.
+foreach(_source IN ITEMS
+    comp/action.cpp svc/action.cpp
+    comp/cleanup.cpp svc/cleanup.cpp "${PROJECT_SOURCE_DIR}/src/ime/comp/cleanup.cpp"
+    ui/icons.cpp "${PROJECT_SOURCE_DIR}/src/ime/ui/icons.cpp"
+    svc/keys.cpp "${PROJECT_SOURCE_DIR}/src/ime/svc/keys.cpp"
+    comp/layout.cpp svc/layout.cpp
+    svc/lifecycle.cpp ui/lifecycle.cpp
+    svc/main.cpp tsf/main.cpp "${PROJECT_SOURCE_DIR}/tests/skin/main.cpp"
+    tsf/native.cpp svc/native.cpp
+    comp/presentation.cpp svc/presentation.cpp
+    ui/statusbar.cpp "${PROJECT_SOURCE_DIR}/src/ime/ui/statusbar.cpp"
+    comp/target.cpp svc/target.cpp
+)
+    cmake_path(ABSOLUTE_PATH _source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _absolute)
+    cmake_path(RELATIVE_PATH _absolute BASE_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE _relative)
+    string(REPLACE "/" "-" _report "${_relative}")
+    set_property(SOURCE "${_source}" APPEND PROPERTY
+        VS_SETTINGS "ModuleDependenciesFile=$(IntDir)${_report}.module.json")
+endforeach()
 add_library(qiqi_input_benchmark_impl OBJECT ${QIQI_TSF_UI_IMPL_SOURCES})
 target_include_directories(qiqi_input_benchmark_impl PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_input_benchmark_impl PRIVATE

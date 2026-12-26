@@ -39,7 +39,7 @@ void RunTsfCompositionRangeTests() {
         Case{.text_hr = E_ACCESSDENIED, .clones = 0, .collapses = 0, .selections = 0, .checks = 1},
         Case{.text_hr = TS_E_INVALIDPOS, .clones = 0, .collapses = 0, .selections = 0, .checks = 1},
         Case{.clone_hr = E_ACCESSDENIED, .collapses = 0, .selections = 0, .checks = 1},
-        Case{.collapse_hr = E_ACCESSDENIED},
+        Case{.collapse_hr = E_ACCESSDENIED, .selections = 0},
         Case{.selection_hr = E_ACCESSDENIED},
         Case{.text_hr = S_FALSE},
         Case{.null_clone = true, .collapses = 0, .selections = 0, .checks = 1},

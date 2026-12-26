@@ -29,6 +29,11 @@ constexpr std::array kPropertyFailureTrace{
     Event::Range, Event::Check, Event::Check, Event::Property, Event::Check, Event::Text, Event::Check,
     Event::Clone, Event::Check, Event::Collapse, Event::Check, Event::Selection, Event::Check, Event::Detach, Event::End,
 };
+constexpr std::array kCollapseFailureTrace{
+    Event::Range, Event::Check, Event::Check, Event::Property, Event::Check, Event::Clear, Event::Check,
+    Event::Text, Event::Check, Event::Clone, Event::Check, Event::Collapse, Event::Check,
+    Event::Check, Event::Detach, Event::End,
+};
 constexpr std::array kHostTerminationTrace{
     Event::Range, Event::Check, Event::Property, Event::Check, Event::Clear, Event::Check,
 };
@@ -82,7 +87,7 @@ void TestCompositionFinishing() {
         Case{.text_hr = E_ACCESSDENIED, .events = TracePrefix(kCommitTrace, 9, true, true)},
         Case{.clone_hr = E_ACCESSDENIED, .events = TracePrefix(kCommitTrace, 11, false, true)},
         Case{.null_clone = true, .events = TracePrefix(kCommitTrace, 11, false, true)},
-        Case{.collapse_hr = E_ACCESSDENIED},
+        Case{.collapse_hr = E_ACCESSDENIED, .events = {kCollapseFailureTrace.begin(), kCollapseFailureTrace.end()}},
         Case{.selection_hr = E_ACCESSDENIED},
         Case{.text_hr = S_FALSE},
         Case{.end_hr = E_ACCESSDENIED},
@@ -247,8 +252,8 @@ void TestCompositionFinishing() {
 
 void TestDirectCompositionCommit() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
-    enum class Boundary { None, Interface, Insert };
-    enum class Step { Interface, Check, Insert };
+    enum class Boundary { None, Interface, Insert, Collapse };
+    enum class Step { Interface, Check, Insert, Collapse, Selection };
     struct Case {
         Boundary invalidation = Boundary::None;
         bool initially_current = true;
@@ -256,6 +261,8 @@ void TestDirectCompositionCommit() {
         bool null_interface = false;
         bool fail_insert = false;
         bool null_range = false;
+        HRESULT collapse_hr = S_OK;
+        HRESULT selection_hr = S_OK;
         unsigned int checks = 1;
         unsigned int inserts = 1;
     };
@@ -269,6 +276,9 @@ void TestDirectCompositionCommit() {
         Case{.fail_insert = true},
         Case{.null_range = true},
         Case{.invalidation = Boundary::Insert, .fail_insert = true},
+        Case{.invalidation = Boundary::Collapse},
+        Case{.collapse_hr = TS_E_INVALIDPOS},
+        Case{.selection_hr = TS_E_NOLOCK},
     };
     const std::array inputs{
         std::wstring{L"abc"},
@@ -283,6 +293,8 @@ void TestDirectCompositionCommit() {
             context->return_null_insert_ = test.null_interface;
             context->fail_insert_at_sel_ = test.fail_insert;
             context->return_null_insert_range_ = test.null_range;
+            context->range_->collapse_result_ = test.collapse_hr;
+            context->set_selection_result_ = test.selection_hr;
             bool current = test.initially_current;
             unsigned int checks = 0;
             std::vector<Step> events;
@@ -298,6 +310,16 @@ void TestDirectCompositionCommit() {
                 QIQI_TEST_CHECK(context->AddRef() == 3 && context->Release() == 2);
                 if (test.invalidation == Boundary::Insert) current = false;
             };
+            context->range_->collapse_observer_ = [&](TfEditCookie ec, TfAnchor anchor) {
+                QIQI_TEST_CHECK(ec == 167 && anchor == TF_ANCHOR_END);
+                events.push_back(Step::Collapse);
+                if (test.invalidation == Boundary::Collapse) current = false;
+            };
+            context->selection_observer_ = [&](TfEditCookie ec, ULONG count, const TF_SELECTION* selection) {
+                QIQI_TEST_CHECK(ec == 167 && count == 1 && selection && selection->range == context->range_.Get());
+                QIQI_TEST_CHECK(selection->style.ase == TF_AE_NONE && selection->style.fInterimChar == FALSE);
+                events.push_back(Step::Selection);
+            };
             const HRESULT insert_result =
                 InsertCommittedTextInSession(
                     167,
@@ -311,38 +333,40 @@ void TestDirectCompositionCommit() {
                     });
             const bool nonempty = !text.empty();
             const auto inserts = nonempty ? test.inserts : 0u;
+            const bool inserted = inserts && !test.fail_insert;
+            const bool collapse = inserted && test.invalidation != Boundary::Insert && !test.null_range;
+            const bool selection = collapse && SUCCEEDED(test.collapse_hr) && test.invalidation != Boundary::Collapse;
             std::vector<Step> expected;
             if (nonempty) expected.push_back(Step::Interface);
             if (nonempty && test.checks) expected.push_back(Step::Check);
             if (inserts) expected.push_back(Step::Insert);
-            QIQI_TEST_CHECK(events == expected && checks == (nonempty ? test.checks : 0u) &&
+            if (inserted) expected.push_back(Step::Check);
+            if (collapse) expected.insert(expected.end(), {Step::Collapse, Step::Check});
+            if (selection) expected.push_back(Step::Selection);
+            QIQI_TEST_CHECK(events == expected &&
+                            checks == gsl::narrow_cast<unsigned int>(std::ranges::count(expected, Step::Check)) &&
                             context->query_insert_calls_ == (nonempty ? 1u : 0u) &&
                             context->insert_at_selection_calls_ == inserts);
             QIQI_TEST_CHECK(context->range_->text_ == (inserts && !test.fail_insert ? text : L"before"));
             QIQI_TEST_CHECK(context->AddRef() == 2 && context->Release() == 1);
             QIQI_TEST_CHECK(context->range_->AddRef() == 2 && context->range_->Release() == 1);
-            const HRESULT expected_result =
-                !nonempty
-                    ? S_FALSE
-                    : test.fail_query
-                        ? E_NOINTERFACE
-                        : test.null_interface
-                            ? E_UNEXPECTED
-                            : !test.initially_current ||
-                                      (test.invalidation ==
-                                       Boundary::Interface)
-                                ? E_ABORT
-                                : test.fail_insert
-                                    ? E_FAIL
-                                    : S_OK;
+            HRESULT expected_result = test.selection_hr;
+            if (!nonempty) expected_result = S_FALSE;
+            else if (test.fail_query) expected_result = E_NOINTERFACE;
+            else if (test.null_interface || test.null_range) expected_result = E_UNEXPECTED;
+            else if (test.fail_insert) expected_result = E_FAIL;
+            else if (FAILED(test.collapse_hr)) expected_result = test.collapse_hr;
+            else if (!test.initially_current || test.invalidation != Boundary::None) expected_result = E_ABORT;
             QIQI_TEST_CHECK(
                 insert_result ==
                 expected_result);
-            QIQI_TEST_CHECK(context->get_property_calls_ == 0 && context->set_selection_calls_ == 0 &&
+            QIQI_TEST_CHECK(context->get_property_calls_ == 0 && context->set_selection_calls_ == (selection ? 1u : 0u) &&
                             context->start_composition_calls_ == 0 && context->range_->clone_calls_ == 0 &&
                             context->range_->set_text_calls_ == 0 && context->request_edit_session_calls_ == 0);
             context->query_interface_observer_ = {};
             context->insert_observer_ = {};
+            context->range_->collapse_observer_ = {};
+            context->selection_observer_ = {};
         }
     }
 }
