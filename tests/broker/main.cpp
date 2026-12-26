@@ -112,7 +112,7 @@ void RequireTaskAcceptance(
 }
 
 std::wstring_view TaskBstrValue(
-    BSTR value) {
+    BSTR value) noexcept {
     return value
         ? std::wstring_view(
             value,
@@ -1169,6 +1169,11 @@ void VerifyLauncherScheduledTask(
     const std::filesystem::path&
         executable,
     PSID expected_user_sid) {
+    if (!registered) {
+        ThrowTaskAcceptance(
+            "Task object",
+            E_POINTER);
+    }
     VARIANT_BOOL enabled =
         VARIANT_FALSE;
     RequireTaskAcceptance(
@@ -1581,7 +1586,8 @@ int RunLauncherTaskAcceptance() {
                 service
                     .GetAddressOf())),
         "Task scheduler COM");
-    VARIANT empty{};
+    VARIANT empty;
+    ::VariantInit(&empty);
     RequireTaskAcceptance(
         service->Connect(
             empty,

@@ -84,7 +84,10 @@ void ShowSettingsSaveFailure(
         hwnd, ui_language, SettingsMessageKind::SaveFailure, result);
 }
 
-void RetrySettingsBeforeSave(HWND hwnd, DialogContext& ctx, UiLanguage language) {
+void RetrySettingsBeforeSave(
+    HWND hwnd,
+    DialogContext& ctx,
+    UiLanguage language) noexcept {
     const auto* const original = &ctx;
     RequestSettingsConfigRefresh(hwnd, ctx);
     if (reinterpret_cast<const DialogContext*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)) == original && !ctx.done) {

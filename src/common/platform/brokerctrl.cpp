@@ -750,7 +750,7 @@ HRESULT RequestHandoff(std::wstring_view test_store_subkey, std::wstring_view wr
 HRESULT CurrentUserSidString(
     std::wstring& output) noexcept {
     ScopedKernelHandle token;
-    HRESULT result =
+    const HRESULT result =
         OpenCurrentProcessToken(token);
     if (FAILED(result)) {
         return result;
@@ -803,7 +803,7 @@ HRESULT MakeBrokerLauncherTaskRequest(
     noexcept {
     try {
         std::wstring user_sid;
-        HRESULT result =
+        const HRESULT result =
             CurrentUserSidString(
                 user_sid);
         if (FAILED(result)) {
@@ -901,7 +901,8 @@ HRESULT OpenTaskScheduler(
     if (FAILED(result)) {
         return result;
     }
-    VARIANT empty{};
+    VARIANT empty;
+    ::VariantInit(&empty);
     result =
         service->Connect(
             empty,
@@ -925,7 +926,8 @@ HRESULT OpenTaskScheduler(
         root.GetAddressOf());
 }
 
-bool IsTaskMissing(HRESULT result) noexcept {
+constexpr bool IsTaskMissing(
+    HRESULT result) noexcept {
     return result ==
             HRESULT_FROM_WIN32(
                 ERROR_FILE_NOT_FOUND) ||
@@ -939,8 +941,11 @@ HRESULT GetRegisteredLauncherTask(
     std::wstring_view task_name,
     ComPtr<IRegisteredTask>& task)
     noexcept {
+    if (!root) {
+        return E_POINTER;
+    }
     ScopedBstr name;
-    HRESULT result =
+    const HRESULT result =
         AllocateTaskBstr(
             task_name,
             name);
@@ -957,7 +962,7 @@ HRESULT SetTaskStringProperty(
     std::wstring_view value,
     auto setter) noexcept {
     ScopedBstr bstr;
-    HRESULT result =
+    const HRESULT result =
         AllocateTaskBstr(
             value,
             bstr);
@@ -1235,7 +1240,8 @@ HRESULT RegisterBrokerLauncherTask(
     if (FAILED(result)) {
         return result;
     }
-    VARIANT empty{};
+    VARIANT empty;
+    ::VariantInit(&empty);
     ComPtr<IRegisteredTask> registered;
     result =
         root->RegisterTaskDefinition(
