@@ -16,7 +16,39 @@
 
 namespace qiqi {
 namespace {
-thread_local HWND closing_status_bar_host = nullptr;
+class ClosingStatusBarHost final {
+public:
+    explicit ClosingStatusBarHost(HWND host) noexcept : host_(host) {
+        const ScopedSrwExclusiveLock lock(lock_);
+        next_ = std::exchange(first_, this);
+    }
+
+    ~ClosingStatusBarHost() noexcept {
+        const ScopedSrwExclusiveLock lock(lock_);
+        auto** entry = &first_;
+        while (*entry != this) entry = &(*entry)->next_;
+        *entry = next_;
+    }
+
+    ClosingStatusBarHost(const ClosingStatusBarHost&) = delete;
+    ClosingStatusBarHost& operator=(const ClosingStatusBarHost&) = delete;
+    ClosingStatusBarHost(ClosingStatusBarHost&&) = delete;
+    ClosingStatusBarHost& operator=(ClosingStatusBarHost&&) = delete;
+
+    static bool Contains(HWND host) noexcept {
+        const ScopedSrwExclusiveLock lock(lock_);
+        for (auto* entry = first_; entry; entry = entry->next_) {
+            if (entry->host_ == host) return true;
+        }
+        return false;
+    }
+
+private:
+    static inline SRWLOCK lock_ = SRWLOCK_INIT;
+    static inline ClosingStatusBarHost* first_ = nullptr;
+    const HWND host_;
+    ClosingStatusBarHost* next_ = nullptr;
+};
 
 constexpr int kStatusFontHeight = 18;
 constexpr int kTooltipFontHeight = 13;
@@ -178,7 +210,7 @@ void StatusBarUI::ClampToCurrentMonitor() noexcept {
 
 void StatusBarUI::Show(bool visible, HWND owner) noexcept {
     const bool can_show = visible && presentation_enabled_ && !destroying_window_ &&
-        (!owner || owner != closing_status_bar_host);
+        (!owner || !ClosingStatusBarHost::Contains(owner));
     visible_ = can_show && EnsureBarWindow(owner);
     if (visible_) {
         ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
@@ -291,8 +323,7 @@ LRESULT CALLBACK StatusBarUI::HostCloseSubclass(HWND hwnd, UINT msg, WPARAM wpar
         std::ignore = ::RemoveWindowSubclass(hwnd, &HostCloseSubclass, id);
     } else if (msg == WM_CLOSE || (msg == WM_SYSCOMMAND && (wparam & 0xfff0u) == SC_CLOSE)) {
         // Keep focus notifications during the host's close handler from recreating the toolbar.
-        const HWND previous = std::exchange(closing_status_bar_host, hwnd);
-        const auto restore = gsl::finally([previous]() noexcept { closing_status_bar_host = previous; });
+        ClosingStatusBarHost closing_host(hwnd);
         const HWND bar = reinterpret_cast<HWND>(id);
         if (::GetWindow(bar, GW_OWNER) == hwnd &&
             ::GetClassLongPtrW(bar, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(&WndProc)) {
