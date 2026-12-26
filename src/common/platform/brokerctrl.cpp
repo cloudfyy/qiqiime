@@ -827,7 +827,6 @@ HRESULT MakeBrokerLauncherTaskRequest(
             return E_INVALIDARG;
         }
         Request request{
-            .operation = operation,
             .executable = {},
             .working_directory = {},
             .task_name = std::move(name),
@@ -936,6 +935,10 @@ constexpr bool IsTaskMissing(
         result ==
             HRESULT_FROM_WIN32(
                 ERROR_PATH_NOT_FOUND);
+}
+
+constexpr HRESULT IgnoreTaskMissing(HRESULT result) noexcept {
+    return IsTaskMissing(result) ? S_OK : result;
 }
 
 HRESULT SetTaskStringProperty(
@@ -1175,24 +1178,18 @@ std::string_view LauncherTaskOperationName(Operation operation) noexcept {
     case Operation::Suspend: return "suspend";
     case Operation::Remove: return "remove";
     }
-    return "unknown";
+    return {};
 }
 
 HRESULT DisableRegisteredLauncherTask(Backend& backend) noexcept {
     const HRESULT result = backend.Disable();
-    return FAILED(result) && !IsTaskMissing(result) ? result : S_OK;
+    return SUCCEEDED(result) ? S_OK : IgnoreTaskMissing(result);
 }
 
-Result SuspendRegisteredLauncherTask(Backend& backend) noexcept {
-    HRESULT result = DisableRegisteredLauncherTask(backend);
-    if (FAILED(result)) return {"disable-task", result};
-
-    result = backend.StopListener();
-    if (FAILED(result)) return {"stop-listener", result};
-
+Result DrainRegisteredLauncherTask(Backend& backend) noexcept {
     // Drain Scheduler instances that were already starting when the task was disabled.
-    result = backend.StopTask();
-    if (IsTaskMissing(result) || result == SCHED_E_TASK_NOT_RUNNING) return {"stop-task", S_OK};
+    const HRESULT result = IgnoreTaskMissing(backend.StopTask());
+    if (result == SCHED_E_TASK_NOT_RUNNING) return {"stop-task", S_OK};
     if (result != S_FALSE) return {"stop-task", result};
 
     LONG count = 0;
@@ -1201,36 +1198,40 @@ Result SuspendRegisteredLauncherTask(Backend& backend) noexcept {
     return {"instances-still-running", count == 0 ? S_OK : E_ACCESSDENIED};
 }
 
-Result ExecuteLauncherTask(Backend& backend, const Request& request) noexcept {
-    if (request.operation == Operation::Register) return backend.Register(request);
+Result SuspendLauncherTask(Backend& backend, bool found_task) noexcept {
+    if (found_task) {
+        const HRESULT disabled = DisableRegisteredLauncherTask(backend);
+        if (FAILED(disabled)) return {"disable-task", disabled};
+    }
+    const HRESULT stopped = backend.StopListener();
+    if (FAILED(stopped) || !found_task) return {"stop-listener", stopped};
+    return DrainRegisteredLauncherTask(backend);
+}
+
+Result ExecuteLauncherTask(Backend& backend, Operation operation, const Request& request) noexcept {
+    if (operation == Operation::Register) return backend.Register(request);
 
     const HRESULT found = backend.Find(request.task_name);
-    if (IsTaskMissing(found)) {
-        switch (request.operation) {
-        case Operation::Start: return {"find-task", found};
-        case Operation::Disable:
-        case Operation::Remove: return {"find-task", S_OK};
-        case Operation::Suspend: return {"stop-listener", backend.StopListener()};
-        case Operation::Register: return {"dispatch-task", E_INVALIDARG};
-        }
-    }
-    if (FAILED(found)) return {"find-task", found};
+    const bool missing = IsTaskMissing(found);
+    if (FAILED(found) && !missing) return {"find-task", found};
 
-    switch (request.operation) {
-    case Operation::Start: return {"start-task", backend.Start()};
-    case Operation::Disable: return {"disable-task", DisableRegisteredLauncherTask(backend)};
-    case Operation::Suspend: return SuspendRegisteredLauncherTask(backend);
+    switch (operation) {
+    case Operation::Start:
+        return missing ? Result{"find-task", found} : Result{"start-task", backend.Start()};
+    case Operation::Disable:
+        return missing ? Result{"find-task", S_OK} : Result{"disable-task", DisableRegisteredLauncherTask(backend)};
+    case Operation::Suspend: return SuspendLauncherTask(backend, !missing);
     case Operation::Remove: {
-        auto removed = backend.Remove(request.task_name);
-        if (IsTaskMissing(removed.hr)) removed.hr = S_OK;
-        return removed;
+        if (missing) return {"find-task", S_OK};
+        const auto removed = backend.Remove(request.task_name);
+        return {removed.stage, IgnoreTaskMissing(removed.hr)};
     }
     case Operation::Register: break;
     }
     return {"dispatch-task", E_INVALIDARG};
 }
 
-Result ExecuteNativeLauncherTask(const Request& request) noexcept {
+Result ExecuteNativeLauncherTask(Operation operation, const Request& request) noexcept {
     ScopedKernelHandle token;
     HRESULT result = OpenCurrentProcessToken(token);
     if (FAILED(result)) return {"open-token", result};
@@ -1245,7 +1246,7 @@ Result ExecuteNativeLauncherTask(const Request& request) noexcept {
     if (FAILED(result)) return {"open-scheduler", result};
 
     TaskSchedulerBackend backend(*service.Get(), *root.Get());
-    return ExecuteLauncherTask(backend, request);
+    return ExecuteLauncherTask(backend, operation, request);
 }
 
 #pragma warning(pop)
@@ -1271,14 +1272,23 @@ namespace launcher_task {
 
 HRESULT Run(Operation operation, const std::filesystem::path& executable,
     std::wstring_view task_name, Backend* backend) noexcept {
-    Request request;
-    const HRESULT prepared = MakeBrokerLauncherTaskRequest(operation, executable, task_name, request);
-    const Result result = FAILED(prepared) ? Result{"prepare-request", prepared}
-        : backend ? ExecuteLauncherTask(*backend, request) : ExecuteNativeLauncherTask(request);
+    const auto name = LauncherTaskOperationName(operation);
+    Result result{"dispatch-task", E_INVALIDARG};
+    if (!name.empty()) {
+        Request request;
+        const HRESULT prepared = MakeBrokerLauncherTaskRequest(operation, executable, task_name, request);
+        if (FAILED(prepared)) {
+            result = {"prepare-request", prepared};
+        } else if (backend) {
+            result = ExecuteLauncherTask(*backend, operation, request);
+        } else {
+            result = ExecuteNativeLauncherTask(operation, request);
+        }
+    }
     if (FAILED(result.hr)) {
         QIQI_LOG_CAT_WARN(log::Keyword::Config,
             "LauncherTask(operation={}, stage={}, hr=0x{:08x})",
-            LauncherTaskOperationName(operation), result.stage, gsl::narrow_cast<unsigned int>(result.hr));
+            name.empty() ? std::string_view{"unknown"} : name, result.stage, gsl::narrow_cast<unsigned int>(result.hr));
     }
     return result.hr;
 }

@@ -14,7 +14,6 @@ namespace qiqi::config::launcher_task {
 enum class Operation { Register, Start, Disable, Suspend, Remove };
 
 struct Request {
-    Operation operation = Operation::Register;
     std::filesystem::path executable;
     std::filesystem::path working_directory;
     std::wstring task_name;

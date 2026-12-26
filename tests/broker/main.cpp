@@ -30,6 +30,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <taskschd.h>
+#include <algorithm>
 #include <atomic>
 #include <array>
 #include <bit>
@@ -37,6 +38,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <span>
@@ -78,35 +80,63 @@ HRESULT CaptureTaskValue(Target& target, const Value& value) noexcept {
 }
 
 struct RecordingLauncherTaskBackend final : launcher_task::Backend {
+    enum class Call { Register, Find, Start, Disable, StopListener, StopTask, CountInstances, Remove };
+
     launcher_task::Request registered;
     std::wstring found_task_name;
     size_t mutations = 0;
     launcher_task::Operation last_mutation = launcher_task::Operation::Register;
     HRESULT mutation_hr = S_OK;
+    HRESULT lookup_hr = S_OK;
+    HRESULT start_hr = S_OK;
+    HRESULT listener_hr = S_OK;
+    HRESULT stop_hr = S_OK;
+    HRESULT count_hr = S_OK;
+    LONG running_count = 0;
 
     launcher_task::Result Register(const launcher_task::Request& request) noexcept override {
         const HRESULT result = CaptureTaskValue(registered, request);
         if (FAILED(result)) return {"capture-request", result};
-        return {"register-task", RecordMutation(launcher_task::Operation::Register)};
+        return {"register-task", RecordMutation(Call::Register, launcher_task::Operation::Register)};
     }
     HRESULT Find(std::wstring_view task_name) noexcept override {
-        return CaptureTaskValue(found_task_name, task_name);
+        const HRESULT result = CaptureTaskValue(found_task_name, task_name);
+        return Record(Call::Find, FAILED(result) ? result : lookup_hr);
     }
-    HRESULT Start() noexcept override { return E_NOTIMPL; }
-    HRESULT Disable() noexcept override { return RecordMutation(launcher_task::Operation::Disable); }
-    HRESULT StopListener() noexcept override { return E_NOTIMPL; }
-    HRESULT StopTask() noexcept override { return E_NOTIMPL; }
-    launcher_task::Result CountTaskInstances(LONG&) noexcept override { return {"count-instances", E_NOTIMPL}; }
+    HRESULT Start() noexcept override { return Record(Call::Start, start_hr); }
+    HRESULT Disable() noexcept override {
+        return RecordMutation(Call::Disable, launcher_task::Operation::Disable);
+    }
+    HRESULT StopListener() noexcept override { return Record(Call::StopListener, listener_hr); }
+    HRESULT StopTask() noexcept override { return Record(Call::StopTask, stop_hr); }
+    launcher_task::Result CountTaskInstances(LONG& count) noexcept override {
+        count = running_count;
+        return {"count-instances", Record(Call::CountInstances, count_hr)};
+    }
     launcher_task::Result Remove(std::wstring_view) noexcept override {
-        return {"delete-task", RecordMutation(launcher_task::Operation::Remove)};
+        return {"delete-task", RecordMutation(Call::Remove, launcher_task::Operation::Remove)};
+    }
+
+    void ClearCalls() noexcept { call_count_ = 0; }
+    bool SawCalls(std::initializer_list<Call> expected) const {
+        return std::ranges::equal(std::span(calls_).first(call_count_), expected);
     }
 
 private:
-    HRESULT RecordMutation(launcher_task::Operation operation) noexcept {
+    HRESULT Record(Call call, HRESULT result) noexcept {
+        if (call_count_ == calls_.size()) return E_UNEXPECTED;
+        gsl::at(calls_, gsl::narrow_cast<gsl::index>(call_count_++)) = call;
+        return result;
+    }
+
+    HRESULT RecordMutation(Call call, launcher_task::Operation operation) noexcept {
         last_mutation = operation;
         ++mutations;
-        return mutation_hr;
+        return Record(call, mutation_hr);
     }
+
+    std::array<Call, 16> calls_{};
+    size_t call_count_ = 0;
 };
 
 [[noreturn]] void ThrowTaskAcceptance(
@@ -704,6 +734,64 @@ void CheckLauncherTaskRequests() {
     }
     QIQI_TEST_CHECK(launcher_task::Sync(false, {}, L"nested\\task", &backend) == E_INVALIDARG);
     QIQI_TEST_CHECK(backend.mutations == 4);
+}
+
+void CheckLauncherTaskLookupPolicy() {
+    using launcher_task::Operation;
+    using Call = RecordingLauncherTaskBackend::Call;
+    RecordingLauncherTaskBackend backend;
+    const auto run = [&](Operation operation) {
+        backend.ClearCalls();
+        return launcher_task::Run(operation, {}, L"LookupPolicy", &backend);
+    };
+
+    constexpr HRESULT missing = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    backend.lookup_hr = missing;
+    QIQI_TEST_CHECK(run(Operation::Start) == missing && backend.SawCalls({Call::Find}));
+    QIQI_TEST_CHECK(run(Operation::Disable) == S_OK && backend.SawCalls({Call::Find}));
+    QIQI_TEST_CHECK(run(Operation::Remove) == S_OK && backend.SawCalls({Call::Find}));
+    backend.listener_hr = S_FALSE;
+    QIQI_TEST_CHECK(run(Operation::Suspend) == S_FALSE && backend.SawCalls({Call::Find, Call::StopListener}));
+
+    backend.lookup_hr = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(run(Operation::Suspend) == E_ACCESSDENIED && backend.SawCalls({Call::Find}));
+    QIQI_TEST_CHECK(run(static_cast<Operation>(-1)) == E_INVALIDARG && backend.SawCalls({}));
+
+    backend.lookup_hr = S_OK;
+    backend.mutation_hr = HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+    QIQI_TEST_CHECK(run(Operation::Remove) == S_OK && backend.SawCalls({Call::Find, Call::Remove}));
+    backend.start_hr = SCHED_E_TASK_DISABLED;
+    QIQI_TEST_CHECK(run(Operation::Start) == SCHED_E_TASK_DISABLED && backend.SawCalls({Call::Find, Call::Start}));
+}
+
+void CheckLauncherTaskSuspension() {
+    using Call = RecordingLauncherTaskBackend::Call;
+    RecordingLauncherTaskBackend backend;
+    const auto suspend = [&] {
+        backend.ClearCalls();
+        return launcher_task::Run(launcher_task::Operation::Suspend, {}, L"SuspendPolicy", &backend);
+    };
+
+    backend.mutation_hr = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(suspend() == E_ACCESSDENIED && backend.SawCalls({Call::Find, Call::Disable}));
+
+    backend.mutation_hr = S_OK;
+    backend.listener_hr = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    QIQI_TEST_CHECK(suspend() == backend.listener_hr &&
+        backend.SawCalls({Call::Find, Call::Disable, Call::StopListener}));
+
+    backend.listener_hr = S_OK;
+    backend.stop_hr = SCHED_E_TASK_NOT_RUNNING;
+    QIQI_TEST_CHECK(suspend() == S_OK && backend.SawCalls({Call::Find, Call::Disable, Call::StopListener, Call::StopTask}));
+
+    const std::initializer_list<Call> drain{Call::Find, Call::Disable, Call::StopListener, Call::StopTask,
+        Call::CountInstances};
+    backend.stop_hr = S_FALSE;
+    QIQI_TEST_CHECK(suspend() == S_OK && backend.SawCalls(drain));
+    backend.running_count = 1;
+    QIQI_TEST_CHECK(suspend() == E_ACCESSDENIED && backend.SawCalls(drain));
+    backend.count_hr = E_ABORT;
+    QIQI_TEST_CHECK(suspend() == E_ABORT && backend.SawCalls(drain));
 }
 
 void CheckLegacyLauncherRunMigration(const std::wstring& root) {
@@ -2227,6 +2315,8 @@ int wmain(int argc, wchar_t** argv) {
             });
 
     CheckLauncherTaskRequests();
+    CheckLauncherTaskLookupPolicy();
+    CheckLauncherTaskSuspension();
     CheckLegacyLauncherRunMigration(
         opt_in_subkey);
     CheckConfigStoreLauncherLifecycle(

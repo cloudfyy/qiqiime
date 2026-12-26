@@ -387,8 +387,13 @@ without waiting for input.
   failure restores the previous task state. After a successful commit, the
   Broker requests an immediate run of the same task or stops the current
   session's listener. MSI maintenance uses `--suspend-logon` to disable the task
-  and stop the listener before files are replaced or removed. Upgrade or
-  rollback reapplies the saved preference; explicit uninstall deletes the task.
+  and stop the listener before files are replaced or removed. Starting a
+  missing task reports the lookup error; disabling or removing a missing task
+  is a no-op. Suspending still stops the listener when the task is missing.
+  If the task exists, suspension disables it before stopping the listener and
+  checks for remaining Scheduler instances when their stop is incomplete.
+  Upgrade or rollback reapplies the saved preference; explicit uninstall
+  deletes the task.
   The old `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
   `QiQiIMEBrokerLauncher` value is removed during every migration; it is no
   longer created. A disabled preference also makes a manually started
