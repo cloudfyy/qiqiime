@@ -259,12 +259,12 @@ void StatusBarUI::SetEmojiActive(bool active) noexcept {
 
 bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
     if (!presentation_enabled_ || destroying_window_) return false;
-    if (owner && ::GetWindowThreadProcessId(owner, nullptr) != ::GetCurrentThreadId()) {
+    if (owner && !IsWindowOnCurrentThread(owner)) {
         QIQI_LOG_WARN("StatusBarUI: popup owner is not a valid window on the current thread");
         return false;
     }
     if (hwnd_ && ::IsWindow(hwnd_.Get())) {
-        if (popup_owner_ == owner) return true;
+        if (host_close_binding_.Owner() == owner) return true;
         if (!DestroyBarWindow()) return false;
     }
 
@@ -299,14 +299,10 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
         pos_.x, pos_.y, CurrentWidth(), CurrentHeight(),
         owner, nullptr, instance_, this));
     if (hwnd_) {
-        if (owner) {
-            if (::GetWindow(hwnd_.Get(), GW_OWNER) != owner ||
-                !::SetWindowSubclass(owner, &HostCloseSubclass, reinterpret_cast<UINT_PTR>(hwnd_.Get()), 0)) {
-                QIQI_LOG_ERROR("StatusBarUI: could not bind toolbar to the console close lifecycle");
-                std::ignore = DestroyBarWindow();
-                return false;
-            }
-            popup_owner_ = owner;
+        if (owner && !host_close_binding_.Bind(owner, hwnd_.Get())) {
+            QIQI_LOG_ERROR("StatusBarUI: could not bind toolbar to the console close lifecycle");
+            std::ignore = DestroyBarWindow();
+            return false;
         }
         ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
         QIQI_LOG_DEBUG("StatusBarUI window created (pos=({}, {}), size={}x{}, dpi={})",
@@ -317,21 +313,50 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
     return hwnd_.IsValid();
 }
 
+StatusBarUI::HostCloseBinding::~HostCloseBinding() noexcept {
+    Reset();
+}
+
+bool StatusBarUI::HostCloseBinding::Bind(HWND owner, HWND bar) noexcept {
+    Reset();
+    const auto id = reinterpret_cast<UINT_PTR>(bar);
+    if (::GetWindow(bar, GW_OWNER) != owner || !::SetWindowSubclass(owner, &HostCloseSubclass, id, 0)) {
+        return false;
+    }
+    owner_ = owner;
+    id_ = id;
+    return true;
+}
+
+void StatusBarUI::HostCloseBinding::Reset() noexcept {
+    const HWND owner = std::exchange(owner_, nullptr);
+    const UINT_PTR id = std::exchange(id_, 0);
+    if (owner && ::IsWindow(owner) && !::RemoveWindowSubclass(owner, &HostCloseSubclass, id)) {
+        QIQI_LOG_WARN("StatusBarUI::RemoveWindowSubclass(console) returned FALSE");
+    }
+}
+
 LRESULT CALLBACK StatusBarUI::HostCloseSubclass(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
     UINT_PTR id, DWORD_PTR /*data*/) noexcept {
+    const auto find_bar = [hwnd, id]() noexcept -> StatusBarUI* {
+        const HWND bar = reinterpret_cast<HWND>(id);
+        if (::GetWindow(bar, GW_OWNER) != hwnd ||
+            ::GetClassLongPtrW(bar, GCLP_WNDPROC) != reinterpret_cast<ULONG_PTR>(&WndProc)) return nullptr;
+        auto* self = reinterpret_cast<StatusBarUI*>(::GetWindowLongPtrW(bar, GWLP_USERDATA));
+        return self && self->hwnd_.Get() == bar && self->host_close_binding_.Owner() == hwnd ? self : nullptr;
+    };
     if (msg == WM_NCDESTROY) {
-        std::ignore = ::RemoveWindowSubclass(hwnd, &HostCloseSubclass, id);
+        if (auto* bar = find_bar()) {
+            bar->host_close_binding_.Reset();
+        } else {
+            std::ignore = ::RemoveWindowSubclass(hwnd, &HostCloseSubclass, id);
+        }
     } else if (msg == WM_CLOSE || (msg == WM_SYSCOMMAND && (wparam & 0xfff0u) == SC_CLOSE)) {
         // Keep focus notifications during the host's close handler from recreating the toolbar.
         ClosingStatusBarHost closing_host(hwnd);
-        const HWND bar = reinterpret_cast<HWND>(id);
-        if (::GetWindow(bar, GW_OWNER) == hwnd &&
-            ::GetClassLongPtrW(bar, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(&WndProc)) {
-            const BOOL destroyed = ::DestroyWindow(bar);
-            if (!destroyed) {
-                QIQI_LOG_ERROR("StatusBarUI::DestroyWindow on console close failed (error={})", ::GetLastError());
-            }
-            QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "StatusBarHost(stage=close, toolbar_destroyed={})", destroyed != FALSE);
+        if (auto* bar = find_bar()) {
+            const bool destroyed = bar->DestroyBarWindow();
+            QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "StatusBarHost(stage=close, toolbar_destroyed={})", destroyed);
         }
         return ::DefSubclassProc(hwnd, msg, wparam, lparam);
     }
@@ -607,13 +632,16 @@ void StatusBarUI::OnRightButtonUp(POINT client_pt) const {
         return;
     }
     if (const auto callback = context_menu_callback_) {
-        callback(client_pt);
+        callback(state_, client_pt);
         return;
     }
-    if (action_callback_) {
-        action_callback_(LangBarMenuId::SyncMenuState);
+    if (const auto dispatch = action_callback_) {
+        const HWND window = hwnd_.Get();
+        std::ignore = ShowImeContextMenu(state_, client_pt, false, [this, &dispatch, window](LangBarMenuId id) {
+            dispatch(id);
+            return id != LangBarMenuId::SyncMenuState || hwnd_.Get() == window;
+        });
     }
-    if (hwnd_) LangBarButton::ShowSharedPopupMenu(state_, client_pt, action_callback_);
 }
 
 void StatusBarUI::OnDpiChanged(UINT new_dpi, const RECT* suggested_rect) noexcept {
@@ -632,11 +660,7 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
     switch (msg) {
         case WM_NCDESTROY:
             if (hwnd_.Get() == hwnd) {
-                const HWND owner = std::exchange(popup_owner_, nullptr);
-                if (owner && ::IsWindow(owner) &&
-                    !::RemoveWindowSubclass(owner, &HostCloseSubclass, reinterpret_cast<UINT_PTR>(hwnd))) {
-                    QIQI_LOG_WARN("StatusBarUI::RemoveWindowSubclass(console) returned FALSE");
-                }
+                host_close_binding_.Reset();
                 std::ignore = hwnd_.Detach();
                 visible_ = false;
                 left_button_down_ = false;

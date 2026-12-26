@@ -68,6 +68,27 @@ struct LangBarMenuItem {
     constexpr bool IsSeparator() const noexcept { return text == nullptr; }
 };
 
+struct NativeMenuTarget {
+    HWND owner = nullptr;
+    HWND theme_window = nullptr;
+    uint64_t log_id = 0;
+    HRESULT result = S_OK;
+};
+
+// Returning false after SyncMenuState cancels opening the menu.
+using ContextMenuAction = std::function<bool(LangBarMenuId)>;
+using NativeMenuTargetResolver = std::function<NativeMenuTarget()>;
+
+HRESULT ShowImeContextMenu(const LangBarState& state, POINT screen_pt, bool align_bottom,
+    const ContextMenuAction& dispatch, const NativeMenuTargetResolver& native_target = {});
+
+struct MmcPopupOwners {
+    HWND toolbar = nullptr;
+    HWND menu = nullptr;
+};
+
+MmcPopupOwners ResolveMmcPopupOwners(HWND context, HWND active, HWND foreground) noexcept;
+
 // Implements ITfLangBarItemButton + ITfSource registered with GUID_LBI_INPUTMODE
 // to render the Windows taskbar tray "中/英" icon and right-click context menu.
 class LangBarButton final
@@ -156,10 +177,7 @@ private:
     static LRESULT CALLBACK ThemeWndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) noexcept;
     HRESULT NotifyUpdate(DWORD flags) noexcept;
     bool UsesTsfOwnedMenu() const noexcept;
-    HWND ResolveNativeMenuOwner() const;
-    HRESULT ShowNativePopupMenu(
-        POINT screen_pt,
-        bool align_bottom = false);
+    NativeMenuTarget ResolveNativeMenuTarget();
 
     const uint64_t log_id_;
     const PopupMode popup_mode_;

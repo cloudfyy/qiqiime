@@ -195,6 +195,8 @@ private:
     void InitLangBarItem();
     void UninitLangBarItem();
     HWND GetLangBarMenuOwner() const noexcept;
+    HWND GetFocusedContextWindow() const noexcept;
+    MmcPopupOwners GetMmcPopupOwners() const noexcept;
     void InitCompartmentSinks();
     void UninitCompartmentSinks() noexcept;
     void InitConfigAsyncWindow() noexcept;
