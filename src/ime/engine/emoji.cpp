@@ -324,6 +324,7 @@ HRESULT EmojiCatalog::LoadSymbols(
         if (additions.empty()) return invalid;
         records_.reserve(
             records_.size() + additions.size());
+#pragma warning(suppress : 26447) // The enclosing try/catch translates allocation failure to HRESULT.
         records_.insert(
             records_.end(),
             std::make_move_iterator(
