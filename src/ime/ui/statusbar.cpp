@@ -25,9 +25,11 @@ public:
 
     ~ClosingStatusBarHost() noexcept {
         const ScopedSrwExclusiveLock lock(lock_);
-        auto** entry = &first_;
-        while (*entry != this) entry = &(*entry)->next_;
-        *entry = next_;
+        gsl::not_null<ClosingStatusBarHost**> entry{&first_};
+        while (*entry.get() != this) {
+            entry = gsl::not_null{&(*entry.get())->next_};
+        }
+        *entry.get() = next_;
     }
 
     ClosingStatusBarHost(const ClosingStatusBarHost&) = delete;
@@ -35,9 +37,9 @@ public:
     ClosingStatusBarHost(ClosingStatusBarHost&&) = delete;
     ClosingStatusBarHost& operator=(ClosingStatusBarHost&&) = delete;
 
-    static bool Contains(HWND host) noexcept {
+    static bool Contains(const HWND__* host) noexcept {
         const ScopedSrwExclusiveLock lock(lock_);
-        for (auto* entry = first_; entry; entry = entry->next_) {
+        for (const auto* entry = first_; entry; entry = entry->next_) {
             if (entry->host_ == host) return true;
         }
         return false;
@@ -319,7 +321,7 @@ StatusBarUI::HostCloseBinding::~HostCloseBinding() noexcept {
 bool StatusBarUI::HostCloseBinding::Bind(HWND owner, HWND bar) noexcept {
     Reset();
     const auto id = reinterpret_cast<UINT_PTR>(bar);
-    const HWND actual = ::GetWindow(bar, GW_OWNER);
+    const auto* const actual = ::GetWindow(bar, GW_OWNER);
     if (actual != owner) {
         QIQI_LOG_CAT_ERROR(log::Keyword::UI, "StatusBarHost(stage=owner-mismatch, toolbar={}, expected={}, actual={})",
             id, reinterpret_cast<UINT_PTR>(owner), reinterpret_cast<UINT_PTR>(actual));
