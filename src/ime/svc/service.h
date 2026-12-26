@@ -38,6 +38,10 @@ struct CompositionUpdateResult;
 template <typename Completion>
 class ToolAsyncMailbox;
 
+namespace test {
+void RunMmcUiTests();
+}
+
 namespace test::service_cases {
 void TestEmojiSessionRouting();
 void TestInputMethodSwitchCompositionPolicy();
@@ -145,6 +149,7 @@ public:
 
 private:
     friend struct QiQiTextServiceBenchmarkAccess;
+    friend void test::RunMmcUiTests();
     friend void test::service_cases::TestEmojiSessionRouting();
     friend void test::service_cases::TestInputMethodSwitchCompositionPolicy();
 

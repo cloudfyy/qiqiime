@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/tsf/trace.h"
+#include "ime/svc/flowfixture.h"
 #include "common/support.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
@@ -689,6 +690,31 @@ void RunMmcUiTests() {
     QIQI_TEST_CHECK(disabled.toolbar == console.Get() && !disabled.menu);
     const auto no_context = ResolveMmcPopupOwners(nullptr, properties.Get(), unrelated.Get());
     QIQI_TEST_CHECK(no_context.toolbar == console.Get() && no_context.menu == properties.Get());
+
+    {
+        const service_cases::ServiceFlowTestFixture fixture;
+        const auto service = MakeComObject<QiQiTextService>(instance);
+        const auto manager = MakeComObject<MockTfThreadMgr>();
+        const auto document = MakeComObject<MockTfDocumentMgr>();
+        const auto context = document->CreateTestContext();
+        context->view_->hwnd_ = editor.Get();
+        QIQI_TEST_CHECK(document->Push(context.Get()) == S_OK);
+        manager->focused_document_ = document;
+        QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+        const auto deactivate = gsl::finally([&]() noexcept {
+            QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
+        });
+        service->is_mmc_host_ = true;
+        manager->thread_has_focus_ = TRUE;
+        HWND toolbar_owner = nullptr;
+        QIQI_TEST_CHECK(service->CanShowStatusBar(toolbar_owner) && toolbar_owner == console.Get());
+        QIQI_TEST_CHECK(service->GetLangBarMenuOwner() == properties.Get());
+        manager->thread_has_focus_ = FALSE;
+        QIQI_TEST_CHECK(!service->CanShowStatusBar(toolbar_owner) && !toolbar_owner);
+        context->view_->get_wnd_result_ = E_ACCESSDENIED;
+        const auto lookup = service->GetFocusedContextWindow();
+        QIQI_TEST_CHECK(!lookup.window && lookup.stage == "GetWnd" && lookup.result == E_ACCESSDENIED);
+    }
 
     StatusBarUI bar(instance);
     unsigned int sync_count = 0;

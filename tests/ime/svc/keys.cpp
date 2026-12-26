@@ -161,6 +161,18 @@ void TestEmojiSessionRouting() {
         if (cell.top >= first_tab.bottom && cell.bottom <= ui.CurrentHeight()) break;
     }
     QIQI_TEST_CHECK(scrolled_index < service->emoji_session_->Results().size());
+    const auto insertions_before_failure = context->insert_at_selection_calls_;
+    manager->thread_has_focus_ = FALSE;
+    QIQI_TEST_CHECK(ui.Finalize() == S_FALSE);
+    manager->thread_has_focus_ = TRUE;
+    manager->focused_document_.Reset();
+    QIQI_TEST_CHECK(ui.Finalize() == E_NOTIMPL);
+    manager->focused_document_ = source_document;
+    source_document->get_top_result = TS_E_NOLAYOUT;
+    QIQI_TEST_CHECK(ui.Finalize() == TS_E_NOLAYOUT);
+    source_document->get_top_result = S_OK;
+    QIQI_TEST_CHECK(service->emoji_session_ && context->range_->text_.empty() &&
+        context->insert_at_selection_calls_ == insertions_before_failure);
     const std::wstring scrolled_selection = service->emoji_session_->AtResult(scrolled_index).sequence;
     click(ui.CandidateRect(scrolled_index));
     QIQI_TEST_CHECK(context->range_->text_ == scrolled_selection &&
