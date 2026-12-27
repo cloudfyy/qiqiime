@@ -326,7 +326,7 @@ run `.\build\x64\Release\qiqi_tsf_ui_test.exe --status-bar-tests` (or use `x86`)
 just those checks, use `.\build\x64\Release\qiqi_settings_test.exe --toggle-label-tests`
 (or use `x86`).
 Use `--display-tests` on the same executable to run the visible layout, wheel,
-scrollbar, tab-header repaint, and theme/display preview regressions without the
+scrollbar, tab-header and footer repaint, and theme/display preview regressions without the
 standalone startup scenarios.
 
 Every settings test mode establishes a GUID-named private registry key and
@@ -956,6 +956,9 @@ Shortcuts and About are ordinary pages at the right end of the tab strip.
 Restore defaults, OK and Cancel share a
 fixed footer on every page; narrow/enlarged layouts use two footer rows.
 Treat those three as footer controls for painting and focus scrolling.
+When switching tabs, position and clip the incoming page before showing it, then
+invalidate the footer background and buttons as well as the page. Scrolling
+within a page still redraws only its viewport.
 Browse and Dictionary Manager sit beside the custom-dictionary radio (below it
 when space is insufficient); Browse is enabled only while Custom is selected.
 Radio commands explicitly synchronize the checked scheme before updating dependent

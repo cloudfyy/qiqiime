@@ -224,10 +224,11 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
     int y = gap;
 
     for (int page = 0; page < std::to_underlying(SettingsPage::Count); ++page) {
-        const bool active = page == std::to_underlying(ctx.active_page);
         for (const int id : SettingsPageControls(SettingsPage{page})) {
-            const bool explanation = id == kIdDisplayExplanation && !ctx.d2d.appearance.system_high_contrast;
-            ::ShowWindow(::GetDlgItem(hwnd, id), active && !explanation ? SW_SHOWNA : SW_HIDE);
+            if (page != std::to_underlying(ctx.active_page) ||
+                (id == kIdDisplayExplanation && !ctx.d2d.appearance.system_high_contrast)) {
+                ::ShowWindow(::GetDlgItem(hwnd, id), SW_HIDE);
+            }
         }
     }
 
@@ -441,6 +442,12 @@ void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept {
         LayoutSettingsControls(hwnd, ctx);
         return;
     }
+    // An inactive page can still have its previous scroll geometry. Show it only after clipping.
+    for (const int id : controls) {
+        if (id == kIdDisplayExplanation && !ctx.d2d.appearance.system_high_contrast) continue;
+        const HWND child = ::GetDlgItem(hwnd, id);
+        if ((::GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) == 0) ::ShowWindow(child, SW_SHOWNA);
+    }
     if (!::RedrawWindow(hwnd, &ctx.page_bounds, nullptr,
                         RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW)) {
         QIQI_LOG_WARN("Settings page redraw failed (error={})", ::GetLastError());
@@ -460,6 +467,16 @@ void SelectSettingsPage(HWND hwnd, DialogContext& ctx, SettingsPage page) noexce
     ::SendMessageW(tabs, TCM_SETCURSEL,
         gsl::narrow_cast<WPARAM>(std::to_underlying(page)), 0);
     LayoutSettingsControls(hwnd, ctx);
+    RECT footer{};
+    if (::GetClientRect(hwnd, &footer)) {
+        footer.top = std::clamp(ctx.page_bounds.bottom, footer.top, footer.bottom);
+        if (!::IsRectEmpty(&footer) &&
+            !::RedrawWindow(hwnd, &footer, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN)) {
+            QIQI_LOG_WARN("Settings footer redraw failed (error={})", ::GetLastError());
+        }
+    } else {
+        QIQI_LOG_WARN("Settings footer bounds query failed (error={})", ::GetLastError());
+    }
     // Selection must repaint even when the tab strip already owns focus.
     if (!::InvalidateRect(tabs, nullptr, FALSE)) {
         QIQI_LOG_WARN("Settings tab selection redraw failed (error={})", ::GetLastError());

@@ -429,6 +429,54 @@ void TestSettingsTabSelectionRepaint() {
     }
 }
 
+void TestSettingsFooterRepaint() {
+    using namespace settings_detail;
+    const auto previous_monitor = detail::MonitorMetricsOverrideStorage();
+    const auto restore = gsl::finally([&]() noexcept {
+        SetMonitorMetricsOverrideForTest(previous_monitor);
+        SetHighContrastOverrideForTest(std::nullopt);
+    });
+    SetHighContrastOverrideForTest(false);
+    for (const UINT dpi : {96u, 144u}) {
+        SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 1600, 960}, dpi});
+        QiQiConfig config;
+        config.ui_language = UiLanguage::EnUs;
+        config.ui_theme = UiTheme::Light;
+        const ScopedWindow dialog(CreateSettingsWindow(::GetModuleHandleW(nullptr), nullptr, &config));
+        QIQI_TEST_CHECK(dialog);
+        const auto& context = GetSettingsDialogContext(dialog.Get());
+        const HWND tabs = ::GetDlgItem(dialog.Get(), kIdSettingsTabs);
+        const std::array buttons{::GetDlgItem(dialog.Get(), IDOK), ::GetDlgItem(dialog.Get(), IDCANCEL)};
+        QIQI_TEST_CHECK(tabs && buttons.front() && buttons.back());
+        ::ShowWindow(dialog.Get(), SW_SHOWNOACTIVATE);
+        QIQI_TEST_CHECK(::RedrawWindow(dialog.Get(), nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW));
+        const ScopedGdiHandle<HRGN> repaint(::CreateRectRgn(0, 0, 0, 0));
+        QIQI_TEST_CHECK(repaint);
+        const auto select_page = [&](SettingsPage page) {
+            ::SendMessageW(tabs, TCM_SETCURSEL, static_cast<WPARAM>(page), 0);
+            QIQI_TEST_CHECK(context.active_page == page);
+        };
+
+        QIQI_TEST_CHECK(context.content_height > context.viewport_height);
+        const HWND scrollbar = ::GetDlgItem(dialog.Get(), kIdPageScroll);
+        ::SendMessageW(dialog.Get(), WM_VSCROLL, MAKEWPARAM(SB_BOTTOM, 0), reinterpret_cast<LPARAM>(scrollbar));
+        const int input_scroll = context.scroll_offset;
+        QIQI_TEST_CHECK(input_scroll > 0);
+        for (const auto page : {SettingsPage::Dictionary, SettingsPage::Input}) {
+            for (const HWND button : buttons) QIQI_TEST_CHECK(::ValidateRect(button, nullptr));
+            select_page(page);
+            for (const HWND button : buttons) {
+                RECT dirty{}, bounds{};
+                QIQI_TEST_CHECK(::IsWindowVisible(button) && ::GetClientRect(button, &bounds));
+                QIQI_TEST_CHECK(::GetUpdateRgn(button, repaint.Get(), FALSE) == SIMPLEREGION);
+                QIQI_TEST_CHECK(::GetRgnBox(repaint.Get(), &dirty) == SIMPLEREGION && ::EqualRect(&dirty, &bounds));
+                QIQI_TEST_CHECK(::UpdateWindow(button) && !::GetUpdateRect(button, nullptr, FALSE));
+            }
+        }
+        QIQI_TEST_CHECK(context.scroll_offset == input_scroll);
+    }
+}
+
 void TestSettingsDisplayPreview() {
     using namespace settings_detail;
     const auto original_theme = detail::ThemeDarkOverrideStorage();
@@ -1003,6 +1051,7 @@ void RunSettingsDisplayTests() {
     TestSettingsCandidateFontMenu();
     TestSettingsCandidateFontDialogPlacement();
     TestSettingsTabSelectionRepaint();
+    TestSettingsFooterRepaint();
     TestSettingsDisplayPreview();
     TestSettingsAccessibleLayout();
     RunSettingsToggleLabelTests();
