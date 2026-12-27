@@ -62,9 +62,9 @@ bool CandidateFrameContainsColor(const CandidateUI& ui, const RECT& requested, C
 
 void TestEmojiSkinControls() {
     const TsfTestCaseTrace trace(__func__);
-    const auto previous_monitor = detail::MonitorMetricsOverrideStorage();
+    const auto previous_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(), std::nullopt);
     const auto restore = gsl::finally([&]() noexcept {
-            SetMonitorMetricsOverrideForTest(previous_monitor);
+        SetMonitorMetricsOverrideForTest(previous_monitor);
         SetHighContrastOverrideForTest(std::nullopt);
     });
     SetHighContrastOverrideForTest(false);
@@ -180,7 +180,8 @@ void TestStatusBarSkinControls() {
     const auto pixel = [&](POINT point) {
         return PaintWindowPixel(window, point, bar.CurrentWidth(), bar.CurrentHeight());
     };
-    ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(button_left + cell / 2, bar.CurrentHeight() / 2));
+    const auto hover_x = gsl::narrow_cast<LONGLONG>(button_left) + cell / 2;
+    ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(hover_x, bar.CurrentHeight() / 2));
     const auto* const tooltip = bar.TooltipWindowHandle();
     QIQI_TEST_CHECK(::IsWindowVisible(bar.TooltipWindowHandle()));
     bar.SetEmojiActive(true);

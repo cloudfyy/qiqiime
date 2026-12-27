@@ -431,7 +431,7 @@ void TestSettingsTabSelectionRepaint() {
 
 void TestSettingsFooterRepaint() {
     using namespace settings_detail;
-    const auto previous_monitor = detail::MonitorMetricsOverrideStorage();
+    const auto previous_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(), std::nullopt);
     const auto restore = gsl::finally([&]() noexcept {
         SetMonitorMetricsOverrideForTest(previous_monitor);
         SetHighContrastOverrideForTest(std::nullopt);
