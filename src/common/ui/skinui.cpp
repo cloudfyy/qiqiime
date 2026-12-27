@@ -56,6 +56,9 @@ ImeSkinAppearance ApplyImeSkinAppearance(
         colors.Get(SkinColor::SelectedBorder);
     base.hover_bg =
         colors.Get(SkinColor::MenuHoverBackground);
+    base.grip_dot = base.text_secondary;
+    base.tooltip_bg = base.window_bg;
+    base.tooltip_text = base.text_primary;
     base.surface_bg = base.window_bg;
     base.input_bg = base.window_bg;
     return result;

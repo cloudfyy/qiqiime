@@ -15,6 +15,10 @@ constexpr UINT kCandidateInputPaneRefreshMessage = WM_APP + 0x3f;
 constexpr UINT_PTR kCandidateInputPaneTimer = 1;
 constexpr UINT kCandidateInputPanePollMs = 150;
 
+struct NonClientDcTraits : WindowDcGuardTraits {
+    static HDC Acquire(HWND window) noexcept { return ::GetWindowDC(window); }
+};
+
 DWORD WindowProcessId(HWND window) noexcept {
     DWORD process = 0;
     return window && ::GetWindowThreadProcessId(window, &process) != 0 ? process : 0;
@@ -535,39 +539,38 @@ LRESULT CALLBACK CandidateUI::EmojiTooltipWndProc(
             return MA_NOACTIVATE;
         case WM_ERASEBKGND:
             return 1;
-        case WM_PAINT: {
-            return PaintWindowClient(
-                hwnd,
-                [self](HDC dc, const RECT& rect) noexcept {
-                    const auto& palette = self->appearance_.palette;
-                    const ScopedGdiHandle<HBRUSH> background(
-                        ::CreateSolidBrush(palette.tooltip_bg));
-                    const ScopedGdiHandle<HBRUSH> border(
-                        ::CreateSolidBrush(palette.border_color));
-                    const ScopedSelectObject font(dc, self->font_.Get());
-                    if (!background || !border || !font) return;
-                    ::FillRect(dc, &rect, background.Get());
-                    ::FrameRect(dc, &rect, border.Get());
-                    ::SetBkMode(dc, TRANSPARENT);
-                    ::SetTextColor(dc, palette.tooltip_text);
-                    const int horizontal_padding = self->ScaleByDpi(8);
-                    RECT text_rect{
-                        rect.left + horizontal_padding,
-                        rect.top,
-                        rect.right - horizontal_padding,
-                        rect.bottom,
-                    };
-                    ::DrawTextW(
-                        dc,
-                        self->emoji_tooltip_text_.data(),
-                        gsl::narrow_cast<int>(self->emoji_tooltip_text_.size()),
-                        &text_rect,
-                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                });
+        case WM_PAINT:
+            return PaintWindowClient(hwnd, [self](HDC dc, const RECT& rect) noexcept {
+                self->PaintEmojiTooltip(dc, rect);
+            });
+        case WM_PRINTCLIENT: {
+            RECT bounds{};
+            if (wparam && ::GetClientRect(hwnd, &bounds)) self->PaintEmojiTooltip(reinterpret_cast<HDC>(wparam), bounds);
+            return 0;
         }
         default:
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
     }
+}
+
+void CandidateUI::PaintEmojiTooltip(HDC dc, const RECT& bounds) const noexcept {
+    const ScopedSaveDC saved(dc);
+    const auto& palette = appearance_.palette;
+    const ScopedGdiHandle<HBRUSH> background(::CreateSolidBrush(palette.tooltip_bg));
+    const ScopedGdiHandle<HBRUSH> border(::CreateSolidBrush(palette.border_color));
+    const ScopedSelectObject font(dc, font_.Get());
+    if (!saved || !background || !border || !font) {
+        QIQI_LOG_WARN("CandidateUI::PaintEmojiTooltip could not prepare GDI objects");
+        return;
+    }
+    ::FillRect(dc, &bounds, background.Get());
+    ::FrameRect(dc, &bounds, border.Get());
+    ::SetBkMode(dc, TRANSPARENT);
+    ::SetTextColor(dc, palette.tooltip_text);
+    const int horizontal_padding = ScaleByDpi(8);
+    RECT text_rect{bounds.left + horizontal_padding, bounds.top, bounds.right - horizontal_padding, bounds.bottom};
+    ::DrawTextW(dc, emoji_tooltip_text_.data(), gsl::narrow_cast<int>(emoji_tooltip_text_.size()), &text_rect,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 
 LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -578,6 +581,19 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
     const ComPtr<CandidateUI> keep_alive(self);
 
     switch (msg) {
+        case WM_NCPAINT:
+        case WM_NCACTIVATE: {
+            const LRESULT result = ::DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (self->hwnd_.Get() != hwnd || !self->UsesEmojiSkin() ||
+                (::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VSCROLL) == 0) return result;
+            const ScopedContextGuard<NonClientDcTraits> dc(hwnd);
+            if (dc) {
+                std::ignore = self->PaintSkinnedScrollBar(hwnd, dc.Get());
+            } else {
+                QIQI_LOG_WARN("CandidateUI::GetWindowDC(scrollbar) failed (error={})", dc.Error());
+            }
+            return result;
+        }
         case WM_GETOBJECT:
             if (lparam == UiaRootObjectId && self->hwnd_.Get() == hwnd &&
                 !self->destroying_window_) {
@@ -652,6 +668,8 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             }
             return 0;
         case WM_NCHITTEST: {
+            const LRESULT hit = ::DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (hit != HTCLIENT) return hit;
             POINT pt = PointFromLParam(lparam);
             if (::ScreenToClient(hwnd, &pt)) {
                 if (self->emoji_search_ &&
@@ -697,8 +715,12 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
                     info.cbSize = sizeof(info);
                     info.fMask = SIF_TRACKPOS;
                     if (::GetScrollInfo(hwnd, SB_VERT, &info)) position = info.nTrackPos;
+                    else QIQI_LOG_WARN("CandidateUI::GetScrollInfo(track position) failed (error={})", ::GetLastError());
                     break;
                 }
+                case SB_ENDSCROLL:
+                    if (self->UsesEmojiSkin()) self->RedrawScrollBar();
+                    return 0;
                 default: break;
             }
             self->ScrollContent(position);
@@ -713,11 +735,15 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             self->RefreshPopupLayout(HIWORD(wparam));
             return 0;
         case WM_SETTINGCHANGE:
+        case WM_SYSCOLORCHANGE:
         case WM_THEMECHANGED:
             self->HideEmojiTabTooltip();
             self->RefreshAppearance();
             self->RefreshPopupLayout();
-            ApplyDisplayThemeToWindow(hwnd, self->appearance_);
+            if (self->hwnd_.Get() == hwnd) {
+                ApplyDisplayThemeToWindow(hwnd, self->appearance_);
+                if (self->emoji_search_) self->RedrawScrollBar();
+            }
             return 0;
         case WM_ERASEBKGND:
             return 1;
@@ -727,6 +753,14 @@ LRESULT CALLBACK CandidateUI::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM
             RECT rect{};
             if (wparam && ::GetClientRect(hwnd, &rect)) self->PaintPopup(reinterpret_cast<HDC>(wparam), rect);
             return 0;
+        }
+        case WM_PRINT: {
+            const LRESULT result = ::DefWindowProcW(hwnd, msg, wparam, lparam);
+            if (self->hwnd_.Get() == hwnd && (lparam & PRF_NONCLIENT) &&
+                (!(lparam & PRF_CHECKVISIBLE) || ::IsWindowVisible(hwnd))) {
+                std::ignore = self->PaintSkinnedScrollBar(hwnd, reinterpret_cast<HDC>(wparam));
+            }
+            return result;
         }
         default:
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);

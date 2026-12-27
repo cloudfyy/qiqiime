@@ -393,7 +393,16 @@ void CandidateUI::UpdateScrollBar() const noexcept {
     } else {
         QIQI_LOG_WARN("CandidateUI::GetScrollInfo failed (error={})", ::GetLastError());
     }
-    ::SetScrollInfo(hwnd_.Get(), SB_VERT, &info, TRUE);
+    const bool skinned = UsesEmojiSkin();
+    ::SetScrollInfo(hwnd_.Get(), SB_VERT, &info, !skinned);
+    if (skinned) RedrawScrollBar();
+}
+
+void CandidateUI::RedrawScrollBar() const noexcept {
+    if (!hwnd_ || (::GetWindowLongPtrW(hwnd_.Get(), GWL_STYLE) & WS_VSCROLL) == 0) return;
+    if (!::RedrawWindow(hwnd_.Get(), nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_NOCHILDREN)) {
+        QIQI_LOG_WARN("CandidateUI::RedrawWindow(scrollbar) failed (error={})", ::GetLastError());
+    }
 }
 
 void CandidateUI::ScrollContent(int position) {

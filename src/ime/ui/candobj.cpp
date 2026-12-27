@@ -362,6 +362,7 @@ void CandidateUI::SetSkinSnapshot(const std::optional<ImeSkinSnapshot>& snapshot
     if (hwnd_) {
         ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+        if (emoji_search_) RedrawScrollBar();
     }
 }
 

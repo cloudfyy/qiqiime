@@ -9,9 +9,8 @@
 
 namespace qiqi::test::candidate_cases {
 
-inline COLORREF PaintCandidatePixel(
-    const CandidateUI& ui,
-    POINT point) {
+inline COLORREF PaintWindowPixel(HWND window, POINT point, int width, int height,
+    UINT message = WM_PRINTCLIENT, LPARAM flags = PRF_CLIENT) {
     const ScopedWindowDC screen(nullptr);
     const ScopedMemoryDC dc(
         ::CreateCompatibleDC(
@@ -20,8 +19,8 @@ inline COLORREF PaintCandidatePixel(
         bitmap(
             ::CreateCompatibleBitmap(
                 screen.Get(),
-                ui.CurrentWidth(),
-                ui.CurrentHeight()));
+                width,
+                height));
     QIQI_TEST_CHECK(
         screen &&
         dc &&
@@ -32,15 +31,19 @@ inline COLORREF PaintCandidatePixel(
     QIQI_TEST_CHECK(selected);
     static_cast<void>(
         ::SendMessageW(
-            ui.WindowHandle(),
-            WM_PRINTCLIENT,
+            window,
+            message,
             reinterpret_cast<WPARAM>(
                 dc.Get()),
-            PRF_CLIENT));
+            flags));
     return ::GetPixel(
         dc.Get(),
         point.x,
         point.y);
+}
+
+inline COLORREF PaintCandidatePixel(const CandidateUI& ui, POINT point) {
+    return PaintWindowPixel(ui.WindowHandle(), point, ui.CurrentWidth(), ui.CurrentHeight());
 }
 
 } // namespace qiqi::test::candidate_cases

@@ -11,6 +11,7 @@
 #include "ime/tsf/mocks.h"
 #include "ime/ui/candobj.h"
 #include "ime/ui/paint.h"
+#include "ime/ui/statusbar.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -58,6 +59,152 @@ bool CandidateFrameContainsColor(const CandidateUI& ui, const RECT& requested, C
 }
 
 } // namespace
+
+void TestEmojiSkinControls() {
+    const TsfTestCaseTrace trace(__func__);
+    const auto previous_monitor = detail::MonitorMetricsOverrideStorage();
+    const auto restore = gsl::finally([&]() noexcept {
+            SetMonitorMetricsOverrideForTest(previous_monitor);
+        SetHighContrastOverrideForTest(std::nullopt);
+    });
+    SetHighContrastOverrideForTest(false);
+    const auto& builtin = GetBuiltinImeSkins().front();
+    const auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
+    ui->SetUiLanguage(UiLanguage::EnUs);
+    ui->SetEmojiSearch(true);
+    const auto* const focus = ::GetFocus();
+    for (const UINT dpi : {96u, 144u, 192u}) {
+        SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 1500, 1000}, dpi});
+        ui->SetDisplayPreferences(UiTheme::Light, UiTextScale::Percent100, false);
+        ui->SetCandidates(L"", std::vector<std::wstring>(180, L"\U0001F600"), 180, 0, 0);
+        ui->MoveWindowTo(RECT{100, 30, 120, 50});
+        QIQI_TEST_CHECK(ui->Show(TRUE) == S_OK && ui->ContentHeight() > ui->CurrentHeight());
+        const HWND window = ui->WindowHandle();
+        QIQI_TEST_CHECK((::GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL) != 0);
+        const auto scroll_point = [&] {
+            RECT bounds{};
+            SCROLLBARINFO info{.cbSize = sizeof(info)};
+            QIQI_TEST_CHECK(::GetWindowRect(window, &bounds) && ::GetScrollBarInfo(window, OBJID_VSCROLL, &info));
+            const RECT bar = info.rcScrollBar;
+            QIQI_TEST_CHECK(info.xyThumbBottom > info.xyThumbTop && info.dxyLineButton > 0);
+            return std::pair{POINT{(bar.left + bar.right) / 2 - bounds.left,
+                bar.top - bounds.top + (info.xyThumbTop + info.xyThumbBottom) / 2},
+                POINT{(bar.left + bar.right) / 2 - bounds.left,
+                bar.bottom - bounds.top - info.dxyLineButton / 2}};
+        };
+        const auto paint = [&](POINT point) {
+            return PaintWindowPixel(window, point, ui->CurrentWidth(), ui->CurrentHeight(), WM_PRINT, PRF_NONCLIENT);
+        };
+        // Use non-system RGB values to detect the actual non-client paint, not only palette state.
+        ImeSkinSnapshot snapshot{builtin.id, builtin.palettes};
+        const auto set_color = [](SkinPalette& palette, SkinColor role, COLORREF value) {
+            gsl::at(palette.colors, std::to_underlying(role)) = value;
+        };
+        set_color(snapshot.palettes.light, SkinColor::SelectedBorder, RGB(87, 17, 123));
+        set_color(snapshot.palettes.dark, SkinColor::SelectedBorder, RGB(179, 212, 95));
+        set_color(snapshot.palettes.light, SkinColor::PageEnabledText, RGB(26, 91, 38));
+        ui->SetSkinSnapshot(snapshot);
+        const auto [top, down] = scroll_point();
+        QIQI_TEST_CHECK(paint(top) == snapshot.palettes.light.Get(SkinColor::SelectedBorder));
+        QIQI_TEST_CHECK(paint(down) == snapshot.palettes.light.Get(SkinColor::PageEnabledText));
+        RECT bounds{};
+        QIQI_TEST_CHECK(::GetWindowRect(window, &bounds));
+        const POINT screen{bounds.left + top.x, bounds.top + top.y};
+        QIQI_TEST_CHECK(::SendMessageW(window, WM_NCHITTEST, 0, MAKELPARAM(screen.x, screen.y)) == HTVSCROLL);
+        SCROLLINFO native_scroll{.cbSize = sizeof(native_scroll), .fMask = SIF_PAGE | SIF_POS | SIF_RANGE};
+        QIQI_TEST_CHECK(::GetScrollInfo(window, SB_VERT, &native_scroll) &&
+            native_scroll.nPage == gsl::narrow_cast<UINT>(ui->CurrentHeight()) && native_scroll.nPos == 0);
+        ::SendMessageW(window, WM_VSCROLL, SB_PAGEDOWN, 0);
+        const int scrolled = ui->ScrollOffset();
+        QIQI_TEST_CHECK(scrolled > 0);
+        QIQI_TEST_CHECK(::GetScrollInfo(window, SB_VERT, &native_scroll) && native_scroll.nPos == scrolled);
+        auto new_skin = snapshot;
+        set_color(new_skin.palettes.light, SkinColor::SelectedBorder, RGB(134, 38, 67));
+        ui->SetSkinSnapshot(new_skin);
+        const POINT moved = scroll_point().first;
+        QIQI_TEST_CHECK(moved.y > top.y && paint(moved) == new_skin.palettes.light.Get(SkinColor::SelectedBorder));
+        QIQI_TEST_CHECK(ui->WindowHandle() == window && ui->ScrollOffset() == scrolled);
+        ::SendMessageW(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        QIQI_TEST_CHECK(ui->ScrollOffset() < scrolled);
+
+        ui->SetDisplayPreferences(UiTheme::Dark, UiTextScale::Percent100, false);
+        QIQI_TEST_CHECK(paint(scroll_point().first) == new_skin.palettes.dark.Get(SkinColor::SelectedBorder));
+        const auto items = ui->PaintItemsForTest();
+        const auto placeholder = std::ranges::find_if(items, [](const CandidatePaintItem& item) { return item.boxed; });
+        const auto tab = std::ranges::find_if(items, [](const CandidatePaintItem& item) {
+            return item.selection_style == CandidatePaintItem::SelectionStyle::Underline;
+        });
+        QIQI_TEST_CHECK(placeholder != items.end() && tab != items.end());
+        QIQI_TEST_CHECK(CandidatePaintTextColor(new_skin.palettes.dark, *placeholder) ==
+            new_skin.palettes.dark.Get(SkinColor::SecondaryText));
+        ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM((tab->rect.left + tab->rect.right) / 2,
+            (tab->rect.top + tab->rect.bottom) / 2));
+        const HWND tooltip = FindThreadWindowByClass(kEmojiTooltipWndClass);
+        RECT tooltip_bounds{};
+        QIQI_TEST_CHECK(::IsWindowVisible(tooltip) && ::GetClientRect(tooltip, &tooltip_bounds));
+        QIQI_TEST_CHECK(PaintWindowPixel(tooltip, {2, 2}, tooltip_bounds.right, tooltip_bounds.bottom) ==
+            new_skin.palettes.dark.Get(SkinColor::Background));
+        QIQI_TEST_CHECK(PaintWindowPixel(tooltip, {0, 0}, tooltip_bounds.right, tooltip_bounds.bottom) ==
+            new_skin.palettes.dark.Get(SkinColor::Border));
+        ::SendMessageW(window, WM_MOUSELEAVE, 0, 0);
+
+        ui->SetDisplayPreferences(UiTheme::HighContrast, UiTextScale::Percent100, false);
+        QIQI_TEST_CHECK(ui->Appearance().high_contrast &&
+            paint(scroll_point().first) != new_skin.palettes.dark.Get(SkinColor::SelectedBorder));
+        QIQI_TEST_CHECK(::GetFocus() == focus);
+        ui->SetSkinSnapshot(std::nullopt);
+        ui->SetCandidates(L"single match", {L"\U0001F600"}, 1, 0, 0);
+        QIQI_TEST_CHECK((::GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL) == 0 && ui->ScrollOffset() == 0);
+    }
+}
+
+void TestStatusBarSkinControls() {
+    const TsfTestCaseTrace trace(__func__);
+    const auto previous_theme = detail::ThemeDarkOverrideStorage();
+    const auto restore = gsl::finally([&]() noexcept {
+        SetThemeDarkOverrideForTest(previous_theme);
+        SetHighContrastOverrideForTest(std::nullopt);
+    });
+    SetHighContrastOverrideForTest(false);
+    SetThemeDarkOverrideForTest(false);
+    const auto& builtin = GetBuiltinImeSkins().front();
+    LangBarState state{.show_status_bar = true, .show_emoji = true, .ui_language = UiLanguage::EnUs,
+        .skin_snapshot = ImeSkinSnapshot{builtin.id, builtin.palettes}};
+    StatusBarUI bar(::GetModuleHandleW(nullptr));
+    bar.UpdateState(state);
+    const auto* const focus = ::GetFocus();
+    const HWND window = bar.WindowHandle();
+    const POINT position = bar.Position();
+    const int button_left = ScalePxByDpi(StatusBarUI::kButtonsOffset, bar.CurrentDpi());
+    const int cell = ScalePxByDpi(StatusBarUI::kCellWidth, bar.CurrentDpi());
+    const auto pixel = [&](POINT point) {
+        return PaintWindowPixel(window, point, bar.CurrentWidth(), bar.CurrentHeight());
+    };
+    ::SendMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(button_left + cell / 2, bar.CurrentHeight() / 2));
+    const auto* const tooltip = bar.TooltipWindowHandle();
+    QIQI_TEST_CHECK(::IsWindowVisible(bar.TooltipWindowHandle()));
+    bar.SetEmojiActive(true);
+    for (const auto theme : {UiTheme::System, UiTheme::Dark, UiTheme::HighContrast}) {
+        state.display.theme = theme;
+        bar.UpdateState(state);
+        const auto resolved = ResolveImeSkinAppearance(state.display, state.skin_snapshot);
+        const auto& expected = resolved.display.palette;
+        QIQI_TEST_CHECK(pixel({2, bar.CurrentHeight() / 2}) == expected.window_bg);
+        QIQI_TEST_CHECK(pixel({button_left + 2, 3}) == expected.hover_bg);
+        QIQI_TEST_CHECK(pixel({button_left + 3 * cell + 2, 3}) == expected.selection_bg);
+        RECT bounds{};
+        QIQI_TEST_CHECK(bar.TooltipWindowHandle() == tooltip && ::GetClientRect(bar.TooltipWindowHandle(), &bounds));
+        QIQI_TEST_CHECK(PaintWindowPixel(bar.TooltipWindowHandle(), {2, 2}, bounds.right, bounds.bottom) ==
+            expected.tooltip_bg);
+        QIQI_TEST_CHECK(PaintWindowPixel(bar.TooltipWindowHandle(), {0, 0}, bounds.right, bounds.bottom) ==
+            expected.border_color);
+        QIQI_TEST_CHECK(bar.WindowHandle() == window && bar.Position().x == position.x &&
+            bar.Position().y == position.y && ::GetFocus() == focus);
+    }
+    SetHighContrastOverrideForTest(true);
+    ::SendMessageW(window, WM_SETTINGCHANGE, 0, 0);
+    QIQI_TEST_CHECK(pixel({2, bar.CurrentHeight() / 2}) == ::GetSysColor(COLOR_WINDOW));
+}
 
 void TestCandidateSkinRepainting() {
     const TsfTestCaseTrace trace(__func__);

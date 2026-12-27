@@ -10,6 +10,10 @@ namespace qiqi::test {
 void RunSettingsSkinTests();
 void RunCandidateSkinTests();
 void RunMenuSkinTests();
+namespace candidate_cases {
+void TestEmojiSkinControls();
+void TestStatusBarSkinControls();
+}
 
 void RunSkinTests() {
     g_dll_instance = ::GetModuleHandleW(nullptr);
@@ -21,6 +25,8 @@ void RunSkinTests() {
         "skin.input-lifecycle",
         service_cases::TestQiQiTextServiceSkinReloadFlow);
     RunTsfTestStage("skin.menu", RunMenuSkinTests);
+    RunTsfTestStage("skin.emoji-controls", candidate_cases::TestEmojiSkinControls);
+    RunTsfTestStage("skin.status-bar", candidate_cases::TestStatusBarSkinControls);
 }
 
 } // namespace qiqi::test

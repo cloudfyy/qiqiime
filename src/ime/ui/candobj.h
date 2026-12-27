@@ -294,6 +294,9 @@ private:
     RECT ViewportRect(RECT rect) const noexcept;
     void ScrollContent(int position);
     void UpdateScrollBar() const noexcept;
+    bool UsesEmojiSkin() const noexcept { return emoji_search_ && skin_snapshot_ && !appearance_.high_contrast; }
+    void RedrawScrollBar() const noexcept;
+    bool PaintSkinnedScrollBar(HWND window, HDC dc) const noexcept;
     void OnLeftButtonDown(POINT pt);
     void UpdateEmojiTabTooltip(POINT pt);
     void HideEmojiTabTooltip() noexcept;
@@ -343,6 +346,7 @@ private:
         const CandidatePaintMetrics& metrics) const noexcept;
     void PaintPopupContent(HDC hdc, const RECT& client_rect) const;
     void PaintPopup(HDC hdc, const RECT& client_rect) const;
+    void PaintEmojiTooltip(HDC dc, const RECT& bounds) const noexcept;
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
     static LRESULT CALLBACK EmojiTooltipWndProc(
         HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) noexcept;

@@ -924,7 +924,8 @@ each behavior change rather than postponing all testing until the final gate.
   window bounds and hit testing. Colored glow remains deferred.
 - [ ] Separately evaluate candidate-number/hint colors, candidate page-button
   hover/pressed states and native scrollbar adaptation; these require additional
-  drawing/state/accessibility work, not just more palette entries.
+  drawing/state/accessibility work, not just more palette entries. The Emoji
+  scrollbar already uses the native geometry and paints the active skin.
 
 ### Deferred candidate host adaptation
 
@@ -944,13 +945,13 @@ each behavior change rather than postponing all testing until the final gate.
   any exception.
 
 Standalone tools and their menus retain App-mode themes for now; tool skins are
-planned for a later phase. The floating status bar and its tooltips do not adopt
-candidate skins; their automatic themes remain on App mode. Candidates
+planned for a later phase. The floating status bar and its tooltips share the
+candidate skin, using App mode when following Windows. Candidates
 and their previews currently use App mode in all hosts. Custom quick menus
 keep their existing Windows-mode rule. Do not recolor taskbar brand/mode icons, host composition text/
 underlines, system dialogs, Windows-hosted TSF menus or host-rendered UILess
-candidates. Skin editors, external images/scripts/skin packs, and additional
-status-bar/tooltip skin support require separate design approval.
+candidates. Skin editors and external images/scripts/skin packs require
+separate design approval.
 
 ## Tracked follow-up
 

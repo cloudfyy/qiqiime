@@ -5,7 +5,6 @@
 #include "common/support/guids.h"
 #include "common/log/logger.h"
 #include "common/ui/dpi.h"
-#include "common/ui/theme.h"
 
 #include <gsl/gsl>
 #include <algorithm>
@@ -43,7 +42,7 @@ bool StatusBarUI::EnsureTooltipWindow() noexcept {
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         kStatusBarTooltipWndClass,
         L"",
-        WS_POPUP | WS_BORDER,
+        WS_POPUP,
         pos_.x, pos_.y - kInitialTooltipTopOffsetPx, kInitialTooltipWidthPx, kInitialTooltipHeightPx,
         hwnd_.Get(), nullptr, instance_, this));
     if (!tooltip_hwnd_) {
@@ -112,9 +111,15 @@ void StatusBarUI::HideTooltip() noexcept {
 
 void StatusBarUI::PaintTooltip(HDC hdc, const RECT& client_rect) const noexcept {
     const ScopedSaveDC save_dc(hdc);
-    const auto& palette = GetCurrentThemePalette();
+    const auto& palette = appearance_.palette;
     const ScopedGdiHandle<HBRUSH> bg_brush(::CreateSolidBrush(palette.tooltip_bg));
+    const ScopedGdiHandle<HBRUSH> border(::CreateSolidBrush(palette.border_color));
+    if (!bg_brush || !border) {
+        QIQI_LOG_WARN("StatusBarUI::PaintTooltip CreateSolidBrush failed");
+        return;
+    }
     ::FillRect(hdc, &client_rect, bg_brush.Get());
+    ::FrameRect(hdc, &client_rect, border.Get());
 
     const ScopedSelectObject sel_font(hdc, tooltip_font_.Get());
     ::SetBkMode(hdc, TRANSPARENT);
@@ -148,6 +153,11 @@ LRESULT CALLBACK StatusBarUI::TooltipWndProc(HWND hwnd, UINT msg, WPARAM wparam,
             return 1;
         case WM_PAINT:
             return PaintWindowClient(hwnd, [self](HDC hdc, const RECT& rc) noexcept { self->PaintTooltip(hdc, rc); });
+        case WM_PRINTCLIENT: {
+            RECT bounds{};
+            if (wparam && ::GetClientRect(hwnd, &bounds)) self->PaintTooltip(reinterpret_cast<HDC>(wparam), bounds);
+            return 0;
+        }
         default:
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
     }

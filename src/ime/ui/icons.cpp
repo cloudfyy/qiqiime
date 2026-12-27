@@ -186,17 +186,19 @@ bool StatusBarUI::HitTestStatusBarIcon(StatusBarIconKind kind, double nx, double
     return gsl::at(kIconHitTesters, idx)(nx, ny);
 }
 
-void StatusBarUI::RebuildIconBitmaps(COLORREF fg_color) noexcept {
-    const int target_px = ScaleByDpi(kIconSize);
-    if (gsl::at(icon_bitmaps_, 0).IsValid() && icon_px_ == target_px && icon_fg_color_ == fg_color) {
-        return;
+int StatusBarUI::IconSize() const noexcept {
+    return std::max(kMinimumIconSizePx, ScaleByDpi(kIconSize));
+}
+
+HBITMAP StatusBarUI::EnsureIconBitmap(StatusBarIconKind kind, COLORREF color) noexcept {
+    auto& entry = gsl::at(icon_bitmaps_, std::to_underlying(kind));
+    const int size = IconSize();
+    if (!entry.bitmap || entry.color != color || entry.size != size) {
+        entry.bitmap = CreateAntialiasedIconBitmap(kind, size, color);
+        entry.color = color;
+        entry.size = size;
     }
-    icon_px_ = target_px;
-    icon_fg_color_ = fg_color;
-    for (size_t i = 0; i < kIconCount; ++i) {
-        gsl::at(icon_bitmaps_, i) = CreateAntialiasedIconBitmap(
-            static_cast<StatusBarIconKind>(i), target_px, fg_color);
-    }
+    return entry.bitmap.Get();
 }
 
 HBITMAP StatusBarUI::GetIconBitmap(StatusBarIconKind kind) const noexcept {
@@ -204,7 +206,7 @@ HBITMAP StatusBarUI::GetIconBitmap(StatusBarIconKind kind) const noexcept {
     if (idx >= icon_bitmaps_.size()) {
         return nullptr;
     }
-    return gsl::at(icon_bitmaps_, idx).Get();
+    return gsl::at(icon_bitmaps_, idx).bitmap.Get();
 }
 
 } // namespace qiqi

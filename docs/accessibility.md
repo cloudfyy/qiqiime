@@ -285,7 +285,8 @@ Log Monitor 列表可用 `Enter` 或 `F6` 进入详情，详情中按 `Esc` 或 
 主窗口确定才保存，取消不影响实际 IME。
 
 主题决定明暗，皮肤决定色彩家族；系统及手选高对比度优先，选择皮肤不改变主题。
-候选窗、自绘快捷菜单及设置候选预览接入皮肤；工具窗口换肤留待后续。
+候选窗、自绘快捷菜单、设置候选预览、Emoji／符号面板及其滚动条和分类提示、浮动工具条
+及其悬停提示接入皮肤。Emoji 滚动条保留原生操作及辅助功能；独立工具窗口换肤留待后续。
 实际颜色读取注册表的已验证快照，程序内置配色只用于初始化缺失目录；
 一期不透明，固定二十一个稳定 ID，不支持仅靠新增注册表键添加新皮肤。
 详见[皮肤设计与配置契约](ime-skins.md)。
@@ -527,9 +528,8 @@ font at startup as well as after display changes. The candidate popup and previe
 keep their candidate font. Dictionary Manager and Log Monitor follow the saved
 IME language by default, with per-window overrides in their Language menus.
 
-This phase covers Settings, the IME's own candidate popup, both tool main windows,
-and these app-owned menus, **not all desktop windows**. The floating status bar
-and other dialogs have not all adopted these independent preferences.
+These preferences do not cover all desktop windows. The floating status bar
+and its tooltips honor the theme and skin, but not candidate fonts or text scaling.
 Host-rendered TSF candidate interfaces and
 language-bar menus, as well as system dialogs, remain host-controlled.
 App high-contrast text targets

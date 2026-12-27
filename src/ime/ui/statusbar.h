@@ -107,7 +107,9 @@ private:
     int CellCount() const noexcept { return kCellCount + (state_.show_emoji ? 1 : 0); }
     int ScaleByDpi(int px) const noexcept;
     void UpdateDpiAndFonts(UINT new_dpi) noexcept;
-    void RebuildIconBitmaps(COLORREF fg_color) noexcept;
+    void RefreshAppearance() noexcept;
+    int IconSize() const noexcept;
+    HBITMAP EnsureIconBitmap(StatusBarIconKind kind, COLORREF color) noexcept;
     void ClampToCurrentMonitor() noexcept;
     void SetInitialPosition(const RECT& work_area) noexcept;
     bool ApplyBarBounds(const RECT& work_area) noexcept;
@@ -137,9 +139,14 @@ private:
     ScopedGdiHandle<HFONT> font_;
     ScopedGdiHandle<HFONT> tooltip_font_;
     UiLanguage font_language_ = UiLanguage::Auto;
-    std::array<ScopedGdiHandle<HBITMAP>, kIconCount> icon_bitmaps_;
-    int icon_px_ = 0;
-    COLORREF icon_fg_color_ = CLR_INVALID;
+    struct IconBitmap {
+        ScopedGdiHandle<HBITMAP> bitmap;
+        COLORREF color = CLR_INVALID;
+        int size = 0;
+    };
+    std::array<IconBitmap, kIconCount> icon_bitmaps_;
+    DisplayAppearance appearance_{};
+    COLORREF hover_text_ = kLightThemePalette.text_primary;
     UINT dpi_ = 96;
     bool visible_ = false;
     bool presentation_enabled_ = true;

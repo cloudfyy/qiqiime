@@ -6,7 +6,7 @@
 #include "common/support/i18n.h"
 #include "common/log/logger.h"
 #include "common/ui/dpi.h"
-#include "common/ui/theme.h"
+#include "common/ui/skinui.h"
 
 #include <commctrl.h>
 #include <gsl/gsl>
@@ -155,6 +155,7 @@ void DrawAlphaBitmapCentered(HDC hdc, HBITMAP bmp, int bmp_size, const RECT& cel
 
 StatusBarUI::StatusBarUI(HINSTANCE instance, ActionCallback cb) noexcept
     : instance_(instance), action_callback_(std::move(cb)) {
+    RefreshAppearance();
     UpdateDpiAndFonts(96);
 }
 
@@ -184,7 +185,22 @@ void StatusBarUI::UpdateDpiAndFonts(UINT new_dpi) noexcept {
             if (!active_tooltip_text_.empty()) OnMouseLeave();
         }
     }
-    RebuildIconBitmaps(GetCurrentThemePalette().text_primary);
+    for (size_t index = 0; index < kIconCount; ++index) {
+        std::ignore = EnsureIconBitmap(static_cast<StatusBarIconKind>(index), appearance_.palette.text_primary);
+    }
+}
+
+void StatusBarUI::RefreshAppearance() noexcept {
+    const auto resolved = ResolveImeSkinAppearance(state_.display, state_.skin_snapshot);
+    appearance_ = resolved.display;
+    hover_text_ = appearance_.system_high_contrast
+        ? appearance_.palette.selection_text
+        : resolved.colors.Get(SkinColor::MenuHoverText);
+    if (hwnd_) {
+        ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
+        ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+    }
+    if (tooltip_hwnd_) ::InvalidateRect(tooltip_hwnd_.Get(), nullptr, FALSE);
 }
 
 void StatusBarUI::SetPosition(POINT new_pos) noexcept {
@@ -252,7 +268,6 @@ void StatusBarUI::Show(bool visible, HWND owner) noexcept {
         (!owner || !ClosingStatusBarHost::Contains(owner));
     visible_ = can_show && EnsureBarWindow(owner);
     if (visible_) {
-        ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
         ::ShowWindow(hwnd_.Get(), SW_SHOWNOACTIVATE);
         ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
     } else {
@@ -266,7 +281,10 @@ void StatusBarUI::Show(bool visible, HWND owner) noexcept {
 void StatusBarUI::UpdateState(const LangBarState& state, bool allow_show, HWND owner) noexcept {
     const bool language_changed = state_.ui_language != state.ui_language;
     const bool width_changed = state_.show_emoji != state.show_emoji;
+    const bool appearance_changed = state_.display.theme != state.display.theme ||
+        state_.skin_snapshot != state.skin_snapshot;
     state_ = state;
+    if (appearance_changed) RefreshAppearance();
     if (language_changed) UpdateDpiAndFonts(dpi_);
     if (width_changed && hwnd_) {
         OnMouseLeave();
@@ -341,7 +359,7 @@ bool StatusBarUI::EnsureBarWindow(HWND owner) noexcept {
             std::ignore = DestroyBarWindow();
             return false;
         }
-        ApplySystemThemeToMenuAndWindow(hwnd_.Get(), IsSystemDarkTheme());
+        ApplyDisplayThemeToWindow(hwnd_.Get(), appearance_);
         QIQI_LOG_DEBUG("StatusBarUI window created (pos=({}, {}), size={}x{}, dpi={})",
                        pos_.x, pos_.y, CurrentWidth(), CurrentHeight(), dpi_);
     } else {
@@ -500,7 +518,7 @@ const wchar_t* StatusBarUI::GetTooltipTextForX(int client_x) const noexcept {
 
 void StatusBarUI::PaintBar(HDC hdc, const RECT& client_rect) noexcept {
     const ScopedSaveDC save_dc(hdc);
-    const auto& palette = GetCurrentThemePalette();
+    const auto& palette = appearance_.palette;
     const int grip_w = ScaleByDpi(kGripWidth);
     const int buttons_offset = ScaleByDpi(kButtonsOffset);
     const int cell_w = ScaleByDpi(kCellWidth);
@@ -542,30 +560,31 @@ void StatusBarUI::PaintBar(HDC hdc, const RECT& client_rect) noexcept {
     //    Cell 1: Antialiased bitmap for Half-width Crescent Moon / Full-width Circle
     //    Cell 2: Antialiased bitmap for Chinese Punctuation (。，) / English Punctuation (.,)
     //    Optional Emoji Smile, followed by Settings Gear
-    RebuildIconBitmaps(palette.text_primary);
-
     const auto& str = GetUiStrings(state_.ui_language);
     const ScopedGdiHandle<HBRUSH> hover_brush(::CreateSolidBrush(palette.hover_bg));
     const ScopedGdiHandle<HBRUSH> active_brush(
         emoji_active_ ? ::CreateSolidBrush(palette.selection_bg) : nullptr);
-    ::SetTextColor(hdc, palette.text_primary);
     for (int i = 0; i < CellCount(); ++i) {
         const int left = buttons_offset + i * cell_w;
         RECT cell_rc{
             left, kCellVerticalInsetPx,
             left + cell_w - kCellTrailingInsetPx, client_rect.bottom - kCellVerticalInsetPx};
         const auto& cell = StatusBarCell(i, state_.show_emoji);
+        COLORREF text_color = palette.text_primary;
         if (active_brush && cell.click_action == LangBarMenuId::OpenEmoji) {
             ::FillRect(hdc, &cell_rc, active_brush.Get());
-        } else if (hovered_zone_ == i + 1) {
+            text_color = palette.selection_text;
+        } else if (hover_brush && hovered_zone_ == i + 1) {
             ::FillRect(hdc, &cell_rc, hover_brush.Get());
+            text_color = hover_text_;
         }
         if (cell.select_text != nullptr) {
             const wchar_t* label = cell.select_text(state_, str);
+            ::SetTextColor(hdc, text_color);
             ::DrawTextW(hdc, label, -1, &cell_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         } else {
-            const HBITMAP bmp = GetIconBitmap(cell.select_icon(state_));
-            DrawAlphaBitmapCentered(hdc, bmp, icon_px_, cell_rc);
+            const HBITMAP bmp = EnsureIconBitmap(cell.select_icon(state_), text_color);
+            DrawAlphaBitmapCentered(hdc, bmp, IconSize(), cell_rc);
         }
     }
 }
@@ -814,17 +833,22 @@ LRESULT StatusBarUI::HandleMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         case WM_SETTINGCHANGE:
             UpdateDpiAndFonts(dpi_);
             [[fallthrough]];
+        case WM_SYSCOLORCHANGE:
         case WM_THEMECHANGED:
-            ApplySystemThemeToMenuAndWindow(hwnd, IsSystemDarkTheme());
+            RefreshAppearance();
             if (action_callback_) {
                 action_callback_(LangBarMenuId::SyncMenuState);
             }
-            ::InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_ERASEBKGND:
             return 1;
         case WM_PAINT:
             return PaintWindowClient(hwnd, [this](HDC hdc, const RECT& rc) noexcept { PaintBar(hdc, rc); });
+        case WM_PRINTCLIENT: {
+            RECT bounds{};
+            if (wparam && ::GetClientRect(hwnd, &bounds)) PaintBar(reinterpret_cast<HDC>(wparam), bounds);
+            return 0;
+        }
         default:
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
     }

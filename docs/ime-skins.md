@@ -175,9 +175,8 @@ A01～A06、B01～B15 仅用于本稿图例对照，不是配置格式或最终�
 
 ## 7. 哪些界面元素可以支持皮肤
 
-**建议首批范围：候选窗口全部自绘区域 + 输入法自绘快捷菜单 + 设置中的候选预览。**
-一期上述三个自绘区域已经接入；表中的额外交互、滚动条及材质仍是后续建议，
-不能因基础颜色接入就宣称所有效果已经实现。
+候选窗口、输入法自绘快捷菜单和设置中的候选预览已经接入皮肤。Emoji／符号面板、
+浮动工具条以及两者的自绘悬停提示也共用同一套配色。表中仍标为二期的控件和材质未实现。
 皮肤首先改变视觉颜色，不改变控件的行为、文字内容和布局规则。
 
 ### 7.1 候选窗口内部
@@ -191,7 +190,7 @@ A01～A06、B01～B15 仅用于本稿图例对照，不是配置格式或最终�
 | 候选编号与编码提示 | 可选的独立次要文字色 | 二期候选项。目前编号与候选文字合并绘制；独立着色需要拆分绘制和共享测量，不是简单替换字符串颜色。 |
 | 上一页 / 下一页 | 可用文字色、禁用文字色 | 一期覆盖已有状态。悬停、按下背景需要新增状态处理，不算现成能力。 |
 | 无候选提示 | 提示文字颜色 | 一期可接入文字角色；不得把无候选当成可点击的候选项。 |
-| 页内滚动条 | 后续可设计轨道、滑块、箭头颜色 | 当前为原生滚动条，一期保持系统外观。完整皮肤化需要额外控件或绘制适配，并验证滚动、命中、DPI 与可访问性。 |
+| 页内滚动条 | Emoji／符号面板的轨道、滑块、箭头 | 选用皮肤时按原生滚动条的几何信息绘制，保留 Windows 的拖动、点击与辅助功能语义。普通候选窗、默认皮肤及高对比度保留系统绘制。 |
 | 候选分隔线 | 颜色、细线样式 | 二期。线宽及间距属于布局度量，不能由每套纯配色任意改变。 |
 
 候选选中边框**不是键盘焦点框**：候选窗口不激活，不能为了展示皮肤焦点
@@ -205,8 +204,8 @@ Direct2D、GDI、测量、换行与命中测试必须使用一致的文本片段
 | 输入法自绘快捷菜单 | 菜单底色、外框、项文字、悬停/选择底色、勾选标记、分隔线 | 推荐一期接入。菜单从状态栏打开时也按输入法菜单规则处理。 |
 | 菜单禁用态与键盘焦点 | 禁用文字、焦点提示 | 必须一起设计。当前禁用字色与焦点绘制存在系统颜色/系统绘制路径，不能仅替换菜单底色就宣称完整支持。 |
 | 设置中的候选预览 | 候选底板、标题、文字、选中行与边框 | 推荐一期同步，复用相同颜色解析；只预览当前编辑值，不启动输入组合，也不改变设置窗口配色。 |
-| 浮动状态条 | 底板、外框、拖拽把手、文字、按钮悬停、自绘图标前景色 | 技术上可扩展，但**默认不接入候选皮肤**，继续使用 App mode。若扩展，应另行确认开关和配色规则。 |
-| 自绘 Tooltip | 背景、文字、边框 | 技术上可扩展，但现有 Tooltip 属于状态条，继续使用 App mode；不能因菜单换肤而自动一起改色。 |
+| 浮动状态条 | 底板、外框、拖拽把手、文字、自绘图标及悬停／激活状态 | 共用「候选窗口 → 皮肤」；跟随系统时采用 App mode，显式浅色／深色使用相应版本。 |
+| 自绘 Tooltip | 背景、文字、边框 | 浮动工具条和 Emoji 分类提示均跟随各自窗口的皮肤和主题。 |
 | 将来的其他 IME 自绘面板 | 标题、列表、按钮、选择与禁用态 | 只有实际新增面板后再评估共用角色，本稿不提前承诺这些界面存在。 |
 
 菜单的“悬停”“键盘焦点”和“勾选”是三种状态：悬停或焦点可突出当前操作项，
@@ -439,7 +438,7 @@ RGB24 高字节为零是存储格式约定，不是 Windows 的能力限制。�
   改变它也不改主题。非法选择拒绝保存；旧配置缺少选择项时用合法的默认项。
   内置目录已有内容不在每次启动时强制覆盖；配色编辑器不属于本次一期承诺。
 - 系统/手选高对比度按既有优先级绕过皮肤颜色；关闭后恢复同一皮肤。
-  原生滚动条、系统菜单与 tools 不因注册表中新增配色而自动换肤。
+  除 Emoji／符号面板已适配的滚动条外，其他原生滚动条、系统菜单与独立工具不随皮肤改变。
 
 ## 9. 建议实施顺序与验收
 
@@ -448,7 +447,8 @@ RGB24 高字节为零是存储格式约定，不是 Windows 的能力限制。�
   补全主文字、禁用态、选中与焦点的配色。
 - **二期**：评估渐变与圆角/阴影/细分隔线；
   再按需要增加编号独立色、候选按钮悬停/按下态及滚动条适配，不捆绑一次完成。
-- **另行讨论**：状态条、自绘 Tooltip 及未来面板。默认不扩大工具和系统界面的范围。
+- **已补齐**：Emoji／符号面板的分类提示、搜索占位文字与滚动条，以及浮动工具条和其提示框。
+  不改变彩色 Emoji 字形、原生菜单或独立工具的外观。
 
 验收应同时覆盖可读性和输入行为：所有接入元素的普通/选中/禁用状态、
 四种 Windows/App mode 组合、系统及手选高对比度、横竖排和长候选、
@@ -476,13 +476,13 @@ The first-phase design is confirmed: all 21 skins with 42 complete Light/Dark
 palettes. Theme chooses brightness; skin chooses the color family. These rules and
 illustrations remain illustrative rather than real-host acceptance evidence.
 
-Implemented initial surfaces are the candidate popup's custom-drawn regions,
-the IME quick menu, and the local candidate preview. Native scrollbars, separate
-number/hint colors, and candidate-button hover/pressed states need additional work.
-The floating status bar and its tooltips could be extended separately but remain
-on App mode by default. Standalone tool skins are deferred to a later phase;
-they currently retain their application theme. Taskbar icons, host-rendered TSF UI,
-composition text, and system dialogs are outside the candidate-skin scope.
+The candidate popup, custom quick menu, local candidate preview, Emoji and
+symbols panel, floating status bar, and their custom tooltips share the saved skin.
+The Emoji panel also skins the track, thumb, and arrows of its native vertical
+scrollbar; Windows still handles scrolling and accessibility. Default and
+high-contrast modes use system scrollbar rendering. Ordinary candidate and
+menu scrollbars remain native, as do taskbar icons, host-rendered TSF UI,
+composition text, and system dialogs. Standalone tools keep their application theme.
 
 Keep semantic color roles shared without conflating hover, selection, checked,
 disabled, and keyboard-focus states. A default skin, stable identifiers, built-in
@@ -500,8 +500,9 @@ Custom quick menus retain their existing Windows-mode rule. This describes
 current source, not a retroactive change to published releases.
 Default skin retains the existing palette.
 Mode changes retain the skin ID, and skin changes retain the mode; both choices
-survive temporary high contrast. Tools/status/tooltips retain their separate App-mode
-behavior. Extra surface scope and material effects remain separate decisions.
+survive temporary high contrast. The floating status bar and its tooltips use
+App mode when following Windows. Extra surface scope and material effects remain
+separate decisions.
 App mode means the Windows application preference, not an arbitrary application's
 own per-window theme. Universal host-theme detection is not promised.
 Skin changes must preserve input

@@ -5,9 +5,90 @@
 #include "common/log/logger.h"
 #include "ime/fsm/fsm.h"
 #include <gsl/gsl>
+#include <oleacc.h>
 #include <algorithm>
+#include <array>
 
 namespace qiqi {
+namespace {
+
+bool FillScrollPart(HDC dc, const RECT& rect, COLORREF color) noexcept {
+    if (::IsRectEmpty(&rect)) return true;
+    if (::SetDCBrushColor(dc, color) == CLR_INVALID ||
+        !::FillRect(dc, &rect, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)))) {
+        QIQI_LOG_WARN("CandidateUI::PaintSkinnedScrollBar fill failed");
+        return false;
+    }
+    return true;
+}
+
+bool PaintScrollArrow(HDC dc, const RECT& rect, bool down, bool pressed, COLORREF color) noexcept {
+    const LONG size = std::min(rect.right - rect.left, rect.bottom - rect.top);
+    if (size < 4) return true;
+    const LONG radius = std::max(1L, size / 4);
+    const LONG x = rect.left + (rect.right - rect.left) / 2;
+    const LONG y = rect.top + (rect.bottom - rect.top) / 2 + (pressed ? 1 : 0);
+    const LONG direction = down ? 1 : -1;
+    const std::array points{POINT{x - radius, y - direction * radius},
+        POINT{x + radius, y - direction * radius}, POINT{x, y + direction * radius}};
+    if (::SetDCBrushColor(dc, color) == CLR_INVALID ||
+        !::Polygon(dc, points.data(), gsl::narrow_cast<int>(points.size()))) {
+        QIQI_LOG_WARN("CandidateUI::PaintSkinnedScrollBar arrow failed");
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool CandidateUI::PaintSkinnedScrollBar(HWND window, HDC dc) const noexcept {
+    if (!dc || !UsesEmojiSkin() ||
+        (::GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL) == 0) return false;
+
+    SCROLLBARINFO info{.cbSize = sizeof(info)};
+    if (!::GetScrollBarInfo(window, OBJID_VSCROLL, &info)) {
+        QIQI_LOG_WARN("CandidateUI::GetScrollBarInfo failed (error={})", ::GetLastError());
+        return false;
+    }
+    if ((gsl::at(info.rgstate, 0) & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN)) ||
+        ::IsRectEmpty(&info.rcScrollBar)) return false;
+    RECT window_rect{};
+    if (!::GetWindowRect(window, &window_rect)) {
+        QIQI_LOG_WARN("CandidateUI::GetWindowRect(scrollbar) failed (error={})", ::GetLastError());
+        return false;
+    }
+    RECT track = info.rcScrollBar;
+    ::OffsetRect(&track, -window_rect.left, -window_rect.top);
+    const ScopedSaveDC saved(dc);
+    const ScopedSelectObject brush(dc, ::GetStockObject(DC_BRUSH));
+    const ScopedSelectObject pen(dc, ::GetStockObject(NULL_PEN));
+    if (!saved || !brush || !pen) {
+        QIQI_LOG_WARN("CandidateUI::PaintSkinnedScrollBar could not select GDI objects");
+        return false;
+    }
+    const auto color = [this](SkinColor role) noexcept { return skin_colors_.Get(role); };
+    if (!FillScrollPart(dc, track, color(SkinColor::Background))) return false;
+
+    const LONG arrow_height = std::clamp<LONG>(info.dxyLineButton, 0, (track.bottom - track.top) / 2);
+    const RECT up{track.left, track.top, track.right, track.top + arrow_height};
+    const RECT down{track.left, track.bottom - arrow_height, track.right, track.bottom};
+    const auto paint_arrow = [&](const RECT& rect, DWORD state, bool points_down) noexcept {
+        const bool pressed = (state & STATE_SYSTEM_PRESSED) != 0;
+        if (pressed && !FillScrollPart(dc, rect, color(SkinColor::SelectedBackground))) return false;
+        return PaintScrollArrow(dc, rect, points_down, pressed,
+            color(pressed ? SkinColor::SelectedText : (state & STATE_SYSTEM_UNAVAILABLE)
+                ? SkinColor::PageDisabledText : SkinColor::PageEnabledText));
+    };
+    if (!paint_arrow(up, gsl::at(info.rgstate, 1), false) ||
+        !paint_arrow(down, gsl::at(info.rgstate, 5), true)) return false;
+    const LONG inset = std::min<LONG>(ScaleByDpi(2), (track.right - track.left - 1) / 2);
+    const LONG thumb_top = std::clamp<LONG>(track.top + info.xyThumbTop, up.bottom, down.top);
+    const LONG thumb_bottom = std::clamp<LONG>(track.top + info.xyThumbBottom, thumb_top, down.top);
+    const RECT thumb{track.left + inset, thumb_top, track.right - inset, thumb_bottom};
+    return FillScrollPart(dc, thumb, color(SkinColor::SelectedBorder)) &&
+        FillScrollPart(dc, {track.left, track.top, track.left + 1, track.bottom}, color(SkinColor::Border));
+}
+
 void CandidateUI::InitDirect2DAndDirectWrite() noexcept {
     if (!CreateD2DDcTargetAndDWrite(d2d_factory_, dwrite_factory_, d2d_dc_target_)) {
         QIQI_LOG_WARN("CandidateUI::InitDirect2DAndDirectWrite incomplete (d2d={}, dwrite={}, target={}); GDI fallback active",
@@ -67,10 +148,9 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
         PaintItem::SelectionStyle::Filled,
         emoji_search_,
     });
-    if (emoji_search_ && raw_code_.empty()) {
-        const COLORREF gray = appearance_.high_contrast ? ::GetSysColor(COLOR_GRAYTEXT) :
-            appearance_.palette.is_dark ? RGB(176, 176, 176) : RGB(105, 105, 105);
-        if (appearance_.high_contrast || ColorContrastRatio(gray, skin_colors_.Get(SkinColor::Background)) >= 4.5) {
+    if (emoji_search_ && raw_code_.empty() && !UsesEmojiSkin() && !appearance_.high_contrast) {
+        const COLORREF gray = appearance_.palette.is_dark ? RGB(176, 176, 176) : RGB(105, 105, 105);
+        if (ColorContrastRatio(gray, skin_colors_.Get(SkinColor::Background)) >= 4.5) {
             fixed_items.back().text_color_override = gray;
         }
     }
