@@ -1,3 +1,30 @@
+# QiQiIME 1.6.5 MMC 双屏与 Emoji 光标修复
+
+数字版本：`1.6.5`；发行标签：`v1.6.5`。
+
+- **任务计划程序与 MMC**：原生右键菜单出现在当前可交互窗口所在的屏幕，并按该屏幕
+  的 DPI 绘制。浮动工具条跟随控制台跨屏移动，在同一控制台内切换编辑焦点时保持可见；
+  控制台关闭时仍先清理奇奇自己的工具条。
+- **Emoji 连续上屏**：每次插入后，光标移到整个表情序列之后。记事本等宿主不自动移动
+  光标时，后续表情也会按选择顺序插入；面板保持打开。
+- **验证**：x64/x86 的 MMC、Emoji 和组合生命周期定向测试，以及双架构云端 Nightly
+  Lint 均通过。真实任务计划程序和记事本的复测方法见[宿主测试指南](hosts.md)。
+
+## English
+
+Source version `1.6.5`; release tag `v1.6.5`.
+
+- **Task Scheduler and MMC:** Native context menus open on the active dialog
+  or console's display and use that display's DPI. The floating toolbar follows
+  the console across displays and stays visible when focus moves between its
+  controls. Console close still cleans up only QiQi's own toolbar.
+- **Repeated emoji insertion:** Each insertion advances the caret past the
+  complete emoji sequence. Subsequent selections appear in order even in hosts
+  such as Notepad that do not advance the caret automatically. The picker stays open.
+- **Validation:** Focused MMC, emoji, and composition lifecycle tests and cloud
+  Nightly Lint passed on x64 and x86. See the [host testing guide](hosts.md)
+  for the real Task Scheduler and Notepad checks.
+
 # QiQiIME 1.6.4 Launcher 调度与运行时修复
 
 数字版本：`1.6.4`；发行标签：`v1.6.4`。
