@@ -155,6 +155,8 @@ void TestChoicesAndSerialization(MSIHANDLE install, const UiState& ui) {
         L"C:\\Program Files\\QiQiIME\\"));
     QIQI_TEST_CHECK(IsPendingProgramFile(L"!\\??\\c:\\program files\\qiqiime\\data\\wubi86_jidian.qdict",
         L"C:\\Program Files\\QiQiIME"));
+    QIQI_TEST_CHECK(IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME\\data\\wubisplit.tsv",
+        L"C:\\Program Files\\QiQiIME"));
     QIQI_TEST_CHECK(!IsPendingProgramFile(L"\\??\\C:\\Program Files\\Other\\x64\\qiqiime.dll",
         L"C:\\Program Files\\QiQiIME"));
     QIQI_TEST_CHECK(!IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME-backup\\x64\\qiqiime.dll",

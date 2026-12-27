@@ -662,13 +662,20 @@ It reports the row and column of invalid reviewed data, recomputes each full
 code, and checks exact character–code pairs (not just the key) in the Jidian
 dictionary. Rows marked `待人工复核`, `需修正`, `存疑`, or left blank are
 omitted; any other unrecognized status is an error. The generator writes
-the [decomposition table](../data/wubi86-decomposition.tsv) as UTF-8 without
+the [decomposition table](../data/wubisplit.tsv) as UTF-8 without
 a BOM, using LF line endings. Do not edit the TSV by hand.
 `QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.
-CMake embeds the TSV as read-only records and reconfigures when it changes.
-No workbook, extra runtime file, or root font needs to be installed. The
-default-off setting only shows the reviewed record for the highlighted
-single character in the IME's own `z` pinyin candidate window.
+CMake copies the TSV to the shared `data` directory; ZIP and MSI distribute one
+copy for both architectures. It is not compiled into the DLL or stored in a
+`.qdict` file. The runtime needs neither the workbook nor a root font.
+With both pinyin lookup and decomposition hints enabled, the IME maps the
+shared TSV read-only, validates it and shares the Unicode scalar-to-row-offset
+index among candidate windows in the host process. Subsequent selections
+use binary search and decode only the matched row. The reader accepts the
+generated format up to 64 MiB with records up to 4 KiB.
+A missing or invalid file reports an HRESULT and leaves reverse lookup
+unchanged. Data-only updates do not require rebuilding the DLL: replace the
+shared TSV with the generated table, then restart the host to load it.
 
 ### TSF hang diagnostics
 

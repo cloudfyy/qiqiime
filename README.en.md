@@ -178,6 +178,9 @@ assets are already available. Per-version changes remain in the
   UI Automation/Narrator support for the candidate list. TSF UILess presentation
   follows host-controlled visibility, update flags, document association, and
   negotiated Begin/Update/End lifecycle without an unnegotiated popup fallback.
+- Optional Wubi decomposition hints for the highlighted reviewed character in
+  `z` pinyin lookup (off by default). Both architectures use the same external
+  `data\wubisplit.tsv`. If it is unavailable, lookup and input still work.
 - Standalone settings, dictionary manager, and local ETW log-monitor tools.
   Settings and tool interfaces support Simplified Chinese and English.
 - The standalone Settings window has seven pages: Input, Dictionary, Candidates,

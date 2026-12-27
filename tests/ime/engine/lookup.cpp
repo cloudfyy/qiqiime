@@ -7,6 +7,7 @@
 #include "ime/engine/emoji.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/pinyin.h"
+#include "ime/engine/wubisplit.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -418,6 +419,51 @@ void TestPhraseCharacterSelection() {
     QIQI_TEST_CHECK(engine.ProcessKey(VK_OEM_6).committed_text == L"\U00020001");
     QIQI_TEST_CHECK(engine.ProcessKey(VK_OEM_6).action == KeyActionType::PassThrough);
     QIQI_TEST_CHECK(engine.PromotedPhrases().empty());
+}
+
+void TestWubiDecompositionIndex() {
+    const auto prefix = std::filesystem::temp_directory_path() /
+        (L"qiqi-wubisplit-" + std::to_wstring(::GetCurrentProcessId()) + L"-" + std::to_wstring(::GetTickCount64()));
+    const std::filesystem::path table_path = prefix.wstring() + L".tsv";
+    const std::filesystem::path invalid_path = prefix.wstring() + L"-invalid.tsv";
+    const auto cleanup = gsl::finally([&]() noexcept {
+        std::error_code error;
+        std::ignore = std::filesystem::remove(invalid_path, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+        std::ignore = std::filesystem::remove(table_path, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    constexpr std::string_view header =
+        "# QiQi Wubi 86 Decomposition 1\n"
+        "# Test fixture\n"
+        "字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示\n";
+    constexpr std::string_view first = "一\t单笔画\t一:G\t-\t-\t-\t-\t-\tGGLL\tG\t横键连按\n";
+    constexpr std::string_view supplementary =
+        "\U00020000\t末笔识别\t\U00020001:A|口:K\t1,2\t横\t左右\tG\t-\tAKG\tAK\t扩展字\n";
+    std::string table(header);
+    table.append(first).append(supplementary);
+
+    WubiDecompositionIndex index;
+    QIQI_TEST_CHECK(index.Open(table_path) == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(table_path, codec::AsByteSpan(table)) == S_OK);
+    QIQI_TEST_CHECK(index.Open(table_path) == S_OK);
+    WubiDecomposition split;
+    QIQI_TEST_CHECK(index.Lookup(L"\U00020000", split) == S_OK &&
+        split.roots == L"\U00020001:A|口:K" && split.taken_positions == L"1,2" &&
+        split.full_code == L"AKG" && split.short_code == L"AK" && split.note == L"扩展字");
+    QIQI_TEST_CHECK(index.Lookup(L"\U00020001", split) == S_FALSE &&
+        index.Lookup(L"一一", split) == S_FALSE && split.note == L"扩展字");
+
+    const auto reject = [&](std::string_view bytes, HRESULT expected) {
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(invalid_path, codec::AsByteSpan(bytes)) == S_OK);
+        QIQI_TEST_CHECK(index.Open(invalid_path) == expected);
+    };
+    reject(std::string(header).append(supplementary).append(first), HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    reject(std::string_view(table).substr(0, table.size() - 1), HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+    auto bad_utf8 = table;
+    gsl::at(bad_utf8, bad_utf8.size() - 2) = '\xFF';
+    reject(bad_utf8, HRESULT_FROM_WIN32(ERROR_NO_UNICODE_TRANSLATION));
+    QIQI_TEST_CHECK(index.Lookup(L"一", split) == S_OK && split.full_code == L"GGLL");
 }
 
 void TestZPinyinLookup() {

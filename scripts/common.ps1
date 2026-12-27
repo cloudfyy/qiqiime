@@ -14,7 +14,8 @@ $script:QiQiSharedIndexFileNames = @(
     "conv.idx",
     "charset.idx",
     "emoji.tsv",
-    "symbols.tsv"
+    "symbols.tsv",
+    "wubisplit.tsv"
 )
 $script:QiQiDataFileNames = @(
     "wubi86_jidian.txt",

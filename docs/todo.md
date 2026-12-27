@@ -1020,8 +1020,9 @@ separate design approval.
     the architecture as reference only, not as redistributable source data.
     The reviewed 20-character pilot is maintained in the
     [Excel workbook](../data/wubi86-decomposition.xlsx) and validated by the
-    [data generator](../scripts/generate_wubi86_decomposition.ps1). CMake embeds
-    it in the IME. `show_wubi_decomposition` is default-off and annotates only
+    [data generator](../scripts/generate_wubi86_decomposition.ps1). Both
+    architectures map the same external TSV read-only, independently of the
+    active dictionary. `show_wubi_decomposition` is default-off and annotates only
     the highlighted, reviewed single character during `z` lookup in the own
     candidate popup. The text-only pilot leaves candidate strings, ordering,
     and commits unchanged. Before importing external split data, verify its

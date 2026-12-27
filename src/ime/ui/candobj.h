@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,7 @@ namespace qiqi {
 using Microsoft::WRL::ComPtr;
 class CandidateAutomationItem;
 class CandidatePageButtonAutomationItem;
+class WubiDecompositionIndex;
 template <typename Derived, typename PatternInterface>
 class CandidateAutomationFragment;
 
@@ -380,6 +382,7 @@ private:
     std::vector<std::wstring> candidate_labels_;
     std::wstring header_label_;
     std::wstring wubi_decomposition_hint_;
+    std::shared_ptr<const WubiDecompositionIndex> wubi_decomposition_index_;
     std::wstring wubi_hint_label_;
     RECT wubi_hint_rect_{};
     bool show_wubi_decomposition_ = false;

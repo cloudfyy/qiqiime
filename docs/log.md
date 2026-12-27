@@ -405,6 +405,14 @@ reflect conversion candidates rather than only the raw Wubi code. Do not force
 commit, hide an unclaimed popup, inject keys, or change ordinary composition
 behavior to imitate host adoption.
 
+### Wubi decomposition data
+
+When the external table is first loaded in a host, UI/Verbose capture records
+`WubiDecomposition(stage=data-ready, rows=..., bytes=...)`. A missing,
+unreadable, or invalid file reports its HRESULT as `WubiDecomposition::LoadBundled`.
+Neither record contains the user's input or selected character. A character
+with no reviewed split is an ordinary miss, not an error.
+
 ### Candidate positioning
 
 Correlate `CandidatePosition`, `CandidatePositionPopup`, and `CandidateVisibility`

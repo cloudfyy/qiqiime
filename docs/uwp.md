@@ -401,6 +401,10 @@ the previous leading-`z` behavior or leaves the candidate hint disabled. The
 AppContainer fixture also verifies this fallback, read-only lookup, and denied
 writes for the pinyin index.
 
+The optional Wubi split hint maps `data\wubisplit.tsv` read-only
+under the same inherited data-directory access. If it cannot be opened or
+validated, only the split hint is unavailable; pinyin lookup is unchanged.
+
 Candidate character-set filtering uses the shared `data\charset.idx`. The IME
 opens and maps this 16 KiB bitmap only after selecting GB2312 or GBK, validates
 its pinned payload, and never writes it. Missing or denied access retains the

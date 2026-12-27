@@ -5,7 +5,7 @@
 param(
     [string]$WorkbookPath = (Join-Path $PSScriptRoot '..\data\wubi86-decomposition.xlsx'),
     [string]$DictionaryPath = (Join-Path $PSScriptRoot '..\data\wubi86_jidian.txt'),
-    [string]$OutputPath = (Join-Path $PSScriptRoot '..\data\wubi86-decomposition.tsv'),
+    [string]$OutputPath = (Join-Path $PSScriptRoot '..\data\wubisplit.tsv'),
     [switch]$Check
 )
 

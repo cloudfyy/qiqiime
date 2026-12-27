@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/ui/candobj.h"
+#include "common/log/logger.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
 #include "common/ui/skinui.h"
 #include "ime/engine/candidatequery.h"
+#include "ime/engine/wubisplit.h"
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 #include <format>
-#include <ranges>
 
 namespace qiqi {
 std::wstring_view PinyinAnnotation(
@@ -59,64 +60,25 @@ std::wstring_view StripCodeAnnotation(
 
 namespace {
 
-struct WubiDecomposition {
-    std::wstring_view character;
-    std::wstring_view roots;
-    std::wstring_view taken_positions;
-    std::wstring_view full_code;
-    std::wstring_view short_code;
-    std::wstring_view note;
-};
-
-consteval auto BuildWubiDecompositionTable() {
-    constexpr auto rows = std::to_array<std::wstring_view>({
-#include "ime/wubisplit.inc"
-    });
-    constexpr size_t header_rows = 3;
-    static_assert(rows.size() > header_rows &&
-        gsl::at(rows, 0) == L"# QiQi Wubi 86 Decomposition 1" &&
-        gsl::at(rows, 2) == L"字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示",
-        "Unexpected Wubi decomposition table version or columns");
-    std::array<WubiDecomposition, rows.size() - header_rows> result{};
-    for (size_t i = 0; i < result.size(); ++i) {
-        std::array<std::wstring_view, 11> columns{};
-        size_t column = 0;
-        for (const auto field : std::views::split(gsl::at(rows, i + header_rows), L'\t')) {
-            if (column >= columns.size() || field.empty()) {
-                throw "Invalid reviewed Wubi decomposition row";
-            }
-            gsl::at(columns, column++) = std::wstring_view(field);
-        }
-        if (column != columns.size()) throw "Incomplete reviewed Wubi decomposition row";
-        const auto& [character, rule, roots, positions, stroke, structure, identification, stroke_keys,
-            full_code, short_code, note] = columns;
-        gsl::at(result, i) = {character, roots, positions, full_code, short_code, note};
-    }
-    return result;
-}
-
-constexpr auto kWubiDecompositions = BuildWubiDecompositionTable();
-
-std::wstring FormatWubiDecompositionHint(std::wstring_view character, UiLanguage language) {
-    const auto split = std::ranges::find(kWubiDecompositions, character, &WubiDecomposition::character);
-    if (split == kWubiDecompositions.end()) return {};
+std::wstring FormatWubiDecompositionHint(
+    std::wstring_view character, const WubiDecomposition& split, UiLanguage language) {
     const auto text = [language](const wchar_t* zh, const wchar_t* en) noexcept {
         return LocalizedUiText(language, zh, en);
     };
     auto hint = std::format(L"{}: {}  ", text(L"极点五笔 86 拆字", L"Jidian Wubi 86 split"), character);
-    for (const wchar_t ch : split->roots) {
+    for (const wchar_t ch : split.roots) {
         if (ch == L'|') hint += L" + ";
         else hint += (ch == L':' ? L' ' : ch);
     }
-    hint += std::format(L"\n{} {}", text(L"全码", L"Full code"), split->full_code);
-    if (split->short_code != L"-") {
-        hint += std::format(L"  {} {}", text(L"简码", L"Short code"), split->short_code);
+    hint += std::format(L"\n{} {}", text(L"全码", L"Full code"), split.full_code);
+    if (split.short_code != L"-") {
+        hint += std::format(L"  {} {}", text(L"简码", L"Short code"), split.short_code);
     }
-    if (split->taken_positions != L"-") {
-        hint += std::format(L"  {} {}", text(L"取根", L"Used roots"), split->taken_positions);
+    if (split.taken_positions != L"-") {
+        hint += std::format(L"  {} {}", text(L"取根", L"Used roots"), split.taken_positions);
     }
     hint += L'\n';
-    hint.append(split->note);
+    hint.append(split.note);
     return hint;
 }
 
@@ -389,18 +351,31 @@ void CandidateUI::SetLayout(CandidateLayout layout) {
 void CandidateUI::SetShowWubiDecomposition(bool enabled) {
     if (show_wubi_decomposition_ == enabled) return;
     show_wubi_decomposition_ = enabled;
+    if (enabled) {
+        const HRESULT loaded = WubiDecompositionIndex::AcquireBundled(wubi_decomposition_index_);
+        std::ignore = log::CheckHResult(loaded, "WubiDecomposition::LoadBundled",
+            log::Level::warn, {.keyword = log::Keyword::UI});
+    } else {
+        wubi_decomposition_index_.reset();
+    }
     const bool had_hint = !wubi_decomposition_hint_.empty();
     UpdateWubiDecompositionHint();
     if (had_hint || !wubi_decomposition_hint_.empty()) RefreshPopupLayout();
 }
 
 void CandidateUI::UpdateWubiDecompositionHint() {
-    if (show_wubi_decomposition_ && pinyin_lookup_ && !emoji_search_) {
+    if (wubi_decomposition_index_ && pinyin_lookup_ && !emoji_search_) {
         const auto [start, end] = ComputePageRange(integrated_candidates_.size(), page_size_, current_page_);
         if (selected_in_page_ < end - start) {
-            wubi_decomposition_hint_ = FormatWubiDecompositionHint(
-                gsl::at(integrated_candidates_, start + selected_in_page_), ui_language_);
-            return;
+            const std::wstring_view character = gsl::at(integrated_candidates_, start + selected_in_page_);
+            WubiDecomposition split;
+            const HRESULT found = wubi_decomposition_index_->Lookup(character, split);
+            if (found == S_OK) {
+                wubi_decomposition_hint_ = FormatWubiDecompositionHint(character, split, ui_language_);
+                return;
+            }
+            std::ignore = log::CheckHResult(found, "WubiDecomposition::Lookup",
+                log::Level::warn, {.keyword = log::Keyword::UI});
         }
     }
     wubi_decomposition_hint_.clear();
