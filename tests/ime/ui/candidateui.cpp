@@ -10,6 +10,7 @@
 #include "common/ui/controls.h"
 #include "ime/comp/presentation.h"
 #include "ime/tsf/mocks.h"
+#include "ime/ui/automation.h"
 #include "ime/ui/candlayout.h"
 #include "ime/ui/candobj.h"
 
@@ -379,8 +380,8 @@ void TestWubiDecompositionHintLayout() {
     ui->SetUiLanguage(UiLanguage::ZhCn);
     ui->SetLayout(CandidateLayout::Vertical);
     ui->SetShowWubiDecomposition(true);
-    const std::vector<std::wstring> raw{L"器", L"气", L"明", L"器明"};
-    const std::vector<std::wstring> display{L"器(kkdk)", L"气(rnb)", L"明(jeg)", L"器明(-)"};
+    const std::vector<std::wstring> raw{L"器", L"气", L"明", L"器明", L"木"};
+    const std::vector<std::wstring> display{L"器(kkdk)", L"气(rnb)", L"明(jeg)", L"器明(-)", L"木(-)"};
     const auto candidates = [&](size_t page, size_t selected, bool lookup = true) {
         ui->SetCandidates(L"zqi", display, 2, page, selected, nullptr, &raw, lookup);
     };
@@ -400,11 +401,37 @@ void TestWubiDecompositionHintLayout() {
                     !label.contains(L"简码"));
     QIQI_TEST_CHECK(vessel.rect.bottom > vessel.rect.top && vessel.rect.bottom <= ui->CandidateRect(0).top &&
                     vessel.rect.left >= 0 && vessel.rect.right <= ui->CurrentWidth());
+    {
+        QIQI_TEST_CHECK(ui->Show(TRUE) == S_OK);
+        ComPtr<IRawElementProviderFragment> selected;
+        ComPtr<IRawElementProviderFragment> other;
+        QIQI_TEST_CHECK(ui->GetFocus(selected.GetAddressOf()) == S_OK && selected &&
+                        ReadAutomationName(selected.Get()) == L"器");
+        QIQI_TEST_CHECK(selected->Navigate(NavigateDirection_NextSibling, other.GetAddressOf()) == S_OK && other &&
+                        ReadAutomationName(other.Get()) == L"气");
+        QIQI_TEST_CHECK(ReadAutomationHelpText(selected.Get()).contains(L"全码 KKDK") &&
+                        ReadAutomationHelpText(other.Get()).empty());
+        ui->SetUiLanguage(UiLanguage::EnUs);
+        QIQI_TEST_CHECK(ui->GetFocus(selected.ReleaseAndGetAddressOf()) == S_OK && selected);
+        const auto english = ReadAutomationHelpText(selected.Get());
+        QIQI_TEST_CHECK(english.starts_with(L"Jidian Wubi 86 split: 器") &&
+                        english.contains(L"Full code KKDK") && english.contains(L"Used roots 1,2,3,5"));
+        QIQI_TEST_CHECK(ui->Show(FALSE) == S_OK);
+        ui->SetUiLanguage(UiLanguage::ZhCn);
+    }
     candidates(0, 1);
     QIQI_TEST_CHECK(hint().text.empty());
     candidates(1, 0);
     QIQI_TEST_CHECK(hint().text.contains(L"简码 JE"));
     candidates(1, 1);
+    QIQI_TEST_CHECK(hint().text.empty());
+    candidates(2, 0);
+    auto key_name = hint().text;
+    std::erase(key_name, L'\n');
+    QIQI_TEST_CHECK(key_name.contains(L"木 S") && key_name.contains(L"全码 SSSS") &&
+                    key_name.contains(L"连按 S 四次") && !key_name.contains(L"取根") &&
+                    !key_name.contains(L"简码"));
+    ui->SetCandidates(L"z", {}, 2, 0, 0, nullptr, nullptr, true);
     QIQI_TEST_CHECK(hint().text.empty());
     candidates(0, 0, false);
     QIQI_TEST_CHECK(hint().text.empty());

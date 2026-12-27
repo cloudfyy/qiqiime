@@ -19,7 +19,8 @@ ReadAutomationString(
     gsl::not_null<
         IRawElementProviderSimple*>
         provider,
-    PROPERTYID property_id) {
+    PROPERTYID property_id,
+    bool allow_empty = false) {
     VARIANT value;
     ::VariantInit(&value);
     const auto clear =
@@ -33,6 +34,7 @@ ReadAutomationString(
         provider->GetPropertyValue(
             property_id,
             &value) == S_OK);
+    if (allow_empty && value.vt == VT_EMPTY) return {};
     QIQI_TEST_CHECK(
         value.vt == VT_BSTR &&
         value.bstrVal);
@@ -104,6 +106,11 @@ ReadAutomationName(
             fragment)
             .Get(),
         UIA_NamePropertyId);
+}
+
+inline std::wstring ReadAutomationHelpText(
+    gsl::not_null<IRawElementProviderFragment*> fragment) {
+    return ReadAutomationString(AsAutomationSimple(fragment).Get(), UIA_HelpTextPropertyId, true);
 }
 
 inline long

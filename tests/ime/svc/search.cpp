@@ -9,6 +9,7 @@
 #include "ime/tsf/mocks.h"
 #include "ime/svc/service.h"
 #include "ime/svc/flowfixture.h"
+#include "ime/ui/automation.h"
 #include <ctffunc.h>
 #include <oleauto.h>
 #include <algorithm>
@@ -933,14 +934,8 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     };
     const auto selected_hint = [&] {
         ComPtr<IRawElementProviderFragment> selected;
-        ComPtr<IRawElementProviderSimple> provider;
-        QIQI_TEST_CHECK(root->GetFocus(selected.GetAddressOf()) == S_OK && selected &&
-                        selected.As(&provider) == S_OK && provider);
-        VARIANT value{};
-        const auto clear = gsl::finally([&]() noexcept { std::ignore = ::VariantClear(&value); });
-        QIQI_TEST_CHECK(provider->GetPropertyValue(UIA_HelpTextPropertyId, &value) == S_OK);
-        QIQI_TEST_CHECK(value.vt == VT_EMPTY || (value.vt == VT_BSTR && value.bstrVal));
-        return value.vt == VT_BSTR ? std::wstring(value.bstrVal) : std::wstring{};
+        QIQI_TEST_CHECK(root->GetFocus(selected.GetAddressOf()) == S_OK && selected);
+        return candidate_cases::ReadAutomationHelpText(selected.Get());
     };
 
     UINT count = 0;
@@ -948,18 +943,34 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     UINT ming = 0;
     while (ming < count && read_candidate(ming) != L"明") ++ming;
     QIQI_TEST_CHECK(ming < count && candidates->SetSelection(ming) == S_OK && selected_hint().empty());
-    config.show_wubi_decomposition = true;
-    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
-    QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
+    const auto composition = context->last_composition_;
+    QIQI_TEST_CHECK(composition);
+    const auto verify_selection = [&] {
+        UINT current_count = 0;
+        UINT current_selection = 0;
+        QIQI_TEST_CHECK(candidates->GetCount(&current_count) == S_OK && current_count == count &&
+                        candidates->GetSelection(&current_selection) == S_OK && current_selection == ming &&
+                        read_candidate(ming) == L"明");
+        QIQI_TEST_CHECK(context->last_composition_.Get() == composition.Get() &&
+                        !composition->ended_ && context->range_->text_ == L"zming");
+    };
+    const auto set_hint_enabled = [&](bool enabled) {
+        config.show_wubi_decomposition = enabled;
+        QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+        QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
+        verify_selection();
+    };
+    set_hint_enabled(true);
     const auto hint = selected_hint();
     if (show_own_ui && (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) == 0) {
         QIQI_TEST_CHECK(hint.contains(L"日 J + 月 E") && hint.contains(L"全码 JEG") && hint.contains(L"简码 JE"));
+        set_hint_enabled(false);
+        QIQI_TEST_CHECK(selected_hint().empty());
+        set_hint_enabled(true);
+        QIQI_TEST_CHECK(selected_hint() == hint);
     } else {
         QIQI_TEST_CHECK(hint.empty());
     }
-    UINT still_selected = 0;
-    QIQI_TEST_CHECK(candidates->GetSelection(&still_selected) == S_OK &&
-                    still_selected == ming && read_candidate(ming) == L"明");
     QIQI_TEST_CHECK(candidates->SetSelection(ming == 0 ? 1 : 0) == S_OK && selected_hint().empty());
     QIQI_TEST_CHECK(candidates->SetSelection(ming) == S_OK);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
