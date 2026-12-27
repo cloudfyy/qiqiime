@@ -16,6 +16,10 @@ add_test(NAME QiQiDependencyBoundaryTest
         -P "${CMAKE_CURRENT_SOURCE_DIR}/common/dependencies.cmake")
 
 find_program(QIQI_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
+add_test(NAME QiQiWubi86DecompositionDataTest
+    COMMAND "${QIQI_POWERSHELL_EXECUTABLE}"
+        -NoLogo -NoProfile -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/common/wubi86decomposition.ps1")
 add_test(NAME QiQiReleaseNotesTest
     COMMAND "${QIQI_POWERSHELL_EXECUTABLE}"
         -NoLogo -NoProfile -ExecutionPolicy Bypass

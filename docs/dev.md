@@ -644,6 +644,29 @@ a real `writer.lock` sharing denial without rebuilding the displayed records.
 Preserve the failed fixture and logs when an
 intermittent failure cannot be reproduced; a later passing run is not a fix.
 
+### Wubi 86 decomposition data
+
+Maintain the `wubi86_split_pilot` table in the
+[decomposition workbook](../data/wubi86-decomposition.xlsx). Add rows inside the
+named table, preserve the column names, and store codes and taken positions as
+text. Mark a row `正确` only after reviewing its roots, order, taken positions,
+and explanation. Reset the review status when changing a split.
+
+```powershell
+.\scripts\generate_wubi86_decomposition.ps1
+.\scripts\generate_wubi86_decomposition.ps1 -Check
+```
+
+The generator reads the saved cells directly without Excel or query refresh.
+It reports the row and column of invalid reviewed data, recomputes each full
+code, and checks exact character–code pairs (not just the key) in the Jidian
+dictionary. Rows marked `待人工复核`, `需修正`, `存疑`, or left blank are
+omitted; any other unrecognized status is an error. The generator writes
+the [decomposition table](../data/wubi86-decomposition.tsv) as UTF-8 without
+a BOM, using LF line endings. Do not edit the TSV by hand.
+`QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.
+This data-only pilot is not yet loaded or displayed by the IME.
+
 ### TSF hang diagnostics
 
 CTest launches the full and focused TSF suites through
