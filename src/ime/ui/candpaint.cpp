@@ -161,6 +161,10 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
                 PaintItem::SelectionStyle::Underline});
         }
     }
+    if (!wubi_hint_label_.empty()) {
+        items.push_back({ViewportRect(wubi_hint_rect_), wubi_hint_label_,
+            false, false, true, false, SkinColor::SecondaryText});
+    }
     for (size_t i = 0; i < candidate_labels_.size(); ++i) {
         const RECT rect = ViewportRect(gsl::at(candidate_hit_rects_, i));
         if (emoji_search_) {

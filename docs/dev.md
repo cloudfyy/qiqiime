@@ -665,7 +665,10 @@ omitted; any other unrecognized status is an error. The generator writes
 the [decomposition table](../data/wubi86-decomposition.tsv) as UTF-8 without
 a BOM, using LF line endings. Do not edit the TSV by hand.
 `QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.
-This data-only pilot is not yet loaded or displayed by the IME.
+CMake embeds the TSV as read-only records and reconfigures when it changes.
+No workbook, extra runtime file, or root font needs to be installed. The
+default-off setting only shows the reviewed record for the highlighted
+single character in the IME's own `z` pinyin candidate window.
 
 ### TSF hang diagnostics
 

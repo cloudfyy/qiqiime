@@ -168,11 +168,13 @@ public:
                        size_t current_page,
                        size_t selected_in_page,
                        ITfDocumentMgr* document_manager = nullptr,
-                       const std::vector<std::wstring>* raw_candidates = nullptr);
+                       const std::vector<std::wstring>* raw_candidates = nullptr,
+                       bool pinyin_lookup = false);
 
     void MoveWindowTo(
         const RECT& text_rect, HWND host_window = nullptr, bool require_owned_window = false);
     void SetLayout(CandidateLayout layout);
+    void SetShowWubiDecomposition(bool enabled);
     void SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group = std::nullopt) noexcept;
     void SetEmojiGroupCallback(std::function<void(std::optional<EmojiGroup>)> callback) noexcept {
         emoji_group_callback_ = std::move(callback);
@@ -285,6 +287,7 @@ private:
     void UpdateDpiAndFont(UINT new_dpi) noexcept;
     int MeasureTextWidth(HDC fallback_dc, std::wstring_view text) const noexcept;
     std::wstring WrapText(HDC dc, std::wstring_view text, int width) const;
+    void UpdateWubiDecompositionHint();
     std::wstring FormatHeaderText() const;
     std::wstring_view EmojiSearchTitle() const noexcept;
     std::wstring_view EmojiTabName(size_t index) const noexcept;
@@ -376,6 +379,11 @@ private:
     std::vector<RECT> candidate_hit_rects_;
     std::vector<std::wstring> candidate_labels_;
     std::wstring header_label_;
+    std::wstring wubi_decomposition_hint_;
+    std::wstring wubi_hint_label_;
+    RECT wubi_hint_rect_{};
+    bool show_wubi_decomposition_ = false;
+    bool pinyin_lookup_ = false;
     std::wstring prev_page_label_;
     std::wstring next_page_label_;
     std::wstring empty_label_;

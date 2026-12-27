@@ -197,6 +197,8 @@ std::wstring CandidateUI::FormatCandidateLabel(size_t index_in_page, std::wstrin
 void CandidateUI::RecalculatePopupLayout() {
     candidate_hit_rects_.clear();
     candidate_labels_.clear();
+    wubi_hint_label_.clear();
+    wubi_hint_rect_ = {};
     emoji_title_rect_ = {};
     emoji_close_rect_ = {};
     prev_page_hit_rect_ = {};
@@ -209,6 +211,9 @@ void CandidateUI::RecalculatePopupLayout() {
     const auto metrics = PaintMetrics();
     const int padding = metrics.horizontal_padding;
     const int vertical_padding = metrics.vertical_padding;
+    const auto line_count = [](std::wstring_view label) noexcept {
+        return gsl::narrow_cast<int>(std::ranges::count(label, L'\n')) + 1;
+    };
     const int row_height = std::max(line_height_ + vertical_padding * 2, ScaleByDpi(preferences_.easy_reading ? 44 : 28));
     const bool vertical = !emoji_search_ && layout_ == CandidateLayout::Vertical;
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
@@ -237,7 +242,7 @@ void CandidateUI::RecalculatePopupLayout() {
     if (emoji_search_) {
         natural_width = std::max(ScaleByDpi(kEmojiPopupMinWidth), natural_width +
             ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_));
-    } else if (!vertical) {
+    } else if (!vertical || !wubi_decomposition_hint_.empty()) {
         natural_width = std::max(ScaleByDpi(kPopupWidth), natural_width);
     }
     popup_width_ = std::clamp(natural_width, 1, available_width_);
@@ -268,9 +273,7 @@ void CandidateUI::RecalculatePopupLayout() {
         const bool nav_same_row = navigation_width > 0 && navigation_width + item_gap < inner_width;
         const int header_available = nav_same_row ? inner_width - navigation_width - item_gap : inner_width;
         header_label_ = WrapText(screen_dc.Get(), header_text, std::max(1, header_available - search_padding));
-        const int header_text_height =
-            (gsl::narrow_cast<int>(std::count(header_label_.begin(), header_label_.end(), L'\n')) + 1) *
-            line_height_;
+        const int header_text_height = line_count(header_label_) * line_height_;
         const int header_height = emoji_search_
             ? std::max(row_height, header_text_height + vertical_padding * 2)
             : header_text_height;
@@ -285,9 +288,7 @@ void CandidateUI::RecalculatePopupLayout() {
                 std::max(1, actual_button_width - padding * 2));
             next_page_label_ = WrapText(screen_dc.Get(), page_labels.next,
                 std::max(1, actual_button_width - padding * 2));
-            const int label_lines = 1 + std::max(
-                gsl::narrow_cast<int>(std::count(prev_page_label_.begin(), prev_page_label_.end(), L'\n')),
-                gsl::narrow_cast<int>(std::count(next_page_label_.begin(), next_page_label_.end(), L'\n')));
+            const int label_lines = std::max(line_count(prev_page_label_), line_count(next_page_label_));
             const int navigation_height = preferences_.easy_reading
                 ? std::max(row_height, label_lines * line_height_ + padding * 2) : line_height_;
             const int next_top = stacked ? top + navigation_height + vertical_padding : top;
@@ -306,6 +307,13 @@ void CandidateUI::RecalculatePopupLayout() {
             emoji_chrome_bottom_ = row_top;
         } else {
             emoji_chrome_bottom_ = 0;
+            if (!wubi_decomposition_hint_.empty()) {
+                wubi_hint_label_ = WrapText(screen_dc.Get(), wubi_decomposition_hint_,
+                    std::max(1, inner_width - padding * 2));
+                const int height = line_count(wubi_hint_label_) * line_height_ + vertical_padding * 2;
+                wubi_hint_rect_ = {margin_x, row_top, margin_x + inner_width, row_top + height};
+                row_top = wubi_hint_rect_.bottom + vertical_padding;
+            }
         }
         candidate_hit_rects_.clear();
         candidate_labels_.clear();
@@ -331,8 +339,7 @@ void CandidateUI::RecalculatePopupLayout() {
                 cursor_x = margin_x;
             }
             std::wstring wrapped = WrapText(screen_dc.Get(), label, std::max(1, width - padding * 2));
-            const int lines = gsl::narrow_cast<int>(std::count(wrapped.begin(), wrapped.end(), L'\n')) + 1;
-            const int height = std::max(row_height, lines * line_height_ + vertical_padding * 2);
+            const int height = std::max(row_height, line_count(wrapped) * line_height_ + vertical_padding * 2);
             candidate_hit_rects_.push_back(RECT{cursor_x, row_top, cursor_x + width, row_top + height});
             candidate_labels_.push_back(std::move(wrapped));
             row_bottom = std::max(row_bottom, row_top + height);
@@ -341,7 +348,7 @@ void CandidateUI::RecalculatePopupLayout() {
         if (start >= end) {
             empty_label_ = WrapText(screen_dc.Get(), GetUiStrings(ui_language_).candidate_empty, inner_width);
             const int empty_height = std::max(row_height,
-                (gsl::narrow_cast<int>(std::count(empty_label_.begin(), empty_label_.end(), L'\n')) + 1) * line_height_ + vertical_padding * 2);
+                line_count(empty_label_) * line_height_ + vertical_padding * 2);
             empty_rect_ = {margin_x, row_top, margin_x + inner_width, row_top + empty_height};
             row_bottom = row_top + empty_height;
         }
@@ -354,8 +361,11 @@ void CandidateUI::RecalculatePopupLayout() {
     }
     scroll_offset_ = std::clamp(scroll_offset_, 0, std::max(0, content_height_ - popup_height_));
     if (selected_in_page_ < candidate_hit_rects_.size()) {
-        const RECT selected = gsl::at(candidate_hit_rects_, selected_in_page_);
+        RECT selected = gsl::at(candidate_hit_rects_, selected_in_page_);
         const int visible_top = emoji_search_ ? emoji_chrome_bottom_ : 0;
+        if (!wubi_hint_label_.empty() && selected.bottom - wubi_hint_rect_.top <= popup_height_ - visible_top) {
+            selected.top = wubi_hint_rect_.top;
+        }
         if (selected.top - scroll_offset_ < visible_top ||
             selected.bottom - selected.top > popup_height_ - visible_top) {
             scroll_offset_ = selected.top - visible_top;

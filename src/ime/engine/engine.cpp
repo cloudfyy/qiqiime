@@ -559,6 +559,7 @@ KeyProcessResult WubiEngine::MakeCurrentStateResult(KeyActionType action, std::w
     res.current_page = session_.CurrentPage();
     res.total_pages = TotalPages();
     res.trigger_key_sound = enable_key_sound_ && (action != KeyActionType::PassThrough);
+    res.pinyin_lookup = session_.IsPinyinLookupMode();
     return res;
 }
 

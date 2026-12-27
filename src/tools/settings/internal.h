@@ -221,6 +221,7 @@ constexpr int kIdChkDefaultChineseMode = 177;
 constexpr int kIdChkRestrictedAppPersistence = 178;
 constexpr int kIdChkEmoji = 179;
 constexpr int kIdChkEmojiHotkey = 180;
+constexpr int kIdChkWubiDecomposition = 181;
 inline constexpr const wchar_t* kSkinPickerWndClass = L"QiQiImeSkinPicker";
 constexpr UINT kSettingsEnsureFocusVisible = WM_APP + 93;
 constexpr UINT kSettingsCyclePage = WM_APP + 94;
@@ -263,7 +264,7 @@ inline constexpr std::array kSettingsCandidateControls{
     kIdLblPageSize, kIdComboPageSize, kIdComboCandidateLayout,
     kIdLblCharacterSet, kIdComboCharacterSet,
     kIdChkCodeCompletion, kIdChkFullCodePractice,
-    kIdChkSingleCharacter, kIdChkCodeHint, kIdChkPinyinHint,
+    kIdChkSingleCharacter, kIdChkCodeHint, kIdChkPinyinHint, kIdChkWubiDecomposition,
     kIdChkUpDownPageTurn, kIdLblUnderlineStyle, kIdComboUnderlineStyle, kIdChkBoldUnderline,
     kIdLblImeSkin, kIdComboImeSkin, kIdBtnCandidateFont, kIdCandidatePreview};
 inline constexpr std::array kSettingsDisplayControls{

@@ -439,7 +439,14 @@ inline constexpr auto kConfigFields =
                 ToastNoticeCooldown::
                     OneDay),
             true},
-        kRestrictedAppPersistenceConfigField
+        kRestrictedAppPersistenceConfigField,
+        ConfigField{
+            "show_wubi_decomposition",
+            L"ShowWubiDecomposition",
+            &QiQiConfig::show_wubi_decomposition,
+            0,
+            1,
+            true}
     };
 
 template <typename Visitor>

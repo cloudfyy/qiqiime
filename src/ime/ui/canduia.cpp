@@ -266,6 +266,12 @@ public:
             case UIA_NamePropertyId:
                 return MakeBstrVariant(
                     owner->AccessibleCandidateName(page_index_), value);
+            case UIA_HelpTextPropertyId:
+                if (owner->OwnPopupRequested() && owner->SelectedPageIndex() == page_index_ &&
+                    !owner->wubi_decomposition_hint_.empty()) {
+                    return MakeBstrVariant(owner->wubi_decomposition_hint_, value);
+                }
+                return S_OK;
             case UIA_IsEnabledPropertyId:
                 value->vt = VT_BOOL;
                 value->boolVal = VARIANT_TRUE;

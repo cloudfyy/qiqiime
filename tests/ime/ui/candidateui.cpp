@@ -368,8 +368,62 @@ void TestCandidateInputPaneAvoidance() {
     QIQI_TEST_CHECK(ui->DestroyPopupWindow() && pane->advise_calls == 0 && pane->unadvise_calls == 0);
 }
 
+void TestWubiDecompositionHintLayout() {
+    const TsfTestCaseTrace trace(__func__);
+    const auto previous_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(),
+        MonitorMetrics{RECT{0, 0, 1000, 800}, 96});
+    const auto restore_monitor = gsl::finally([&]() noexcept {
+        SetMonitorMetricsOverrideForTest(previous_monitor);
+    });
+    const auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
+    ui->SetUiLanguage(UiLanguage::ZhCn);
+    ui->SetLayout(CandidateLayout::Vertical);
+    ui->SetShowWubiDecomposition(true);
+    const std::vector<std::wstring> raw{L"器", L"气", L"明", L"器明"};
+    const std::vector<std::wstring> display{L"器(kkdk)", L"气(rnb)", L"明(jeg)", L"器明(-)"};
+    const auto candidates = [&](size_t page, size_t selected, bool lookup = true) {
+        ui->SetCandidates(L"zqi", display, 2, page, selected, nullptr, &raw, lookup);
+    };
+    const auto hint = [&] {
+        const auto items = ui->PaintItemsForTest();
+        const auto item = std::ranges::find_if(items, [](const CandidatePaintItem& candidate) noexcept {
+            return candidate.text.starts_with(L"极点五笔 86 拆字");
+        });
+        return item == items.end() ? CandidatePaintItem{} : *item;
+    };
+    candidates(0, 0);
+    const auto vessel = hint();
+    auto label = vessel.text;
+    std::erase(label, L'\n');
+    QIQI_TEST_CHECK(label.contains(L"口 K + 口 K + 犬 D + 口 K + 口 K") &&
+                    label.contains(L"全码 KKDK") && label.contains(L"取根 1,2,3,5") &&
+                    !label.contains(L"简码"));
+    QIQI_TEST_CHECK(vessel.rect.bottom > vessel.rect.top && vessel.rect.bottom <= ui->CandidateRect(0).top &&
+                    vessel.rect.left >= 0 && vessel.rect.right <= ui->CurrentWidth());
+    candidates(0, 1);
+    QIQI_TEST_CHECK(hint().text.empty());
+    candidates(1, 0);
+    QIQI_TEST_CHECK(hint().text.contains(L"简码 JE"));
+    candidates(1, 1);
+    QIQI_TEST_CHECK(hint().text.empty());
+    candidates(0, 0, false);
+    QIQI_TEST_CHECK(hint().text.empty());
+
+    SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 420, 230}, 96});
+    std::vector<std::wstring> long_page(9, L"气");
+    long_page.front() = L"器";
+    ui->SetCandidates(L"zqi", long_page, long_page.size(), 0, 8, nullptr, &long_page, true);
+    QIQI_TEST_CHECK(ui->ScrollOffset() > 0);
+    ui->SetCandidates(L"zqi", long_page, long_page.size(), 0, 0, nullptr, &long_page, true);
+    QIQI_TEST_CHECK(!hint().text.empty() && hint().rect.top >= 0 &&
+                    ui->CandidateRect(0).bottom <= ui->CurrentHeight());
+    ui->SetShowWubiDecomposition(false);
+    QIQI_TEST_CHECK(hint().text.empty());
+}
+
 void TestCandidateUI() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
+    TestWubiDecompositionHintLayout();
     auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
 
     // QueryInterface tests

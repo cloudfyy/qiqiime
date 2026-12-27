@@ -894,6 +894,78 @@ void TestZPinyinFromSettings() {
     QIQI_TEST_CHECK(context->range_->text_ == L"你" && context->last_composition_->ended_);
 }
 
+void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_ui) {
+    const TsfTestCaseTrace trace(__func__);
+    QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) != kDefaultConfigRegSubKey);
+    const QiQiConfig saved = LoadConfig(g_dll_instance);
+    const auto restore = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(SaveConfigToRegistry(saved));
+    });
+    QiQiConfig config;
+    config.primary_dict = PrimaryDict::BuiltinOnly;
+    config.enable_z_pinyin_lookup = true;
+    config.ui_language = UiLanguage::ZhCn;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    const ScopedKeyboardState keyboard_guard;
+    auto clean_keyboard = keyboard_guard.CleanState();
+    QIQI_TEST_CHECK(::SetKeyboardState(clean_keyboard.data()));
+
+    const auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+    const auto manager = MakeComObject<MockTfThreadMgr>();
+    manager->show_own_ui_ = show_own_ui ? TRUE : FALSE;
+    QIQI_TEST_CHECK(service->ActivateEx(manager.Get(), 1, activate_flags) == S_OK);
+    const auto deactivate = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(service->Deactivate() == S_OK);
+    });
+    const auto context = MakeComObject<MockTfContext>();
+    BOOL eaten = FALSE;
+    for (const UINT key : {'Z', 'M', 'I', 'N', 'G'}) {
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    }
+    ComPtr<ITfCandidateListUIElementBehavior> candidates;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
+    ComPtr<IRawElementProviderFragmentRoot> root;
+    QIQI_TEST_CHECK(manager->last_ui_element_.As(&root) == S_OK && root);
+    const auto read_candidate = [&](UINT index) {
+        ScopedBstr text;
+        QIQI_TEST_CHECK(candidates->GetString(index, text.Put()) == S_OK && text);
+        return std::wstring(text.Get());
+    };
+    const auto selected_hint = [&] {
+        ComPtr<IRawElementProviderFragment> selected;
+        ComPtr<IRawElementProviderSimple> provider;
+        QIQI_TEST_CHECK(root->GetFocus(selected.GetAddressOf()) == S_OK && selected &&
+                        selected.As(&provider) == S_OK && provider);
+        VARIANT value{};
+        const auto clear = gsl::finally([&]() noexcept { std::ignore = ::VariantClear(&value); });
+        QIQI_TEST_CHECK(provider->GetPropertyValue(UIA_HelpTextPropertyId, &value) == S_OK);
+        QIQI_TEST_CHECK(value.vt == VT_EMPTY || (value.vt == VT_BSTR && value.bstrVal));
+        return value.vt == VT_BSTR ? std::wstring(value.bstrVal) : std::wstring{};
+    };
+
+    UINT count = 0;
+    QIQI_TEST_CHECK(candidates->GetCount(&count) == S_OK && count > 1);
+    UINT ming = 0;
+    while (ming < count && read_candidate(ming) != L"明") ++ming;
+    QIQI_TEST_CHECK(ming < count && candidates->SetSelection(ming) == S_OK && selected_hint().empty());
+    config.show_wubi_decomposition = true;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
+    const auto hint = selected_hint();
+    if (show_own_ui && (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) == 0) {
+        QIQI_TEST_CHECK(hint.contains(L"日 J + 月 E") && hint.contains(L"全码 JEG") && hint.contains(L"简码 JE"));
+    } else {
+        QIQI_TEST_CHECK(hint.empty());
+    }
+    UINT still_selected = 0;
+    QIQI_TEST_CHECK(candidates->GetSelection(&still_selected) == S_OK &&
+                    still_selected == ming && read_candidate(ming) == L"明");
+    QIQI_TEST_CHECK(candidates->SetSelection(ming == 0 ? 1 : 0) == S_OK && selected_hint().empty());
+    QIQI_TEST_CHECK(candidates->SetSelection(ming) == S_OK);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(context->range_->text_ == L"明" && context->last_composition_->ended_);
+}
+
 } // namespace
 
 void RunTsfSearchIntegrationTests() {
@@ -907,6 +979,9 @@ void RunTsfSearchIntegrationTests() {
     TestCandidateFilterConfigReload(true);
     TestOutputConversionReload();
     TestZPinyinFromSettings();
+    TestWubiDecompositionHintFromSettings(0, true);
+    TestWubiDecompositionHintFromSettings(0, false);
+    TestWubiDecompositionHintFromSettings(TF_TMAE_UIELEMENTENABLEDONLY, true);
     TestSearchIntegrationDiagnostics();
     QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);
 }

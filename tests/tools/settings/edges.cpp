@@ -27,7 +27,7 @@ struct CheckboxCase {
     const wchar_t* UiStrings::* label;
 };
 
-constexpr std::array<CheckboxCase, 23> kCheckboxCases = {{
+constexpr std::array<CheckboxCase, 24> kCheckboxCases = {{
     {kIdChkExtraDict, &QiQiConfig::enable_jidian_extra, &UiStrings::dlg_chk_extra},
     {kIdChkAutoCommit4, &QiQiConfig::auto_commit_4code, &UiStrings::dlg_chk_auto_commit4},
     {kIdChkPushCommit5, &QiQiConfig::push_commit_5th, &UiStrings::dlg_chk_push_commit5},
@@ -36,6 +36,7 @@ constexpr std::array<CheckboxCase, 23> kCheckboxCases = {{
     {kIdChkZPinyinLookup, &QiQiConfig::enable_z_pinyin_lookup, &UiStrings::dlg_chk_z_pinyin_lookup},
     {kIdChkCodeHint, &QiQiConfig::show_code_hint, &UiStrings::dlg_chk_code_hint},
     {kIdChkPinyinHint, &QiQiConfig::show_pinyin_hint, &UiStrings::dlg_chk_pinyin_hint},
+    {kIdChkWubiDecomposition, &QiQiConfig::show_wubi_decomposition, &UiStrings::dlg_chk_wubi_decomposition},
     {kIdChkCodeCompletion, &QiQiConfig::enable_code_completion, &UiStrings::dlg_chk_code_completion},
     {kIdChkSingleCharacter, &QiQiConfig::single_character_mode, &UiStrings::dlg_chk_single_character},
     {kIdChkFullCodePractice, &QiQiConfig::full_code_practice, &UiStrings::dlg_chk_full_code_practice},

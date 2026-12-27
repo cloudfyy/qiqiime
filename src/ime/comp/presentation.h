@@ -178,6 +178,16 @@ void PresentCompositionCandidates(
         return update_hr;
     };
 
+    const auto set_candidates = [&]() {
+        candidate_ui.SetCandidates(
+            snapshot.composition_text,
+            snapshot.all_display_candidates,
+            snapshot.page_size,
+            snapshot.current_page,
+            snapshot.selected_index,
+            document, &snapshot.all_candidates,
+            snapshot.pinyin_lookup && !force_uiless);
+    };
     if (!lifecycle.HasActiveRegistration()) {
         const auto begin_token = lifecycle.TryBeginRegistration();
         if (!begin_token) {
@@ -189,13 +199,7 @@ void PresentCompositionCandidates(
             lifecycle.AbortBeginRegistration(token);
         });
         candidate_ui.ResetIntegrationState();
-        candidate_ui.SetCandidates(
-            snapshot.composition_text,
-            snapshot.all_display_candidates,
-            snapshot.page_size,
-            snapshot.current_page,
-            snapshot.selected_index,
-            document, &snapshot.all_candidates);
+        set_candidates();
         if (!is_current()) {
             presentation_metric.SetOutcome(
                 metrics::Outcome::Stale);
@@ -328,13 +332,7 @@ void PresentCompositionCandidates(
         [&lifecycle, token = *update]() noexcept {
             std::ignore = lifecycle.CompleteUpdate(token);
         });
-    candidate_ui.SetCandidates(
-        snapshot.composition_text,
-        snapshot.all_display_candidates,
-        snapshot.page_size,
-        snapshot.current_page,
-        snapshot.selected_index,
-        document, &snapshot.all_candidates);
+    set_candidates();
     if (!is_current()) {
         presentation_metric.SetOutcome(
             metrics::Outcome::Stale);

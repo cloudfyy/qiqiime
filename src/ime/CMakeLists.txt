@@ -76,6 +76,20 @@ configure_file("${PROJECT_SOURCE_DIR}/data/charset.idx" "${CMAKE_BINARY_DIR}/dat
 configure_file("${PROJECT_SOURCE_DIR}/data/emoji.tsv" "${CMAKE_BINARY_DIR}/data/emoji.tsv" COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/data/symbols.tsv" "${CMAKE_BINARY_DIR}/data/symbols.tsv" COPYONLY)
 
+set(_wubi_split_tsv "${PROJECT_SOURCE_DIR}/data/wubi86-decomposition.tsv")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_wubi_split_tsv}")
+file(READ "${_wubi_split_tsv}" _wubi_split_text)
+string(FIND "${_wubi_split_text}" ")qiqi_wubi\"" _wubi_split_delimiter)
+if(NOT _wubi_split_delimiter EQUAL -1)
+    message(FATAL_ERROR "Reserved C++ literal delimiter in ${_wubi_split_tsv}")
+endif()
+string(REGEX REPLACE "\n$" "" _wubi_split_text "${_wubi_split_text}")
+string(REPLACE "\n" ")qiqi_wubi\",\nLR\"qiqi_wubi(" _wubi_split_rows "${_wubi_split_text}")
+file(CONFIGURE
+    OUTPUT "${QIQIIME_GENERATED_DIR}/ime/wubisplit.inc"
+    CONTENT "LR\"qiqi_wubi(@_wubi_split_rows@)qiqi_wubi\"\n"
+    @ONLY NEWLINE_STYLE LF)
+
 set(QIQIIME_SOURCES
     tsf/dllmain.cpp
     tsf/classfactory.h
