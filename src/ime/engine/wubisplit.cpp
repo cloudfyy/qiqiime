@@ -128,7 +128,7 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
         if (FAILED(read)) return read;
         DecompositionColumns columns{};
         if (!ReadColumns(decoded, columns)) return kInvalidTable;
-        const auto& [key, rule, roots, positions, stroke, structure, identification, stroke_keys,
+        const auto [key, rule, roots, positions, stroke, structure, identification, stroke_keys,
             full_code, short_code, note] = columns;
         output = {std::wstring(roots), std::wstring(positions), std::wstring(full_code),
             std::wstring(short_code), std::wstring(note), rule == kSelectedRootsRule};
