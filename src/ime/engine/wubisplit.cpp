@@ -22,6 +22,7 @@ constexpr size_t kMaxRowBytes = 4u * 1024u;
 constexpr std::string_view kVersionPrefix = "# QiQi Wubi 86 Decomposition ";
 constexpr std::string_view kColumns =
     "字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示";
+constexpr std::wstring_view kSelectedRootsRule = L"首三末（仅展示取码字根）";
 using DecompositionColumns = std::array<std::wstring_view, 11>;
 
 [[gsl::suppress("type.1")]]
@@ -130,7 +131,7 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
         const auto& [key, rule, roots, positions, stroke, structure, identification, stroke_keys,
             full_code, short_code, note] = columns;
         output = {std::wstring(roots), std::wstring(positions), std::wstring(full_code),
-            std::wstring(short_code), std::wstring(note)};
+            std::wstring(short_code), std::wstring(note), rule == kSelectedRootsRule};
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;

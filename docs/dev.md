@@ -652,6 +652,14 @@ named table, preserve the column names, and store codes and taken positions as
 text. Mark a row `正确` only after reviewing its roots, order, taken positions,
 and explanation. Reset the review status when changing a split.
 
+Use `首三末（仅展示取码字根）` with exactly four known roots in take order
+and `1,2,3,末` when the intermediate roots are not recorded. The popup labels
+this as a selected-root view rather than showing a numeric last position.
+Use `首三末（定义后缀 L）` for a reviewed code-table suffix as in `靥`:
+preserve the normal root sequence and positions but encode the last key as
+`L`, checked against the code table. The explanation identifies the suffix
+rather than claiming a physical `L` root.
+
 Inventory rows without a draft leave the split fields blank. To find drafts
 ready for review, filter `复核状态` to `待人工复核` and `规则` to nonblank. Filter
 `标注来源` to find a specific generated batch. That label records provenance,
@@ -678,12 +686,14 @@ boundaries or their order; the whole batch still needs manual review.
 The generator reads the saved cells directly without Excel or query refresh.
 It reports the row and column of invalid reviewed data, recomputes each full
 code, and checks exact character–code pairs (not just the key) in the Jidian
-dictionary. Rows marked `待人工复核`, `需修正`, `存疑`, or left blank are
+dictionary by default. The optional `全码核验码表` column accepts blank or
+`极点` for the default, or `海峰` for explicitly verified full-code variants.
+Short codes are always checked against Jidian. The validation column is not
+exported. Rows marked `待人工复核`, `需修正`, `存疑`, or left blank are
 omitted; any other unrecognized status is an error. If a confirmed split
-yields a full code that Jidian does not list for the character, keep the
-rule-derived code in the workbook and mark the row `存疑` until the
-code-table difference is resolved. Do not substitute a different code just
-to export the row. The generator writes
+yields a full code not listed in Jidian, document what Jidian accepts when
+using a verified Haifeng entry; otherwise keep the row `存疑`. Do not
+substitute a different code just to export the row. The generator writes
 the [decomposition table](../data/wubisplit.tsv) as UTF-8 without
 a BOM, using LF line endings. Do not edit the TSV by hand.
 `QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.

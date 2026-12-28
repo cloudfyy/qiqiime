@@ -19,6 +19,7 @@ struct WubiDecomposition {
     std::wstring full_code;
     std::wstring short_code;
     std::wstring note;
+    bool selected_roots_only = false;
 };
 
 class WubiDecompositionIndex final {

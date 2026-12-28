@@ -438,19 +438,23 @@ void TestWubiDecompositionIndex() {
         "# Test fixture\n"
         "字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示\n";
     constexpr std::string_view first = "一\t单笔画\t一:G\t-\t-\t-\t-\t-\tGGLL\tG\t横键连按\n";
+    constexpr std::string_view selected =
+        "鼎\t首三末（仅展示取码字根）\t目:H|左下竖折:N|丆:D|末横折:N\t1,2,3,末\t-\t-\t-\t-\tHNDN\tHND\t中间略\n";
     constexpr std::string_view supplementary =
         "\U00020000\t末笔识别\t\U00020001:A|口:K\t1,2\t横\t左右\tG\t-\tAKG\tAK\t扩展字\n";
     std::string table(header);
-    table.append(first).append(supplementary);
+    table.append(first).append(selected).append(supplementary);
 
     WubiDecompositionIndex index;
     QIQI_TEST_CHECK(index.Open(table_path) == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(table_path, codec::AsByteSpan(table)) == S_OK);
     QIQI_TEST_CHECK(index.Open(table_path) == S_OK);
     WubiDecomposition split;
+    QIQI_TEST_CHECK(index.Lookup(L"鼎", split) == S_OK && split.selected_roots_only && split.full_code == L"HNDN");
     QIQI_TEST_CHECK(index.Lookup(L"\U00020000", split) == S_OK &&
         split.roots == L"\U00020001:A|口:K" && split.taken_positions == L"1,2" &&
-        split.full_code == L"AKG" && split.short_code == L"AK" && split.note == L"扩展字");
+        split.full_code == L"AKG" && split.short_code == L"AK" && split.note == L"扩展字" &&
+        !split.selected_roots_only);
     QIQI_TEST_CHECK(index.Lookup(L"\U00020001", split) == S_FALSE &&
         index.Lookup(L"一一", split) == S_FALSE && split.note == L"扩展字");
 

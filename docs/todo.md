@@ -1018,7 +1018,7 @@ separate design approval.
     online material and names no original author; its root font lacks an embedded
     copyright/license field, and the repository has no declared license. Treat
     the architecture as reference only, not as redistributable source data.
-    The reviewed 101-character pilot is maintained in the
+    The approved GB2312 repertoire of 6,763 single characters is maintained in the
     [Excel workbook](../data/wubi86-decomposition.xlsx) and validated by the
     [data generator](../scripts/generate_wubi86_decomposition.ps1). Both
     architectures map the same external TSV read-only, independently of the
@@ -1039,6 +1039,24 @@ separate design approval.
     licenses/notices for the split data and glyph artwork. Phrase/sentence split
     rendering, PUA-font installation, stroke coloring and animation remain later
     work. The pilot does not establish production data coverage or host support.
+
+    - [ ] **Offline stroke-highlight reference pilot (20 GB2312 characters):**
+      Candidate outlines: [Hanzi Writer Data](https://github.com/chanind/hanzi-writer-data),
+      from [Make Me a Hanzi](https://github.com/skishore/makemeahanzi), under
+      the [Arphic Public License](https://github.com/chanind/hanzi-writer-data/blob/master/ARPHICPL.TXT).
+      The upstream tree `68d10a4b21150cae5e1ebbd223eed289cf32d90c` has JSON
+      files for all 6,763 GB2312 Han characters. File coverage does not
+      verify stroke order or provide Wubi root mappings. Retain the license
+      and identify modifications if redistributing processed outlines.
+      Verify the provenance and redistribution terms of a per-stroke outline
+      dataset, and pin its glyph and stroke-order version. Independently map
+      each root used for coding to its stroke indices; allow nonconsecutive
+      indices and leave unused strokes gray without guessing their roots.
+      Include 器 (skipped roots), 优 (nonconsecutive strokes), 鼎 (selected
+      roots only), and a last-stroke identifier case (label, not highlight).
+      Verify the highlights and codes, and measure annotation time before
+      expanding beyond the pilot. Keep the pilot as a static workbook
+      reference, without animation or changes to the runtime hint.
 
 - [x] Investigation closed as an accepted host compatibility limitation
   (user decision, 2026-12-07): unfinished code becomes ordinary text when

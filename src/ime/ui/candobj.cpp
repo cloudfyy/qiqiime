@@ -65,7 +65,7 @@ std::wstring FormatWubiDecompositionHint(
     const auto text = [language](const wchar_t* zh, const wchar_t* en) noexcept {
         return LocalizedUiText(language, zh, en);
     };
-    auto hint = std::format(L"{}: {}  ", text(L"极点五笔 86 拆字", L"Jidian Wubi 86 split"), character);
+    auto hint = std::format(L"{}: {}  ", text(L"五笔 86 拆字", L"Wubi 86 split"), character);
     for (const wchar_t ch : split.roots) {
         if (ch == L'|') hint += L" + ";
         else hint += (ch == L':' ? L' ' : ch);
@@ -74,7 +74,10 @@ std::wstring FormatWubiDecompositionHint(
     if (split.short_code != L"-") {
         hint += std::format(L"  {} {}", text(L"简码", L"Short code"), split.short_code);
     }
-    if (split.taken_positions != L"-") {
+    if (split.selected_roots_only) {
+        hint += L"  ";
+        hint += text(L"仅展示取码字根", L"Selected roots only");
+    } else if (split.taken_positions != L"-") {
         hint += std::format(L"  {} {}", text(L"取根", L"Used roots"), split.taken_positions);
     }
     hint += L'\n';

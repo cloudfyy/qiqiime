@@ -380,22 +380,25 @@ void TestWubiDecompositionHintLayout() {
     ui->SetUiLanguage(UiLanguage::ZhCn);
     ui->SetLayout(CandidateLayout::Vertical);
     ui->SetShowWubiDecomposition(true);
-    const std::vector<std::wstring> raw{L"器", L"气", L"明", L"器明", L"木"};
-    const std::vector<std::wstring> display{L"器(kkdk)", L"气(rnb)", L"明(jeg)", L"器明(-)", L"木(-)"};
+    const std::vector<std::wstring> raw{L"器", L"㐂", L"明", L"器明", L"木", L"鼎"};
+    const std::vector<std::wstring> display{L"器(kkdk)", L"㐂(cccc)", L"明(jeg)", L"器明(-)", L"木(-)", L"鼎(hndn)"};
     const auto candidates = [&](size_t page, size_t selected, bool lookup = true) {
         ui->SetCandidates(L"zqi", display, 2, page, selected, nullptr, &raw, lookup);
     };
     const auto hint = [&] {
         const auto items = ui->PaintItemsForTest();
         const auto item = std::ranges::find_if(items, [](const CandidatePaintItem& candidate) noexcept {
-            return candidate.text.starts_with(L"极点五笔 86 拆字");
+            return candidate.text.starts_with(L"五笔 86 拆字") || candidate.text.starts_with(L"Wubi 86 split");
         });
         return item == items.end() ? CandidatePaintItem{} : *item;
     };
+    const auto unwrapped = [](std::wstring text) {
+        std::erase(text, L'\n');
+        return text;
+    };
     candidates(0, 0);
     const auto vessel = hint();
-    auto label = vessel.text;
-    std::erase(label, L'\n');
+    const auto label = unwrapped(vessel.text);
     QIQI_TEST_CHECK(label.contains(L"口 K + 口 K + 犬 D + 口 K + 口 K") &&
                     label.contains(L"全码 KKDK") && label.contains(L"取根 1,2,3,5") &&
                     !label.contains(L"简码"));
@@ -408,13 +411,13 @@ void TestWubiDecompositionHintLayout() {
         QIQI_TEST_CHECK(ui->GetFocus(selected.GetAddressOf()) == S_OK && selected &&
                         ReadAutomationName(selected.Get()) == L"器");
         QIQI_TEST_CHECK(selected->Navigate(NavigateDirection_NextSibling, other.GetAddressOf()) == S_OK && other &&
-                        ReadAutomationName(other.Get()) == L"气");
+                        ReadAutomationName(other.Get()) == L"㐂");
         QIQI_TEST_CHECK(ReadAutomationHelpText(selected.Get()).contains(L"全码 KKDK") &&
                         ReadAutomationHelpText(other.Get()).empty());
         ui->SetUiLanguage(UiLanguage::EnUs);
         QIQI_TEST_CHECK(ui->GetFocus(selected.ReleaseAndGetAddressOf()) == S_OK && selected);
         const auto english = ReadAutomationHelpText(selected.Get());
-        QIQI_TEST_CHECK(english.starts_with(L"Jidian Wubi 86 split: 器") &&
+        QIQI_TEST_CHECK(english.starts_with(L"Wubi 86 split: 器") &&
                         english.contains(L"Full code KKDK") && english.contains(L"Used roots 1,2,3,5"));
         QIQI_TEST_CHECK(ui->Show(FALSE) == S_OK);
         ui->SetUiLanguage(UiLanguage::ZhCn);
@@ -426,18 +429,25 @@ void TestWubiDecompositionHintLayout() {
     candidates(1, 1);
     QIQI_TEST_CHECK(hint().text.empty());
     candidates(2, 0);
-    auto key_name = hint().text;
-    std::erase(key_name, L'\n');
+    const auto key_name = unwrapped(hint().text);
     QIQI_TEST_CHECK(key_name.contains(L"木 S") && key_name.contains(L"全码 SSSS") &&
                     key_name.contains(L"连按 S 四次") && !key_name.contains(L"取根") &&
                     !key_name.contains(L"简码"));
+    candidates(2, 1);
+    const auto selected_roots = unwrapped(hint().text);
+    QIQI_TEST_CHECK(selected_roots.contains(L"全码 HNDN") &&
+                    selected_roots.contains(L"仅展示取码字根") && !selected_roots.contains(L"取根 "));
+    ui->SetUiLanguage(UiLanguage::EnUs);
+    const auto english_selected = unwrapped(hint().text);
+    QIQI_TEST_CHECK(english_selected.contains(L"Selected roots only") && !english_selected.contains(L"Used roots"));
+    ui->SetUiLanguage(UiLanguage::ZhCn);
     ui->SetCandidates(L"z", {}, 2, 0, 0, nullptr, nullptr, true);
     QIQI_TEST_CHECK(hint().text.empty());
     candidates(0, 0, false);
     QIQI_TEST_CHECK(hint().text.empty());
 
     SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 420, 230}, 96});
-    std::vector<std::wstring> long_page(9, L"气");
+    std::vector<std::wstring> long_page(9, L"㐂");
     long_page.front() = L"器";
     ui->SetCandidates(L"zqi", long_page, long_page.size(), 0, 8, nullptr, &long_page, true);
     QIQI_TEST_CHECK(ui->ScrollOffset() > 0);

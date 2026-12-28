@@ -6,7 +6,8 @@ param(
     [string]$WorkbookPath = (Join-Path $PSScriptRoot '..\data\wubi86-decomposition.xlsx'),
     [string]$DictionaryPath = (Join-Path $PSScriptRoot '..\data\wubi86_jidian.txt'),
     [string]$OutputPath = (Join-Path $PSScriptRoot '..\data\wubisplit.tsv'),
-    [switch]$Check
+    [switch]$Check,
+    [string]$HaifengDictionaryPath = (Join-Path $PSScriptRoot '..\data\wubi86_haifeng.txt')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,9 @@ $packageNamespace = 'http://schemas.openxmlformats.org/package/2006/relationship
 $tableName = 'wubi86_split_pilot'
 $fields = @('字符', '规则', '字根序', '取根位置', '末笔', '字型', '识别键', '笔画键序', '全码', '简码', '提示')
 $reviewField = '复核状态'
+$codeTableField = '全码核验码表'
+$selectedRootsRule = '首三末（仅展示取码字根）'
+$definedSuffixRule = '首三末（定义后缀 L）'
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 
 function Read-WorkbookPart([IO.Compression.ZipArchive]$Archive, [string]$Part) {
@@ -184,15 +188,20 @@ function Convert-ReviewedSplit([hashtable]$Values, [string]$Location) {
             $positions = (1..$keys.Count) -join ','
             ($keys -join '') + $key
         }
-        '四根全取' {
+        { $_ -cin '四根全取', $selectedRootsRule } {
             if ($keys.Count -ne 4) { throw "$Location, column '字根序': this rule needs four roots." }
-            $positions = '1,2,3,4'
+            $positions = if ($rule -ceq $selectedRootsRule) { '1,2,3,末' } else { '1,2,3,4' }
             $keys -join ''
         }
-        '首三末' {
+        { $_ -cin '首三末', $definedSuffixRule } {
             if ($keys.Count -le 4) { throw "$Location, column '字根序': this rule needs more than four roots." }
             $positions = "1,2,3,$($keys.Count)"
-            $keys[0, 1, 2, ($keys.Count - 1)] -join ''
+            $last = $keys[-1]
+            if ($rule -ceq $definedSuffixRule) {
+                if ($last -ceq 'L') { throw "$Location, column '规则': the last root already yields L." }
+                $last = 'L'
+            }
+            ($keys[0, 1, 2] -join '') + $last
         }
         { $_ -cin '键名字', '成字字根', '单笔画' } {
             if ($keys.Count -ne 1 -or $roots[0].Split(':')[0] -cne $character) {
@@ -230,13 +239,28 @@ function Convert-ReviewedSplit([hashtable]$Values, [string]$Location) {
     return @{ Scalar = $scalar; Values = $Values; Location = $Location }
 }
 
+function Read-CodePairs([string]$Path, [Collections.Generic.HashSet[string]]$RequiredCodes) {
+    $pairs = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($line in [IO.File]::ReadLines($Path, $utf8)) {
+        if ($line -cnotmatch '^([a-y]{1,4})[ \t]+(.+)$') { continue }
+        $code = $Matches[1].ToUpperInvariant()
+        if (!$RequiredCodes.Contains($code)) { continue }
+        foreach ($word in ($Matches[2] -split '[ \t]+')) { $null = $pairs.Add("$code`t$word") }
+    }
+    return ,$pairs
+}
+
 $workbook = (Resolve-Path -LiteralPath $WorkbookPath).ProviderPath
 $dictionary = (Resolve-Path -LiteralPath $DictionaryPath).ProviderPath
+$haifengDictionary = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($HaifengDictionaryPath)
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
-if ($output -in $workbook, $dictionary) { throw 'The output must be separate from the workbook and code table.' }
+if ($output -in $workbook, $dictionary, $haifengDictionary) {
+    throw 'The output must be separate from the workbook and code tables.'
+}
 
 $records = [Collections.Generic.SortedDictionary[int, object]]::new()
 $requiredCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$requiredHaifengCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $skipped = 0
 $archive = [IO.Compression.ZipFile]::OpenRead($workbook)
 try {
@@ -266,6 +290,9 @@ try {
     foreach ($name in $fields + $reviewField) {
         if (!$columns.ContainsKey($name)) { throw "Missing column '$name' in Excel table '$tableName'." }
     }
+    $hasCodeTable = $columns.ContainsKey($codeTableField)
+    $inputFields = $fields + $reviewField
+    if ($hasCodeTable) { $inputFields += $codeTableField }
     [string[]]$strings = @(
         if ($null -ne $archive.GetEntry('xl/sharedStrings.xml')) {
             $shared = Read-WorkbookPart $archive 'xl/sharedStrings.xml'
@@ -286,7 +313,7 @@ try {
             if ($column -ge $firstColumn -and $column -le $lastColumn) { $cells.Add($column, $cell) }
         }
         if ($rowNumber -eq $headerRow) {
-            foreach ($name in $fields + $reviewField) {
+            foreach ($name in $inputFields) {
                 if ((Read-WorkbookCell $cells[$columns[$name]] $strings "$location, column '$name'") -cne $name) {
                     throw "$location, column '${name}': the cell does not match the Excel table header."
                 }
@@ -309,8 +336,19 @@ try {
         }
         $record = Convert-ReviewedSplit $values $location
         if ($records.ContainsKey($record.Scalar)) { throw "$location, column '字符': duplicate reviewed character." }
+        $codeTable = if ($hasCodeTable) {
+            (Read-WorkbookCell $cells[$columns[$codeTableField]] $strings "$location, column '$codeTableField'").Trim()
+        } else { '' }
+        if ($codeTable -cnotin '', '极点', '海峰') {
+            throw "$location, column '${codeTableField}': expected 极点 or 海峰."
+        }
+        $record.FullCodeInHaifeng = $codeTable -ceq '海峰'
         $records.Add($record.Scalar, $record)
-        $null = $requiredCodes.Add($values['全码'])
+        if ($record.FullCodeInHaifeng) {
+            $null = $requiredHaifengCodes.Add($values['全码'])
+        } else {
+            $null = $requiredCodes.Add($values['全码'])
+        }
         if ($values['简码'] -cne '-') { $null = $requiredCodes.Add($values['简码']) }
     }
 } finally {
@@ -318,12 +356,10 @@ try {
 }
 if ($records.Count -eq 0) { throw "No reviewed rows in Excel table '$tableName'." }
 
-$pairs = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($line in [IO.File]::ReadLines($dictionary, $utf8)) {
-    if ($line -cnotmatch '^([a-y]{1,4})[ \t]+(.+)$') { continue }
-    $code = $Matches[1].ToUpperInvariant()
-    if (!$requiredCodes.Contains($code)) { continue }
-    foreach ($word in ($Matches[2] -split '[ \t]+')) { $null = $pairs.Add("$code`t$word") }
+$jidianPairs = Read-CodePairs $dictionary $requiredCodes
+$haifengPairs = $null
+if ($requiredHaifengCodes.Count -gt 0) {
+    $haifengPairs = Read-CodePairs $haifengDictionary $requiredHaifengCodes
 }
 
 $lines = [Collections.Generic.List[string]]::new()
@@ -335,8 +371,14 @@ foreach ($record in $records.Values) {
     $character = $values['字符']
     foreach ($field in '全码', '简码') {
         $code = $values[$field]
+        $pairs = $jidianPairs
+        $table = 'Jidian'
+        if ($field -ceq '全码' -and $record.FullCodeInHaifeng) {
+            $pairs = $haifengPairs
+            $table = 'Haifeng'
+        }
         if ($code -cne '-' -and !$pairs.Contains("$code`t$character")) {
-            throw "$($record.Location), column '${field}': '$character' is not listed under $code in the Jidian code table."
+            throw "$($record.Location), column '${field}': '$character' is not listed under $code in the $table code table."
         }
     }
     $lines.Add(($fields | ForEach-Object { $values[$_] }) -join "`t")
