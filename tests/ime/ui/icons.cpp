@@ -8,6 +8,7 @@
 #include "common/support/i18n.h"
 #include "common/ui/dpi.h"
 #include "common/ui/theme.h"
+#include "common/version_resource.h"
 #include "ime/ui/fltbarbtn.h"
 
 #include <windows.h>
@@ -150,11 +151,13 @@ void CheckBrandIconPixels(std::span<const uint32_t> pixels, int size) {
 
 } // namespace
 
-void TestImeBrandIcon() {
+void TestImeBrandResources() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     const auto dll = GetModuleFilePath(::GetModuleHandleW(nullptr)).parent_path() / L"qiqiime.dll";
     const ScopedModule resource(::LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));
     QIQI_TEST_CHECK(resource.IsValid());
+    qiqi::test::CheckLocalizedVersionStrings(
+        resource.Get(), L"qiqiime.dll", L"奇奇五笔输入法", L"QiQi Wubi 86 Input Method");
     const auto sizes = ReadEmbeddedIconFrameSizes(resource.Get());
     for (const int size : sizes) {
         const ScopedIcon icon(static_cast<HICON>(::LoadImageW(

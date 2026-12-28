@@ -5,12 +5,10 @@
 #include "common/platform/fileutil.h"
 #include "common/support/RAII.h"
 #include "common/version.h"
+#include "common/version_resource.h"
 
 #include <winver.h>
 #include <cstddef>
-#include <cstring>
-#include <string>
-#include <span>
 #include <vector>
 
 namespace qiqi::test {
@@ -40,35 +38,9 @@ void RunSettingsVersionTests() {
     QIQI_TEST_CHECK(info->dwProductVersionMS == info->dwFileVersionMS);
     QIQI_TEST_CHECK(info->dwProductVersionLS == info->dwFileVersionLS);
 
-    const auto query_string = [&data](const std::wstring& key) {
-        void* text = nullptr;
-        UINT count = 0;
-        if (!::VerQueryValueW(data.data(), key.c_str(), &text, &count) || !text || count == 0) {
-            QIQI_TEST_CHECK(false);
-            return std::wstring_view{};
-        }
-        const auto* chars = static_cast<const wchar_t*>(text);
-        const std::span<const wchar_t> chars_view(chars, count);
-        QIQI_TEST_CHECK(gsl::at(chars_view, chars_view.size() - 1) == L'\0');
-        return std::wstring_view(chars_view.data(), chars_view.size() - 1);
-    };
-    const std::wstring description =
-        L"奇奇五笔设置 (QiQi Settings - " + std::wstring(version::kArchW) + L")";
-    for (const auto* prefix : {L"\\StringFileInfo\\080404b0\\",
-                               L"\\StringFileInfo\\040904b0\\"}) {
-        const std::wstring block(prefix);
-        QIQI_TEST_CHECK(query_string(block + L"InternalName") == L"QiQiIMESettings.exe");
-        QIQI_TEST_CHECK(query_string(block + L"OriginalFilename") == L"QiQiIMESettings.exe");
-        QIQI_TEST_CHECK(query_string(block + L"FileDescription") == description);
-        QIQI_TEST_CHECK(query_string(block + L"FileVersion") == version::kFullVersionW);
-        QIQI_TEST_CHECK(query_string(block + L"ProductVersion") == version::kFullVersionW);
-        QIQI_TEST_CHECK(query_string(block + L"CompanyName") ==
-                        L"cloudfyy (https://github.com/cloudfyy/qiqiime)");
-        QIQI_TEST_CHECK(query_string(block + L"ProductName") == L"QiQi");
-    }
-
     const ScopedModule resource(::LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));
     QIQI_TEST_CHECK(resource.IsValid());
+    CheckLocalizedVersionStrings(resource.Get(), L"QiQiIMESettings.exe", L"奇奇五笔设置", L"QiQi Settings");
     const auto icons =
         InspectIconGroupResource(
             resource.Get());

@@ -3,6 +3,8 @@
 
 #include "test.h"
 
+#include "common/version_resource.h"
+
 namespace qiqi::dict_manager::tests {
 
 void TestVersionResource() {
@@ -26,13 +28,10 @@ void TestVersionResource() {
     QIQI_TEST_CHECK(LOWORD(info->dwFileVersionMS) == version::kMinor);
     QIQI_TEST_CHECK(HIWORD(info->dwFileVersionLS) == version::kPatch);
 
-    void* text = nullptr;
-    UINT count = 0;
-    QIQI_TEST_CHECK(::VerQueryValueW(data.data(), L"\\StringFileInfo\\080404b0\\OriginalFilename", &text, &count));
-    QIQI_TEST_CHECK(text != nullptr && std::wstring_view(static_cast<const wchar_t*>(text)) == L"QiQiIMEDictManager.exe");
-
     const ScopedModule resource(::LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));
     QIQI_TEST_CHECK(resource.IsValid());
+    qiqi::test::CheckLocalizedVersionStrings(
+        resource.Get(), L"QiQiIMEDictManager.exe", L"词典管理器", L"Dictionary Manager");
     const auto icons =
         qiqi::test::InspectIconGroupResource(
             resource.Get());

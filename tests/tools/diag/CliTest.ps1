@@ -45,7 +45,8 @@ function Invoke-QiQiDiag([string]$Arguments) {
 Assert-True (Test-Path -LiteralPath $DiagnosticPath -PathType Leaf) "Missing QiQiIMEDiag.exe."
 $version = (Get-Item -LiteralPath $DiagnosticPath).VersionInfo
 Assert-True ($version.OriginalFilename -eq "QiQiIMEDiag.exe") "Missing OriginalFilename version resource."
-Assert-True ($version.FileDescription.Contains("QiQi IME Diag")) "Missing diagnostic file-description resource."
+Assert-True ($version.FileDescription -cmatch '^(QiQi IME Diag|奇奇五笔诊断工具) - [A-Za-z0-9_]+$') `
+    "Incorrect localized diagnostic file description: $($version.FileDescription)"
 Assert-True (-not [string]::IsNullOrWhiteSpace($version.FileVersion)) "Missing file version resource."
 Assert-True (
     @(Get-ChildItem -LiteralPath (Split-Path -Parent $DiagnosticPath) -Filter "ftxui*.dll").Count -eq 0

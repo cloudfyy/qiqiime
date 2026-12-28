@@ -24,7 +24,7 @@ void TestLangBarButton();
 void TestLangBarReentrantNotifications();
 void TestLangBarThemeNotifications();
 void TestSharedMenuItems();
-void TestImeBrandIcon();
+void TestImeBrandResources();
 void TestTaskbarThemeIcons();
 void TestQuickSettingsMenu();
 void TestQuickSettingsMenuResourceLifetime();

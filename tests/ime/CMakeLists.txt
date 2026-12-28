@@ -326,6 +326,7 @@ target_link_libraries(qiqi_tsf_ui_test PRIVATE
     uiautomationcore
     uuid
     tdh
+    version
 )
 find_program(QIQI_TEST_POWERSHELL NAMES pwsh powershell REQUIRED)
 add_test(NAME QiQiInputMemoryBenchmarkTest

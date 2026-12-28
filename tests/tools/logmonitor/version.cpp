@@ -3,6 +3,9 @@
 
 #include "test.h"
 
+#include "common/support/RAII.h"
+#include "common/version_resource.h"
+
 namespace qiqi::monitor::tests {
 
 void TestWindowAndVersion() {
@@ -121,6 +124,10 @@ void TestWindowAndVersion() {
     QIQI_TEST_CHECK(HIWORD(info->dwFileVersionMS) == version::kMajor &&
                    LOWORD(info->dwFileVersionMS) == version::kMinor &&
                    HIWORD(info->dwFileVersionLS) == version::kPatch);
+    const ScopedModule module(::LoadLibraryExW(executable.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE));
+    QIQI_TEST_CHECK(module.IsValid());
+    qiqi::test::CheckLocalizedVersionStrings(
+        module.Get(), L"QiQiIMELogMonitor.exe", L"奇奇五笔日志监视器", L"QiQi Log Monitor");
     QIQI_TEST_CHECK(::DestroyWindow(window.Handle()));
     QIQI_TEST_CHECK(window.Handle() == nullptr);
     MSG msg{};

@@ -8,7 +8,7 @@ namespace qiqi::test {
 
 void RunTsfImeIconTests() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
-    langbar_cases::TestImeBrandIcon();
+    langbar_cases::TestImeBrandResources();
     langbar_cases::TestTaskbarThemeIcons();
     langbar_cases::TestLangBarThemeNotifications();
 }
