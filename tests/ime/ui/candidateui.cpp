@@ -382,8 +382,8 @@ void TestWubiDecompositionHintLayout() {
     ui->SetShowWubiDecomposition(true);
     const std::vector<std::wstring> raw{L"器", L"㐂", L"明", L"器明", L"木", L"鼎"};
     const std::vector<std::wstring> display{L"器(kkdk)", L"㐂(cccc)", L"明(jeg)", L"器明(-)", L"木(-)", L"鼎(hndn)"};
-    const auto candidates = [&](size_t page, size_t selected, bool lookup = true) {
-        ui->SetCandidates(L"zqi", display, 2, page, selected, nullptr, &raw, lookup);
+    const auto candidates = [&](size_t page, size_t selected) {
+        ui->SetCandidates(L"zqi", display, 2, page, selected, nullptr, &raw, true);
     };
     const auto hint = [&] {
         const auto items = ui->PaintItemsForTest();
@@ -443,8 +443,9 @@ void TestWubiDecompositionHintLayout() {
     ui->SetUiLanguage(UiLanguage::ZhCn);
     ui->SetCandidates(L"z", {}, 2, 0, 0, nullptr, nullptr, true);
     QIQI_TEST_CHECK(hint().text.empty());
-    candidates(0, 0, false);
-    QIQI_TEST_CHECK(hint().text.empty());
+    ui->SetCandidates(L"d", {L"在", L"左(~a)"}, 2, 0, 1);
+    const auto wubi_hint = unwrapped(hint().text);
+    QIQI_TEST_CHECK(wubi_hint.starts_with(L"五笔 86 拆字: 左") && wubi_hint.contains(L"全码 DAF"));
 
     SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 420, 230}, 96});
     std::vector<std::wstring> long_page(9, L"㐂");

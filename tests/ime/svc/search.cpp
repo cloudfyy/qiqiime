@@ -895,7 +895,7 @@ void TestZPinyinFromSettings() {
     QIQI_TEST_CHECK(context->range_->text_ == L"你" && context->last_composition_->ended_);
 }
 
-void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_ui) {
+void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_ui, bool pinyin_lookup = false) {
     const TsfTestCaseTrace trace(__func__);
     QIQI_TEST_CHECK(std::wstring_view(GetActiveConfigRegistrySubKey()) != kDefaultConfigRegSubKey);
     const QiQiConfig saved = LoadConfig(g_dll_instance);
@@ -904,7 +904,7 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     });
     QiQiConfig config;
     config.primary_dict = PrimaryDict::BuiltinOnly;
-    config.enable_z_pinyin_lookup = true;
+    config.enable_z_pinyin_lookup = pinyin_lookup;
     config.ui_language = UiLanguage::ZhCn;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     const ScopedKeyboardState keyboard_guard;
@@ -920,9 +920,17 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     });
     const auto context = MakeComObject<MockTfContext>();
     BOOL eaten = FALSE;
-    for (const UINT key : {'Z', 'M', 'I', 'N', 'G'}) {
+    const auto type_key = [&](UINT key) {
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    };
+    if (pinyin_lookup) {
+        for (const UINT key : {'Z', 'M', 'I', 'N', 'G'}) type_key(key);
+    } else {
+        type_key('D');
     }
+    const std::wstring_view composition_code = pinyin_lookup ? L"zming" : L"d";
+    const std::wstring_view first_character = pinyin_lookup ? L"明" : L"在";
+    const std::wstring_view second_character = pinyin_lookup ? L"命" : L"左";
     ComPtr<ITfCandidateListUIElementBehavior> candidates;
     QIQI_TEST_CHECK(manager->last_ui_element_.As(&candidates) == S_OK && candidates);
     ComPtr<IRawElementProviderFragmentRoot> root;
@@ -945,19 +953,19 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
         while (index < count && read_candidate(index) != character) ++index;
         return index;
     };
-    const UINT ming = find_candidate(L"明");
-    const UINT ming_fate = find_candidate(L"命");
-    QIQI_TEST_CHECK(ming < count && candidates->SetSelection(ming) == S_OK && selected_hint().empty());
+    const UINT first = find_candidate(first_character);
+    const UINT second = find_candidate(second_character);
+    QIQI_TEST_CHECK(first < count && candidates->SetSelection(first) == S_OK && selected_hint().empty());
     const auto composition = context->last_composition_;
     QIQI_TEST_CHECK(composition);
     const auto verify_selection = [&] {
         UINT current_count = 0;
         UINT current_selection = 0;
         QIQI_TEST_CHECK(candidates->GetCount(&current_count) == S_OK && current_count == count &&
-                        candidates->GetSelection(&current_selection) == S_OK && current_selection == ming &&
-                        read_candidate(ming) == L"明");
+                        candidates->GetSelection(&current_selection) == S_OK && current_selection == first &&
+                        read_candidate(first) == first_character);
         QIQI_TEST_CHECK(context->last_composition_.Get() == composition.Get() &&
-                        !composition->ended_ && context->range_->text_ == L"zming");
+                        !composition->ended_ && context->range_->text_ == composition_code);
     };
     const auto set_hint_enabled = [&](bool enabled) {
         config.show_wubi_decomposition = enabled;
@@ -969,7 +977,9 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     const auto hint = selected_hint();
     const bool own_popup = show_own_ui && (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) == 0;
     if (own_popup) {
-        QIQI_TEST_CHECK(hint.contains(L"日 J + 月 E") && hint.contains(L"全码 JEG") && hint.contains(L"简码 JE"));
+        QIQI_TEST_CHECK(pinyin_lookup
+                            ? hint.contains(L"日 J + 月 E") && hint.contains(L"全码 JEG") && hint.contains(L"简码 JE")
+                            : hint.contains(L"全码 DHFD") && hint.contains(L"简码 D"));
         set_hint_enabled(false);
         QIQI_TEST_CHECK(selected_hint().empty());
         set_hint_enabled(true);
@@ -977,13 +987,13 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     } else {
         QIQI_TEST_CHECK(hint.empty());
     }
-    QIQI_TEST_CHECK(ming_fate < count && candidates->SetSelection(ming_fate) == S_OK);
-    const auto fate_hint = selected_hint();
-    QIQI_TEST_CHECK(own_popup ? fate_hint.contains(L"全码 WGKB") : fate_hint.empty());
-    QIQI_TEST_CHECK(candidates->SetSelection(ming) == S_OK);
+    QIQI_TEST_CHECK(second < count && candidates->SetSelection(second) == S_OK);
+    const auto second_hint = selected_hint();
+    QIQI_TEST_CHECK(own_popup ? second_hint.contains(pinyin_lookup ? L"全码 WGKB" : L"全码 DAF") : second_hint.empty());
+    QIQI_TEST_CHECK(candidates->SetSelection(first) == S_OK);
     QIQI_TEST_CHECK(selected_hint() == hint);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
-    QIQI_TEST_CHECK(context->range_->text_ == L"明" && context->last_composition_->ended_);
+    QIQI_TEST_CHECK(context->range_->text_ == first_character && context->last_composition_->ended_);
 }
 
 } // namespace
@@ -1002,6 +1012,7 @@ void RunTsfSearchIntegrationTests() {
     TestWubiDecompositionHintFromSettings(0, true);
     TestWubiDecompositionHintFromSettings(0, false);
     TestWubiDecompositionHintFromSettings(TF_TMAE_UIELEMENTENABLEDONLY, true);
+    TestWubiDecompositionHintFromSettings(0, true, /*pinyin_lookup=*/true);
     TestSearchIntegrationDiagnostics();
     QIQI_TEST_CHECK(g_com_object_count.load() == objects_before);
 }

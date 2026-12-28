@@ -367,7 +367,7 @@ void CandidateUI::SetShowWubiDecomposition(bool enabled) {
 }
 
 void CandidateUI::UpdateWubiDecompositionHint() {
-    if (wubi_decomposition_index_ && pinyin_lookup_ && !emoji_search_) {
+    if (wubi_decomposition_index_ && !emoji_search_) {
         const auto [start, end] = ComputePageRange(integrated_candidates_.size(), page_size_, current_page_);
         if (selected_in_page_ < end - start) {
             const std::wstring_view character = gsl::at(integrated_candidates_, start + selected_in_page_);

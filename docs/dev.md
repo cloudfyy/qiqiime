@@ -700,12 +700,12 @@ a BOM, using LF line endings. Do not edit the TSV by hand.
 CMake copies the TSV to the shared `data` directory; ZIP and MSI distribute one
 copy for both architectures. It is not compiled into the DLL or stored in a
 `.qdict` file. The runtime needs neither the workbook nor a root font.
-With both pinyin lookup and decomposition hints enabled, the IME maps the
+With decomposition hints enabled, the IME maps the
 shared TSV read-only, validates it and shares the Unicode scalar-to-row-offset
 index among candidate windows in the host process. Subsequent selections
 use binary search and decode only the matched row. The reader accepts the
 generated format up to 64 MiB with records up to 4 KiB.
-A missing or invalid file reports an HRESULT and leaves reverse lookup
+A missing or invalid file reports an HRESULT and leaves candidate lookup
 unchanged. Data-only updates do not require rebuilding the DLL: replace the
 shared TSV with the generated table, then restart the host to load it.
 

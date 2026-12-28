@@ -178,8 +178,10 @@ assets are already available. Per-version changes remain in the
   UI Automation/Narrator support for the candidate list. TSF UILess presentation
   follows host-controlled visibility, update flags, document association, and
   negotiated Begin/Update/End lifecycle without an unnegotiated popup fallback.
-- Optional Wubi decomposition hints for the highlighted character in `z` pinyin
-  lookup (off by default), covering all 6,763 GB2312 Han characters. Entries with
+- **Show Wubi splits (GB2312 characters only)** in Candidates settings is off
+  by default. It shows the highlighted character's split in the IME-drawn
+  popup, covering all 6,763 GB2312 Han characters. It works during normal Wubi
+  input without enabling `z` pinyin lookup, and also during lookup. Entries with
   only the roots used for coding are labeled "Selected roots only." Both
   architectures use the same external `data\wubisplit.tsv`. If it is unavailable,
   lookup and input still work.
