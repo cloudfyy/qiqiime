@@ -940,8 +940,13 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
 
     UINT count = 0;
     QIQI_TEST_CHECK(candidates->GetCount(&count) == S_OK && count > 1);
-    UINT ming = 0;
-    while (ming < count && read_candidate(ming) != L"明") ++ming;
+    const auto find_candidate = [&](std::wstring_view character) {
+        UINT index = 0;
+        while (index < count && read_candidate(index) != character) ++index;
+        return index;
+    };
+    const UINT ming = find_candidate(L"明");
+    const UINT ming_fate = find_candidate(L"命");
     QIQI_TEST_CHECK(ming < count && candidates->SetSelection(ming) == S_OK && selected_hint().empty());
     const auto composition = context->last_composition_;
     QIQI_TEST_CHECK(composition);
@@ -962,7 +967,8 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     };
     set_hint_enabled(true);
     const auto hint = selected_hint();
-    if (show_own_ui && (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) == 0) {
+    const bool own_popup = show_own_ui && (activate_flags & TF_TMAE_UIELEMENTENABLEDONLY) == 0;
+    if (own_popup) {
         QIQI_TEST_CHECK(hint.contains(L"日 J + 月 E") && hint.contains(L"全码 JEG") && hint.contains(L"简码 JE"));
         set_hint_enabled(false);
         QIQI_TEST_CHECK(selected_hint().empty());
@@ -971,8 +977,11 @@ void TestWubiDecompositionHintFromSettings(DWORD activate_flags, bool show_own_u
     } else {
         QIQI_TEST_CHECK(hint.empty());
     }
-    QIQI_TEST_CHECK(candidates->SetSelection(ming == 0 ? 1 : 0) == S_OK && selected_hint().empty());
+    QIQI_TEST_CHECK(ming_fate < count && candidates->SetSelection(ming_fate) == S_OK);
+    const auto fate_hint = selected_hint();
+    QIQI_TEST_CHECK(own_popup ? fate_hint.contains(L"全码 WGKB") : fate_hint.empty());
     QIQI_TEST_CHECK(candidates->SetSelection(ming) == S_OK);
+    QIQI_TEST_CHECK(selected_hint() == hint);
     QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
     QIQI_TEST_CHECK(context->range_->text_ == L"明" && context->last_composition_->ended_);
 }

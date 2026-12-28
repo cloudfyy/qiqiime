@@ -652,6 +652,24 @@ named table, preserve the column names, and store codes and taken positions as
 text. Mark a row `正确` only after reviewing its roots, order, taken positions,
 and explanation. Reset the review status when changing a split.
 
+Inventory rows without a draft leave the split fields blank. To find drafts
+ready for review, filter `复核状态` to `待人工复核` and `规则` to nonblank. Filter
+`标注来源` to find a specific generated batch. That label records provenance,
+not approval, and is not exported. The optional
+`极点核心候选码` and `极点扩展候选码` columns list the character's codes in the
+[bundled Jidian dictionaries](../THIRD_PARTY_NOTICES.md#jidian-wubi-dictionaries).
+They are reference only, not full/short code classifications, and are not
+exported. The default generator validates against the core dictionary, so
+extension-only characters remain inventory entries under that default.
+
+`字形规则候选·GB2312 第 2 批` is an offline draft batch for the GB2312 Han
+repertoire. It uses [BabelStone IDS](https://github.com/babelstone/IDS/blob/136d715d3cf010e846e21f2bf44a67debf187332/IDS.TXT)
+for Mainland glyph structure and
+[CC0 stroke-order facts](https://github.com/takushun-wu/han-ideographs-stroke-order/tree/9fda75e04642ea9aec17afa0434c91b2fd6a90df)
+to help apply Wubi rules. The resulting full codes were cross-checked against
+the bundled Jidian and Haifeng data. A matching code does not prove root
+boundaries or their order; the whole batch still needs manual review.
+
 ```powershell
 .\scripts\generate_wubi86_decomposition.ps1
 .\scripts\generate_wubi86_decomposition.ps1 -Check
@@ -661,7 +679,11 @@ The generator reads the saved cells directly without Excel or query refresh.
 It reports the row and column of invalid reviewed data, recomputes each full
 code, and checks exact character–code pairs (not just the key) in the Jidian
 dictionary. Rows marked `待人工复核`, `需修正`, `存疑`, or left blank are
-omitted; any other unrecognized status is an error. The generator writes
+omitted; any other unrecognized status is an error. If a confirmed split
+yields a full code that Jidian does not list for the character, keep the
+rule-derived code in the workbook and mark the row `存疑` until the
+code-table difference is resolved. Do not substitute a different code just
+to export the row. The generator writes
 the [decomposition table](../data/wubisplit.tsv) as UTF-8 without
 a BOM, using LF line endings. Do not edit the TSV by hand.
 `QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.

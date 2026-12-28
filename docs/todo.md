@@ -438,7 +438,7 @@
 | 二字、三字、四字及多字词组输入 | 已做 | 支持码表词组；造词取码规则已有 2+2、1+1+2、前三字及末字首码。 |
 | 单字模式 | 已做 | 候选窗口页可选严格单字筛选，默认关闭，多字自造词和置顶词仅隐藏，见 W02。 |
 | 临时拼音、拼音反查五笔码 | 已做 | “输入习惯”可将首码 `z` 改为离线单字拼音反查；默认仍为临时英文，编码中的 `z` 仍作通配，见 W05。 |
-| 编码提示、字根拆分提示 | 部分 | 已有可关闭的后续编码提示及通配结果编码提示；W13 的 `z` 反查拆字试用功能默认关闭，仅覆盖 20 个已复核的字。编码提示也未绑定 `Ctrl+Shift+J`。 |
+| 编码提示、字根拆分提示 | 部分 | 已有可关闭的后续编码提示及通配结果编码提示；W13 的 `z` 反查拆字试用功能默认关闭，覆盖 100 个已复核的字。编码提示也未绑定 `Ctrl+Shift+J`。 |
 | 以形查音 | 已实现 | 候选窗口页可显示单字带声调拼音和多音字读音；`~` 保持中文标点用途，不作为查询入口，见 W09。 |
 | 简入繁出、繁入简出 | 已实现 | 输入习惯页可选简体中文（默认）或繁体中文，见 W10。 |
 | 五笔拼音混输、纯五笔切换 | 部分 | 已有独立的单字拼音反查，没有混输消歧及纯拼音模式，见 W11。 |
@@ -1018,7 +1018,7 @@ separate design approval.
     online material and names no original author; its root font lacks an embedded
     copyright/license field, and the repository has no declared license. Treat
     the architecture as reference only, not as redistributable source data.
-    The reviewed 20-character pilot is maintained in the
+    The reviewed 101-character pilot is maintained in the
     [Excel workbook](../data/wubi86-decomposition.xlsx) and validated by the
     [data generator](../scripts/generate_wubi86_decomposition.ps1). Both
     architectures map the same external TSV read-only, independently of the
