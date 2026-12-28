@@ -11,7 +11,7 @@ the native Text Services Framework (TSF).
 ## Downloads and supported systems
 
 Download installers from [GitHub Releases](https://github.com/cloudfyy/qiqiime/releases).
-The source version is **1.6.5**; see the
+The source version is **1.6.6**; see the
 [release notes](docs/release-notes.md). Source versions do not establish release
 availability. Release CI rebuilds, tests, and packages the tagged source.
 Historical tags and assets remain unchanged.
@@ -178,9 +178,11 @@ assets are already available. Per-version changes remain in the
   UI Automation/Narrator support for the candidate list. TSF UILess presentation
   follows host-controlled visibility, update flags, document association, and
   negotiated Begin/Update/End lifecycle without an unnegotiated popup fallback.
-- Optional Wubi decomposition hints for the highlighted reviewed character in
-  `z` pinyin lookup (off by default). Both architectures use the same external
-  `data\wubisplit.tsv`. If it is unavailable, lookup and input still work.
+- Optional Wubi decomposition hints for the highlighted character in `z` pinyin
+  lookup (off by default), covering all 6,763 GB2312 Han characters. Entries with
+  only the roots used for coding are labeled "Selected roots only." Both
+  architectures use the same external `data\wubisplit.tsv`. If it is unavailable,
+  lookup and input still work.
 - Standalone settings, dictionary manager, and local ETW log-monitor tools.
   Settings and tool interfaces support Simplified Chinese and English.
 - The standalone Settings window has seven pages: Input, Dictionary, Candidates,

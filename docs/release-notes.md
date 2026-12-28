@@ -1,3 +1,32 @@
+# QiQiIME 1.6.6 GB2312 五笔拆字提示
+
+数字版本：`1.6.6`；发行标签：`v1.6.6`。
+
+- **五笔拆字提示**：在 `z` 拼音反查中显示高亮单字的字根和全码，覆盖全部
+  6,763 个 GB2312 汉字，默认关闭。「鼎」等仅记录取码字根的字会明确注明，
+  不猜拆未取码部分。x64/x86 共用外部拆字表，不改变候选排序和上屏。
+- **界面皮肤**：Emoji 滚动条和浮动工具条沿用当前皮肤；切换设置页后完整重绘底栏。
+- **验证**：x64/x86 构建、导出、引擎、反查及候选窗定向测试均通过。
+  版本升级前的双架构 [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/52315756132)
+  已通过。发行附件由标签触发的 Release 工作流构建。
+
+## English
+
+Source version `1.6.6`; release tag `v1.6.6`.
+
+- **Wubi decomposition hints:** Optional hints in `z` pinyin lookup show the
+  highlighted character's roots and full code for all 6,763 GB2312 Han
+  characters. Entries such as 鼎 show only the roots used for coding when a
+  complete split is not recorded. Both architectures share an external split
+  table. Candidate order and commits are unchanged.
+- **Skins:** The emoji scrollbar and floating toolbar follow the selected skin,
+  and switching Settings pages repaints the whole footer.
+- **Validation:** Focused x64/x86 builds and export, engine, reverse-lookup, and
+  candidate UI tests passed. Cloud
+  [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/52315756132)
+  passed on both architectures before the version bump. The tag triggers the
+  Release workflow to build the published assets.
+
 # QiQiIME 1.6.5 MMC 双屏与 Emoji 光标修复
 
 数字版本：`1.6.5`；发行标签：`v1.6.5`。
