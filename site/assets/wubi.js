@@ -353,9 +353,8 @@ function startPreview() {
 
     function showRawJson(glyph) {
         rawInfo.textContent = glyph
-            ? t(`「${character.value}」· ${glyph.strokes.length} 笔 · 完整 JSON（只调整缩进）`,
-                `${character.value} · ${glyph.strokes.length} strokes · Full JSON (formatted for display)`)
-            : t("选择并加载一个字后，即可查看笔画 JSON。", "Load a character to see its stroke JSON.");
+            ? t(`「${character.value}」· ${glyph.strokes.length} 笔`, `${character.value} · ${glyph.strokes.length} strokes`)
+            : t("选择并加载一个字后，即可查看笔画数据。", "Load a character to see its stroke data.");
         rawStroke.hidden = true;
         rawStroke.textContent = "";
         const fragment = document.createDocumentFragment();

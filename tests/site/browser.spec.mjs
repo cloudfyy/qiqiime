@@ -70,7 +70,29 @@ test("Wubi page loads repository data and restores an annotation draft without s
   await expect(page.locator("#character")).toHaveValue("优");
   await expect(page.locator("#status")).toHaveText("Loaded strokes for 优.");
   await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
+  const strokeSummary = page.locator("#raw-data summary");
+  const strokeData = page.locator("#raw-json");
+  await expect(strokeSummary).toHaveText("Stroke data");
+  await expect(strokeData).toHaveAccessibleName("Stroke data for the selected character");
   await expect(page.locator("#raw-json .raw-highlight")).toHaveCount(3);
+
+  await page.locator(".appearance-details summary").click();
+  for (const theme of ["light", "dark", "contrast"]) {
+    await page.locator("#appearance-theme").selectOption(theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const { foreground, background, cardBackground } = await strokeData.evaluate((panel) => {
+      const style = getComputedStyle(panel);
+      return {
+        foreground: style.color,
+        background: style.backgroundColor,
+        cardBackground: getComputedStyle(panel.closest(".card")).backgroundColor,
+      };
+    });
+    expect(contrastRatio(background, cardBackground), `${theme}: stroke data matches its card's theme`).toBeLessThan(1.5);
+    expect(contrastRatio(foreground, background), `${theme}: stroke data is legible`)
+      .toBeGreaterThanOrEqual(theme === "contrast" ? 7 : 4.5);
+  }
+
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export annotation draft" }).click(),
@@ -79,11 +101,14 @@ test("Wubi page loads repository data and restores an annotation draft without s
   expect(JSON.parse(draft.toString("utf8")).entries[0].rootStrokes).toEqual([[1], [], []]);
   expect(requests).toEqual(["优.json"]);
 
-  await page.reload();
+  await page.getByRole("link", { name: "切换到简体中文" }).click();
+  await expect(strokeSummary).toHaveText("笔画数据");
   await expect(page.locator("#draft-file")).toBeEnabled();
   await page.locator("#draft-file").setInputFiles({ name: "draft.json", mimeType: "application/json", buffer: draft });
-  await expect(page.locator("#step")).toHaveText("1/3 coded roots marked (unreviewed draft).");
+  await expect(page.locator("#step")).toHaveText("1/3 个取码字根已分组（未复核草稿）");
   await expect(page.locator("#character")).toHaveValue("优");
+  await strokeSummary.click();
+  await expect(strokeData).toHaveAccessibleName("当前单字的笔画数据");
   expect(requests).toEqual(["优.json", "优.json"]);
 });
 

@@ -29,7 +29,8 @@
 #raw-data { border-top: 1px solid var(--line); padding-top: 10px; }
 #raw-json {
   max-height: 20rem; margin: 0; padding: 10px; overflow: auto;
-  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); color: var(--code-text);
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--example-bg); color: var(--ink);
+  border: 1px solid var(--line);
 }
 #raw-json .raw-highlight { background: var(--notice-bg); color: var(--notice-text); }
 #roots button::before {

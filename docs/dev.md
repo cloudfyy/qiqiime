@@ -730,8 +730,9 @@ and a last-stroke identifier appears as a label, not an extra stroke.
 centerline to reveal the matching outline. Strokes without a usable
 centerline, or when reduced motion is enabled, appear whole in sequence.
 Use **返回标注** to stop playback and restore the group colors.
-Expand **原始笔画 JSON** to inspect the current character's complete outline
+Expand **笔画数据** (Stroke data) to inspect the current character's outline
 record, including fields such as `medians` and `radStrokes` when present.
+The panel follows the site theme.
 Click a stroke or its numbered button to expand the panel, highlight its
 zero-based `strokes` and `medians` entries and any matching value in `radStrokes`,
 and scroll to the outline entry. This does not change the JSON or the
