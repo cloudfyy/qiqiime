@@ -756,6 +756,44 @@ neither updates the TSV nor marks a mapping as reviewed. Follow the
 outline source's license before redistributing graphics. Run
 `node --test tests/site/wubi.test.mjs` for the data-model checks.
 
+#### Native stroke annotator
+
+Build the standalone Win32/Direct2D tool explicitly:
+
+```powershell
+cmake --build --preset x64-release --target QiQiIMEWubiAnnotator
+.\build\x64\Release\QiQiIMEWubiAnnotator.exe
+```
+
+The tool reads the same `data\wubisplit.tsv` as the IME. No folder setup is
+required. It first uses any prepared outline files under
+`build\<architecture>\data\hanzi-writer` and cached files under
+`%LOCALAPPDATA%\QiQiIME\stroke-data\<revision>`. Missing outlines are fetched
+by character from the [pinned Hanzi Writer Data tree](https://github.com/chanind/hanzi-writer-data/tree/68d10a4b21150cae5e1ebbd223eed289cf32d90c)
+over HTTPS, validated and cached for offline use. The tool does not upload
+filter text or drafts. No third-party outline assets are bundled; retain their
+Arphic Public License if preparing a local directory from the source archive.
+The tool is excluded from MSI and ZIP packages and does not change IME settings.
+
+The annotator follows the saved **Interface language** in QiQi Settings
+and refreshes when it changes, without reloading or modifying the draft.
+The tool icon can be regenerated with
+`powershell -NoProfile -File .\scripts\generate_monitor_icon.ps1 -WubiAnnotatorOnly`.
+
+Paste characters into **Find characters**, select a root, and click a stroke
+or its number to mark it. The raw stroke pane highlights the corresponding
+entries. Both take-order and handwriting playback use the current glyph's
+cached Direct2D paths. Import and export use the website's version 1 draft
+format with the same outline SHA-256, 1-based indices and root/take order.
+Import validates all entries before changing marks, resumes at the first
+unmarked character in the imported order, and preserves unrelated marks.
+Export before closing the tool; it does not save annotations automatically.
+
+`QiQiWubiAnnotationTest` verifies native geometry and draft round trips.
+To additionally check all 6,763 outlines and time actual draft imports, run
+`.\build\x64\Release\qiqi_wubi_annotation_test.exe .\build\x64\data\wubisplit.tsv .\build\x64\data\hanzi-writer`
+followed by any draft paths to validate.
+
 ### TSF hang diagnostics
 
 CTest launches the full and focused TSF suites through

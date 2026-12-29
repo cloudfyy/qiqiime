@@ -26,6 +26,7 @@ constexpr std::wstring_view kSelectedRootsRule = L"首三末（仅展示取码�
 constexpr size_t kRuleColumn = 1;
 constexpr size_t kRootsColumn = 2;
 constexpr size_t kPositionsColumn = 3;
+constexpr size_t kIdentifierColumn = 6;
 constexpr size_t kFullCodeColumn = 8;
 constexpr size_t kShortCodeColumn = 9;
 constexpr size_t kNoteColumn = 10;
@@ -134,6 +135,11 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
         if (FAILED(read)) return read;
         DecompositionColumns columns{};
         if (!ReadColumns(decoded, columns)) return kInvalidTable;
+        const auto identifier = std::get<kIdentifierColumn>(columns);
+        if (identifier != L"-" &&
+            (identifier.size() != 1 || identifier.front() < L'A' || identifier.front() > L'Y')) {
+            return kInvalidTable;
+        }
         output = {
             std::wstring(std::get<kRootsColumn>(columns)),
             std::wstring(std::get<kPositionsColumn>(columns)),
@@ -141,6 +147,7 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
             std::wstring(std::get<kShortCodeColumn>(columns)),
             std::wstring(std::get<kNoteColumn>(columns)),
             std::get<kRuleColumn>(columns) == kSelectedRootsRule,
+            identifier == L"-" ? L'\0' : identifier.front(),
         };
         return S_OK;
     } catch (const std::bad_alloc&) {

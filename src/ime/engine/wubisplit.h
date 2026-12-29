@@ -20,6 +20,7 @@ struct WubiDecomposition {
     std::wstring short_code;
     std::wstring note;
     bool selected_roots_only = false;
+    wchar_t identifier_key = L'\0';
 };
 
 class WubiDecompositionIndex final {

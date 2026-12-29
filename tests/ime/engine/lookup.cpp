@@ -450,11 +450,12 @@ void TestWubiDecompositionIndex() {
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(table_path, codec::AsByteSpan(table)) == S_OK);
     QIQI_TEST_CHECK(index.Open(table_path) == S_OK);
     WubiDecomposition split;
-    QIQI_TEST_CHECK(index.Lookup(L"鼎", split) == S_OK && split.selected_roots_only && split.full_code == L"HNDN");
+    QIQI_TEST_CHECK(index.Lookup(L"鼎", split) == S_OK && split.selected_roots_only && split.full_code == L"HNDN" &&
+        split.identifier_key == L'\0');
     QIQI_TEST_CHECK(index.Lookup(L"\U00020000", split) == S_OK &&
         split.roots == L"\U00020001:A|口:K" && split.taken_positions == L"1,2" &&
         split.full_code == L"AKG" && split.short_code == L"AK" && split.note == L"扩展字" &&
-        !split.selected_roots_only);
+        !split.selected_roots_only && split.identifier_key == L'G');
     QIQI_TEST_CHECK(index.Lookup(L"\U00020001", split) == S_FALSE &&
         index.Lookup(L"一一", split) == S_FALSE && split.note == L"扩展字");
 

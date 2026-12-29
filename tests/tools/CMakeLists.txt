@@ -5,6 +5,7 @@ add_subdirectory(settings)
 add_subdirectory(logmonitor)
 add_subdirectory(dictmgr)
 add_subdirectory(diag)
+add_subdirectory(wubiannotator)
 
 add_executable(qiqi_tools_benchmark benchmark.cpp)
 target_include_directories(qiqi_tools_benchmark PRIVATE "${PROJECT_SOURCE_DIR}/tests")

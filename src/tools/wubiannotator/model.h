@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "ime/engine/wubisplit.h"
+#include "tools/wubiannotator/download.h"
+#include "tools/wubiannotator/strokes.h"
+
+#include <expected>
+#include <list>
+#include <map>
+#include <utility>
+
+namespace qiqi::wubi_annotation {
+
+struct Problem {
+    HRESULT code;
+    const wchar_t* zh;
+    const wchar_t* en;
+    std::wstring character;
+};
+
+template <typename T>
+using Result = std::expected<T, Problem>;
+
+inline constexpr size_t kMaxStrokes = 64;
+
+using Groups = std::vector<std::vector<unsigned>>;
+
+struct TextRange {
+    LONG start;
+    LONG end;
+};
+
+struct Glyph {
+    std::vector<StrokeOutline> paths;
+    std::vector<std::vector<D2D1_POINT_2F>> medians;
+    std::string fingerprint;
+    std::wstring raw_text;
+    std::vector<std::vector<TextRange>> raw_ranges;
+};
+
+struct Split {
+    WubiDecomposition text;
+    std::vector<std::wstring> roots;
+    std::vector<size_t> take_order;
+};
+
+struct Selection {
+    std::wstring character;
+    Split split;
+    std::shared_ptr<const Glyph> glyph;
+};
+
+Result<Glyph> ParseGlyph(std::string_view input, std::wstring_view character);
+
+class Document final {
+public:
+    Result<void> OpenTable(const std::filesystem::path& path);
+    Result<void> SetGlyphFolder(const std::filesystem::path& path);
+    void SetOnlineCache(std::filesystem::path path) { online_cache_ = std::move(path); }
+    const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }
+
+    Result<std::vector<std::wstring>> Filter(std::wstring_view text);
+    Result<Selection> Select(std::wstring_view character, std::stop_token stop = {});
+    Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {});
+    Result<void> Export(const std::filesystem::path& file) const;
+
+    const Groups& Marks(const Selection& selection) const;
+    bool HasMarks(std::wstring_view character) const noexcept;
+    void Toggle(const Selection& selection, size_t root, unsigned stroke);
+    void Clear(const Selection& selection);
+
+private:
+    struct Entry {
+        std::string outline_fingerprint;
+        Groups groups;
+    };
+
+    Result<Split> Describe(std::wstring_view character) const;
+    Result<std::shared_ptr<const Glyph>> ReadGlyph(std::wstring_view character, std::stop_token stop);
+
+    WubiDecompositionIndex index_;
+    std::filesystem::path glyph_folder_;
+    std::filesystem::path online_cache_;
+    OutlineDownload download_;
+    std::vector<std::wstring> worklist_;
+    std::map<std::wstring, Entry, std::less<>> entries_;
+    std::list<std::pair<std::wstring, std::shared_ptr<const Glyph>>> cache_;
+};
+
+} // namespace qiqi::wubi_annotation

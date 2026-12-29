@@ -178,6 +178,10 @@ Assert-True (($diagSizes -join ',') -ceq ($expectedSizes -join ',')) "Unexpected
 $diagPng = Join-Path $repoRoot 'data\qiqiime-diag.png'
 Assert-True (Test-Path -LiteralPath $diagPng -PathType Leaf) "Missing QiQi IME Diag icon source PNG."
 
+$annotatorPath = Join-Path $repoRoot 'data\qiqiime-wubi-annotator.ico'
+$annotatorSizes = @(Read-IcoFrames $annotatorPath | ForEach-Object { $_.Size })
+Assert-True (($annotatorSizes -join ',') -ceq ($expectedSizes -join ',')) "Unexpected Wubi annotator icon frames: $annotatorPath"
+
 $light = @(Test-ThemeGlyphAsset (Join-Path $repoRoot 'data\qiqiime-light.ico') 0)
 $dark = @(Test-ThemeGlyphAsset (Join-Path $repoRoot 'data\qiqiime-dark.ico') 255)
 for ($i = 0; $i -lt $expectedSizes.Count; $i++) {

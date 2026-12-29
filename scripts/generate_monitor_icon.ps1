@@ -5,6 +5,7 @@
 param(
     [Parameter(ParameterSetName = 'Ime')][switch]$ImeOnly,
     [Parameter(ParameterSetName = 'Settings')][switch]$SettingsOnly,
+    [Parameter(ParameterSetName = 'WubiAnnotator')][switch]$WubiAnnotatorOnly,
     [Parameter(ParameterSetName = 'Broker')][switch]$BrokerOnly,
     [Parameter(ParameterSetName = 'BrokerLow')][switch]$BrokerLowOnly,
     [Parameter(ParameterSetName = 'BrokerLauncher')][switch]$BrokerLauncherOnly
@@ -141,7 +142,30 @@ function Draw-QiQiBrokerLauncherGlyph([Drawing.Graphics]$Graphics, [Drawing.Brus
     $Graphics.FillPolygon($Accent, $bolt)
 }
 
-function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low', 'broker-launcher')][string]$Tool) {
+function Draw-QiQiWubiAnnotatorGlyph([Drawing.Graphics]$Graphics, [Drawing.Brush]$Accent, [int]$Size) {
+    $weight = [single]($Size * 0.095)
+    $root = [Drawing.Pen]::new($Accent, $weight)
+    $markedStroke = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255, 202, 97), $weight)
+    try {
+        foreach ($pen in @($root, $markedStroke)) {
+            $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round
+            $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
+        }
+        $Graphics.DrawLine($root, [single]($Size * 0.23), [single]($Size * 0.40),
+            [single]($Size * 0.77), [single]($Size * 0.40))
+        $Graphics.DrawLine($root, [single]($Size * 0.50), [single]($Size * 0.23),
+            [single]($Size * 0.50), [single]($Size * 0.79))
+        $Graphics.DrawLine($root, [single]($Size * 0.39), [single]($Size * 0.55),
+            [single]($Size * 0.23), [single]($Size * 0.73))
+        $Graphics.DrawLine($markedStroke, [single]($Size * 0.61), [single]($Size * 0.55),
+            [single]($Size * 0.77), [single]($Size * 0.73))
+    } finally {
+        $markedStroke.Dispose()
+        $root.Dispose()
+    }
+}
+
+function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low', 'broker-launcher', 'wubi-annotator')][string]$Tool) {
     $frames = [Collections.Generic.List[byte[]]]::new()
     foreach ($size in $sizes) {
         $bitmap = [Drawing.Bitmap]::new($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -177,6 +201,7 @@ function Write-QiQiCardIcon([ValidateSet('settings', 'broker', 'broker-low', 'br
                 'broker' { Draw-QiQiBrokerGlyph $graphics $accent $size }
                 'broker-low' { Draw-QiQiBrokerLowGlyph $graphics $accent $background $size }
                 'broker-launcher' { Draw-QiQiBrokerLauncherGlyph $graphics $accent $size }
+                'wubi-annotator' { Draw-QiQiWubiAnnotatorGlyph $graphics $accent $size }
             }
             $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             $frames.Add($stream.ToArray())
@@ -195,12 +220,17 @@ if ($SettingsOnly) {
     Write-QiQiCardIcon 'settings'
     return
 }
+if ($WubiAnnotatorOnly) {
+    Write-QiQiCardIcon 'wubi-annotator'
+    return
+}
 if ($BrokerOnly) {
     Write-QiQiCardIcon 'broker'
     return
 }
 if ($BrokerLowOnly) {
     Write-QiQiCardIcon 'broker-low'
+    Write-QiQiCardIcon 'wubi-annotator'
     return
 }
 if ($BrokerLauncherOnly) {
