@@ -724,7 +724,10 @@ reused. The page footer credits the outline projects, their license, and the
 decomposition table contributors. No third-party outlines are bundled.
 
 Select a root, then click the strokes in the original character or their
-numbered buttons. A group can contain nonconsecutive strokes. Play or step
+numbered buttons. A group can contain nonconsecutive strokes.
+**清除当前字标注** (Clear marks for current character) empties only the selected
+character's stroke groups; it leaves the outline, other characters and
+previously exported files unchanged. Play or step
 through the recorded take order; skipped or unannotated strokes stay gray,
 and a last-stroke identifier appears as a label, not an extra stroke.
 **播放笔顺** instead writes all `strokes` in source order. It uses each `medians`

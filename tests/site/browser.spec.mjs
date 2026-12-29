@@ -142,12 +142,29 @@ test("Wubi page resumes unmarked characters and locates editable draft marks", a
   await expect(character.locator("option:checked")).toHaveText("优（正在编辑）");
   await page.getByRole("button", { name: "第 2 笔，未分组" }).click();
   await expect(character.locator("option:checked")).toHaveText("优");
+
+  await annotationFilter.selectOption("all");
+  await character.selectOption("在");
+  const clear = page.getByRole("button", { name: "清除当前字标注" });
+  await expect(clear).toBeDisabled();
+  await page.getByRole("button", { name: "第 1 笔，未分组" }).click();
+  await page.getByRole("button", { name: "丨:H · 0 笔" }).click();
+  await page.getByRole("button", { name: "第 2 笔，未分组" }).click();
+  await expect(page.locator("#step")).toHaveText("2/3 个取码字根已分组（未复核草稿）");
+  await annotationFilter.selectOption("marked");
+  await clear.click();
+  await expect(character).toHaveValue("在");
+  await expect(page.locator("#step")).toHaveText("0/3 个取码字根已分组（未复核草稿）");
+  await expect(clear).toBeDisabled();
+  await expect(page.locator("#strokes path")).toHaveCount(outline.strokes.length);
+
   const [updated] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "导出标注草稿" }).click(),
   ]);
   const edited = JSON.parse(await readFile(await updated.path(), "utf8"));
   expect(edited.entries.find(entry => entry.character === "优").rootStrokes).toEqual([[2], [], []]);
+  expect(edited.entries.find(entry => entry.character === "在").rootStrokes).toEqual([[], [], []]);
   expect(edited.characters).toEqual(["优", "在", "石"]);
   expect(requests).toEqual(["优.json", "优.json", "在.json"]);
 });

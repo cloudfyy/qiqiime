@@ -197,6 +197,7 @@ function startPreview() {
     const strokes = byId("strokes");
     const strokeButtons = byId("stroke-buttons");
     const roots = byId("roots");
+    const clearAnnotation = byId("clear-annotation");
     const play = byId("play");
     const next = byId("next");
     const write = byId("write");
@@ -264,6 +265,7 @@ function startPreview() {
         const editing = stepIndex < 0 && !writing;
         drawing.classList.toggle("editing", editing && !importing);
         drawing.classList.toggle("writing", Boolean(writing));
+        clearAnnotation.disabled = importing || !editing || !hasMarks(assignment);
         play.disabled = next.disabled = write.disabled = importing || !ready;
         edit.disabled = importing || !ready || editing;
         byId("codes").textContent = row ? `${t("全码", "Full code")} ${row.full}` +
@@ -418,13 +420,16 @@ function startPreview() {
         revealRawStroke();
     }
 
+    function updateAssignment(value, assignment) {
+        const wasMarked = hasMarks(groups.get(value));
+        groups.set(value, assignment);
+        if (wasMarked !== hasMarks(assignment)) refreshCharacters(value, true);
+        render();
+    }
+
     function assign(stroke) {
         const value = character.value;
-        const previous = groups.get(value);
-        const updated = toggleStroke(previous, activeRoot, stroke);
-        groups.set(value, updated);
-        if (hasMarks(previous) !== hasMarks(updated)) refreshCharacters(value, true);
-        render();
+        updateAssignment(value, toggleStroke(groups.get(value), activeRoot, stroke));
         highlightRawStroke(stroke);
     }
 
@@ -633,6 +638,11 @@ function startPreview() {
         void selectCharacter();
     });
     rawData.addEventListener("toggle", revealRawStroke);
+    clearAnnotation.addEventListener("click", () => {
+        const value = character.value;
+        updateAssignment(value, groups.get(value).map(() => []));
+        report(t(`已清除「${value}」的标注。`, `Cleared the marks for ${value}.`));
+    });
     edit.addEventListener("click", () => { stop(); render(); });
     next.addEventListener("click", () => {
         if (writing) stop();
