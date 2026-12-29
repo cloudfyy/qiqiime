@@ -781,7 +781,9 @@ The tool icon can be regenerated with
 `powershell -NoProfile -File .\scripts\generate_monitor_icon.ps1 -WubiAnnotatorOnly`.
 
 Paste characters into **Find characters**, select a root, and click a stroke
-or its number to mark it. The raw stroke pane highlights the corresponding
+or its number to mark it. In editing mode, the most recently assigned stroke
+has an outline and an asterisk on its number. These markers are not saved.
+The raw stroke pane highlights the corresponding
 entries. Both take-order and handwriting playback use the current glyph's
 cached Direct2D paths. Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.

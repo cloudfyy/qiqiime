@@ -386,7 +386,7 @@ bool Document::HasMarks(std::wstring_view character) const {
     return found != entries_.end() && Marked(found->second.groups);
 }
 
-void Document::Toggle(const Selection& selection, size_t root, unsigned stroke) {
+bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) {
     auto& groups = entries_.at(selection.character).groups;
     auto& target = gsl::at(groups, root);
     Expects(stroke > 0 && stroke <= selection.glyph->paths.size());
@@ -397,6 +397,7 @@ void Document::Toggle(const Selection& selection, size_t root, unsigned stroke) 
     for (size_t i = 0; i < groups.size(); ++i) {
         if (i != root || remove) std::erase(gsl::at(groups, i), stroke);
     }
+    return !remove;
 }
 
 void Document::Clear(const Selection& selection) {

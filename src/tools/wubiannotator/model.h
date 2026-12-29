@@ -69,7 +69,7 @@ public:
 
     const Groups& Marks(const Selection& selection) const;
     bool HasMarks(std::wstring_view character) const;
-    void Toggle(const Selection& selection, size_t root, unsigned stroke);
+    bool Toggle(const Selection& selection, size_t root, unsigned stroke);
     void Clear(const Selection& selection);
 
 private:

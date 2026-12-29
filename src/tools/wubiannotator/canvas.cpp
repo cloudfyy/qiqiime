@@ -104,7 +104,7 @@ void Canvas::DrawWriting(WritingStroke stroke) noexcept {
 }
 
 HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> colors,
-    std::optional<WritingStroke> writing) {
+    std::optional<WritingStroke> writing, std::optional<size_t> recent_stroke) {
     if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return S_OK;
     const HRESULT ready = EnsureResources();
     if (FAILED(ready)) return ready;
@@ -114,7 +114,8 @@ HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> color
         if (!drawing) return E_FAIL;
         target_->SetTransform(D2D1::Matrix3x2F::Identity());
         target_->Clear(ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW)));
-        target_->SetTransform(Transform(bounds));
+        const auto transform = Transform(bounds);
+        target_->SetTransform(transform);
         brush_->SetColor(ColorRefToD2DColor(::GetSysColor(COLOR_3DSHADOW)));
         target_->DrawRectangle(D2D1::RectF(1, kGlyphBaseline - kGlyphExtent, kGlyphExtent - 1, kGlyphBaseline),
             brush_.Get(), 2.0f);
@@ -125,7 +126,15 @@ HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> color
             brush_->SetColor(ColorRefToD2DColor(gsl::at(colors, i)));
             target_->FillGeometry(gsl::at(paths_, i).Get(), brush_.Get());
         }
-        if (writing && writing->index < paths_.size()) DrawWriting(*writing);
+        if (writing && writing->index < paths_.size()) {
+            DrawWriting(*writing);
+        } else if (recent_stroke && *recent_stroke < paths_.size()) {
+            auto* const path = gsl::at(paths_, *recent_stroke).Get();
+            brush_->SetColor(ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW)));
+            target_->DrawGeometry(path, brush_.Get(), 4.0f / transform._11);
+            brush_->SetColor(ColorRefToD2DColor(::GetSysColor(COLOR_WINDOWTEXT)));
+            target_->DrawGeometry(path, brush_.Get(), 2.0f / transform._11);
+        }
         target_->SetTransform(D2D1::Matrix3x2F::Identity());
     }
     if (end == D2DERR_RECREATE_TARGET) ResetResources();

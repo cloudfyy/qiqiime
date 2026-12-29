@@ -19,7 +19,7 @@ class Canvas final {
 public:
     HRESULT SetGlyph(std::shared_ptr<const Glyph> glyph);
     HRESULT Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> colors,
-        std::optional<WritingStroke> writing);
+        std::optional<WritingStroke> writing, std::optional<size_t> recent_stroke = std::nullopt);
     HRESULT HitTest(const RECT& bounds, POINT point, unsigned& stroke) const noexcept;
 
 private:

@@ -176,7 +176,8 @@ private:
                     return 0;
                 }
                 const HRESULT hr = self->canvas_.Draw(paint.Get(), bounds,
-                    std::span<const COLORREF>(self->colors_).first(self->StrokeCount()), self->Writing());
+                    std::span<const COLORREF>(self->colors_).first(self->StrokeCount()), self->Writing(),
+                    self->mode_ == Mode::Edit ? self->recent_stroke_ : std::nullopt);
                 if (hr == D2DERR_RECREATE_TARGET) {
                     std::ignore = ::InvalidateRect(hwnd, nullptr, FALSE);
                 } else if (FAILED(hr)) {
@@ -452,6 +453,7 @@ private:
         StopPlayback();
         selected_.reset();
         root_ = 0;
+        recent_stroke_.reset();
         ::SendMessageW(roots_, LB_RESETCONTENT, 0, 0);
         ::SetWindowTextW(raw_, L"");
         std::ignore = canvas_.SetGlyph(nullptr);
@@ -516,6 +518,7 @@ private:
                 Report(imported->error());
                 return;
             }
+            recent_stroke_.reset();
             ignore_query_ = true;
             ::SetWindowTextW(query_, L"");
             ignore_query_ = false;
@@ -577,6 +580,11 @@ private:
     void RefreshDisplay() {
         UpdateControls();
         const bool editing = mode_ == Mode::Edit;
+        for (size_t i = 0; i < StrokeCount() && i < numbers_.size(); ++i) {
+            auto label = std::to_wstring(i + 1);
+            if (editing && recent_stroke_ == i) label.append(L"*");
+            if (!::SetWindowTextW(gsl::at(numbers_, i), label.c_str())) ReportCallbackError(LastErrorToHResult());
+        }
         if (selected_) {
             const auto& split = selected_->split;
             const auto& marks = document_.Marks(*selected_);
@@ -604,9 +612,13 @@ private:
             ::SendMessageW(roots_, WM_SETREDRAW, TRUE, 0);
             ::InvalidateRect(roots_, nullptr, TRUE);
             std::wstring details;
-            if (editing) details = Format(L"{}/{} 个取码字根已分组（未复核草稿）",
-                L"{}/{} coded roots marked (unreviewed draft)", coded, split.take_order.size());
-            else if (mode_ == Mode::Writing) details = step_index_ == StrokeCount()
+            if (editing) {
+                details = Format(L"{}/{} 个取码字根已分组（未复核草稿）",
+                    L"{}/{} coded roots marked (unreviewed draft)", coded, split.take_order.size());
+                if (recent_stroke_) {
+                    details.append(Format(L"\r\n刚标注：第 {} 笔", L"\r\nJust marked: stroke {}", *recent_stroke_ + 1));
+                }
+            } else if (mode_ == Mode::Writing) details = step_index_ == StrokeCount()
                 ? T(L"笔顺播放完成。", L"Stroke order complete.")
                 : Format(L"书写第 {}/{} 笔", L"Writing stroke {}/{}", step_index_ + 1, StrokeCount());
             else if (focus < split.roots.size()) details = std::format(L"{} · {}", step_index_ + 1, gsl::at(split.roots, focus));
@@ -661,7 +673,9 @@ private:
     void Assign(unsigned stroke) {
         if (pending_.valid() || !selected_ || mode_ != Mode::Edit || stroke < 1 || stroke > StrokeCount()) return;
         const bool old_marks = document_.HasMarks(selected_->character);
-        document_.Toggle(*selected_, root_, stroke);
+        const size_t index = stroke - 1;
+        if (document_.Toggle(*selected_, root_, stroke)) recent_stroke_ = index;
+        else if (recent_stroke_ == index) recent_stroke_.reset();
         dirty_ = true;
         if (old_marks != document_.HasMarks(selected_->character)) RefreshList(selected_->character, true);
         RefreshDisplay();
@@ -786,6 +800,7 @@ private:
                 case Clear:
                     if (selected_ && mode_ == Mode::Edit) {
                         document_.Clear(*selected_);
+                        recent_stroke_.reset();
                         dirty_ = true;
                         RefreshList(selected_->character, true);
                         RefreshDisplay();
@@ -840,6 +855,7 @@ private:
     Mode mode_ = Mode::Edit;
     size_t step_index_ = 0;
     size_t root_ = 0;
+    std::optional<size_t> recent_stroke_;
     ULONGLONG started_ = 0;
     bool timer_running_ = false;
     bool ignore_query_ = false;

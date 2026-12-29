@@ -67,6 +67,12 @@ void TestWritingClip() {
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == ink);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 195, 90) == colors.front());
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 66) == ::GetSysColor(COLOR_WINDOW));
+
+    QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt) == S_OK);
+    const COLORREF edge = ::GetPixel(dc.Get(), 55, 78);
+    QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt, 0) == S_OK);
+    QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 78) != edge);
+    QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == colors.front());
 }
 
 void TestImeLanguage() {
@@ -125,10 +131,12 @@ void TestDraft(const std::filesystem::path& table) {
     const auto you = document.Select(L"优");
     const auto san = document.Select(L"三");
     QIQI_TEST_CHECK(you && san && you->split.text.identifier_key == L'N');
-    document.Toggle(*you, 0, 1);
-    document.Toggle(*you, 1, 1);
-    document.Toggle(*you, 1, 3);
-    document.Toggle(*san, 0, 1);
+    QIQI_TEST_CHECK(document.Toggle(*you, 0, 1));
+    QIQI_TEST_CHECK(document.Toggle(*you, 1, 1));
+    QIQI_TEST_CHECK(!document.Toggle(*you, 1, 1));
+    QIQI_TEST_CHECK(document.Toggle(*you, 1, 1));
+    QIQI_TEST_CHECK(document.Toggle(*you, 1, 3));
+    QIQI_TEST_CHECK(document.Toggle(*san, 0, 1));
     QIQI_TEST_CHECK(document.Marks(*you) == (Groups{{}, {1, 3}, {}}));
     QIQI_TEST_CHECK(document.Export(draft_file));
 
