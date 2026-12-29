@@ -22,8 +22,8 @@
 namespace qiqi::wubi_annotation {
 namespace {
 
-constexpr wchar_t kWindowClass[] = L"QiQiIMEWubiAnnotator";
-constexpr wchar_t kCanvasClass[] = L"QiQiIMEWubiAnnotatorCanvas";
+constexpr std::wstring_view kWindowClass = L"QiQiIMEWubiAnnotator";
+constexpr std::wstring_view kCanvasClass = L"QiQiIMEWubiAnnotatorCanvas";
 constexpr UINT_PTR kPlaybackTimer = 1;
 constexpr UINT_PTR kLoadTimer = 2;
 constexpr ULONGLONG kTakeStepMs = 750;
@@ -31,7 +31,7 @@ constexpr ULONGLONG kWriteStepMs = 520;
 constexpr auto kColors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31, 134, 101),
     RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115)};
 
-enum Control : int {
+enum class Control : int {
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
     Play, Next, Write, Stop, Clear, Data, FirstStroke = 1000
 };
@@ -79,13 +79,13 @@ public:
         const auto small_icon = static_cast<HICON>(::LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON,
             ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON), LR_SHARED));
         if (!small_icon) return Fatal(T(L"无法加载标题栏图标。", L"Could not load the title bar icon."), LastErrorToHResult());
-        if (!Register(kWindowClass, Proc, icon, small_icon) ||
-            !Register(kCanvasClass, CanvasProc, nullptr, nullptr)) {
+        if (!Register(kWindowClass.data(), Proc, icon, small_icon) ||
+            !Register(kCanvasClass.data(), CanvasProc, nullptr, nullptr)) {
             return Fatal(T(L"无法注册窗口。", L"Could not register the tool windows."), LastErrorToHResult());
         }
         const auto monitor = QueryActiveMonitor();
         const RECT bounds = ComputeCenteredToolWindowRect(monitor, 1120, 770, monitor.dpi);
-        const ScopedWindow window(::CreateWindowExW(WS_EX_CONTROLPARENT, kWindowClass, Title(),
+        const ScopedWindow window(::CreateWindowExW(WS_EX_CONTROLPARENT, kWindowClass.data(), Title(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, bounds.left, bounds.top, bounds.right - bounds.left,
             bounds.bottom - bounds.top, nullptr, nullptr, instance_, this));
         if (!window) return Fatal(T(L"无法创建工具窗口。", L"Could not create the tool window."), LastErrorToHResult());
@@ -223,14 +223,15 @@ private:
         if (!::SetWindowTextW(status_, text.c_str())) std::ignore = Success(LastErrorToHResult(), "Wubi annotator status");
     }
 
-    HWND Child(const wchar_t* class_name, const wchar_t* text, DWORD style, int id = 0, DWORD ex = 0) const noexcept {
+    HWND Child(const wchar_t* class_name, const wchar_t* text, DWORD style, Control id = {}, DWORD ex = 0) noexcept {
         const HWND result = ::CreateWindowExW(ex, class_name, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 0, 0,
-            window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance_, const_cast<Window*>(this));
+            window_, reinterpret_cast<HMENU>(gsl::narrow_cast<INT_PTR>(std::to_underlying(id))), instance_, this);
         if (!result) std::ignore = Success(LastErrorToHResult(), "Wubi annotator child window");
         return result;
     }
 
     bool CreateControls() {
+        using enum Control;
         import_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Import);
         export_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Export);
         source_ = Child(WC_STATICW, L"", SS_PATHELLIPSIS);
@@ -239,7 +240,7 @@ private:
         filter_ = Child(WC_COMBOBOXW, L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, AnnotationFilter);
         list_ = Child(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
             Characters, WS_EX_CLIENTEDGE);
-        drawing_ = Child(kCanvasClass, L"", 0);
+        drawing_ = Child(kCanvasClass.data(), L"", 0);
         codes_ = Child(WC_STATICW, L"", SS_LEFT);
         roots_ = Child(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
             Roots, WS_EX_CLIENTEDGE);
@@ -313,7 +314,7 @@ private:
         Layout();
     }
 
-    void UpdateFont() {
+    void UpdateFont() noexcept {
         LOGFONTW face{};
         if (!TryGetLocalizedUiFont(language_, face)) {
             ReportCallbackError(E_FAIL);
@@ -491,12 +492,24 @@ private:
     void FinishLoad() {
         if (!pending_.valid() || pending_.wait_for(std::chrono::milliseconds{0}) != std::future_status::ready) return;
         if (!::KillTimer(window_, kLoadTimer)) std::ignore = Success(LastErrorToHResult(), "Wubi stroke data timer");
-        const auto restore_controls = gsl::finally([this]() noexcept {
-            if (close_after_load_) std::ignore = ::DestroyWindow(window_);
-            else UpdateControls();
-        });
-        auto result = pending_.get();
-        if (close_after_load_) return;
+        if (close_after_load_) {
+            std::ignore = ::DestroyWindow(window_);
+            return;
+        }
+        std::optional<LoadResult> loaded;
+        try {
+            loaded.emplace(pending_.get());
+        } catch (const std::bad_alloc&) {
+            UpdateControls();
+            ReportCallbackError(E_OUTOFMEMORY);
+            return;
+        } catch (const std::system_error& error) {
+            UpdateControls();
+            ReportCallbackError(SystemErrorToHResult(error));
+            return;
+        }
+        UpdateControls();
+        auto& result = *loaded;
         const bool refilter = std::exchange(filter_pending_, false);
         if (auto* imported = std::get_if<Result<std::wstring>>(&result)) {
             if (!*imported) {
@@ -537,7 +550,7 @@ private:
         while (numbers_.size() < StrokeCount()) {
             const auto number = std::to_wstring(numbers_.size() + 1);
             const HWND control = Child(WC_BUTTONW, number.c_str(), WS_TABSTOP,
-                FirstStroke + gsl::narrow_cast<int>(numbers_.size()));
+                Control{std::to_underlying(Control::FirstStroke) + gsl::narrow_cast<int>(numbers_.size())});
             if (!control) break;
             ::SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font_.Get()), FALSE);
             numbers_.push_back(control);
@@ -547,7 +560,7 @@ private:
         }
     }
 
-    void UpdateControls() const noexcept {
+    void UpdateControls() const {
         const bool available = !pending_.valid();
         const bool ready = available && selected_.has_value();
         const bool editing = ready && mode_ == Mode::Edit;
@@ -608,7 +621,7 @@ private:
         ::InvalidateRect(drawing_, nullptr, FALSE);
     }
 
-    void UpdateColors() noexcept {
+    void UpdateColors() {
         colors_.fill(::GetSysColor(COLOR_GRAYTEXT));
         if (!selected_) return;
         if (mode_ == Mode::Writing) {
@@ -742,7 +755,8 @@ private:
             } else if (wp == kPlaybackTimer) Tick();
             return 0;
         case WM_COMMAND: {
-            const int id = LOWORD(wp);
+            using enum Control;
+            const auto id = Control{LOWORD(wp)};
             const int event = HIWORD(wp);
             if (pending_.valid()) {
                 if (id == Query && event == EN_CHANGE && !loading_draft_) filter_pending_ = true;
@@ -779,7 +793,9 @@ private:
                     }
                     break;
                 default:
-                    if (id >= FirstStroke) Assign(gsl::narrow_cast<unsigned>(id - FirstStroke + 1));
+                    if (id >= FirstStroke) {
+                        Assign(gsl::narrow_cast<unsigned>(std::to_underlying(id) - std::to_underlying(FirstStroke) + 1));
+                    }
                     break;
                 }
             }

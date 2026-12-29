@@ -33,7 +33,7 @@ bool Marked(const Groups& groups) noexcept {
     return std::ranges::any_of(groups, [](const auto& group) { return !group.empty(); });
 }
 
-bool GlyphMissing(HRESULT hr) noexcept {
+constexpr bool GlyphMissing(HRESULT hr) noexcept {
     return hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
 }
 
@@ -381,7 +381,7 @@ const Groups& Document::Marks(const Selection& selection) const {
     return entries_.at(selection.character).groups;
 }
 
-bool Document::HasMarks(std::wstring_view character) const noexcept {
+bool Document::HasMarks(std::wstring_view character) const {
     const auto found = entries_.find(character);
     return found != entries_.end() && Marked(found->second.groups);
 }

@@ -59,7 +59,7 @@ class Document final {
 public:
     Result<void> OpenTable(const std::filesystem::path& path);
     Result<void> SetGlyphFolder(const std::filesystem::path& path);
-    void SetOnlineCache(std::filesystem::path path) { online_cache_ = std::move(path); }
+    void SetOnlineCache(std::filesystem::path path) noexcept { online_cache_ = std::move(path); }
     const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }
 
     Result<std::vector<std::wstring>> Filter(std::wstring_view text);
@@ -68,7 +68,7 @@ public:
     Result<void> Export(const std::filesystem::path& file) const;
 
     const Groups& Marks(const Selection& selection) const;
-    bool HasMarks(std::wstring_view character) const noexcept;
+    bool HasMarks(std::wstring_view character) const;
     void Toggle(const Selection& selection, size_t root, unsigned stroke);
     void Clear(const Selection& selection);
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tools/wubiannotator/canvas.h"
+#include "common/support/comobj.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,7 +32,7 @@ D2D1_MATRIX_3X2_F Canvas::Transform(const RECT& bounds) noexcept {
 
 void Canvas::ResetResources() noexcept {
     paths_.clear();
-    layer_.Reset();
+    ResetComPtrNoThrow(layer_);
     rounded_.Reset();
     brush_.Reset();
     target_.Reset();

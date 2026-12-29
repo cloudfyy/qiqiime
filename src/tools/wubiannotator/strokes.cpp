@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cmath>
 #include <gsl/gsl>
+#include <memory>
 #include <utility>
 
 namespace qiqi::wubi_annotation {
@@ -22,8 +23,7 @@ bool ReadCoordinate(std::string_view& text, float& value) noexcept {
     SkipSeparators(text);
     if (text.starts_with('+')) text.remove_prefix(1);
     if (text.empty()) return false;
-    const auto end = text.data() + text.size();
-    const auto parsed = std::from_chars(text.data(), end, value);
+    const auto parsed = std::from_chars(text.data(), std::to_address(text.end()), value);
     if (parsed.ec != std::errc{} || !std::isfinite(value) || std::abs(value) > 16384.0f) return false;
     text.remove_prefix(gsl::narrow_cast<size_t>(parsed.ptr - text.data()));
     return true;
