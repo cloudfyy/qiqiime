@@ -109,16 +109,21 @@ function toggleStroke(groups, root, stroke) {
     });
 }
 
+function hasMarks(assignment) {
+    return assignment?.some(group => group.length > 0) ?? false;
+}
+
 function previewSteps(row) {
     const steps = row.taken.map(root => ({ root }));
     if (row.identifier !== "-") steps.push({ identifier: row.identifier });
     return steps;
 }
 
-function makeDraft(rows, glyphs, groups) {
+function makeDraft(rows, glyphs, groups, characters) {
     return {
         format: draftFormat,
         version: 1,
+        characters: [...characters],
         entries: [...glyphs].map(([character, glyph]) => {
             const row = rows.get(character);
             return {
@@ -132,17 +137,25 @@ function makeDraft(rows, glyphs, groups) {
 
 async function parseDraft(text, rows, getGlyph) {
     const draft = JSON.parse(text);
-    if (draft?.format !== draftFormat || draft.version !== 1 || !Array.isArray(draft.entries) || !draft.entries.length) {
+    if (draft?.format !== draftFormat || draft.version !== 1 || !Array.isArray(draft.entries)) {
         throw new Error(t("不是受支持的五笔笔画标注草稿。", "Unsupported Wubi annotation draft."));
+    }
+    const characters = draft.characters === undefined ? draft.entries.map(entry => entry?.character) : draft.characters;
+    if (!Array.isArray(characters) || characters.length === 0 || characters.length > rows.size) {
+        throw new Error(t("草稿的字清单无效。", "The draft has an invalid character list."));
+    }
+    const listed = new Set(characters);
+    if (listed.size !== characters.length || characters.some(character => !rows.has(character))) {
+        throw new Error(t("草稿字清单含有重复或拆字表未收录的字。",
+            "The draft character list contains duplicates or characters outside the decomposition table."));
     }
     const result = new Map();
     for (const entry of draft.entries) {
         const { character, rootStrokes } = entry ?? {};
-        const row = rows.get(character);
-        if (!row) {
-            throw new Error(t(`拆字表未收录「${character ?? "未知字"}」。`,
-                `The decomposition table does not contain ${character ?? "the specified character"}.`));
+        if (!listed.has(character)) {
+            throw new Error(t("草稿中有标注记录不在字清单内。", "The draft contains an annotation outside its character list."));
         }
+        const row = rows.get(character);
         if (entry.rootOrder !== row.rootOrder || entry.positions !== row.positions) {
             throw new Error(t(`「${character}」的字根或取码顺序已变化，不能使用此草稿。`,
                 `The roots or take order for ${character} have changed.`));
@@ -168,13 +181,14 @@ async function parseDraft(text, rows, getGlyph) {
         if ([...assigned].some(stroke => stroke > glyph.strokes.length)) throw invalid();
         result.set(character, rootStrokes.map(group => [...group].sort((a, b) => a - b)));
     }
-    return result;
+    return { characters, assignments: result };
 }
 
 function startPreview() {
     const byId = id => document.getElementById(id);
     const draftFile = byId("draft-file");
     const filter = byId("filter");
+    const annotationFilter = byId("annotation-filter");
     filter.placeholder = t("输入或粘贴文字，如：在优器", "Type or paste characters, e.g. 在优器");
     const filterInfo = byId("filter-info");
     const character = byId("character");
@@ -198,6 +212,7 @@ function startPreview() {
     let table = new Map();
     const glyphs = new Map();
     const groups = new Map();
+    const worklist = new Set();
     let importing = false;
     let outlineRequest = null;
     let activeRoot = 0;
@@ -250,7 +265,6 @@ function startPreview() {
         drawing.classList.toggle("writing", Boolean(writing));
         play.disabled = next.disabled = write.disabled = importing || !ready;
         edit.disabled = importing || !ready || editing;
-        exportButton.disabled = importing || glyphs.size === 0;
         byId("codes").textContent = row ? `${t("全码", "Full code")} ${row.full}` +
             (row.short === "-" ? "" : ` · ${t("简码", "Short code")} ${row.short}`) : "";
         const note = byId("note");
@@ -404,7 +418,11 @@ function startPreview() {
     }
 
     function assign(stroke) {
-        groups.set(character.value, toggleStroke(groups.get(character.value), activeRoot, stroke));
+        const value = character.value;
+        const previous = groups.get(value);
+        const updated = toggleStroke(previous, activeRoot, stroke);
+        groups.set(value, updated);
+        if (hasMarks(previous) !== hasMarks(updated)) refreshCharacters(value, true);
         render();
         highlightRawStroke(stroke);
     }
@@ -436,23 +454,34 @@ function startPreview() {
         render();
     }
 
-    function refreshCharacters(selected) {
+    function refreshCharacters(selected, keepEditing = false) {
         const query = filter.value.trim();
-        const matches = query ? filterCharacters(query, table) : [...glyphs.keys()];
-        character.replaceChildren(new Option(t("请选择单字", "Select a character"), ""),
-            ...matches.map(value => new Option(value, value)));
-        if (matches.includes(selected)) character.value = selected;
+        const candidates = query ? filterCharacters(query, table) : [...worklist];
+        if (query) for (const value of candidates) worklist.add(value);
+        const mode = annotationFilter.value;
+        const matches = mode === "all" ? candidates :
+            candidates.filter(value => hasMarks(groups.get(value)) === (mode === "marked"));
+        const options = matches.map(value => new Option(value, value));
+        const stillMatches = matches.includes(selected);
+        const editingOutsideFilter = keepEditing && !stillMatches && candidates.includes(selected);
+        if (editingOutsideFilter) {
+            options.unshift(new Option(t(`${selected}（正在编辑）`, `${selected} (editing)`), selected));
+        }
+        character.replaceChildren(new Option(t("请选择单字", "Select a character"), ""), ...options);
+        if (stillMatches || editingOutsideFilter) character.value = selected;
         syncInputs();
-        filterInfo.textContent = query
-            ? (matches.length ? t(`匹配 ${matches.length} 个不同的字。`, `${matches.length} distinct matches.`)
-                : t("没有拆字表收录的字。", "No characters from the decomposition table."))
-            : (matches.length ? t("未输入筛选文字时，显示本页已加载的字。", "Showing characters loaded on this page.")
+        filterInfo.textContent = candidates.length > 0
+            ? (matches.length > 0 ? t(`显示 ${matches.length} 个字（共 ${candidates.length} 个匹配字）。`,
+                `Showing ${matches.length} of ${candidates.length} matching characters.`)
+                : t("没有符合当前标注状态的字。", "No characters match the current annotation status."))
+            : (query ? t("没有拆字表收录的字。", "No characters from the decomposition table.")
                 : t("输入文字以筛选拆字表。", "Enter text to filter the decomposition table."));
         return matches;
     }
 
     function syncInputs() {
         filter.disabled = draftFile.disabled = importing || table.size === 0;
+        annotationFilter.disabled = exportButton.disabled = importing || worklist.size === 0;
         character.disabled = importing || character.options.length < 2;
     }
 
@@ -551,7 +580,7 @@ function startPreview() {
         report(t("正在导入草稿和所需字形。", "Importing the draft and required outlines…"));
         try {
             const loaded = new Map();
-            const imported = await parseDraft(await readUtf8(file), table, async value => {
+            const { characters, assignments } = await parseDraft(await readUtf8(file), table, async value => {
                 if (glyphs.has(value)) return glyphs.get(value);
                 try {
                     const glyph = await fetchGlyph(value);
@@ -562,13 +591,19 @@ function startPreview() {
                         `Could not load strokes for ${value}: ${error.message}`), { cause: error });
                 }
             });
+            for (const value of characters) worklist.add(value);
             for (const glyph of loaded.values()) rememberGlyph(glyph);
-            for (const [value, assignment] of imported) groups.set(value, assignment);
-            const selected = imported.has(character.value) ? character.value : imported.keys().next().value;
-            filter.value = [...imported.keys()].join("");
+            for (const [value, assignment] of assignments) groups.set(value, assignment);
+            const selected = characters.find(value => !hasMarks(groups.get(value))) ?? characters[0];
+            filter.value = "";
+            annotationFilter.value = "all";
             refreshCharacters(selected);
-            draw();
-            report(t(`已导入 ${imported.size} 个字的草稿分组。`, `Imported draft groups for ${imported.size} characters.`));
+            if (glyphs.has(selected)) {
+                draw();
+                report(t(`已导入 ${characters.length} 个字的草稿。`, `Imported a draft for ${characters.length} characters.`));
+            } else {
+                void selectCharacter();
+            }
         } catch (error) {
             report(`${file.name}: ${error.message}`, true);
         } finally {
@@ -590,7 +625,11 @@ function startPreview() {
         if (!event.isComposing) filterChanged();
     });
     filter.addEventListener("compositionend", filterChanged);
-    character.addEventListener("change", selectCharacter);
+    annotationFilter.addEventListener("change", filterChanged);
+    character.addEventListener("change", () => {
+        refreshCharacters(character.value);
+        void selectCharacter();
+    });
     rawData.addEventListener("toggle", revealRawStroke);
     edit.addEventListener("click", () => { stop(); render(); });
     next.addEventListener("click", () => {
@@ -611,7 +650,7 @@ function startPreview() {
     });
     write.addEventListener("click", playWriting);
     exportButton.addEventListener("click", () => {
-        const json = JSON.stringify(makeDraft(table, glyphs, groups), null, 2);
+        const json = JSON.stringify(makeDraft(table, glyphs, groups, worklist), null, 2);
         const url = URL.createObjectURL(new Blob([`${json}\n`], { type: "application/json" }));
         const link = document.createElement("a");
         link.href = url;

@@ -30,12 +30,24 @@ test("round trips disjoint strokes and moves a stroke without assigning it twice
     const assigned = [[1, 2], [3, 4, 6], [5]];
     assert.deepEqual(toggleStroke(assigned, 2, 6), [[1, 2], [3, 4], [5, 6]]);
     assert.deepEqual(toggleStroke(assigned, 1, 4), [[1, 2], [3, 6], [5]]);
-    const draft = makeDraft(table, glyphs, new Map([["优", assigned]]));
-    assert.deepEqual((await parseDraft(JSON.stringify(draft), table, getGlyph)).get("优"), assigned);
+    const draft = makeDraft(table, glyphs, new Map([["优", assigned]]), ["在", "优", "石"]);
+    const requested = [];
+    const restored = await parseDraft(JSON.stringify(draft), table, character => {
+        requested.push(character);
+        return getGlyph(character);
+    });
+    assert.deepEqual(restored.characters, ["在", "优", "石"]);
+    assert.deepEqual([...restored.assignments], [["优", assigned]]);
+    assert.deepEqual(requested, ["优"]);
+
+    const { characters, ...oldDraft } = draft;
+    const legacy = await parseDraft(JSON.stringify(oldDraft), table, getGlyph);
+    assert.deepEqual(legacy.characters, ["优"]);
+    assert.deepEqual(legacy.assignments, restored.assignments);
 });
 
 test("rejects drafts for different outlines, root orders, or overlapping strokes", async () => {
-    const draft = makeDraft(table, glyphs, new Map([["优", [[1, 2], [3, 4, 6], [5]]]]));
+    const draft = makeDraft(table, glyphs, new Map([["优", [[1, 2], [3, 4, 6], [5]]]]), ["优"]);
     const [entry] = draft.entries;
     for (const [changed, expected] of [
         [{ outlineSha256: "older" }, /已变化/],
@@ -46,6 +58,8 @@ test("rejects drafts for different outlines, root orders, or overlapping strokes
         await assert.rejects(parseDraft(JSON.stringify({ ...draft, entries: [{ ...entry, ...changed }] }), table, getGlyph),
             expected);
     }
+    await assert.rejects(parseDraft(JSON.stringify({ ...draft, characters: ["优", "优"] }), table, getGlyph), /字清单/);
+    await assert.rejects(parseDraft(JSON.stringify({ ...draft, characters: ["在"] }), table, getGlyph), /不在字清单内/);
 });
 
 test("keeps the full glyph JSON for inspection and rejects non-outline input", () => {

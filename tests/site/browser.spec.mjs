@@ -47,7 +47,7 @@ const test = base.extend({
   },
 });
 
-test("Wubi page loads repository data and restores an annotation draft without stroke files", async ({ page }) => {
+test("Wubi page resumes unmarked characters and locates editable draft marks", async ({ page }) => {
   const outline = {
     strokes: ["M 135 620 H 840 V 660 H 135 Z", "M 290 450 H 325 V 100 H 290 Z"],
     medians: [[[135, 640], [840, 640]], [[307, 450], [307, 100]]],
@@ -66,7 +66,7 @@ test("Wubi page loads repository data and restores an annotation draft without s
   await expect(page.getByRole("contentinfo").getByRole("heading", { name: "Acknowledgments" })).toBeVisible();
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Arphic Public License" })).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Filter characters" }).fill("优优，在");
+  await page.getByRole("searchbox", { name: "Filter characters" }).fill("优优，在石");
   await expect(page.locator("#character")).toHaveValue("优");
   await expect(page.locator("#status")).toHaveText("Loaded strokes for 优.");
   await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
@@ -98,18 +98,43 @@ test("Wubi page loads repository data and restores an annotation draft without s
     page.getByRole("button", { name: "Export annotation draft" }).click(),
   ]);
   const draft = await readFile(await download.path());
-  expect(JSON.parse(draft.toString("utf8")).entries[0].rootStrokes).toEqual([[1], [], []]);
+  const saved = JSON.parse(draft.toString("utf8"));
+  expect(saved.characters).toEqual(["优", "在", "石"]);
+  expect(saved.entries[0].rootStrokes).toEqual([[1], [], []]);
   expect(requests).toEqual(["优.json"]);
 
   await page.getByRole("link", { name: "切换到简体中文" }).click();
   await expect(strokeSummary).toHaveText("笔画数据");
   await expect(page.locator("#draft-file")).toBeEnabled();
   await page.locator("#draft-file").setInputFiles({ name: "draft.json", mimeType: "application/json", buffer: draft });
+  const character = page.locator("#character");
+  const annotationFilter = page.getByRole("combobox", { name: "标注状态" });
+  await expect(page.locator("#status")).toHaveText("已加载「在」的笔画。");
+  await expect(character).toHaveValue("在");
+  expect(requests).toEqual(["优.json", "优.json", "在.json"]);
+
+  await annotationFilter.selectOption("unmarked");
+  await expect(character.locator("option")).toHaveText(["请选择单字", "在", "石"]);
+  await annotationFilter.selectOption("marked");
+  await expect(character.locator("option")).toHaveText(["请选择单字", "优"]);
+  await expect(character).toHaveValue("优");
   await expect(page.locator("#step")).toHaveText("1/3 个取码字根已分组（未复核草稿）");
-  await expect(page.locator("#character")).toHaveValue("优");
   await strokeSummary.click();
   await expect(strokeData).toHaveAccessibleName("当前单字的笔画数据");
-  expect(requests).toEqual(["优.json", "优.json"]);
+
+  await page.getByRole("button", { name: "第 1 笔，亻:W" }).click();
+  await expect(character).toHaveValue("优");
+  await expect(character.locator("option:checked")).toHaveText("优（正在编辑）");
+  await page.getByRole("button", { name: "第 2 笔，未分组" }).click();
+  await expect(character.locator("option:checked")).toHaveText("优");
+  const [updated] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "导出标注草稿" }).click(),
+  ]);
+  const edited = JSON.parse(await readFile(await updated.path(), "utf8"));
+  expect(edited.entries.find(entry => entry.character === "优").rootStrokes).toEqual([[2], [], []]);
+  expect(edited.characters).toEqual(["优", "在", "石"]);
+  expect(requests).toEqual(["优.json", "优.json", "在.json"]);
 });
 
 for (const language of ["zh-CN", "en"]) {

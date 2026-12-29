@@ -738,9 +738,14 @@ zero-based `strokes` and `medians` entries and any matching value in `radStrokes
 and scroll to the outline entry. This does not change the JSON or the
 annotation workflow.
 Import and export only the annotation draft JSON. Import fetches any missing
-outlines and replaces groups for matching characters only after validation.
-Drafts use 1-based stroke indices and bind to the ordered outline hash and
-root/take order. Export before leaving or switching language. Exporting
+outlines needed to validate existing entries. Drafts also retain the ordered
+list of characters matched in the tool, including those not yet opened. Import
+opens the first unmarked character in the draft; older drafts use their entry
+order. Use **标注状态** (Annotation status) with the text filter and character
+picker to find and edit previous marks. A character is marked once at least
+one stroke is assigned, and changing its status does not move you away mid-edit.
+Draft annotations use 1-based stroke indices and bind to the ordered outline
+hash and root/take order. Export before leaving or switching language. Exporting
 neither updates the TSV nor marks a mapping as reviewed. Follow the
 outline source's license before redistributing graphics. Run
 `node --test tests/site/wubi.test.mjs` for the data-model checks.

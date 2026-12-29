@@ -57,6 +57,12 @@
         </div>
         <p id="filter-info" aria-live="polite"></p>
         <div class="wubi-controls">
+          <label for="annotation-filter" data-en="Annotation status">标注状态</label>
+          <select id="annotation-filter" aria-describedby="filter-info" disabled>
+            <option value="all" data-en="All">全部</option>
+            <option value="unmarked" data-en="Unmarked">未标注</option>
+            <option value="marked" data-en="Marked">已标注</option>
+          </select>
           <label for="character" data-en="Character">单字</label>
           <select id="character" disabled></select>
         </div>
