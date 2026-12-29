@@ -737,8 +737,10 @@ Click a stroke or its numbered button to expand the panel, highlight its
 zero-based `strokes` and `medians` entries and any matching value in `radStrokes`,
 and scroll to the outline entry. This does not change the JSON or the
 annotation workflow.
-Import and export only the annotation draft JSON. Import fetches any missing
-outlines needed to validate existing entries. Drafts also retain the ordered
+Import and export only the annotation draft JSON. Use **导入标注草稿**
+(Import annotation draft) to open the native file picker in the system's language.
+Import fetches any missing outlines needed to validate existing entries.
+Drafts also retain the ordered
 list of characters matched in the tool, including those not yet opened. Import
 opens the first unmarked character in the draft; older drafts use their entry
 order. Use **标注状态** (Annotation status) with the text filter and character

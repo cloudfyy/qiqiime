@@ -62,7 +62,8 @@ test("Wubi page resumes unmarked characters and locates editable draft marks", a
   await page.getByRole("link", { name: "Wubi breakdown", exact: true }).click();
   await expect(page).toHaveURL(/\/qiqiime\/wubi\.html\?lang=en$/);
   await expect(page.locator("#status")).toContainText(/Loaded \d+ decomposition entries/);
-  await expect(page.locator('input[type="file"]')).toHaveAccessibleName("Import annotation draft");
+  await expect(page.getByRole("button", { name: "Import annotation draft" })).toBeEnabled();
+  await expect(page.locator("#draft-file")).toBeHidden();
   await expect(page.getByRole("contentinfo").getByRole("heading", { name: "Acknowledgments" })).toBeVisible();
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Arphic Public License" })).toBeVisible();
 
@@ -105,8 +106,10 @@ test("Wubi page resumes unmarked characters and locates editable draft marks", a
 
   await page.getByRole("link", { name: "切换到简体中文" }).click();
   await expect(strokeSummary).toHaveText("笔画数据");
-  await expect(page.locator("#draft-file")).toBeEnabled();
-  await page.locator("#draft-file").setInputFiles({ name: "draft.json", mimeType: "application/json", buffer: draft });
+  const importDraft = page.getByRole("button", { name: "导入标注草稿" });
+  await expect(importDraft).toBeEnabled();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), importDraft.press("Enter")]);
+  await chooser.setFiles({ name: "draft.json", mimeType: "application/json", buffer: draft });
   const character = page.locator("#character");
   const annotationFilter = page.getByRole("combobox", { name: "标注状态" });
   await expect(page.locator("#status")).toHaveText("已加载「在」的笔画。");

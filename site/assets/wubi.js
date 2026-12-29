@@ -186,6 +186,7 @@ async function parseDraft(text, rows, getGlyph) {
 
 function startPreview() {
     const byId = id => document.getElementById(id);
+    const importButton = byId("import-draft");
     const draftFile = byId("draft-file");
     const filter = byId("filter");
     const annotationFilter = byId("annotation-filter");
@@ -480,7 +481,7 @@ function startPreview() {
     }
 
     function syncInputs() {
-        filter.disabled = draftFile.disabled = importing || table.size === 0;
+        filter.disabled = importButton.disabled = draftFile.disabled = importing || table.size === 0;
         annotationFilter.disabled = exportButton.disabled = importing || worklist.size === 0;
         character.disabled = importing || character.options.length < 2;
     }
@@ -570,6 +571,7 @@ function startPreview() {
         }
     }
 
+    importButton.addEventListener("click", () => draftFile.click());
     draftFile.addEventListener("change", async () => {
         const [file] = draftFile.files;
         if (!file) return;

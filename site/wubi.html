@@ -44,8 +44,8 @@
       <p class="hero-note" data-en="Filtering and editing happen in your browser. The site requests only the public outlines it needs; it does not upload your text or draft files. Export drafts before leaving or switching language.">筛选和标注在浏览器内进行。网页只按需请求公开的单字字形，不上传筛选全文或草稿文件。离开页面或切换语言前请先导出草稿。</p>
     </header>
     <div class="wubi-controls" role="group" aria-label="标注文件" data-en-label="Annotation files">
-      <label for="draft-file" data-en="Import annotation draft">导入标注草稿</label>
-      <input id="draft-file" type="file" accept=".json" disabled>
+      <button id="import-draft" type="button" data-en="Import annotation draft" disabled>导入标注草稿</button>
+      <input id="draft-file" type="file" accept=".json" hidden disabled>
       <button id="export" type="button" data-en="Export annotation draft" disabled>导出标注草稿</button>
     </div>
     <p id="status" class="status" role="status"></p>
