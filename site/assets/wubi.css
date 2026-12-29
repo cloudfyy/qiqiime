@@ -10,7 +10,7 @@
 .wubi-controls input[type="search"] { flex: 1 1 12em; }
 .wubi-controls button:enabled { cursor: pointer; }
 .wubi-controls button[aria-pressed="true"] { outline: 2px solid var(--focus); outline-offset: -2px; }
-.wubi-controls button:disabled { opacity: .6; }
+.wubi-controls :is(button, select):disabled { opacity: .6; }
 :root[data-easy="true"] .wubi-controls :is(input, select, button) { min-height: 44px; }
 #status.wubi-error { color: var(--notice-text); background: var(--notice-bg); padding: 4px 10px; }
 #drawing { display: block; width: min(100%, 390px); margin: 0 auto 12px; border: 1px solid var(--line); }

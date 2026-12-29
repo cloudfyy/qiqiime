@@ -716,7 +716,8 @@ from the deployed checkout, without a second tracked copy. To preview just
 this page locally, run `node .\tests\site\server.mjs` and open
 `http://127.0.0.1:4173/qiqiime/wubi.html`. Type or paste text to filter to
 distinct characters in the table. The first match is selected by default
-unless the current character still matches. Filtering stays local; the page
+unless the current character still matches. The status and character pickers
+are dimmed when disabled. Filtering stays local; the page
 fetches needed single-character outlines from a pinned Hanzi Writer Data
 revision with no referrer or credentials. Previously loaded outlines are
 reused. The page footer credits the outline projects, their license, and the

@@ -67,8 +67,20 @@ test("Wubi page resumes unmarked characters and locates editable draft marks", a
   await expect(page.getByRole("contentinfo").getByRole("heading", { name: "Acknowledgments" })).toBeVisible();
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Arphic Public License" })).toBeVisible();
 
+  const pickers = page.locator("#annotation-filter, #character");
+  const pickerOpacity = () => pickers.evaluateAll(controls =>
+    controls.map(control => Number(getComputedStyle(control).opacity)));
+  const disabledPickers = page.locator("#annotation-filter:disabled, #character:disabled");
+  await expect(disabledPickers).toHaveCount(2);
+  const disabledOpacity = await pickerOpacity();
+
   await page.getByRole("searchbox", { name: "Filter characters" }).fill("优优，在石");
   await expect(page.locator("#character")).toHaveValue("优");
+  await expect(disabledPickers).toHaveCount(0);
+  const enabledOpacity = await pickerOpacity();
+  for (const [index, opacity] of disabledOpacity.entries()) {
+    expect(opacity, "disabled dropdown should look dimmer than enabled").toBeLessThan(enabledOpacity[index]);
+  }
   await expect(page.locator("#status")).toHaveText("Loaded strokes for 优.");
   await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
   const strokeSummary = page.locator("#raw-data summary");
