@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 cloudfyy -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在线查看五笔拆字和汉字笔顺，按笔画标注字根，导入或导出标注草稿。" data-en-content="Explore Wubi breakdowns and Chinese stroke order, mark root strokes, and import or export annotation drafts.">
+  <link rel="canonical" href="https://cloudfyy.github.io/qiqiime/wubi.html">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="奇奇五笔" data-en-content="QiQi Wubi">
+  <meta property="og:locale" content="zh_CN" data-en-content="en_US">
+  <meta property="og:url" content="https://cloudfyy.github.io/qiqiime/wubi.html">
+  <meta property="og:title" content="五笔拆字与笔顺 — 奇奇五笔">
+  <meta property="og:description" content="在线查看五笔拆字和汉字笔顺，按笔画标注字根，导入或导出标注草稿。">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#165c49">
+  <title data-en="Wubi breakdown and stroke order — QiQi Wubi">五笔拆字与笔顺 — 奇奇五笔</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/wubi.css">
+  <script src="assets/wubi.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-en="Skip to content">跳到正文</a>
+  <header class="header"><div class="wrap header-inner">
+    <a class="brand" href="index.html" data-site-link><span class="brand-mark" aria-hidden="true">奇</span><span data-en="QiQi Wubi">奇奇五笔</span></a>
+    <nav aria-label="主导航" data-en-label="Main navigation">
+      <a href="index.html" data-site-link data-en="Overview">项目介绍</a>
+      <a href="install.html" data-site-link data-en="Install">软件安装</a>
+      <a href="wubi.html" data-site-link aria-current="page" data-en="Wubi breakdown">五笔拆字</a>
+      <a href="develop.html" data-site-link data-en="Develop">开发指南</a>
+      <a href="feedback.html" data-site-link data-en="Feedback">问题反馈</a>
+      <a id="language-switch" class="language" href="?lang=en" lang="en" aria-label="Switch to English">EN</a>
+    </nav>
+  </div></header>
+  <noscript><span class="noscript">拆字查询与标注需要启用 JavaScript。Enable JavaScript to use this tool.</span></noscript>
+  <main id="main" class="wrap wubi">
+    <header class="page-hero">
+      <p class="eyebrow" data-en="GB2312 · WUBI TOOL">GB2312 · 五笔工具</p>
+      <h1 data-en="Wubi breakdown and stroke order">五笔拆字与笔顺</h1>
+      <p class="lead" data-en="Paste text to find supported characters. Watch how a character is written, or mark its Wubi roots and play the take order.">粘贴文字筛选拆字表中的汉字，可以播放笔顺，也可以给字根标注笔画后播放取码顺序。</p>
+      <p class="hero-note" data-en="Filtering and editing happen in your browser. The site requests only the public outlines it needs; it does not upload your text or draft files. Export drafts before leaving or switching language.">筛选和标注在浏览器内进行。网页只按需请求公开的单字字形，不上传筛选全文或草稿文件。离开页面或切换语言前请先导出草稿。</p>
+    </header>
+    <div class="wubi-controls" role="group" aria-label="标注文件" data-en-label="Annotation files">
+      <label for="draft-file" data-en="Import annotation draft">导入标注草稿</label>
+      <input id="draft-file" type="file" accept=".json" disabled>
+      <button id="export" type="button" data-en="Export annotation draft" disabled>导出标注草稿</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+    <div class="grid two">
+      <section class="card" aria-label="字形" data-en-label="Character outline">
+        <div class="wubi-controls">
+          <label for="filter" data-en="Filter characters">筛选单字</label>
+          <input id="filter" type="search" placeholder="输入或粘贴文字，如：在优器" aria-describedby="filter-info" disabled>
+        </div>
+        <p id="filter-info" aria-live="polite"></p>
+        <div class="wubi-controls">
+          <label for="character" data-en="Character">单字</label>
+          <select id="character" disabled></select>
+        </div>
+        <svg id="drawing" viewBox="0 0 1024 1024" role="img" aria-label="原字的笔画分组" data-en-label="Stroke groups in the original character">
+          <path class="wubi-grid" d="M512 0V1024 M0 512H1024"></path>
+          <defs>
+            <clipPath id="pen-clip"><path id="pen-outline"></path></clipPath>
+          </defs>
+          <g transform="translate(0 900) scale(1 -1)">
+            <g id="strokes"></g>
+            <path id="pen-trace" clip-path="url(#pen-clip)" aria-hidden="true"></path>
+          </g>
+        </svg>
+        <div id="stroke-buttons" class="wubi-controls" role="group" aria-label="按编号选笔画" data-en-label="Select a stroke by number"></div>
+      </section>
+      <section class="card" aria-label="标注和播放" data-en-label="Annotation and playback">
+        <h2 data-en="Wubi root groups">字根分组</h2>
+        <p data-en="Choose a root, then click strokes or their numbers. Click a stroke in the same group again to remove it.">先选字根，再点击原字的笔画或下方编号。再点同组笔画可取消；每笔最多归一根。</p>
+        <div id="roots" class="wubi-controls" role="group" aria-label="选字根" data-en-label="Select a Wubi root"></div>
+        <p id="codes"></p>
+        <p id="note"></p>
+        <div class="wubi-controls" role="group" aria-label="取码和书写预览" data-en-label="Wubi take order and handwriting">
+          <button id="play" type="button" data-en="Play take order" disabled>播放取码</button>
+          <button id="next" type="button" data-en="Step through roots" disabled>取码单步</button>
+          <button id="write" type="button" data-en="Play stroke order" disabled>播放笔顺</button>
+          <button id="edit" type="button" data-en="Return to annotation" disabled>返回标注</button>
+        </div>
+        <p id="step" aria-live="polite"></p>
+        <details id="raw-data">
+          <summary data-en="Original stroke JSON">原始笔画 JSON</summary>
+          <p id="raw-info"></p>
+          <p id="raw-stroke" aria-live="polite" hidden></p>
+          <pre id="raw-json" tabindex="0" aria-label="当前单字的完整笔画 JSON" data-en-label="Full stroke JSON for the selected character" hidden></pre>
+        </details>
+      </section>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-inner"><span data-en="QiQi Wubi · Open source, thoughtfully built.">奇奇五笔 · 开源，也认真对待每一次输入。</span><div class="footer-links"><a href="https://github.com/cloudfyy/qiqiime">GitHub</a><a href="https://github.com/cloudfyy/qiqiime/blob/main/PRIVACY.md#wubi-annotation-website" data-en="Privacy">隐私政策</a><a href="https://github.com/cloudfyy/qiqiime/blob/main/LICENSE">GPL-3.0-or-later</a></div></div>
+      <section class="wubi-credits" aria-labelledby="credits-title">
+        <h2 id="credits-title" data-en="Acknowledgments">鸣谢</h2>
+        <p><span data-en="Thanks to the contributors and reviewers of the">感谢参与编辑和复核的贡献者。本页拆字记录来自</span> <a href="https://github.com/cloudfyy/qiqiime/blob/main/data/wubisplit.tsv" data-en="QiQiIME decomposition table">奇奇五笔拆字表</a><span data-en=".">。</span></p>
+        <p><span data-en="Stroke outlines and centerlines come from">笔画轮廓与中心线来自</span> <a href="https://github.com/chanind/hanzi-writer-data/tree/68d10a4b21150cae5e1ebbd223eed289cf32d90c">Hanzi Writer Data</a> <span data-en="and its upstream project">及其上游项目</span> <a href="https://github.com/skishore/makemeahanzi">Make Me a Hanzi</a><span data-en=". Thanks to Arphic Technology for the original fonts. Data is licensed under the">。感谢文鼎科技提供原始字型，笔画数据采用</span> <a href="https://raw.githubusercontent.com/chanind/hanzi-writer-data/68d10a4b21150cae5e1ebbd223eed289cf32d90c/ARPHICPL.TXT">Arphic Public License</a><span data-en=".">。</span></p>
+      </section>
+    </div>
+  </footer>
+</body>
+</html>

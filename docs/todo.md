@@ -1055,8 +1055,10 @@ separate design approval.
       Include 器 (skipped roots), 优 (nonconsecutive strokes), 鼎 (selected
       roots only), and a last-stroke identifier case (label, not highlight).
       Verify the highlights and codes, and measure annotation time before
-      expanding beyond the pilot. Keep the pilot as a static workbook
-      reference, without animation or changes to the runtime hint.
+      expanding beyond the pilot. Use the
+      [website annotation tool](../site/wubi.html) to mark
+      strokes and preview take order independently of the IME. Review the
+      draft mappings offline before adding graphics or animation to the runtime.
 
 - [x] Investigation closed as an accepted host compatibility limitation
   (user decision, 2026-12-07): unfinished code becomes ordinary text when

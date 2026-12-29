@@ -1,7 +1,8 @@
 # Privacy policy / 隐私政策
 
 This policy describes the current QiQiIME application and its bundled desktop
-tools. It does not cover modified third-party builds or the independent behavior
+tools, plus the website tool described below. It does not cover modified
+third-party builds or the independent behavior
 of Windows, the application receiving input, your browser, or storage services.
 
 ## Local input and network use
@@ -19,6 +20,16 @@ of Windows, the application receiving input, your browser, or storage services.
 - Choosing a network share or a cloud-synchronized folder for a dictionary,
   backup, or export can expose data to that storage provider. Such a location is
   not made private or encrypted by QiQiIME.
+
+## Wubi annotation website
+
+The website's Wubi breakdown page loads its decomposition table from the project
+site and fetches public, single-character outlines from GitHub's Hanzi Writer
+Data repository. That host receives the character in the requested URL, including
+for the automatically selected first match or a missing outline when importing
+a draft. The requests do not include the surrounding text, draft file, or
+annotations. Filtering and editing run in the browser; import and export do
+not upload or save drafts to the project.
 
 ## Input, clipboard, and saved data
 
@@ -155,6 +166,8 @@ before release. This policy does not certify third-party services or operating-s
 
 - 当前输入、查词和上屏在本地完成，没有云输入、账号、自动遥测上传或自动下载更新服务。
   关于窗口的 GitHub 按钮由用户点击后交给浏览器打开。
+- 网页拆字工具在浏览器内筛选和标注，仅从 GitHub 请求所需的公开单字字形；请求地址含
+  对应单字（包括自动选中的首字和导入草稿所需的字形），不含筛选全文或草稿文件。
 - `Ctrl + =` 会主动读取剪贴板中的适合词组并保存；用户词、置顶/屏蔽、可选调频、
   缓存、同步快照和备份可能包含敏感内容，并非加密存储。
 - 本机 AppContainer 共享使用较宽的应用包组读取权限，不等于“只有输入法能读取”。

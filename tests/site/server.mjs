@@ -17,11 +17,13 @@ function collect(directory) {
 }
 collect(root);
 files.set("/qiqiime/", path.join(root, "index.html"));
+files.set("/qiqiime/assets/wubisplit.tsv", fileURLToPath(new URL("../../data/wubisplit.tsv", import.meta.url)));
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json",
+  ".tsv": "text/tab-separated-values; charset=utf-8",
   ".xml": "application/xml",
   ".svg": "image/svg+xml",
   ".png": "image/png",

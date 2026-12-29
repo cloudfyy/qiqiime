@@ -709,6 +709,41 @@ A missing or invalid file reports an HRESULT and leaves candidate lookup
 unchanged. Data-only updates do not require rebuilding the DLL: replace the
 shared TSV with the generated table, then restart the host to load it.
 
+#### Stroke annotation and preview
+
+The website's [Wubi breakdown](../site/wubi.html) page loads `data\wubisplit.tsv`
+from the deployed checkout, without a second tracked copy. To preview just
+this page locally, run `node .\tests\site\server.mjs` and open
+`http://127.0.0.1:4173/qiqiime/wubi.html`. Type or paste text to filter to
+distinct characters in the table. The first match is selected by default
+unless the current character still matches. Filtering stays local; the page
+fetches needed single-character outlines from a pinned Hanzi Writer Data
+revision with no referrer or credentials. Previously loaded outlines are
+reused. The page footer credits the outline projects, their license, and the
+decomposition table contributors. No third-party outlines are bundled.
+
+Select a root, then click the strokes in the original character or their
+numbered buttons. A group can contain nonconsecutive strokes. Play or step
+through the recorded take order; skipped or unannotated strokes stay gray,
+and a last-stroke identifier appears as a label, not an extra stroke.
+**播放笔顺** instead writes all `strokes` in source order. It uses each `medians`
+centerline to reveal the matching outline. Strokes without a usable
+centerline, or when reduced motion is enabled, appear whole in sequence.
+Use **返回标注** to stop playback and restore the group colors.
+Expand **原始笔画 JSON** to inspect the current character's complete outline
+record, including fields such as `medians` and `radStrokes` when present.
+Click a stroke or its numbered button to expand the panel, highlight its
+zero-based `strokes` and `medians` entries and any matching value in `radStrokes`,
+and scroll to the outline entry. This does not change the JSON or the
+annotation workflow.
+Import and export only the annotation draft JSON. Import fetches any missing
+outlines and replaces groups for matching characters only after validation.
+Drafts use 1-based stroke indices and bind to the ordered outline hash and
+root/take order. Export before leaving or switching language. Exporting
+neither updates the TSV nor marks a mapping as reviewed. Follow the
+outline source's license before redistributing graphics. Run
+`node --test tests/site/wubi.test.mjs` for the data-model checks.
+
 ### TSF hang diagnostics
 
 CTest launches the full and focused TSF suites through
@@ -837,7 +872,7 @@ reusing that tree. A later successful rerun does not erase the earlier failure.
 The site tests can collect local V8 evidence without new packages:
 
 ```powershell
-node --test --experimental-test-coverage tests\site\site.test.mjs tests\site\release.test.mjs tests\site\appearance.test.mjs
+node --test --experimental-test-coverage tests\site\site.test.mjs tests\site\release.test.mjs tests\site\appearance.test.mjs tests\site\wubi.test.mjs
 $previousCoverageDirectory = $env:QIQI_SITE_COVERAGE_DIR
 $env:QIQI_SITE_COVERAGE_DIR = Join-Path $env:TEMP "qiqi-site-coverage"
 Push-Location tests\site
@@ -1189,8 +1224,8 @@ for version-specific instructions.
 
 ## Project website (GitHub Pages)
 
-The lightweight [website](../site/index.html) has four content pages: overview,
-installation, development, and feedback, plus a custom [404 page](../site/404.html).
+The lightweight [website](../site/index.html) has five content pages: overview,
+installation, Wubi breakdown, development, and feedback, plus a custom [404 page](../site/404.html).
 It has no package dependencies or frontend
 compilation step, and does not change the IME's build or release packaging.
 Downloads remain on GitHub Releases.
@@ -1208,6 +1243,9 @@ instead of publishing broken buttons. The browser independently validates the
 metadata. Fetch/validation failures are visible and keep quick-download buttons
 hidden; the ordinary official Release links remain usable, including without
 JavaScript. Visitors fetch only the static metadata, not the GitHub API.
+The same workflow stages the repository's decomposition TSV at the ignored
+`site/assets/wubisplit.tsv` path for the Wubi breakdown page. Changes to the
+source TSV trigger Website checks and deployment.
 
 Content is Chinese by default. Put English translations on leaf elements using
 `data-en` and on accessible labels using `data-en-label`. The shared script selects
@@ -1225,7 +1263,7 @@ Detailed technical documentation stays in the
 repository rather than being duplicated on the site.
 
 The shared [display module](../site/assets/appearance.js) adds the same bilingual
-display controls to all five pages; do not duplicate them in individual HTML files.
+display controls to every page; do not duplicate them in individual HTML files.
 The original light style remains the default. Visitors can choose dark, high
 contrast, or system-following colors and 100/125/150/200% text. Easy reading
 initially raises smaller text to 150%, enlarges primary targets to at least 44 CSS
@@ -1278,11 +1316,13 @@ node --check site\assets\site.js
 node --check site\assets\appearance.js
 node --check site\assets\downloads.js
 node --check site\assets\release-data.js
+node --check site\assets\wubi.js
 node --check scripts\site_release.mjs
-node --test tests\site\site.test.mjs tests\site\release.test.mjs tests\site\appearance.test.mjs
+node --test tests\site\site.test.mjs tests\site\release.test.mjs tests\site\appearance.test.mjs tests\site\wubi.test.mjs
 gh api repos/cloudfyy/qiqiime/releases/latest | Set-Content -Encoding utf8 "$env:TEMP\qiqi-latest-release.json"
 node scripts\site_release.mjs "$env:TEMP\qiqi-latest-release.json" site\release.json
 Remove-Item -LiteralPath "$env:TEMP\qiqi-latest-release.json"
+Copy-Item -LiteralPath data\wubisplit.tsv -Destination site\assets\wubisplit.tsv
 python -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 

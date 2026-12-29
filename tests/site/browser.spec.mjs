@@ -3,7 +3,7 @@
 
 import { test as base, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createReleaseData } from "../../scripts/site_release.mjs";
 import { releaseFixture } from "./fixtures.mjs";
@@ -45,6 +45,46 @@ const test = base.extend({
       }
     }
   },
+});
+
+test("Wubi page loads repository data and restores an annotation draft without stroke files", async ({ page }) => {
+  const outline = {
+    strokes: ["M 135 620 H 840 V 660 H 135 Z", "M 290 450 H 325 V 100 H 290 Z"],
+    medians: [[[135, 640], [840, 640]], [[307, 450], [307, 100]]],
+    radStrokes: [0],
+  };
+  const requests = [];
+  await page.route("https://raw.githubusercontent.com/chanind/hanzi-writer-data/**", (route) => {
+    requests.push(decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)));
+    return route.fulfill({ json: outline, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.goto("index.html?lang=en");
+  await page.getByRole("link", { name: "Wubi breakdown", exact: true }).click();
+  await expect(page).toHaveURL(/\/qiqiime\/wubi\.html\?lang=en$/);
+  await expect(page.locator("#status")).toContainText(/Loaded \d+ decomposition entries/);
+  await expect(page.locator('input[type="file"]')).toHaveAccessibleName("Import annotation draft");
+  await expect(page.getByRole("contentinfo").getByRole("heading", { name: "Acknowledgments" })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Arphic Public License" })).toBeVisible();
+
+  await page.getByRole("searchbox", { name: "Filter characters" }).fill("优优，在");
+  await expect(page.locator("#character")).toHaveValue("优");
+  await expect(page.locator("#status")).toHaveText("Loaded strokes for 优.");
+  await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
+  await expect(page.locator("#raw-json .raw-highlight")).toHaveCount(3);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export annotation draft" }).click(),
+  ]);
+  const draft = await readFile(await download.path());
+  expect(JSON.parse(draft.toString("utf8")).entries[0].rootStrokes).toEqual([[1], [], []]);
+  expect(requests).toEqual(["优.json"]);
+
+  await page.reload();
+  await expect(page.locator("#draft-file")).toBeEnabled();
+  await page.locator("#draft-file").setInputFiles({ name: "draft.json", mimeType: "application/json", buffer: draft });
+  await expect(page.locator("#step")).toHaveText("1/3 coded roots marked (unreviewed draft).");
+  await expect(page.locator("#character")).toHaveValue("优");
+  expect(requests).toEqual(["优.json", "优.json"]);
 });
 
 for (const language of ["zh-CN", "en"]) {
@@ -106,7 +146,7 @@ for (const language of ["zh-CN", "en"]) {
       await page.locator("#appearance-theme").selectOption("contrast");
       for (const scale of ["100", "125", "150", "200"]) {
         await page.locator("#appearance-scale").selectOption(scale);
-        for (const name of ["index.html", "install.html", "develop.html", "feedback.html", "missing/deep/page"]) {
+        for (const name of ["index.html", "install.html", "wubi.html", "develop.html", "feedback.html", "missing/deep/page"]) {
           await page.goto(`${name}?lang=${language}`);
           await expect(page.locator("html")).toHaveAttribute("data-font-scale", scale);
           expect(await page.locator("html").evaluate((root) => parseFloat(getComputedStyle(root).fontSize)))

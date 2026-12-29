@@ -30,6 +30,7 @@ cmake-build-*/
 
 # Generated website download metadata
 /site/release.json
+/site/assets/wubisplit.tsv
 
 # Website browser-test dependencies and diagnostics
 /tests/site/node_modules/

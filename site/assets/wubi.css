@@ -1,0 +1,42 @@
+/* SPDX-FileCopyrightText: 2026 cloudfyy */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+.wubi-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block: 10px; }
+.wubi-controls :is(input, select, button) { font: inherit; min-width: 0; max-width: 100%; }
+.wubi-controls :is(input[type="search"], select, button) {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--control-border);
+  border-radius: 8px; padding: 5px 10px;
+}
+.wubi-controls input[type="search"] { flex: 1 1 12em; }
+.wubi-controls button:enabled { cursor: pointer; }
+.wubi-controls button[aria-pressed="true"] { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wubi-controls button:disabled { opacity: .6; }
+:root[data-easy="true"] .wubi-controls :is(input, select, button) { min-height: 44px; }
+#status.wubi-error { color: var(--notice-text); background: var(--notice-bg); padding: 4px 10px; }
+#drawing { display: block; width: min(100%, 390px); margin: 0 auto 12px; border: 1px solid var(--line); }
+.wubi-grid { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 9 7; }
+#strokes path { fill: var(--stroke, var(--demo-dot)); pointer-events: none; transition: fill 160ms ease; }
+#drawing.editing #strokes path { pointer-events: visiblePainted; cursor: pointer; }
+#drawing.editing #strokes path:hover { stroke: var(--ink); stroke-width: 3; }
+#drawing.writing #strokes path { transition: none; }
+#pen-trace {
+  fill: none; stroke: var(--ink); stroke-width: 200; stroke-linecap: round;
+  stroke-linejoin: round; pointer-events: none; visibility: hidden;
+}
+#pen-trace.visible { visibility: visible; }
+#step { min-height: 1.55em; font-weight: 600; }
+.wubi #codes { color: var(--green); font-weight: 700; }
+#raw-data { border-top: 1px solid var(--line); padding-top: 10px; }
+#raw-json {
+  max-height: 20rem; margin: 0; padding: 10px; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); color: var(--code-text);
+}
+#raw-json .raw-highlight { background: var(--notice-bg); color: var(--notice-text); }
+#roots button::before {
+  content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .4em;
+  border-radius: 50%; background: var(--root-color);
+}
+.wubi-credits { margin-top: 24px; }
+.wubi-credits h2 { font-size: 1.1rem; }
+.wubi-credits p { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { #strokes path { transition: none; } }

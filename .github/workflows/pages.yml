@@ -9,6 +9,7 @@ on:
     paths:
       - 'site/**'
       - 'tests/site/**'
+      - 'data/wubisplit.tsv'
       - 'scripts/site_release.mjs'
       - '.github/workflows/pages.yml'
   pull_request:
@@ -16,6 +17,7 @@ on:
     paths:
       - 'site/**'
       - 'tests/site/**'
+      - 'data/wubisplit.tsv'
       - 'scripts/site_release.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -44,8 +46,9 @@ jobs:
           node --check site/assets/site.js
           node --check site/assets/downloads.js
           node --check site/assets/appearance.js
+          node --check site/assets/wubi.js
       - name: Check site links and translations
-        run: node --test tests/site/site.test.mjs tests/site/release.test.mjs tests/site/appearance.test.mjs
+        run: node --test tests/site/site.test.mjs tests/site/release.test.mjs tests/site/appearance.test.mjs tests/site/wubi.test.mjs
       - name: Install browser test dependencies
         run: npm ci --prefix tests/site
       - name: Install Chromium
@@ -69,6 +72,9 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest-release.json"
           node scripts/site_release.mjs "$RUNNER_TEMP/latest-release.json" site/release.json
+      - name: Stage the repository's Wubi decomposition table
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: cp data/wubisplit.tsv site/assets/wubisplit.tsv
       - name: Upload website only
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
