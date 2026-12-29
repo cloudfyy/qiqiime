@@ -791,7 +791,10 @@ Import validates all entries before changing marks, resumes at the first
 unmarked character in the imported order, and preserves unrelated marks.
 Export before closing the tool; it does not save annotations automatically.
 
-`QiQiWubiAnnotationTest` verifies native geometry and draft round trips.
+`QiQiWubiAnnotationTest` verifies native geometry, draft round trips, and the
+recent-stroke indicator in the native window. It checks that playback hides
+the asterisk and that a refresh rewrites only the stroke numbers whose asterisk
+changes.
 To additionally check all 6,763 outlines and time actual draft imports, run
 `.\build\x64\Release\qiqi_wubi_annotation_test.exe .\build\x64\data\wubisplit.tsv .\build\x64\data\hanzi-writer`
 followed by any draft paths to validate.

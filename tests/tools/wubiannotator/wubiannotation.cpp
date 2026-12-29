@@ -7,6 +7,8 @@
 #include "common/ui/uiutil.h"
 #include "tools/wubiannotator/canvas.h"
 
+#include <commctrl.h>
+
 #include <chrono>
 #include <nlohmann/json.hpp>
 
@@ -75,10 +77,70 @@ void TestWritingClip() {
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == colors.front());
 }
 
-void TestImeLanguage() {
+void TestRecentStroke(HWND window, HWND query) {
+    constexpr int kPlay = 107;
+    constexpr int kNext = 108;
+    constexpr int kWrite = 109;
+    constexpr int kStop = 110;
+    constexpr int kFirstStroke = 1000;
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
+    QIQI_TEST_CHECK(test::PumpThreadMessagesUntil([window]() noexcept {
+        return ::IsWindowEnabled(::GetDlgItem(window, kFirstStroke + 2)) != FALSE;
+    }, 10000, window));
+
+    const std::array numbers{::GetDlgItem(window, kFirstStroke),
+        ::GetDlgItem(window, kFirstStroke + 1), ::GetDlgItem(window, kFirstStroke + 2)};
+    std::array<unsigned, numbers.size()> writes{};
+    constexpr UINT_PTR kCaptionSubclassId = 1;
+    const auto count_text = [](HWND control, UINT message, WPARAM wp, LPARAM lp,
+                               UINT_PTR, DWORD_PTR context) noexcept -> LRESULT {
+        if (message == WM_SETTEXT) ++*reinterpret_cast<unsigned*>(context);
+        return ::DefSubclassProc(control, message, wp, lp);
+    };
+    for (size_t i = 0; i < numbers.size(); ++i) {
+        QIQI_TEST_CHECK(::SetWindowSubclass(gsl::at(numbers, i), count_text, kCaptionSubclassId,
+            reinterpret_cast<DWORD_PTR>(&gsl::at(writes, i))));
+    }
+    const auto remove_subclasses = gsl::finally([&]() noexcept {
+        for (HWND number : numbers) {
+            QIQI_TEST_CHECK_CLEANUP(::RemoveWindowSubclass(number, count_text, kCaptionSubclassId));
+        }
+    });
+    const auto click = [window](int id) noexcept {
+        const HWND button = ::GetDlgItem(window, id);
+        QIQI_TEST_CHECK(button && ::IsWindowEnabled(button));
+        std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
+    };
+    const auto check = [&](std::wstring_view first, std::wstring_view second, std::array<unsigned, 3> expected) {
+        QIQI_TEST_CHECK(test::ControlText(numbers.front()) == first);
+        QIQI_TEST_CHECK(test::ControlText(gsl::at(numbers, 1)) == second);
+        QIQI_TEST_CHECK(writes == expected);
+        writes.fill(0);
+    };
+    click(kFirstStroke);
+    check(L"1*", L"2", {1, 0, 0});
+    click(kFirstStroke + 1);
+    check(L"1", L"2*", {1, 1, 0});
+    for (const int play : {kPlay, kWrite}) {
+        click(play);
+        check(L"1", L"2", {0, 1, 0});
+        if (play == kPlay) {
+            click(kNext);
+            check(L"1", L"2", {0, 0, 0});
+        }
+        click(kStop);
+        check(L"1", L"2*", {0, 1, 0});
+    }
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"x"));
+    check(L"1", L"2", {0, 1, 0});
+}
+
+void TestWindow() {
     const test::ConfigTestEnvironment environment;
     QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride() &&
         std::wstring_view(GetActiveConfigRegistrySubKey()) != kDefaultConfigRegSubKey);
+    const auto outline = environment.AppDataDirectory() / L"QiQiIME" / L"stroke-data" / kOutlineRevision / L"三.json";
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(outline, codec::AsByteSpan(kOutline)) == S_OK);
     QiQiConfig config;
     config.ui_language = UiLanguage::ZhCn;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
@@ -98,7 +160,9 @@ void TestImeLanguage() {
         QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, 101)) == L"Import draft...");
         QIQI_TEST_CHECK(::GetMenu(window) == nullptr && test::ControlText(query) == L"local filter");
         QIQI_TEST_CHECK(QueryRegistryConfigSequence() == revision);
-        QIQI_TEST_CHECK(::PostMessageW(window, WM_CLOSE, 0, 0));
+        TestRecentStroke(window, query);
+        // Destroy directly to avoid the unsaved draft prompt.
+        QIQI_TEST_CHECK(::DestroyWindow(window));
     });
     QIQI_TEST_CHECK(timer != 0);
     const auto cleanup = gsl::finally([timer]() noexcept { std::ignore = ::KillTimer(nullptr, timer); });
@@ -208,7 +272,7 @@ int wmain(int argc, wchar_t** argv) {
     TestStrokeGeometry(*factory.Get());
     TestWritingClip();
     TestDraft(table);
-    TestImeLanguage();
+    TestWindow();
     if (args.size() > 2) CheckLocalData(*factory.Get(), table, gsl::at(args, 2), args.subspan(3));
     std::cout << "[PASS] Native Wubi outline and draft tests.\n";
     return 0;

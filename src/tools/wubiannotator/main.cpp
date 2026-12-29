@@ -577,14 +577,25 @@ private:
         for (HWND number : numbers_) ::EnableWindow(number, editing);
     }
 
+    void UpdateRecentStrokeCaption(std::optional<size_t> stroke) {
+        if (displayed_recent_stroke_ == stroke) return;
+        const auto set_caption = [this](size_t index, bool recent) {
+            auto label = std::to_wstring(index + 1);
+            if (recent) label.push_back(L'*');
+            if (::SetWindowTextW(gsl::at(numbers_, index), label.c_str())) return true;
+            ReportCallbackError(LastErrorToHResult());
+            return false;
+        };
+        if (displayed_recent_stroke_ && !set_caption(*displayed_recent_stroke_, false)) return;
+        displayed_recent_stroke_.reset();
+        if (stroke && set_caption(*stroke, true)) displayed_recent_stroke_ = stroke;
+    }
+
     void RefreshDisplay() {
         UpdateControls();
         const bool editing = mode_ == Mode::Edit;
-        for (size_t i = 0; i < StrokeCount() && i < numbers_.size(); ++i) {
-            auto label = std::to_wstring(i + 1);
-            if (editing && recent_stroke_ == i) label.append(L"*");
-            if (!::SetWindowTextW(gsl::at(numbers_, i), label.c_str())) ReportCallbackError(LastErrorToHResult());
-        }
+        UpdateRecentStrokeCaption(editing && recent_stroke_ && *recent_stroke_ < numbers_.size()
+            ? recent_stroke_ : std::nullopt);
         if (selected_) {
             const auto& split = selected_->split;
             const auto& marks = document_.Marks(*selected_);
@@ -856,6 +867,7 @@ private:
     size_t step_index_ = 0;
     size_t root_ = 0;
     std::optional<size_t> recent_stroke_;
+    std::optional<size_t> displayed_recent_stroke_;
     ULONGLONG started_ = 0;
     bool timer_running_ = false;
     bool ignore_query_ = false;
