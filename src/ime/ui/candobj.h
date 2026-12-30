@@ -27,6 +27,7 @@
 #include "common/support/comobj.h"
 #include "common/config/cfgtypes.h"
 #include "common/ui/controls.h"
+#include "common/appearance/wubigraph.h"
 #include "common/ui/ctrlutil.h"
 #include "common/ui/dpi.h"
 #include "common/support/RAII.h"
@@ -176,7 +177,7 @@ public:
     void MoveWindowTo(
         const RECT& text_rect, HWND host_window = nullptr, bool require_owned_window = false);
     void SetLayout(CandidateLayout layout);
-    void SetShowWubiDecomposition(bool enabled);
+    void SetShowWubiDecomposition(bool enabled, bool graphic = false);
     void SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group = std::nullopt) noexcept;
     void SetEmojiGroupCallback(std::function<void(std::optional<EmojiGroup>)> callback) noexcept {
         emoji_group_callback_ = std::move(callback);
@@ -254,7 +255,9 @@ public:
         return description;
     }
     void DisableDirect2DForTest() noexcept { d2d_dc_target_.Reset(); }
-    std::vector<CandidatePaintItem> PaintItemsForTest() const { return BuildPaintItems(); }
+    std::vector<CandidatePaintItem> PaintItemsForTest() const { return BuildPaintItems(!::IsRectEmpty(&wubi_glyph_rect_)); }
+    void SetWubiGlyphPackPathForTest(std::filesystem::path path) { glyph_pack_test_path_ = std::move(path); }
+    RECT WubiGlyphRectForTest() const noexcept { return ViewportRect(wubi_glyph_rect_); }
     static constexpr size_t kEmojiTabsForTest() noexcept { return kEmojiTabs; }
     void SetAccessibilityEventObserverForTest(std::function<void(EVENTID)> observer) noexcept {
         accessibility_event_observer_for_test_ = std::move(observer);
@@ -282,7 +285,7 @@ private:
     using PaintItem = CandidatePaintItem;
     void RefreshAppearance() noexcept;
     CandidatePaintMetrics PaintMetrics() const noexcept;
-    std::vector<PaintItem> BuildPaintItems() const;
+    std::vector<PaintItem> BuildPaintItems(bool wubi_graphic = false) const;
     int ScaleByDpi(int px) const noexcept { return ScalePxByDpi(px, dpi_); }
     int ScaleText(int px) const noexcept { return ScaleDisplayPx(px, dpi_, preferences_.text_scale); }
     void InitDirect2DAndDirectWrite() noexcept;
@@ -290,6 +293,11 @@ private:
     int MeasureTextWidth(HDC fallback_dc, std::wstring_view text) const noexcept;
     std::wstring WrapText(HDC dc, std::wstring_view text, int width) const;
     void UpdateWubiDecompositionHint();
+    void LoadWubiGlyphPack() noexcept;
+    void UpdateWubiGlyph(std::wstring_view character) noexcept;
+    void AppendWubiGlyphItems(std::vector<PaintItem>& items) const;
+    void PaintWubiGlyph(ID2D1SolidColorBrush& brush) const noexcept;
+    COLORREF WubiRootInk(uint8_t root) const noexcept;
     std::wstring FormatHeaderText() const;
     std::wstring_view EmojiSearchTitle() const noexcept;
     std::wstring_view EmojiTabName(size_t index) const noexcept;
@@ -386,6 +394,14 @@ private:
     std::wstring wubi_hint_label_;
     RECT wubi_hint_rect_{};
     bool show_wubi_decomposition_ = false;
+    bool show_wubi_graphic_ = false;
+    std::optional<wubi_annotation::GlyphPack> wubi_glyph_pack_;
+    std::filesystem::path glyph_pack_test_path_;
+    uint32_t wubi_glyph_scalar_ = 0;
+    wubi_annotation::GlyphPreview wubi_glyph_;
+    std::vector<ComPtr<ID2D1PathGeometry>> wubi_shapes_;
+    std::wstring wubi_graphic_code_;
+    RECT wubi_glyph_rect_{};
     bool pinyin_lookup_ = false;
     std::wstring prev_page_label_;
     std::wstring next_page_label_;

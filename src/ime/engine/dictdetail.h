@@ -8,6 +8,7 @@
 
 #include "common/sync/changesync.h"
 #include "common/storage/dictimports.h"
+#include "common/support/utf16.h"
 #include "ime/engine/charset.h"
 
 #include <cstddef>
@@ -43,32 +44,11 @@ struct DictDiffOp {
     std::wstring word;
 };
 
-constexpr size_t LeadingUtf16CodepointUnits(std::wstring_view text) noexcept {
-    if (text.empty()) return 0;
-    return text.size() >= 2 && IS_HIGH_SURROGATE(text.front()) && IS_LOW_SURROGATE(gsl::at(text, 1)) ? 2u : 1u;
-}
-
-constexpr bool IsSingleUtf16Codepoint(std::wstring_view text) noexcept {
-    const size_t units = LeadingUtf16CodepointUnits(text);
-    return text.size() == units &&
-        (units == 2 || (units == 1 && !IS_HIGH_SURROGATE(text.front()) && !IS_LOW_SURROGATE(text.front())));
-}
-
-constexpr uint32_t SingleUtf16Scalar(std::wstring_view text) noexcept {
-    if (!IsSingleUtf16Codepoint(text)) return 0;
-    const uint32_t first = text.front();
-    return text.size() == 1 ? first :
-        0x10000u + ((first - 0xD800u) << 10) + (gsl::at(text, 1) - 0xDC00u);
-}
-
-inline std::wstring ScalarText(uint32_t value) {
-    if (value <= 0xFFFFu) return std::wstring(1, gsl::narrow_cast<wchar_t>(value));
-    value -= 0x10000u;
-    return {gsl::narrow_cast<wchar_t>(0xD800u + (value >> 10)),
-        gsl::narrow_cast<wchar_t>(0xDC00u + (value & 0x3FFu))};
-}
-
-std::vector<std::wstring_view> SplitUtf16Codepoints(std::wstring_view text);
+using utf16::IsSingleUtf16Codepoint;
+using utf16::LeadingUtf16CodepointUnits;
+using utf16::ScalarText;
+using utf16::SingleUtf16Scalar;
+using utf16::SplitUtf16Codepoints;
 
 bool MatchesFullWubiCode(const FullCodeIndex& index, uint32_t packed_code, std::wstring_view word);
 

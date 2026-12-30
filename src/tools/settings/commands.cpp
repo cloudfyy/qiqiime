@@ -1138,7 +1138,7 @@ void settings_detail::
             CheckPrimaryDictRadio(
                 hwnd,
                 completion.previous_primary);
-            UpdateExtraDictCheckboxState(hwnd);
+            UpdateDependentSettingsControls(hwnd);
             ::InvalidateRect(
                 hwnd,
                 nullptr,
@@ -1249,7 +1249,7 @@ void settings_detail::
         ResolveDictionaryPathDisplayText(
             context.custom_primary_dict_path,
             str.dlg_lbl_custom_dict_none));
-    UpdateExtraDictCheckboxState(hwnd);
+    UpdateDependentSettingsControls(hwnd);
     UpdateSettingsWindowTitle(
         hwnd,
         context);
@@ -1296,25 +1296,25 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
         case kIdRadioJidian:
             CheckPrimaryDictRadio(hwnd, PrimaryDict::Jidian);
             ctx.last_valid_primary_dict = PrimaryDict::Jidian;
-            UpdateExtraDictCheckboxState(hwnd);
+            UpdateDependentSettingsControls(hwnd);
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         case kIdRadioHaifeng:
             CheckPrimaryDictRadio(hwnd, PrimaryDict::Haifeng);
             ctx.last_valid_primary_dict = PrimaryDict::Haifeng;
-            UpdateExtraDictCheckboxState(hwnd);
+            UpdateDependentSettingsControls(hwnd);
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         case kIdRadioBuiltin:
             CheckPrimaryDictRadio(hwnd, PrimaryDict::BuiltinOnly);
             ctx.last_valid_primary_dict = PrimaryDict::BuiltinOnly;
-            UpdateExtraDictCheckboxState(hwnd);
+            UpdateDependentSettingsControls(hwnd);
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         case kIdRadioCustom:
             CheckPrimaryDictRadio(hwnd, PrimaryDict::Custom);
             ctx.last_valid_primary_dict = PrimaryDict::Custom;
-            UpdateExtraDictCheckboxState(hwnd);
+            UpdateDependentSettingsControls(hwnd);
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         case kIdBtnBrowsePrimaryDict:
@@ -1387,9 +1387,15 @@ void HandleSettingsCommand(HWND hwnd, WPARAM wparam, DialogContext& ctx) {
                 ApplySettingsDisplayPreview(hwnd, ctx);
             }
             return;
+        case kIdChkWubiDecomposition:
+            if (HIWORD(wparam) == BN_CLICKED) {
+                UpdateDependentSettingsControls(hwnd);
+                ::InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return;
         case kIdComboUnderlineStyle:
             if (HIWORD(wparam) == CBN_SELCHANGE) {
-                UpdateExtraDictCheckboxState(hwnd);
+                UpdateDependentSettingsControls(hwnd);
                 ::InvalidateRect(hwnd, nullptr, FALSE);
             }
             return;

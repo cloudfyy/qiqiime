@@ -700,17 +700,15 @@ substitute a different code just to export the row. The generator writes
 the [decomposition table](../data/wubisplit.tsv) as UTF-8 without
 a BOM, using LF line endings. Do not edit the TSV by hand.
 `QiQiWubi86DecompositionDataTest` checks reproducibility and invalid inputs.
-CMake copies the TSV to the shared `data` directory; ZIP and MSI distribute one
-copy for both architectures. It is not compiled into the DLL or stored in a
-`.qdict` file. The runtime needs neither the workbook nor a root font.
-With decomposition hints enabled, the IME maps the
-shared TSV read-only, validates it and shares the Unicode scalar-to-row-offset
-index among candidate windows in the host process. Subsequent selections
-use binary search and decode only the matched row. The reader accepts the
-generated format up to 64 MiB with records up to 4 KiB.
-A missing or invalid file reports an HRESULT and leaves candidate lookup
-unchanged. Data-only updates do not require rebuilding the DLL: replace the
-shared TSV with the generated table, then restart the host to load it.
+CMake includes the TSV in the Wubi split section of `data\qiqiime-data.dat`.
+ZIP and MSI distribute one runtime data pack for both architectures. The table
+is not compiled into the DLL or stored in a `.qdict` file. With decomposition
+hints enabled, the IME maps the section read-only and shares the scalar-to-row
+index among candidate windows in the host process. Selections use binary
+search and decode only the matched row. The reader accepts sections up to
+64 MiB with records up to 4 KiB. A missing or invalid file reports an HRESULT
+and leaves candidate lookup unchanged. After rebuilding the data pack from
+an updated table, restart the host to load it.
 
 #### Stroke annotation and preview
 
@@ -835,6 +833,53 @@ numbers whose asterisk changes.
 To additionally check all 6,763 outlines and time actual draft imports, run
 `.\build\x64\Release\qiqi_wubi_annotation_test.exe .\build\x64\data\wubisplit.tsv .\build\x64\data\hanzi-writer`
 followed by any draft paths to validate.
+
+#### Offline glyphs in the candidate window
+
+The IME and the annotator share the split reader and stroke geometry in
+`common`. Neither links to the other. The IME does not read annotation drafts,
+download outlines, or need the annotator installed.
+
+Generate a local preview pack from the matching TSV, prepared outlines from
+the pinned revision, and a saved draft:
+
+```powershell
+cmake --build --preset x64-release --target qiqi_wubi_glyph_pack
+.\build\x64\Release\qiqi_wubi_glyph_pack.exe `
+    .\data\wubisplit.tsv .\build\x64\data\hanzi-writer `
+    .\data\wubi-stroke-draft.json .\build\x64\data\wubiglyphs.dat
+```
+
+The exporter validates the draft against the outlines and skips incomplete
+glyphs. `wubiglyphs.dat` is an optional read-only `QWGP` v1 file with a split
+table fingerprint, a sorted scalar index, and records containing the shapes,
+root ownership, and verified key steps. One pack works for x64 and x86; put
+it beside `qiqiime-data.dat` in the matching build or test installation.
+The pack is not bundled. Do not redistribute it without complying with the
+outline source's Arphic Public License, including its `ARPHICPL.TXT` terms.
+
+To check the feature in a real host, restart the host with the current test
+build. Enable **Show Wubi splits (GB2312 characters only)**
+and then **Include graphics and keys in Wubi split hints** in the candidate
+window settings. Both default to off. Disabling the parent disables the
+child without clearing its saved choice.
+
+- If the pack includes `双`, highlight it with `cc`, then type `y`. The two
+  `C` steps highlight the two roots in order; `Y` highlights only the
+  identifier keycap. A `z` pinyin lookup shows the same glyph without
+  key-by-key highlighting. Candidate lookup and commits are unchanged.
+- Try light, dark, and high-contrast modes, then a different skin. A missing
+  pack or glyph, insufficient room, or GDI rendering falls back to the text
+  hint. Host-owned UI does not show the graphic.
+- In Log Monitor, filter the UI category for `WubiGraphic::`. A successful
+  load emits one info entry per load; failures report the operation and
+  actual HRESULT without printing the candidate, typed keys, or file path.
+  An unannotated character is normal and does not emit a warning.
+
+`QiQiWubiGlyphPreviewTest` runs on both architectures in CI. It uses a
+private fixture pack to check key steps, repeated keys, theme colors,
+highlighting, and the text fallback. It writes one trace per run to
+`build\<arch>\tests\ime\test-logs`.
 
 ### TSF hang diagnostics
 

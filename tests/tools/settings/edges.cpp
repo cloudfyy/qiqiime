@@ -27,7 +27,7 @@ struct CheckboxCase {
     const wchar_t* UiStrings::* label;
 };
 
-constexpr std::array<CheckboxCase, 24> kCheckboxCases = {{
+constexpr std::array<CheckboxCase, 25> kCheckboxCases = {{
     {kIdChkExtraDict, &QiQiConfig::enable_jidian_extra, &UiStrings::dlg_chk_extra},
     {kIdChkAutoCommit4, &QiQiConfig::auto_commit_4code, &UiStrings::dlg_chk_auto_commit4},
     {kIdChkPushCommit5, &QiQiConfig::push_commit_5th, &UiStrings::dlg_chk_push_commit5},
@@ -37,6 +37,7 @@ constexpr std::array<CheckboxCase, 24> kCheckboxCases = {{
     {kIdChkCodeHint, &QiQiConfig::show_code_hint, &UiStrings::dlg_chk_code_hint},
     {kIdChkPinyinHint, &QiQiConfig::show_pinyin_hint, &UiStrings::dlg_chk_pinyin_hint},
     {kIdChkWubiDecomposition, &QiQiConfig::show_wubi_decomposition, &UiStrings::dlg_chk_wubi_decomposition},
+    {kIdChkWubiGraphic, &QiQiConfig::show_wubi_graphic, &UiStrings::dlg_chk_wubi_graphic},
     {kIdChkCodeCompletion, &QiQiConfig::enable_code_completion, &UiStrings::dlg_chk_code_completion},
     {kIdChkSingleCharacter, &QiQiConfig::single_character_mode, &UiStrings::dlg_chk_single_character},
     {kIdChkFullCodePractice, &QiQiConfig::full_code_practice, &UiStrings::dlg_chk_full_code_practice},
@@ -477,11 +478,27 @@ void TestSettingsDirtyTitle() {
             };
             check_title(language, false);
             for (const auto& checkbox : kCheckboxCases) {
+                if (checkbox.id == kIdChkWubiGraphic) continue;
                 ::SendDlgItemMessageW(window.Get(), checkbox.id, BM_CLICK, 0, 0);
                 check_title(language, true);
                 ::SendDlgItemMessageW(window.Get(), checkbox.id, BM_CLICK, 0, 0);
                 check_title(language, false);
             }
+            const HWND graphic = ::GetDlgItem(window.Get(), kIdChkWubiGraphic);
+            QIQI_TEST_CHECK(graphic && !::IsWindowEnabled(graphic));
+            const auto click = [&](int id) { ::SendDlgItemMessageW(window.Get(), id, BM_CLICK, 0, 0); };
+            click(kIdChkWubiDecomposition);
+            QIQI_TEST_CHECK(::IsWindowEnabled(graphic));
+            click(kIdChkWubiGraphic);
+            click(kIdChkWubiDecomposition);
+            QIQI_TEST_CHECK(!::IsWindowEnabled(graphic) &&
+                ::IsDlgButtonChecked(window.Get(), kIdChkWubiGraphic) == BST_CHECKED);
+            click(kIdChkWubiDecomposition);
+            QIQI_TEST_CHECK(::IsWindowEnabled(graphic) &&
+                ::IsDlgButtonChecked(window.Get(), kIdChkWubiGraphic) == BST_CHECKED);
+            click(kIdChkWubiGraphic);
+            click(kIdChkWubiDecomposition);
+            check_title(language, false);
             for (const int radio : {kIdRadioHaifeng, kIdRadioBuiltin}) {
                 ::SendDlgItemMessageW(window.Get(), radio, BM_CLICK, 0, 0);
                 check_title(language, true);

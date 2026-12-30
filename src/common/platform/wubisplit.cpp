@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ime/engine/wubisplit.h"
+#include "common/platform/wubisplit.h"
 #include "common/log/logger.h"
+#include "common/support/dictcodec.h"
 #include "common/support/RAII.h"
-#include "ime/engine/dictdetail.h"
+#include "common/support/utf16.h"
 
 #include <algorithm>
 #include <array>
@@ -23,10 +24,12 @@ constexpr std::string_view kVersionPrefix = "# QiQi Wubi 86 Decomposition ";
 constexpr std::string_view kColumns =
     "字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示";
 constexpr std::wstring_view kSelectedRootsRule = L"首三末（仅展示取码字根）";
+constexpr std::wstring_view kFormedRootRule = L"成字字根";
 constexpr size_t kRuleColumn = 1;
 constexpr size_t kRootsColumn = 2;
 constexpr size_t kPositionsColumn = 3;
 constexpr size_t kIdentifierColumn = 6;
+constexpr size_t kStrokeKeysColumn = 7;
 constexpr size_t kFullCodeColumn = 8;
 constexpr size_t kShortCodeColumn = 9;
 constexpr size_t kNoteColumn = 10;
@@ -60,6 +63,10 @@ HRESULT WubiDecompositionIndex::OpenBundled() noexcept {
     return OpenSource(nullptr);
 }
 
+uint64_t WubiDecompositionIndex::Fingerprint() const noexcept {
+    return codec::ComputeFnv1a64(mapping_.Bytes());
+}
+
 HRESULT WubiDecompositionIndex::OpenSource(const std::filesystem::path* path) noexcept {
     RuntimeDataMapping mapped;
     const HRESULT opened = mapped.Open(path, RuntimeDataSection::WubiSplit, 1, kMaxTableBytes);
@@ -84,7 +91,7 @@ HRESULT WubiDecompositionIndex::OpenSource(const std::filesystem::path* path) no
             if (FAILED(read)) return read;
             DecompositionColumns columns{};
             if (!ReadColumns(decoded, columns)) return kInvalidTable;
-            const auto scalar = dictdetail::SingleUtf16Scalar(columns.front());
+            const auto scalar = utf16::SingleUtf16Scalar(columns.front());
             if (scalar <= previous) return kInvalidTable;
             rows.push_back({scalar, gsl::narrow_cast<uint32_t>(offset)});
             previous = scalar;
@@ -122,7 +129,7 @@ HRESULT WubiDecompositionIndex::AcquireBundled(
 }
 
 HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecomposition& output) const noexcept {
-    const auto scalar = dictdetail::SingleUtf16Scalar(character);
+    const auto scalar = utf16::SingleUtf16Scalar(character);
     if (!scalar) return S_FALSE;
     const auto row = std::ranges::lower_bound(rows_, scalar, {}, &Row::scalar);
     if (row == rows_.end() || row->scalar != scalar) return S_FALSE;
@@ -146,6 +153,8 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
             std::wstring(std::get<kNoteColumn>(columns)),
             std::get<kRuleColumn>(columns) == kSelectedRootsRule,
             identifier == L"-" ? L'\0' : identifier.front(),
+            std::get<kRuleColumn>(columns) == kFormedRootRule,
+            std::wstring(std::get<kStrokeKeysColumn>(columns)),
         };
         return S_OK;
     } catch (const std::bad_alloc&) {

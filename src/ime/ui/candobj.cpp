@@ -7,7 +7,7 @@
 #include "common/support/i18n.h"
 #include "common/ui/skinui.h"
 #include "ime/engine/candidatequery.h"
-#include "ime/engine/wubisplit.h"
+#include "common/platform/wubisplit.h"
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 #include <format>
@@ -60,6 +60,14 @@ std::wstring_view StripCodeAnnotation(
 
 namespace {
 
+std::wstring FormatWubiCodeLine(const WubiDecomposition& split, UiLanguage language) {
+    auto label = std::format(L"{} {}", LocalizedUiText(language, L"全码", L"Full code"), split.full_code);
+    if (split.short_code != L"-") {
+        label += std::format(L"  {} {}", LocalizedUiText(language, L"简码", L"Short code"), split.short_code);
+    }
+    return label;
+}
+
 std::wstring FormatWubiDecompositionHint(
     std::wstring_view character, const WubiDecomposition& split, UiLanguage language) {
     const auto text = [language](const wchar_t* zh, const wchar_t* en) noexcept {
@@ -70,10 +78,8 @@ std::wstring FormatWubiDecompositionHint(
         if (ch == L'|') hint += L" + ";
         else hint += (ch == L':' ? L' ' : ch);
     }
-    hint += std::format(L"\n{} {}", text(L"全码", L"Full code"), split.full_code);
-    if (split.short_code != L"-") {
-        hint += std::format(L"  {} {}", text(L"简码", L"Short code"), split.short_code);
-    }
+    hint += L'\n';
+    hint += FormatWubiCodeLine(split, language);
     if (split.selected_roots_only) {
         hint += L"  ";
         hint += text(L"仅展示取码字根", L"Selected roots only");
@@ -351,16 +357,19 @@ void CandidateUI::SetLayout(CandidateLayout layout) {
     RefreshPopupLayout();
 }
 
-void CandidateUI::SetShowWubiDecomposition(bool enabled) {
-    if (show_wubi_decomposition_ == enabled) return;
+void CandidateUI::SetShowWubiDecomposition(bool enabled, bool graphic) {
+    graphic = enabled && graphic;
+    if (show_wubi_decomposition_ == enabled && show_wubi_graphic_ == graphic) return;
     show_wubi_decomposition_ = enabled;
-    if (enabled) {
+    show_wubi_graphic_ = graphic;
+    if (enabled && !wubi_decomposition_index_) {
         const HRESULT loaded = WubiDecompositionIndex::AcquireBundled(wubi_decomposition_index_);
         std::ignore = log::CheckHResult(loaded, "WubiDecomposition::LoadBundled",
             log::Level::warn, {.keyword = log::Keyword::UI});
-    } else {
+    } else if (!enabled) {
         wubi_decomposition_index_.reset();
     }
+    LoadWubiGlyphPack();
     const bool had_hint = !wubi_decomposition_hint_.empty();
     UpdateWubiDecompositionHint();
     if (had_hint || !wubi_decomposition_hint_.empty()) RefreshPopupLayout();
@@ -375,6 +384,14 @@ void CandidateUI::UpdateWubiDecompositionHint() {
             const HRESULT found = wubi_decomposition_index_->Lookup(character, split);
             if (found == S_OK) {
                 wubi_decomposition_hint_ = FormatWubiDecompositionHint(character, split, ui_language_);
+                UpdateWubiGlyph(character);
+                if (!wubi_shapes_.empty()) {
+                    wubi_graphic_code_ = FormatWubiCodeLine(split, ui_language_);
+                    if (split.selected_roots_only) {
+                        wubi_graphic_code_ += LocalizedUiText(ui_language_,
+                            L" · 仅展示取码字根", L" · Selected roots only");
+                    }
+                }
                 return;
             }
             std::ignore = log::CheckHResult(found, "WubiDecomposition::Lookup",
@@ -382,6 +399,7 @@ void CandidateUI::UpdateWubiDecompositionHint() {
         }
     }
     wubi_decomposition_hint_.clear();
+    UpdateWubiGlyph({});
 }
 
 void CandidateUI::SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group) noexcept {

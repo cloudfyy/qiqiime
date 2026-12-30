@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "tools/wubiannotator/strokes.h"
+#include "common/appearance/wubistroke.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <gsl/gsl>
@@ -10,6 +11,28 @@
 #include <utility>
 
 namespace qiqi::wubi_annotation {
+
+D2D1_MATRIX_3X2_F GlyphTransform(float width, float height, float inset) noexcept {
+    const float size = std::max(1.0f, std::min(width, height) - 2.0f * inset);
+    const float scale = size / kGlyphExtent;
+    return D2D1::Matrix3x2F(scale, 0, 0, -scale, (width - size) / 2,
+        (height - size) / 2 + kGlyphBaseline * scale);
+}
+
+COLORREF RootColor(size_t index) noexcept {
+    constexpr auto colors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31, 134, 101),
+        RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115)};
+    return gsl::at(colors, index % colors.size());
+}
+
+void DrawStrokeOutline(ID2D1RenderTarget& target, ID2D1Geometry& shape, ID2D1SolidColorBrush& brush,
+    D2D1_COLOR_F background, D2D1_COLOR_F ink, float scale, float width) noexcept {
+    brush.SetColor(background);
+    target.DrawGeometry(&shape, &brush, (width + 2.0f) / scale);
+    brush.SetColor(ink);
+    target.DrawGeometry(&shape, &brush, width / scale);
+}
+
 namespace {
 
 constexpr HRESULT kInvalidPath = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);

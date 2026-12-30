@@ -254,6 +254,7 @@ set(QIQI_TSF_UI_IMPL_SOURCES
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candinput.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candlayout.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candpaint.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ime/ui/candgraph.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/candpopup.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/canduia.cpp"
     "${PROJECT_SOURCE_DIR}/src/ime/ui/fltbarbtn.cpp"
@@ -290,7 +291,7 @@ endforeach()
 add_library(qiqi_input_benchmark_impl OBJECT ${QIQI_TSF_UI_IMPL_SOURCES})
 target_include_directories(qiqi_input_benchmark_impl PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_input_benchmark_impl PRIVATE
-    qiqi_dictclient qiqi_ui qiqi_log_monitor_metrics)
+    qiqi_dictclient qiqi_ui qiqi_log_monitor_metrics qiqi_wubi_glyphs)
 qiqi_forbid_link(qiqi_input_benchmark_impl qiqi_settings_ui)
 foreach(_input_benchmark IN ITEMS qiqi_input_memory_baseline qiqi_input_memory_benchmark)
     add_executable(${_input_benchmark}
@@ -317,6 +318,7 @@ target_include_directories(qiqi_tsf_ui_test PRIVATE "${PROJECT_SOURCE_DIR}/tests
 target_link_libraries(qiqi_tsf_ui_test PRIVATE
     qiqi_dictclient
     qiqi_ui
+    qiqi_wubi_glyphs
     qiqi_log_monitor_metrics
     dwmapi
     shell32
@@ -376,6 +378,9 @@ add_dependencies(qiqi_tsf_ui_test qiqiime)
 add_test(NAME QiQiCandidateInputPaneTest
     COMMAND qiqi_tsf_ui_test --candidate-input-pane-tests)
 set_tests_properties(QiQiCandidateInputPaneTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+add_test(NAME QiQiWubiGlyphPreviewTest
+    COMMAND qiqi_tsf_ui_test --wubi-glyph-preview-test)
+set_tests_properties(QiQiWubiGlyphPreviewTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME QiQiTouchKeyboardLayoutTest
     COMMAND qiqi_tsf_ui_test --touch-keyboard-layout-tests)
 set_tests_properties(QiQiTouchKeyboardLayoutTest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)

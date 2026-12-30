@@ -305,6 +305,7 @@ struct QiQiConfig {
     bool show_code_hint = true;
     bool show_pinyin_hint = false;
     bool show_wubi_decomposition = false;
+    bool show_wubi_graphic = false;
     bool enable_code_completion = true;
     bool single_character_mode = false;
     bool full_code_practice = false;

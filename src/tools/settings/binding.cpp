@@ -299,7 +299,7 @@ void RequestSettingsConfigRefresh(
     }
 }
 
-void UpdateExtraDictCheckboxState(HWND hwnd) noexcept {
+void UpdateDependentSettingsControls(HWND hwnd) noexcept {
     const bool is_jidian = (::IsDlgButtonChecked(hwnd, kIdRadioJidian) == BST_CHECKED);
     if (const HWND chk = ::GetDlgItem(hwnd, kIdChkExtraDict)) {
         if (!is_jidian && ::IsDlgButtonChecked(hwnd, kIdChkExtraDict) == BST_CHECKED) {
@@ -315,6 +315,10 @@ void UpdateExtraDictCheckboxState(HWND hwnd) noexcept {
         underline_sel != std::to_underlying(CompositionUnderlineStyle::None);
     if (const HWND bold_chk = ::GetDlgItem(hwnd, kIdChkBoldUnderline)) {
         ::EnableWindow(bold_chk, has_underline ? TRUE : FALSE);
+    }
+    if (const HWND graphic = ::GetDlgItem(hwnd, kIdChkWubiGraphic)) {
+        ::EnableWindow(graphic, ::IsWindowEnabled(::GetDlgItem(hwnd, kIdChkWubiDecomposition)) &&
+            ::IsDlgButtonChecked(hwnd, kIdChkWubiDecomposition) == BST_CHECKED);
     }
 }
 
@@ -449,7 +453,7 @@ HRESULT ApplySettingsControls(HWND hwnd, DialogContext& ctx, const QiQiConfig& c
     ctx.preview_candidate_font = std::move(candidate_font);
     ctx.last_valid_primary_dict = config.primary_dict;
     if (ctx.draft_to_recover) EnableDraftEditing(hwnd, true);
-    UpdateExtraDictCheckboxState(hwnd);
+    UpdateDependentSettingsControls(hwnd);
     RenderSettingsLanguageLabels(hwnd, language);
     ApplySettingsDisplayPreview(hwnd, ctx, language, display);
     ctx.draft_to_recover.reset();

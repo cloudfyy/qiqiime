@@ -1488,7 +1488,8 @@ void QiQiTextService::UpdateUiIndicators() {
         candidate_ui->SetFontPreferences(GetCandidateFontPreferences(config_));
         candidate_ui->SetLayout(config_.candidate_layout);
         candidate_ui->SetShowWubiDecomposition(
-            config_.show_wubi_decomposition && (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) == 0);
+            config_.show_wubi_decomposition && (activate_flags_ & TF_TMAE_UIELEMENTENABLEDONLY) == 0,
+            config_.show_wubi_graphic);
     }
     if (const auto emoji_ui = emoji_ui_; emoji_ui && emoji_session_) {
         ApplyEmojiAppearance(*emoji_ui.Get());

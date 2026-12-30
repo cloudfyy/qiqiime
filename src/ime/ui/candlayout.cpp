@@ -199,6 +199,7 @@ void CandidateUI::RecalculatePopupLayout() {
     candidate_labels_.clear();
     wubi_hint_label_.clear();
     wubi_hint_rect_ = {};
+    wubi_glyph_rect_ = {};
     emoji_title_rect_ = {};
     emoji_close_rect_ = {};
     prev_page_hit_rect_ = {};
@@ -277,6 +278,9 @@ void CandidateUI::RecalculatePopupLayout() {
         const int header_height = emoji_search_
             ? std::max(row_height, header_text_height + vertical_padding * 2)
             : header_text_height;
+        const int glyph_size = ScaleByDpi(72);
+        const bool try_wubi_footer = !emoji_search_ && !wubi_decomposition_hint_.empty() && wubi_glyph_pack_ &&
+            d2d_dc_target_ && inner_width >= ScaleText(245);
         header_rect_ = {margin_x, nav_top, margin_x + header_available, nav_top + header_height};
         int row_top = std::max(ScaleByDpi(kCandidateRowTop), nav_top + header_height + vertical_padding);
         if (navigation_width) {
@@ -310,11 +314,14 @@ void CandidateUI::RecalculatePopupLayout() {
             if (!wubi_decomposition_hint_.empty()) {
                 wubi_hint_label_ = WrapText(screen_dc.Get(), wubi_decomposition_hint_,
                     std::max(1, inner_width - padding * 2));
-                const int height = line_count(wubi_hint_label_) * line_height_ + vertical_padding * 2;
-                wubi_hint_rect_ = {margin_x, row_top, margin_x + inner_width, row_top + height};
-                row_top = wubi_hint_rect_.bottom + vertical_padding;
+                if (!try_wubi_footer) {
+                    const int height = line_count(wubi_hint_label_) * line_height_ + vertical_padding * 2;
+                    wubi_hint_rect_ = {margin_x, row_top, margin_x + inner_width, row_top + height};
+                    row_top = wubi_hint_rect_.bottom + vertical_padding;
+                }
             }
         }
+        const int candidate_top = row_top;
         candidate_hit_rects_.clear();
         candidate_labels_.clear();
         int cursor_x = margin_x;
@@ -352,6 +359,26 @@ void CandidateUI::RecalculatePopupLayout() {
             empty_rect_ = {margin_x, row_top, margin_x + inner_width, row_top + empty_height};
             row_bottom = row_top + empty_height;
         }
+        if (try_wubi_footer) {
+            const int footer_top = row_bottom + vertical_padding;
+            const int footer_height = std::max(glyph_size, line_height_ * 5) + vertical_padding * 2;
+            const int text_height = line_count(wubi_hint_label_) * line_height_ + vertical_padding * 2;
+            if (footer_top + footer_height + ScaleByDpi(kBottomPadding) <= available_height_ &&
+                (!wubi_shapes_.empty() || text_height <= footer_height)) {
+                wubi_hint_rect_ = {margin_x, footer_top, margin_x + inner_width, footer_top + footer_height};
+                row_bottom = footer_top + footer_height;
+                if (!wubi_shapes_.empty()) {
+                    const int left = margin_x + padding;
+                    const int top = footer_top + (footer_height - glyph_size) / 2;
+                    wubi_glyph_rect_ = {left, top, left + glyph_size, top + glyph_size};
+                }
+            } else {
+                wubi_hint_rect_ = {margin_x, candidate_top, margin_x + inner_width, candidate_top + text_height};
+                const int shift = text_height + vertical_padding;
+                for (auto& rect : candidate_hit_rects_) ::OffsetRect(&rect, 0, shift);
+                row_bottom += shift;
+            }
+        }
         content_height_ = std::max(ScaleByDpi(kPopupHeight), row_bottom + ScaleByDpi(kBottomPadding));
         const int max_popup_height = emoji_search_
             ? std::min(available_height_, ScaleByDpi(kEmojiPopupMaxHeight))
@@ -363,7 +390,8 @@ void CandidateUI::RecalculatePopupLayout() {
     if (selected_in_page_ < candidate_hit_rects_.size()) {
         RECT selected = gsl::at(candidate_hit_rects_, selected_in_page_);
         const int visible_top = emoji_search_ ? emoji_chrome_bottom_ : 0;
-        if (!wubi_hint_label_.empty() && selected.bottom - wubi_hint_rect_.top <= popup_height_ - visible_top) {
+        if (!wubi_hint_label_.empty() && wubi_hint_rect_.top < selected.top &&
+            selected.bottom - wubi_hint_rect_.top <= popup_height_ - visible_top) {
             selected.top = wubi_hint_rect_.top;
         }
         if (selected.top - scroll_offset_ < visible_top ||

@@ -67,6 +67,7 @@ struct UiStrings {
     const wchar_t* dlg_chk_code_hint;
     const wchar_t* dlg_chk_pinyin_hint;
     const wchar_t* dlg_chk_wubi_decomposition;
+    const wchar_t* dlg_chk_wubi_graphic;
     const wchar_t* dlg_chk_code_completion;
     const wchar_t* dlg_chk_single_character;
     const wchar_t* dlg_chk_full_code_practice;
@@ -215,6 +216,7 @@ inline constexpr UiStrings kZhCnStrings = {
     L"显示后续编码提示 (~code)",
     L"显示单字拼音提示（带声调）",
     L"显示高亮单字的五笔拆字（仅限 GB2312 汉字）",
+    L"五笔拆字提示同时显示图形和按键",
     L"编码补全",
     L"单字模式（仅显示单字候选）",
     L"全码练习（不使用简码、补全或通配）",
@@ -390,6 +392,7 @@ inline constexpr UiStrings kEnUsStrings = {
     L"Show progressive code hints (~code)",
     L"Show tone-marked pinyin for single-character candidates",
     L"Show Wubi splits (GB2312 characters only)",
+    L"Include graphics and keys in Wubi split hints",
     L"Code completion",
     L"Single-character mode (hide multi-character candidates)",
     L"Full-code practice (no shortcuts, completion or wildcards)",

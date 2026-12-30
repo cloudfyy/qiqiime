@@ -22,6 +22,8 @@ struct WubiDecomposition {
     std::wstring note;
     bool selected_roots_only = false;
     wchar_t identifier_key = L'\0';
+    bool formed_root = false;
+    std::wstring stroke_keys;
 };
 
 class WubiDecompositionIndex final {
@@ -31,6 +33,7 @@ public:
     static HRESULT AcquireBundled(std::shared_ptr<const WubiDecompositionIndex>& output) noexcept;
     // S_FALSE means no reviewed split. Misses and failures leave output unchanged.
     HRESULT Lookup(std::wstring_view character, WubiDecomposition& output) const noexcept;
+    uint64_t Fingerprint() const noexcept;
 
     // Enumerates the characters in table order without decoding the rows.
     auto Scalars() const noexcept {

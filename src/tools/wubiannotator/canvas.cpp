@@ -12,9 +12,6 @@
 namespace qiqi::wubi_annotation {
 namespace {
 
-constexpr float kGlyphExtent = 1024.0f;
-constexpr float kGlyphBaseline = 900.0f;
-
 float SegmentLength(D2D1_POINT_2F a, D2D1_POINT_2F b) noexcept {
     return std::hypot(b.x - a.x, b.y - a.y);
 }
@@ -24,10 +21,7 @@ float SegmentLength(D2D1_POINT_2F a, D2D1_POINT_2F b) noexcept {
 D2D1_MATRIX_3X2_F Canvas::Transform(const RECT& bounds) noexcept {
     const float width = gsl::narrow_cast<float>(bounds.right - bounds.left);
     const float height = gsl::narrow_cast<float>(bounds.bottom - bounds.top);
-    const float size = std::max(1.0f, std::min(width, height) - 16.0f);
-    const float scale = size / kGlyphExtent;
-    return D2D1::Matrix3x2F(scale, 0, 0, -scale, (width - size) / 2,
-        (height - size) / 2 + kGlyphBaseline * scale);
+    return GlyphTransform(width, height, 8.0f);
 }
 
 void Canvas::ResetResources() noexcept {
@@ -129,11 +123,9 @@ HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> color
         if (writing && writing->index < paths_.size()) {
             DrawWriting(*writing);
         } else if (recent_stroke && *recent_stroke < paths_.size()) {
-            auto* const path = gsl::at(paths_, *recent_stroke).Get();
-            brush_->SetColor(ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW)));
-            target_->DrawGeometry(path, brush_.Get(), 4.0f / transform._11);
-            brush_->SetColor(ColorRefToD2DColor(::GetSysColor(COLOR_WINDOWTEXT)));
-            target_->DrawGeometry(path, brush_.Get(), 2.0f / transform._11);
+            DrawStrokeOutline(*target_.Get(), *gsl::at(paths_, *recent_stroke).Get(), *brush_.Get(),
+                ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW)), ColorRefToD2DColor(::GetSysColor(COLOR_WINDOWTEXT)),
+                transform._11, 2.0f);
         }
         target_->SetTransform(D2D1::Matrix3x2F::Identity());
     }

@@ -13,6 +13,7 @@
 #include "ime/ui/automation.h"
 #include "ime/ui/candlayout.h"
 #include "ime/ui/candobj.h"
+#include "ime/ui/paint.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -459,9 +460,120 @@ void TestWubiDecompositionHintLayout() {
     QIQI_TEST_CHECK(hint().text.empty());
 }
 
+void TestWubiGlyphPreview() {
+    using namespace wubi_annotation;
+    const TsfTestCaseTrace trace(__func__);
+    const auto previous_monitor = std::exchange(detail::MonitorMetricsOverrideStorage(),
+        MonitorMetrics{RECT{0, 0, 1000, 800}, 96});
+    const auto restore_monitor = gsl::finally([&]() noexcept {
+        SetMonitorMetricsOverrideForTest(previous_monitor);
+        SetHighContrastOverrideForTest(std::nullopt);
+    });
+    SetHighContrastOverrideForTest(false);
+
+    WubiDecompositionIndex table;
+    WubiDecomposition pair;
+    WubiDecomposition five;
+    QIQI_TEST_CHECK(table.OpenBundled() == S_OK && table.Lookup(L"双", pair) == S_OK &&
+        table.Lookup(L"五", five) == S_OK);
+    const std::array five_roots{GlyphRoot{L"五", L'G', true}};
+    const auto formed = BuildGlyphKeys(five, five_roots, std::array<size_t, 1>{0}, 4);
+    QIQI_TEST_CHECK(formed.size() == 4 && formed.front().target == KeyTarget::Root);
+    QIQI_TEST_CHECK(gsl::at(formed, 1).target == KeyTarget::Stroke && gsl::at(formed, 1).index == 0 &&
+        gsl::at(formed, 2).target == KeyTarget::Stroke && gsl::at(formed, 2).index == 1 &&
+        formed.back().target == KeyTarget::Stroke && formed.back().index == 3);
+
+    GlyphPreview glyph;
+    glyph.scalar = L'双';
+    glyph.roots = {{L"又", L'C', true}, {L"又", L'C', true}};
+    glyph.owners = {0, 1};
+    QIQI_TEST_CHECK(ParseStrokePath("M140 300 H440 V720 H140 Z", glyph.paths.emplace_back()) == S_OK);
+    QIQI_TEST_CHECK(ParseStrokePath("M584 300 H884 V720 H584 Z", glyph.paths.emplace_back()) == S_OK);
+    glyph.keys = BuildGlyphKeys(pair, glyph.roots, std::array<size_t, 2>{0, 1}, glyph.paths.size());
+    QIQI_TEST_CHECK(glyph.keys.size() == 3 && glyph.keys.back().target == KeyTarget::Identifier);
+    const auto path = std::filesystem::temp_directory_path() /
+        std::format(L"qiqi-glyph-preview-{}-{}.dat", ::GetCurrentProcessId(), ::GetTickCount64());
+    const auto remove = gsl::finally([&]() noexcept {
+        std::error_code error;
+        std::ignore = std::filesystem::remove(path, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto fingerprint = table.Fingerprint();
+    QIQI_TEST_CHECK(WriteGlyphPack(path, fingerprint, std::span(&glyph, 1)) == S_OK);
+    GlyphPack wrong_table;
+    QIQI_TEST_CHECK(wrong_table.Open(path, fingerprint ^ 1u) == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+
+    const auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
+    ui->SetUiLanguage(UiLanguage::EnUs);
+    ui->SetWubiGlyphPackPathForTest(path);
+    ui->SetShowWubiDecomposition(true, true);
+    const auto check_keys = [&](std::wstring code, std::array<bool, 3> pressed, bool pinyin = false) {
+        ui->SetCandidates(std::move(code), {L"双"}, 1, 0, 0, nullptr, nullptr, pinyin);
+        const auto box = ui->WubiGlyphRectForTest();
+        QIQI_TEST_CHECK(!::IsRectEmpty(&box) && box.top >= ui->CandidateRect(0).bottom);
+        std::vector<std::pair<std::wstring, bool>> keys;
+        for (const auto& item : ui->PaintItemsForTest()) {
+            if (item.centered) keys.emplace_back(item.text, item.selected);
+        }
+        QIQI_TEST_CHECK((keys == std::vector<std::pair<std::wstring, bool>>{
+            {L"C", pressed.front()}, {L"C", gsl::at(pressed, 1)}, {L"Y", pressed.back()}}));
+    };
+    check_keys(L"c", {true, false, false});
+    check_keys(L"cc", {true, true, false});
+    check_keys(L"ccy", {true, true, true});
+    check_keys(L"c", {true, false, false});
+    check_keys(L"cz", {false, false, false});
+    check_keys(L"c", {false, false, false}, true);
+    check_keys(L"c", {true, false, false});
+    ui->MoveWindowTo(RECT{20, 20, 40, 40});
+    QIQI_TEST_CHECK(ui->Show(TRUE) == S_OK && ui->WindowHandle());
+
+    const auto& skin = GetBuiltinImeSkins().front();
+    ui->SetSkinSnapshot(ImeSkinSnapshot{skin.id, skin.palettes});
+    for (const auto theme : {UiTheme::Light, UiTheme::Dark, UiTheme::HighContrast}) {
+        SetHighContrastOverrideForTest(theme == UiTheme::HighContrast);
+        ui->SetDisplayPreferences(theme, UiTextScale::Percent100, false);
+        const auto items = ui->PaintItemsForTest();
+        const auto first_root = std::ranges::find(items, L"1. 又", &CandidatePaintItem::text);
+        QIQI_TEST_CHECK(first_root != items.end() && first_root->text_color_override);
+        const auto box = ui->WubiGlyphRectForTest();
+        const POINT inside{box.left + (box.right - box.left) / 4, (box.top + box.bottom) / 2};
+        const POINT outside{box.left + 3, box.top + 3};
+        const auto ink = PaintCandidatePixel(*ui.Get(), inside);
+        const auto background = PaintCandidatePixel(*ui.Get(), outside);
+        QIQI_TEST_CHECK(ink == *first_root->text_color_override && background != CLR_INVALID &&
+            ColorContrastRatio(ink, background) >= 4.5);
+        if (theme != UiTheme::HighContrast) {
+            const auto second_root = std::ranges::find(items, L"2. 又", &CandidatePaintItem::text);
+            QIQI_TEST_CHECK(second_root != items.end() && second_root->text_color_override);
+            const POINT second{box.right - (box.right - box.left) / 4, inside.y};
+            const auto dimmed = PaintCandidatePixel(*ui.Get(), second);
+            QIQI_TEST_CHECK(dimmed != CLR_INVALID && dimmed != background &&
+                ColorContrastRatio(dimmed, background) + 0.5 <
+                    ColorContrastRatio(*second_root->text_color_override, background));
+        }
+    }
+
+    const auto check_text_fallback = [&] {
+        const auto bounds = ui->WubiGlyphRectForTest();
+        QIQI_TEST_CHECK(::IsRectEmpty(&bounds));
+        const auto items = ui->PaintItemsForTest();
+        QIQI_TEST_CHECK(std::ranges::any_of(items, [](const auto& item) { return item.text.starts_with(L"Wubi 86 split"); }));
+    };
+    ui->SetCandidates(L"k", {L"口"}, 1, 0, 0);
+    check_text_fallback();
+    ui->SetShowWubiDecomposition(true, false);
+    ui->SetWubiGlyphPackPathForTest(path.wstring() + L".missing");
+    ui->SetShowWubiDecomposition(true, true);
+    ui->SetCandidates(L"c", {L"双"}, 1, 0, 0);
+    check_text_fallback();
+    QIQI_TEST_CHECK(ui->Show(FALSE) == S_OK);
+}
+
 void TestCandidateUI() {
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     TestWubiDecompositionHintLayout();
+    TestWubiGlyphPreview();
     auto ui = MakeComObject<CandidateUI>(::GetModuleHandleW(nullptr));
 
     // QueryInterface tests

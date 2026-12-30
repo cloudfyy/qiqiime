@@ -446,6 +446,13 @@ inline constexpr auto kConfigFields =
             &QiQiConfig::show_wubi_decomposition,
             0,
             1,
+            true},
+        ConfigField{
+            "show_wubi_graphic",
+            L"ShowWubiGraphic",
+            &QiQiConfig::show_wubi_graphic,
+            0,
+            1,
             true}
     };
 

@@ -14,16 +14,6 @@
 
 namespace qiqi::dictdetail {
 
-std::vector<std::wstring_view> SplitUtf16Codepoints(std::wstring_view text) {
-    std::vector<std::wstring_view> chars;
-    while (!text.empty()) {
-        const size_t units = LeadingUtf16CodepointUnits(text);
-        chars.push_back(text.substr(0, units));
-        text.remove_prefix(units);
-    }
-    return chars;
-}
-
 std::vector<uint8_t> EncodeDictEntryDelta(
     uint32_t packed_code, std::wstring_view word, std::wstring_view new_word) {
     std::vector<uint8_t> payload;

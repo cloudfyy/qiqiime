@@ -5,7 +5,7 @@
 
 #include "common/storage/dictimports.h"
 #include "common/support/dictcodec.h"
-#include "ime/engine/dictdetail.h"
+#include "common/support/utf16.h"
 
 #include <algorithm>
 #include <cmath>
@@ -212,7 +212,7 @@ Result<std::vector<std::wstring>> Document::Filter(std::wstring_view text) {
     std::vector<std::wstring> matches;
     std::set<std::wstring_view> seen;
     WubiDecomposition split;
-    for (const std::wstring_view character : dictdetail::SplitUtf16Codepoints(text)) {
+    for (const std::wstring_view character : utf16::SplitUtf16Codepoints(text)) {
         if (!seen.insert(character).second) continue;
         const HRESULT hr = index_.Lookup(character, split);
         if (FAILED(hr)) return Fail(hr, L"无法筛选拆字表。", L"Could not filter the decomposition table.", character);
@@ -224,12 +224,12 @@ Result<std::vector<std::wstring>> Document::Filter(std::wstring_view text) {
 
 std::vector<std::wstring> Document::AppendUnmarked(size_t limit) {
     std::set<uint32_t> queued;
-    for (const auto& name : worklist_) queued.insert(dictdetail::SingleUtf16Scalar(name));
+    for (const auto& name : worklist_) queued.insert(utf16::SingleUtf16Scalar(name));
     std::vector<std::wstring> added;
     for (const uint32_t scalar : index_.Scalars()) {
         if (added.size() == limit) break;
         if (queued.contains(scalar)) continue;
-        auto name = dictdetail::ScalarText(scalar);
+        auto name = utf16::ScalarText(scalar);
         if (!HasMarks(name)) added.push_back(std::move(name));
     }
     worklist_.append_range(added);
@@ -237,7 +237,7 @@ std::vector<std::wstring> Document::AppendUnmarked(size_t limit) {
 }
 
 Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view character, std::stop_token stop) {
-    Expects(dictdetail::IsSingleUtf16Codepoint(character));
+    Expects(utf16::IsSingleUtf16Codepoint(character));
     if (stop.stop_requested()) {
         return Fail(HRESULT_FROM_WIN32(ERROR_CANCELLED), L"已取消笔画读取。", L"Stroke data loading was cancelled.");
     }

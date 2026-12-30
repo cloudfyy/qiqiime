@@ -101,7 +101,7 @@ CandidatePaintMetrics CandidateUI::PaintMetrics() const noexcept {
         ScaleByDpi(preferences_.easy_reading ? 8 : 1), ScaleByDpi(2)};
 }
 
-std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
+std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems(bool wubi_graphic) const {
     std::vector<PaintItem> items;
     std::vector<PaintItem> fixed_items;
     if (emoji_search_) {
@@ -161,7 +161,9 @@ std::vector<CandidateUI::PaintItem> CandidateUI::BuildPaintItems() const {
                 PaintItem::SelectionStyle::Underline});
         }
     }
-    if (!wubi_hint_label_.empty()) {
+    if (wubi_graphic) {
+        AppendWubiGlyphItems(items);
+    } else if (!wubi_hint_label_.empty()) {
         items.push_back({ViewportRect(wubi_hint_rect_), wubi_hint_label_,
             false, false, true, false, SkinColor::SecondaryText});
     }
@@ -212,6 +214,7 @@ bool CandidateUI::PaintPopupDirect2D(HDC hdc, const RECT& client_rect, std::span
         const ScopedD2DDcDraw draw_guard(d2d_dc_target_.Get(), hdc, client_rect, &end_hr);
         if (!draw_guard) return false;
         d2d_dc_target_->Clear(ColorRefToD2DColor(colors.background));
+        PaintWubiGlyph(*brush.Get());
         for (const PaintItem& item : items) {
             if (!IsCandidatePaintRowVisible(item, client_rect)) continue;
             if (item.opaque_background) {
@@ -300,10 +303,15 @@ void CandidateUI::PaintPopup(HDC hdc, const RECT& client_rect) const {
 }
 
 void CandidateUI::PaintPopupContent(HDC hdc, const RECT& client_rect) const {
-    const auto items = BuildPaintItems();
+    const bool graphic = !::IsRectEmpty(&wubi_glyph_rect_);
+    const auto items = BuildPaintItems(graphic);
     const auto metrics = PaintMetrics();
     if (PaintPopupDirect2D(hdc, client_rect, items, metrics)) return;
-    std::ignore = PaintCandidateItemsGdi(hdc, client_rect, items, metrics, skin_colors_);
+    if (graphic) {
+        std::ignore = PaintCandidateItemsGdi(hdc, client_rect, BuildPaintItems(), metrics, skin_colors_);
+    } else {
+        std::ignore = PaintCandidateItemsGdi(hdc, client_rect, items, metrics, skin_colors_);
+    }
 }
 
 

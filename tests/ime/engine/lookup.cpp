@@ -8,7 +8,7 @@
 #include "ime/engine/emoji.h"
 #include "ime/engine/engine.h"
 #include "ime/engine/pinyin.h"
-#include "ime/engine/wubisplit.h"
+#include "common/platform/wubisplit.h"
 
 #include <windows.h>
 #include <algorithm>

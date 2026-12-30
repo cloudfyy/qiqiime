@@ -104,6 +104,8 @@ set(QIQI_WIN_SOURCES
     platform/fileutil.h
     platform/runtimedata.cpp
     platform/runtimedata.h
+    platform/wubisplit.cpp
+    platform/wubisplit.h
 )
 add_library(qiqi_win STATIC
     ${QIQI_WIN_SOURCES}
@@ -543,8 +545,15 @@ qiqi_forbid_link(
     qiqi_contrast
     qiqi_ui)
 
+add_library(qiqi_wubi_glyphs STATIC
+    appearance/wubigraph.cpp appearance/wubigraph.h
+    appearance/wubistroke.cpp appearance/wubistroke.h)
+target_link_libraries(qiqi_wubi_glyphs PUBLIC qiqi_win d2d1)
+qiqi_forbid_link(qiqi_wubi_glyphs qiqi_ui)
+
 set(QIQI_SUPPORT_SOURCES
     support/dictcodec.h
+    support/utf16.h
     support/dicttypes.h
     support/wubicode.h
     support/dictfiles.h

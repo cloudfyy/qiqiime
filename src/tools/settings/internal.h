@@ -222,6 +222,7 @@ constexpr int kIdChkRestrictedAppPersistence = 178;
 constexpr int kIdChkEmoji = 179;
 constexpr int kIdChkEmojiHotkey = 180;
 constexpr int kIdChkWubiDecomposition = 181;
+constexpr int kIdChkWubiGraphic = 182;
 inline constexpr const wchar_t* kSkinPickerWndClass = L"QiQiImeSkinPicker";
 constexpr UINT kSettingsEnsureFocusVisible = WM_APP + 93;
 constexpr UINT kSettingsCyclePage = WM_APP + 94;
@@ -264,7 +265,7 @@ inline constexpr std::array kSettingsCandidateControls{
     kIdLblPageSize, kIdComboPageSize, kIdComboCandidateLayout,
     kIdLblCharacterSet, kIdComboCharacterSet,
     kIdChkCodeCompletion, kIdChkFullCodePractice,
-    kIdChkSingleCharacter, kIdChkCodeHint, kIdChkPinyinHint, kIdChkWubiDecomposition,
+    kIdChkSingleCharacter, kIdChkCodeHint, kIdChkPinyinHint, kIdChkWubiDecomposition, kIdChkWubiGraphic,
     kIdChkUpDownPageTurn, kIdLblUnderlineStyle, kIdComboUnderlineStyle, kIdChkBoldUnderline,
     kIdLblImeSkin, kIdComboImeSkin, kIdBtnCandidateFont, kIdCandidatePreview};
 inline constexpr std::array kSettingsDisplayControls{
@@ -494,7 +495,7 @@ void RequestSettingsConfigRefresh(
     HWND hwnd,
     DialogContext& ctx) noexcept;
 void PaintFluentSettingsWindow(HWND hwnd, HDC hdc, const RECT& client_rc, const DialogContext& ctx) noexcept;
-void UpdateExtraDictCheckboxState(HWND hwnd) noexcept;
+void UpdateDependentSettingsControls(HWND hwnd) noexcept;
 void CreateSettingsControls(HWND hwnd, HINSTANCE instance, DialogContext& ctx) noexcept;
 void LayoutSettingsControls(HWND hwnd, DialogContext& ctx) noexcept;
 using SettingsFontFamilyLookup = bool (*)(std::wstring_view) noexcept;

@@ -33,8 +33,6 @@ constexpr ULONGLONG kWriteStepMs = 520;
 constexpr size_t kUnmarkedBatchSize = 20;
 constexpr int kRootRowHeight = 26;
 constexpr size_t kVisibleRootRows = 4;
-constexpr auto kColors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31, 134, 101),
-    RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115)};
 
 enum class Control : int {
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
@@ -47,10 +45,6 @@ using LoadResult = std::variant<Result<Selection>, Result<std::wstring>>;
 
 bool Success(HRESULT hr, std::string_view operation) noexcept {
     return log::CheckHResult(hr, operation, log::Level::warn, {.keyword = log::Keyword::UI});
-}
-
-COLORREF RootColor(size_t index) noexcept {
-    return gsl::at(kColors, index % kColors.size());
 }
 
 class Window final {

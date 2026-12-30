@@ -23,6 +23,7 @@ void TestCandidateAutomationTeardown();
 void TestCandidateStableRepainting();
 void TestCandidateFontPreferences();
 void TestCandidateUI();
+void TestWubiGlyphPreview();
 void TestCandidateLayouts(const std::optional<qiqi::ImeSkinSnapshot>& skin_snapshot = std::nullopt);
 void TestCandidateHostOwnership();
 void TestCandidateInputPaneAvoidance();

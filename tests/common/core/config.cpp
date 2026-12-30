@@ -1033,7 +1033,7 @@ void TestConfigJson() {
 }
 
 void TestConfigFieldProjections() {
-    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 46> expected_keys{{
+    constexpr std::array<std::pair<std::string_view, std::wstring_view>, 47> expected_keys{{
         {"primary_dict", L"PrimaryDict"}, {"enable_jidian_extra", L"EnableJidianExtra"},
         {"page_size", L"PageSize"}, {"candidate_layout", L"CandidateLayout"},
         {"auto_commit_4code", L"AutoCommit4Code"},
@@ -1060,10 +1060,10 @@ void TestConfigFieldProjections() {
         {"caps_lock_toggle_mode", L"CapsLockToggleMode"}, {"output_conversion", L"OutputConversion"},
         {"toast_notice_cooldown", L"ToastNoticeCooldown"},
         {"restricted_app_persistence", L"RestrictedAppPersistence"},
-        {"show_wubi_decomposition", L"ShowWubiDecomposition"}
+        {"show_wubi_decomposition", L"ShowWubiDecomposition"}, {"show_wubi_graphic", L"ShowWubiGraphic"}
     }};
     static_assert(expected_keys.size() == std::tuple_size_v<decltype(kConfigFields)>);
-    constexpr std::array<std::string_view, 43> editable_keys{
+    constexpr std::array<std::string_view, 44> editable_keys{
         "primary_dict", "enable_jidian_extra", "page_size", "candidate_layout", "auto_commit_4code",
         "push_commit_5th", "semicolon_quote_quick_select", "show_code_hint", "show_pinyin_hint", "dynamic_phrase_freq",
         "shift_toggle_mode", "commit_on_english_switch", "show_status_bar",
@@ -1075,7 +1075,8 @@ void TestConfigFieldProjections() {
         "candidate_font_weight", "candidate_font_italic", "space_enter_mode", "single_character_mode",
         "full_code_practice", "character_set_filter", "phrase_char_selection",
         "enable_z_pinyin_lookup", "caps_lock_toggle_mode",
-        "output_conversion", "toast_notice_cooldown", "restricted_app_persistence", "show_wubi_decomposition"
+        "output_conversion", "toast_notice_cooldown", "restricted_app_persistence", "show_wubi_decomposition",
+        "show_wubi_graphic"
     };
     const std::wstring subkey = L"Software\\QiQiIME_ConfigFields_" + std::to_wstring(::GetCurrentProcessId());
     const auto cleanup = gsl::finally([&]() noexcept {

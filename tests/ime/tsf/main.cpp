@@ -332,6 +332,13 @@ int wmain(int argc, wchar_t* argv[]) {
         std::cout << "[PASS] QiQi candidate UI tests succeeded.\n";
         return 0;
     }
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--wubi-glyph-preview-test") {
+        const qiqi::test::TsfTestTrace trace("wubi-glyph-preview");
+        QIQI_TEST_CHECK(SUCCEEDED(co_hr));
+        qiqi::test::candidate_cases::TestWubiGlyphPreview();
+        std::cout << "[PASS] QiQi Wubi glyph preview test succeeded.\n";
+        return 0;
+    }
     if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--candidate-input-pane-tests") {
         const qiqi::test::TsfTestTrace trace("candidate-input-pane");
         QIQI_TEST_CHECK(SUCCEEDED(co_hr));

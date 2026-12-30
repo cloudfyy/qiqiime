@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include "ime/engine/wubisplit.h"
+#include "common/platform/wubisplit.h"
 #include "tools/wubiannotator/download.h"
-#include "tools/wubiannotator/strokes.h"
+#include "common/appearance/wubistroke.h"
 
 #include <expected>
 #include <list>
@@ -23,8 +23,6 @@ struct Problem {
 
 template <typename T>
 using Result = std::expected<T, Problem>;
-
-inline constexpr size_t kMaxStrokes = 64;
 
 using Groups = std::vector<std::vector<unsigned>>;
 
@@ -62,6 +60,7 @@ public:
     void SetOnlineCache(std::filesystem::path path) noexcept { online_cache_ = std::move(path); }
     const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }
     size_t CharacterCount() const noexcept { return index_.Scalars().size(); }
+    uint64_t TableFingerprint() const noexcept { return index_.Fingerprint(); }
     size_t MarkedCount() const noexcept;
 
     Result<std::vector<std::wstring>> Filter(std::wstring_view text);

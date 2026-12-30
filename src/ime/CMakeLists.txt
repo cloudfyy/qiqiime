@@ -37,8 +37,6 @@ set(QIQI_ENGINE_SOURCES
     engine/fullcode.h
     engine/pinyin.cpp
     engine/pinyin.h
-    engine/wubisplit.cpp
-    engine/wubisplit.h
     engine/dictsync.cpp
     engine/dictuser.cpp
     engine/engine.h
@@ -135,6 +133,7 @@ set(QIQIIME_SOURCES
     ui/candinput.cpp
     ui/candlayout.cpp
     ui/candpaint.cpp
+    ui/candgraph.cpp
     ui/candpopup.cpp
     ui/canduia.cpp
     ui/fltbarbtn.h
@@ -149,6 +148,8 @@ add_library(qiqiime SHARED
     ${QIQIIME_SOURCES}
     "${QIQIIME_GENERATED_DIR}/common/version.rc"
 )
+qiqi_forbid_link(qiqiime qiqi_wubi_annotation)
+qiqi_forbid_link(qiqiime QiQiIMEWubiAnnotator)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQIIME_SOURCES})
 set_target_properties(qiqiime PROPERTIES
     VERSION ${PROJECT_VERSION}
@@ -161,6 +162,7 @@ target_link_libraries(qiqiime PRIVATE
     qiqi_engine
     qiqi_dictclient
     qiqi_ui
+    qiqi_wubi_glyphs
     dwmapi
     shell32
     ole32

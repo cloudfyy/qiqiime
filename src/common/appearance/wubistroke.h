@@ -13,6 +13,9 @@
 
 namespace qiqi::wubi_annotation {
 
+inline constexpr size_t kMaxStrokes = 64;
+inline constexpr float kGlyphExtent = 1024.0f;
+inline constexpr float kGlyphBaseline = 900.0f;
 enum class PathCommand { Move, Line, Quadratic, Cubic, Close };
 
 struct PathSegment {
@@ -22,6 +25,10 @@ struct PathSegment {
 
 using StrokeOutline = std::vector<PathSegment>;
 
+D2D1_MATRIX_3X2_F GlyphTransform(float width, float height, float inset) noexcept;
+COLORREF RootColor(size_t index) noexcept;
+void DrawStrokeOutline(ID2D1RenderTarget& target, ID2D1Geometry& shape, ID2D1SolidColorBrush& brush,
+    D2D1_COLOR_F background, D2D1_COLOR_F ink, float scale, float width) noexcept;
 HRESULT ParseStrokePath(std::string_view input, StrokeOutline& output);
 HRESULT CreateStrokeGeometry(ID2D1Factory& factory, std::span<const PathSegment> path,
     Microsoft::WRL::ComPtr<ID2D1PathGeometry>& output) noexcept;
