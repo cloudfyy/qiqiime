@@ -821,7 +821,9 @@ unmarked character in the imported order, and preserves unrelated marks.
 Export before closing the tool; it does not save annotations automatically.
 Export to the default path to resume from the new draft on the next launch.
 
-`QiQiWubiAnnotationTest` verifies native geometry, startup draft loading,
+`QiQiWubiAnnotationTest` verifies native geometry, including overlapping stroke
+hit tests, discarding old hit regions on glyph changes, and whole-stroke
+playback when a centerline is missing. It covers startup draft loading,
 draft round trips, batch addition, the one-line progress display, and root
 selection, reassignment, and removal. It also checks that switching to two
 root groups redraws the status text after layout without copying old pixels,

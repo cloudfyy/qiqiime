@@ -56,6 +56,32 @@ void TestStrokeGeometry(ID2D1Factory& factory) {
     QIQI_TEST_CHECK(glyph && glyph->raw_ranges.size() == 3);
 }
 
+void TestStrokeHitTesting() {
+    auto glyph = ParseGlyph(
+        R"({"strokes":["M100 500 H500 V700 H100 Z","M300 400 H700 V600 H300 Z"]})", L"十");
+    QIQI_TEST_CHECK(glyph);
+    Canvas canvas;
+    QIQI_TEST_CHECK(canvas.SetGlyph(std::make_shared<const Glyph>(std::move(*glyph))) == S_OK);
+
+    constexpr RECT bounds{0, 0, 320, 160};
+    constexpr POINT first_only{116, 43};
+    constexpr POINT overlap{144, 57};
+    unsigned stroke = 0;
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, first_only, stroke) == S_OK && stroke == 1);
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, overlap, stroke) == S_OK && stroke == 2);
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, POINT{30, 40}, stroke) == S_FALSE && stroke == 2);
+
+    auto replacement = ParseGlyph(
+        R"({"strokes":["M100 100 H500 V300 H100 Z","M300 0 H700 V200 H300 Z"]})", L"二");
+    QIQI_TEST_CHECK(replacement);
+    QIQI_TEST_CHECK(canvas.SetGlyph(std::make_shared<const Glyph>(std::move(*replacement))) == S_OK);
+    constexpr POINT new_first{116, 99};
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, first_only, stroke) == S_FALSE && stroke == 2);
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, new_first, stroke) == S_OK && stroke == 1);
+    QIQI_TEST_CHECK(canvas.SetGlyph(nullptr) == S_OK);
+    QIQI_TEST_CHECK(canvas.HitTest(bounds, new_first, stroke) == S_FALSE && stroke == 1);
+}
+
 void TestWritingClip() {
     auto glyph = ParseGlyph(kSingleStrokeOutline, L"一");
     QIQI_TEST_CHECK(glyph);
@@ -88,6 +114,13 @@ void TestWritingClip() {
     QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt, 0) == S_OK);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 78) != edge);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == colors.front());
+
+    auto untraced = ParseGlyph(R"({"strokes":["M100 500 H900 V600 H100 Z"]})", L"一");
+    QIQI_TEST_CHECK(untraced);
+    QIQI_TEST_CHECK(canvas.SetGlyph(std::make_shared<const Glyph>(std::move(*untraced))) == S_OK);
+    QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, WritingStroke{0, 0.5f}) == S_OK);
+    QIQI_TEST_CHECK(::GetPixel(dc.Get(), 195, 90) == ink);
+    QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 66) == ::GetSysColor(COLOR_WINDOW));
 }
 
 void ClickButton(HWND window, int id) {
@@ -458,6 +491,7 @@ int wmain(int argc, wchar_t** argv) {
     const std::filesystem::path table(gsl::at(args, 1));
     const auto factory = MakeFactory();
     TestStrokeGeometry(*factory.Get());
+    TestStrokeHitTesting();
     TestWritingClip();
     TestDraft(table);
     TestWindow(table);
