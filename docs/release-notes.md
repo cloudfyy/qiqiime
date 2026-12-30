@@ -1,3 +1,42 @@
+# QiQiIME 1.7.2 拆字与无障碍改进
+
+数字版本：`1.7.2`；发行标签：`v1.7.2`。
+
+- **离线图形拆字（开发中）**：可选显示候选单字的字根笔画和取码按键。已匹配笔画以
+  描边区分，其余笔画不再淡化。图形未覆盖的字仍显示文字拆字；说明也可通过
+  UI Automation `HelpText` 读取，不改变候选名称或上屏内容。
+- **五笔笔画标注工具**：播放期间或结束后可按 `Esc` 或选择「返回标注」继续编辑
+  同一个字和字根。标注时字根列表保留滚动位置；修正「假」「傺」等字的拆字描述，
+  全码和简码不变。
+- **表情与受限宿主**：切换表情或符号分类时，UI Automation 提供当前分类名称及
+  变更事件，不移动输入焦点。只读宿主的界面语言菜单明确指向桌面设置，
+  不影响中英文输入切换。
+- **验证与发布**：版本升级前，[CI](https://github.com/cloudfyy/qiqiime/actions/runs/52753923321)
+  和双架构 [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/52753953303)
+  均通过。读屏自动播报仍需实机验证；正式附件由 `v1.7.2` 的 Release 工作流生成。
+
+## English
+
+Source version `1.7.2`; release tag `v1.7.2`.
+
+- **Offline graphical Wubi hints (in development):** The optional preview
+  shows a candidate's root strokes and coding keys. Matched strokes are
+  outlined without dimming the rest. Text remains available for characters
+  without graphics and through UI Automation `HelpText`. Candidate names
+  and committed text are unchanged.
+- **Wubi Stroke Annotator:** Press Escape or choose **Return to annotation**
+  during or after playback to resume editing the same character and root.
+  The root list keeps its scroll position while annotating. Corrections
+  to splits such as 假 and 傺 leave their full and short codes unchanged.
+- **Emoji and restricted hosts:** UI Automation exposes the active emoji or
+  symbol category and notifies clients when it changes without moving
+  input focus. The read-only interface-language menu points to desktop
+  Settings; switching Chinese and English input is unaffected.
+- **Release checks:** [CI](https://github.com/cloudfyy/qiqiime/actions/runs/52753923321)
+  and both [Nightly Lint jobs](https://github.com/cloudfyy/qiqiime/actions/runs/52753953303)
+  passed before the version bump. Automatic screen reader speech still needs
+  real-machine verification. The `v1.7.2` Release workflow builds the published assets.
+
 # QiQiIME 1.7.1 运行数据整合与候选回放修复
 
 数字版本：`1.7.1`；发行标签：`v1.7.1`。
