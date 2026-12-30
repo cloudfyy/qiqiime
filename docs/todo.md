@@ -955,6 +955,13 @@ separate design approval.
 
 ## Tracked follow-up
 
+- [ ] **2026-12-30：只读宿主的界面语言菜单提示。**
+  Windows 11 搜索框可以正常输入，但 `SearchHost.exe` 走 `registryRead`
+  配置通路，点击「切换界面语言」会在客户端调用 Broker 前被拒绝
+  (`0x80070005`)。复用[现有能力分流](config-broker.md)，在只读宿主的菜单中
+  明确提示用户到桌面设置切换界面语言，不放宽写入权限。
+  验收覆盖 Windows 搜索和可写桌面宿主；菜单第一项中英文输入模式及其快捷键保持不变。
+
 - [ ] **2026-11-28 RAII／安全修复：补齐验证。** 在可独占剪贴板的交互式
   Windows 会话串行复跑 x64/x86 的 `QiQiCommonTest`、`QiQiTsfUiTest`、
   `QiQiCompositionLifecycleTest` 和 `QiQiDictManagerTest` 完整套件；
