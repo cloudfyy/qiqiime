@@ -33,7 +33,7 @@ try {
             if ($actual -ne "$arch-$binary") { throw "Incorrect symbol copy: $arch $name" }
         }
     }
-    $missing = Join-Path $fixture "source\x86\QiQiIMEConfigProxy.pdb"
+    $missing = Join-Path $fixture "source\x86\QiQiIMEWubiAnnotator.pdb"
     Remove-Item -LiteralPath $missing
     $rejected = $false
     try {

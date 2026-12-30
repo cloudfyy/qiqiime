@@ -758,7 +758,7 @@ outline source's license before redistributing graphics. Run
 
 #### Native stroke annotator
 
-Build the standalone Win32/Direct2D tool explicitly:
+The normal build includes the Win32/Direct2D annotator. To build only the tool:
 
 ```powershell
 cmake --build --preset x64-release --target QiQiIMEWubiAnnotator
@@ -773,7 +773,10 @@ by character from the [pinned Hanzi Writer Data tree](https://github.com/chanind
 over HTTPS, validated and cached for offline use. The tool does not upload
 filter text or drafts. No third-party outline assets are bundled; retain their
 Arphic Public License if preparing a local directory from the source archive.
-The tool is excluded from MSI and ZIP packages and does not change IME settings.
+The runtime ZIP and MSI include the annotator, and the MSI adds a shortcut in
+the **QiQi** Start menu folder. Matching x64 and x86 PDBs are in the separate
+symbols ZIP. Local drafts and cached outlines are not packaged. The annotator
+does not change IME settings.
 
 The annotator follows the saved **Interface language** in QiQi Settings
 and refreshes when it changes, without reloading or modifying the draft.

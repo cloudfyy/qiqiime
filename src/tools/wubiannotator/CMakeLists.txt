@@ -17,7 +17,7 @@ set(QIQI_ANNOTATOR_RESOURCE "${QIQIIME_GENERATED_DIR}/tools/wubiannotator/versio
 configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${QIQI_ANNOTATOR_RESOURCE}" @ONLY)
 set_source_files_properties("${QIQI_ANNOTATOR_RESOURCE}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 
-add_executable(QiQiIMEWubiAnnotator WIN32 EXCLUDE_FROM_ALL main.cpp "${QIQI_ANNOTATOR_RESOURCE}")
+add_executable(QiQiIMEWubiAnnotator WIN32 main.cpp "${QIQI_ANNOTATOR_RESOURCE}")
 target_link_libraries(QiQiIMEWubiAnnotator PRIVATE qiqi_wubi_annotation qiqi_ui comdlg32)
 target_link_options(QiQiIMEWubiAnnotator PRIVATE
     "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'")

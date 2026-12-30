@@ -37,4 +37,6 @@
   <String Id="LogMonitorShortcutDescription" Value="查看和导出奇奇五笔诊断日志。" />
   <String Id="DiagShortcutName" Value="奇奇五笔诊断工具" />
   <String Id="DiagShortcutDescription" Value="只读收集机器、输入法、Broker 与 DCOM 诊断信息。" />
+  <String Id="WubiAnnotatorShortcutName" Value="五笔笔画标注工具" />
+  <String Id="WubiAnnotatorShortcutDescription" Value="查看五笔拆字和笔顺，按字根标注笔画。" />
 </WixLocalization>

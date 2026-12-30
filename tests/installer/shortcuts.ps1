@@ -53,9 +53,10 @@ $expected = @(
     @{ Id = "SettingsShortcut"; File = "FileSettingsExe"; Exe = "QiQiIMESettings.exe"; Icon = "SettingsIcon" },
     @{ Id = "DictManagerShortcut"; File = "FileDictManagerExe"; Exe = "QiQiIMEDictManager.exe"; Icon = "DictManagerIcon" },
     @{ Id = "LogMonitorShortcut"; File = "FileLogMonitorExe"; Exe = "QiQiIMELogMonitor.exe"; Icon = "LogMonitorIcon" },
-    @{ Id = "DiagShortcut"; File = "FileDiagExe"; Exe = "QiQiIMEDiag.exe"; Icon = "DiagIcon" }
+    @{ Id = "DiagShortcut"; File = "FileDiagExe"; Exe = "QiQiIMEDiag.exe"; Icon = "DiagIcon" },
+    @{ Id = "WubiAnnotatorShortcut"; File = "FileWubiAnnotatorExe"; Exe = "QiQiIMEWubiAnnotator.exe"; Icon = "WubiAnnotatorIcon" }
 )
-Assert-True (@($component.SelectNodes("w:Shortcut", $ns)).Count -eq $expected.Count) "Expected exactly four tool shortcuts."
+Assert-True (@($component.SelectNodes("w:Shortcut", $ns)).Count -eq $expected.Count) "Expected $($expected.Count) tool shortcuts."
 foreach ($entry in $expected) {
     $shortcut = $component.SelectSingleNode("w:Shortcut[@Id='$($entry.Id)']", $ns)
     Assert-True ($null -ne $shortcut) "Missing shortcut $($entry.Id)."

@@ -522,6 +522,7 @@ bool IsPendingProgramFile(std::wstring_view path, std::wstring_view installation
             L"x64\\QiQiIMESettings.exe", L"x86\\QiQiIMESettings.exe",
             L"x64\\QiQiIMELogMonitor.exe", L"x86\\QiQiIMELogMonitor.exe",
             L"x64\\QiQiIMEDictManager.exe", L"x86\\QiQiIMEDictManager.exe",
+            L"x64\\QiQiIMEWubiAnnotator.exe", L"x86\\QiQiIMEWubiAnnotator.exe",
             L"data\\wubi86_jidian.txt", L"data\\wubi86_jidian_extra.txt", L"data\\wubi86_haifeng.txt",
             L"data\\full.idx", L"data\\pinyin.idx", L"data\\conv.idx",
             L"data\\charset.idx", L"data\\emoji.tsv", L"data\\symbols.tsv",

@@ -42,6 +42,7 @@
     <Icon Id="DictManagerIcon" SourceFile="data\qiqiime-dict.ico" />
     <Icon Id="LogMonitorIcon" SourceFile="data\qiqiime-monitor.ico" />
     <Icon Id="DiagIcon" SourceFile="data\qiqiime-diag.ico" />
+    <Icon Id="WubiAnnotatorIcon" SourceFile="data\qiqiime-wubi-annotator.ico" />
     <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
     <Property Id="ARPCOMMENTS" Value="!(loc.SummaryComments)" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/cloudfyy/qiqiime" />
@@ -170,6 +171,9 @@
       <Component Id="CmpConfigBrokerLowX64" Directory="DirX64" Guid="8E7B9D31-5A42-4C81-9F11-202610290112">
         <File Id="FileConfigBrokerLowExeX64" Source="$(var.StageDir)\x64\QiQiIMEConfigBrokerLow.exe" KeyPath="yes" />
       </Component>
+      <Component Id="CmpWubiAnnotatorX64" Directory="DirX64" Guid="$(var.ComponentGuidPrefix)0118">
+        <File Id="FileWubiAnnotatorExeX64" Source="$(var.StageDir)\x64\QiQiIMEWubiAnnotator.exe" KeyPath="yes" />
+      </Component>
       <?endif?>
 
       <!-- Native x86 or WOW64 TSF DLL and standalone GUI tools -->
@@ -184,6 +188,9 @@
       </Component>
       <Component Id="CmpConfigBrokerLowX86" Directory="DirX86" Guid="$(var.ComponentGuidPrefix)0113">
         <File Id="FileConfigBrokerLowExeX86" Source="$(var.StageDir)\x86\QiQiIMEConfigBrokerLow.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CmpWubiAnnotatorX86" Directory="DirX86" Guid="$(var.ComponentGuidPrefix)0119">
+        <File Id="FileWubiAnnotatorExeX86" Source="$(var.StageDir)\x86\QiQiIMEWubiAnnotator.exe" KeyPath="yes" />
       </Component>
       <Component Id="CmpBrokerLauncher" Directory="$(var.NativeDirectory)" Guid="$(var.ComponentGuidPrefix)0114">
         <File Id="FileBrokerLauncher" Source="$(var.StageDir)\$(var.NativeFileSuffix)\QiQiIMEBrokerLauncher.exe" KeyPath="yes" />
@@ -275,6 +282,11 @@
                   Description="!(loc.DiagShortcutDescription)"
                   Target="[#FileDiagExe$(var.NativeFileSuffix)]" WorkingDirectory="$(var.NativeDirectory)"
                   Icon="DiagIcon" IconIndex="0" Advertise="no" />
+        <Shortcut Id="WubiAnnotatorShortcut"
+                  Name="!(loc.WubiAnnotatorShortcutName)"
+                  Description="!(loc.WubiAnnotatorShortcutDescription)"
+                  Target="[#FileWubiAnnotatorExe$(var.NativeFileSuffix)]" WorkingDirectory="$(var.NativeDirectory)"
+                  Icon="WubiAnnotatorIcon" IconIndex="0" Advertise="no" />
         <RemoveFolder Id="RemoveQiQiProgramMenuFolder" On="uninstall" />
         <!-- HKMU resolves to HKLM for this per-machine package and satisfies ICE43. -->
         <RegistryValue Root="HKMU" Key="Software\QiQiIME\Installer"

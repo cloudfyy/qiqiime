@@ -26,7 +26,8 @@ $script:QiQiToolExeNames = @(
     "QiQiIMESettings.exe",
     "QiQiIMELogMonitor.exe",
     "QiQiIMEDictManager.exe",
-    "QiQiIMEDiag.exe"
+    "QiQiIMEDiag.exe",
+    "QiQiIMEWubiAnnotator.exe"
 )
 $script:QiQiConfigBrokerBinaryNames = @(
     "QiQiIMEConfigBroker.exe",

@@ -37,4 +37,6 @@
   <String Id="LogMonitorShortcutDescription" Value="View and export QiQi diagnostic logs." />
   <String Id="DiagShortcutName" Value="QiQi IME Diag" />
   <String Id="DiagShortcutDescription" Value="Collect read-only machine, IME, Broker, and DCOM diagnostics." />
+  <String Id="WubiAnnotatorShortcutName" Value="Wubi Stroke Annotator" />
+  <String Id="WubiAnnotatorShortcutDescription" Value="View Wubi breakdown and stroke order, and assign strokes to roots." />
 </WixLocalization>
