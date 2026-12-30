@@ -38,10 +38,11 @@ constexpr auto kColors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31,
 
 enum class Control : int {
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
-    Play, Next, Write, Stop, Clear, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
+    Play, Next, Write, Clear = 111, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
     FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
+enum class WorklistFilter : int { All, Unmarked, Marked };
 using LoadResult = std::variant<Result<Selection>, Result<std::wstring>>;
 
 bool Success(HRESULT hr, std::string_view operation) noexcept {
@@ -198,7 +199,12 @@ private:
                 }
                 return 0;
             }
-            if (message == WM_LBUTTONUP && self->mode_ == Mode::Edit && self->selected_) {
+            if (message == WM_LBUTTONUP && self->selected_) {
+                if (self->mode_ != Mode::Edit) {
+                    self->StopPlayback();
+                    self->RefreshDisplay();
+                    return 0;
+                }
                 RECT bounds{};
                 if (!::GetClientRect(hwnd, &bounds)) {
                     self->ReportCallbackError(LastErrorToHResult());
@@ -280,7 +286,6 @@ private:
         play_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Play);
         next_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Next);
         write_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Write);
-        stop_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Stop);
         clear_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Clear);
         step_ = Child(WC_STATICW, L"", SS_LEFT, StepText);
         data_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
@@ -289,7 +294,7 @@ private:
         progress_ = Child(WC_STATICW, L"", SS_RIGHT | SS_CENTERIMAGE, Progress);
         status_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, StatusText);
         if (!import_ || !export_ || !source_ || !query_label_ || !query_ || !add_unmarked_ || !filter_ || !list_ ||
-            !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !stop_ || !clear_ || !step_ ||
+            !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !clear_ || !step_ ||
             !data_label_ || !raw_ || !progress_ || !status_) return false;
         ::SendMessageW(query_, EM_SETLIMITTEXT, 32768, 0);
         ::SendMessageW(raw_, EM_EXLIMITTEXT, 0, 512 * 1024);
@@ -306,7 +311,7 @@ private:
     }
 
     HRESULT RelabelControls() const {
-        const std::array<std::pair<HWND, const wchar_t*>, 12> labels{{
+        const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
             {window_, Title()},
             {import_, T(L"导入草稿…", L"Import draft...")},
             {export_, T(L"导出草稿…", L"Export draft...")},
@@ -316,7 +321,6 @@ private:
             {play_, T(L"播放取码", L"Play take order")},
             {next_, T(L"取码单步", L"Step")},
             {write_, T(L"播放笔顺", L"Play stroke order")},
-            {stop_, T(L"返回标注", L"Return to editing")},
             {clear_, T(L"清除当前字标注", L"Clear current marks")},
             {data_label_, T(L"笔画数据", L"Stroke data")},
         }};
@@ -425,8 +429,7 @@ private:
         move(play_, right, buttons_y, third, row);
         move(next_, right + third + gap, buttons_y, third, row);
         move(write_, right + (third + gap) * 2, buttons_y, third, row);
-        move(stop_, right, buttons_y + row + gap, third, row);
-        move(clear_, right + third + gap, buttons_y + row + gap, right_width - third - gap, row);
+        move(clear_, right, buttons_y + row + gap, right_width, row);
         const int step_y = buttons_y + row * 2 + gap * 2;
         move(step_, right, step_y, right_width, Scale(35));
         move(data_label_, right, step_y + Scale(35), right_width, Scale(24));
@@ -493,7 +496,7 @@ private:
         std::ignore = TryStartDefaultDraft(data / kDefaultDraftName);
     }
 
-    bool ResetWorklistFilters() noexcept {
+    bool ResetWorklistFilters(WorklistFilter filter) noexcept {
         ignore_query_ = true;
         const BOOL cleared = ::SetWindowTextW(query_, L"");
         ignore_query_ = false;
@@ -501,7 +504,7 @@ private:
             ReportCallbackError(LastErrorToHResult());
             return false;
         }
-        if (::SendMessageW(filter_, CB_SETCURSEL, 0, 0) == CB_ERR) {
+        if (::SendMessageW(filter_, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(std::to_underlying(filter)), 0) == CB_ERR) {
             ReportCallbackError(E_FAIL);
             return false;
         }
@@ -515,7 +518,7 @@ private:
             return;
         }
         dirty_ = true;
-        if (ResetWorklistFilters()) RefreshList(added.front());
+        if (ResetWorklistFilters(WorklistFilter::Unmarked)) RefreshList(added.front());
     }
 
     void RefreshList(std::wstring_view preferred = {}, bool keep_editing = false) {
@@ -529,7 +532,9 @@ private:
         const std::wstring keep(preferred.empty() && selected_ ? std::wstring_view(selected_->character) : preferred);
         visible_.clear();
         for (const auto& value : *matches) {
-            if (filter <= 0 || document_.HasMarks(value) == (filter == 2) || (keep_editing && value == keep)) {
+            if (filter <= std::to_underlying(WorklistFilter::All) ||
+                document_.HasMarks(value) == (filter == std::to_underlying(WorklistFilter::Marked)) ||
+                (keep_editing && value == keep)) {
                 visible_.push_back(value);
             }
         }
@@ -629,7 +634,7 @@ private:
             recent_stroke_.reset();
             SetDraftName(std::move(draft_name));
             UpdateProgress();
-            if (!ResetWorklistFilters()) return;
+            if (!ResetWorklistFilters(WorklistFilter::All)) return;
             RefreshList(**imported);
             if (!pending_.valid()) {
                 Status(T(L"已导入标注草稿。", L"Annotation draft imported."));
@@ -680,7 +685,6 @@ private:
         for (HWND control : {list_, import_, add_unmarked_}) ::EnableWindow(control, available);
         for (HWND control : {filter_, export_}) ::EnableWindow(control, available && !document_.Worklist().empty());
         for (HWND button : {play_, next_, write_}) ::EnableWindow(button, ready);
-        ::EnableWindow(stop_, ready && !editing);
         ::EnableWindow(clear_, editing && document_.HasMarks(selected_->character));
         ::EnableWindow(roots_, editing);
         for (HWND number : numbers_) ::EnableWindow(number, editing);
@@ -806,6 +810,7 @@ private:
             else if (focus < split.roots.size()) details = std::format(L"{} · {}", step_index_ + 1, gsl::at(split.roots, focus));
             else details = Format(L"末笔识别键 {}（无额外笔画）", L"Last-stroke identifier {} (no extra stroke)",
                 split.text.identifier_key);
+            if (!editing) details.append(T(L"\r\n点击画布继续标注。", L"\r\nClick the canvas to resume editing."));
             ::SetWindowTextW(step_, details.c_str());
         } else {
             ::SetWindowTextW(codes_, L"");
@@ -991,7 +996,6 @@ private:
                 case AddUnmarked: AddUnmarkedBatch(); break;
                 case Play: PlayMode(Mode::Take); break;
                 case Write: PlayMode(Mode::Writing); break;
-                case Stop: StopPlayback(); RefreshDisplay(); break;
                 case Next:
                     if (selected_) {
                         StopTimer();
@@ -1076,7 +1080,7 @@ private:
     HWND query_label_ = nullptr, query_ = nullptr, add_unmarked_ = nullptr, filter_ = nullptr, list_ = nullptr,
         drawing_ = nullptr;
     HWND root_title_ = nullptr, roots_ = nullptr, codes_ = nullptr, play_ = nullptr, next_ = nullptr,
-        write_ = nullptr, stop_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
+        write_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
         raw_ = nullptr, progress_ = nullptr, status_ = nullptr;
     std::stop_source load_stop_;
     // The async future joins before the document and other window members are destroyed.

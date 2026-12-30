@@ -23,9 +23,11 @@ namespace {
 using namespace qiqi;
 using namespace qiqi::wubi_annotation;
 
-constexpr std::string_view kOutline = R"({"strokes":["M1 1 H20 V3 H1 Z","M0 10 Q10 14 20 10 L20 12 Q10 16 0 12 Z","M0 20 C6 24 14 24 20 20 L20 22 L0 22 Z"],"medians":[[[1,2],[20,2]],[[0,11],[10,13],[20,11]],[[0,21],[20,21]]],"radStrokes":[0]})";
+// The third stroke covers the canvas center at any window size.
+constexpr std::string_view kOutline = R"({"strokes":["M1 1 H20 V3 H1 Z","M0 10 Q10 14 20 10 L20 12 Q10 16 0 12 Z","M100 340 C300 340 700 340 900 340 V460 H100 Z"],"medians":[[[1,2],[20,2]],[[0,11],[10,13],[20,11]],[[100,400],[900,400]]],"radStrokes":[0]})";
 constexpr std::string_view kSingleStrokeOutline =
     R"({"strokes":["M100 500 H900 V600 H100 Z"],"medians":[[[100,550],[900,550]]]})";
+constexpr int kAnnotationFilter = 104;
 constexpr int kClear = 111;
 constexpr int kAddUnmarked = 113;
 constexpr int kProgress = 114;
@@ -129,6 +131,22 @@ void ClickButton(HWND window, int id) {
     std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
 }
 
+void ClickCanvas(HWND window, bool center = false) {
+    const HWND canvas = ::FindWindowExW(window, nullptr, L"QiQiIMEWubiAnnotatorCanvas", nullptr);
+    RECT bounds{};
+    QIQI_TEST_CHECK(canvas && ::GetClientRect(canvas, &bounds) && !::IsRectEmpty(&bounds));
+    const LPARAM point = center ? MAKELPARAM(bounds.right / 2, bounds.bottom / 2) : 0;
+    std::ignore = ::SendMessageW(canvas, WM_LBUTTONUP, 0, point);
+}
+
+void SelectAnnotationFilter(HWND window, WPARAM selection) {
+    const HWND filter = ::GetDlgItem(window, kAnnotationFilter);
+    QIQI_TEST_CHECK(filter &&
+        ::SendMessageW(filter, CB_SETCURSEL, selection, 0) == gsl::narrow_cast<LRESULT>(selection));
+    std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(kAnnotationFilter, CBN_SELCHANGE),
+        reinterpret_cast<LPARAM>(filter));
+}
+
 void WaitForEnabled(HWND window, int id) {
     QIQI_TEST_CHECK(test::PumpThreadMessagesUntil([window, id]() noexcept {
         return ::IsWindowEnabled(::GetDlgItem(window, id)) != FALSE;
@@ -139,7 +157,7 @@ void TestRecentStroke(HWND window, HWND query) {
     constexpr int kPlay = 107;
     constexpr int kNext = 108;
     constexpr int kWrite = 109;
-    constexpr int kStop = 110;
+    QIQI_TEST_CHECK(!::GetDlgItem(window, 110));
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
     WaitForEnabled(window, kFirstStroke + 2);
 
@@ -174,36 +192,44 @@ void TestRecentStroke(HWND window, HWND query) {
     for (const int play : {kPlay, kWrite}) {
         ClickButton(window, play);
         check(L"1", L"2", {0, 1, 0});
+        QIQI_TEST_CHECK(!::IsWindowEnabled(numbers.front()));
         if (play == kPlay) {
             ClickButton(window, kNext);
             check(L"1", L"2", {0, 0, 0});
+        } else {
+            const HWND step = ::GetDlgItem(window, kStepText);
+            QIQI_TEST_CHECK(test::PumpThreadMessagesUntil([step] {
+                return test::ControlText(step).starts_with(L"Stroke order complete.");
+            }, 10000, window));
+            check(L"1", L"2", {0, 0, 0});
         }
-        ClickButton(window, kStop);
+        ClickCanvas(window, play == kWrite);
         check(L"1", L"2*", {0, 1, 0});
+        QIQI_TEST_CHECK(::IsWindowEnabled(numbers.front()));
     }
+    ClickCanvas(window, true);
+    check(L"1", L"2", {0, 1, 1});
+    QIQI_TEST_CHECK(test::ControlText(numbers.back()) == L"3*");
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"x"));
-    check(L"1", L"2", {0, 1, 0});
+    check(L"1", L"2", {0, 0, 1});
 }
 
 void TestAddUnmarked(HWND window, HWND query) {
-    constexpr int kAnnotationFilter = 104;
     constexpr int kCharacters = 105;
+    constexpr WPARAM kMarked = 2;
     const HWND filter = ::GetDlgItem(window, kAnnotationFilter);
     const HWND list = ::GetDlgItem(window, kCharacters);
-    QIQI_TEST_CHECK(::SendMessageW(filter, CB_SETCURSEL, 2, 0) == 2);
-    std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(kAnnotationFilter, CBN_SELCHANGE),
-        reinterpret_cast<LPARAM>(filter));
+    SelectAnnotationFilter(window, kMarked);
     ClickButton(window, kAddUnmarked);
-    QIQI_TEST_CHECK(test::ControlText(query).empty() && ::SendMessageW(filter, CB_GETCURSEL, 0, 0) == 0);
-    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCOUNT, 0, 0) == 21);
-    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCURSEL, 0, 0) == 1);
+    QIQI_TEST_CHECK(test::ControlText(query).empty() && test::ControlText(filter) == L"Unmarked");
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCOUNT, 0, 0) == 20);
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCURSEL, 0, 0) == 0);
     WaitForEnabled(window, kFirstStroke);
 }
 
 void TestRootGroups(HWND window, HWND query) {
     constexpr int kRoots = 106;
     constexpr int kNext = 108;
-    constexpr int kStop = 110;
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"鼎"));
     WaitForEnabled(window, kFirstStroke);
     const HWND groups = ::GetDlgItem(window, kRoots);
@@ -250,7 +276,7 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(label(0) == L"目:H · 0 strokes" && label(1) == L"左下竖折:N · 1 strokes");
     ClickButton(window, kNext);
     QIQI_TEST_CHECK(!::IsWindowEnabled(groups) && ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
-    ClickButton(window, kStop);
+    ClickCanvas(window);
     QIQI_TEST_CHECK(::IsWindowEnabled(groups) && ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 1);
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(label(1) == L"左下竖折:N · 0 strokes");
@@ -364,6 +390,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(marked_progress == L"1/6763");
         TestAddUnmarked(window, query);
         QIQI_TEST_CHECK(test::ControlText(progress) == marked_progress);
+        SelectAnnotationFilter(window, 0);
         QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
         WaitForEnabled(window, kClear);
         ClickButton(window, kClear);

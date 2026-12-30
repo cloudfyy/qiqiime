@@ -796,8 +796,9 @@ next to the draft buttons.
 
 Paste characters into **Find characters**, or click **Add unmarked** to append
 up to 20 characters from the GB2312 table in table order. Each click skips
-characters already in the worklist or with any marks, clears the search and
-status filter when it adds characters, and selects the first new character.
+characters already in the worklist or with any marks. After adding characters,
+the tool clears the search, switches the status filter to **Unmarked**, and
+selects the first new character.
 This only queues work: no strokes are assigned, and outlines are loaded only
 when needed. The new characters are included when exporting the draft.
 
@@ -814,6 +815,8 @@ another group and click the same stroke. In editing mode, the most recently assi
 outline and an asterisk on its number. These markers are not saved.
 The raw stroke pane highlights the corresponding entries. Both take-order and
 handwriting playback use the current glyph's cached Direct2D paths.
+Click anywhere on the canvas to return to editing during or after playback.
+That click does not assign a stroke.
 Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
 Import validates all entries before changing marks, resumes at the first
