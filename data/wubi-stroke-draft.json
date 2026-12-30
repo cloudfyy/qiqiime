@@ -342,7 +342,147 @@
     "傻",
     "像",
     "僖",
-    "僚"
+    "僚",
+    "僦",
+    "僧",
+    "僬",
+    "僭",
+    "僮",
+    "僳",
+    "僵",
+    "僻",
+    "儆",
+    "儇",
+    "儋",
+    "儒",
+    "儡",
+    "儿",
+    "兀",
+    "允",
+    "元",
+    "兄",
+    "充",
+    "兆",
+    "先",
+    "光",
+    "克",
+    "免",
+    "兑",
+    "兔",
+    "兕",
+    "兖",
+    "党",
+    "兜",
+    "兢",
+    "入",
+    "全",
+    "八",
+    "公",
+    "六",
+    "兮",
+    "兰",
+    "共",
+    "关",
+    "兴",
+    "兵",
+    "其",
+    "具",
+    "典",
+    "兹",
+    "养",
+    "兼",
+    "兽",
+    "冀",
+    "冁",
+    "冂",
+    "内",
+    "冈",
+    "冉",
+    "册",
+    "再",
+    "冒",
+    "冕",
+    "冖",
+    "冗",
+    "写",
+    "军",
+    "农",
+    "冠",
+    "冢",
+    "冤",
+    "冥",
+    "冫",
+    "冬",
+    "冯",
+    "冰",
+    "冱",
+    "冲",
+    "决",
+    "况",
+    "冶",
+    "冷",
+    "冻",
+    "冼",
+    "冽",
+    "净",
+    "凄",
+    "准",
+    "凇",
+    "凉",
+    "凋",
+    "凌",
+    "减",
+    "凑",
+    "凛",
+    "凝",
+    "几",
+    "凡",
+    "凤",
+    "凫",
+    "凭",
+    "凯",
+    "凰",
+    "凳",
+    "凵",
+    "凶",
+    "凸",
+    "凹",
+    "出",
+    "击",
+    "凼",
+    "函",
+    "凿",
+    "刀",
+    "刁",
+    "刂",
+    "刃",
+    "分",
+    "切",
+    "刈",
+    "刊",
+    "刍",
+    "刎",
+    "刑",
+    "划",
+    "刖",
+    "列",
+    "刘",
+    "则",
+    "刚",
+    "创",
+    "初",
+    "删",
+    "判",
+    "刨",
+    "利",
+    "别",
+    "刭",
+    "刮",
+    "到",
+    "刳",
+    "制",
+    "刷",
+    "券"
   ],
   "entries": [
     {
@@ -4615,7 +4755,7 @@
     {
       "character": "佻",
       "outlineSha256": "f6101c32248eea3a541db8edeb677f41077a97e482d7558ddac852b5cbd66505",
-      "rootOrder": "亻:W|兆字左形:I|儿形根:Q",
+      "rootOrder": "亻:W|兆字外侧四笔:I|儿形根:Q",
       "positions": "1,2,3",
       "rootStrokes": [
         [
@@ -7475,6 +7615,3044 @@
           12,
           13,
           14
+        ]
+      ]
+    },
+    {
+      "character": "僦",
+      "outlineSha256": "f44eda086db45bd188c20c72bd377cfab7a3e247fc86193093db9ad6263382fb",
+      "rootOrder": "亻:W|京字头:Y|小:I|尤字横撇点形:D|乚:N",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          14
+        ],
+        [
+          13
+        ]
+      ]
+    },
+    {
+      "character": "僧",
+      "outlineSha256": "2712c11eac8ac061644064804660751cabe52e208c0f9e510d649a5ca9efe173",
+      "rootOrder": "亻:W|丷:U|四形根:L|日:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "僬",
+      "outlineSha256": "c8ace422cafe0e25891d76e897e9611022c9220191377a8288f8d750402b9e0b",
+      "rootOrder": "亻:W|亻:W|隹字右形:Y|灬:O",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "僭",
+      "outlineSha256": "e45ef00379455ef5d7fc64429e5436ba0ca3c4ded454f4f224b45a4fc6c2a68d",
+      "rootOrder": "亻:W|旡字左形:A|儿形根:Q|旡字左形:A|儿形根:Q|日:J",
+      "positions": "1,2,3,6",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "僮",
+      "outlineSha256": "0abe040a453148873c2644837ea0abf51fb15b41ac8f23badad85238e671aaa2",
+      "rootOrder": "亻:W|立:U|日:J|土:F",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10,
+          11
+        ],
+        [
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "僳",
+      "outlineSha256": "9aa4d002da1289750fb1e3eeb6cb97b695d0a7af5cc94b4eb78ad07bc3b729be",
+      "rootOrder": "亻:W|覀:S|米:O",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "僵",
+      "outlineSha256": "351653f218be73b4bcdeb6991ff4bfc026ca7211237c1079b646a22cab00fcc3",
+      "rootOrder": "亻:W|一:G|田:L|一:G|田:L|一:G",
+      "positions": "1,2,3,6",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        [
+          9
+        ],
+        [
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        [
+          15
+        ]
+      ]
+    },
+    {
+      "character": "僻",
+      "outlineSha256": "fb4b043b2cf277711b14dda34830e35a4ad3c00b03f7e5339e053433630da992",
+      "rootOrder": "亻:W|尸:N|口:K|辛:U",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7,
+          8
+        ],
+        [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ]
+      ]
+    },
+    {
+      "character": "儆",
+      "outlineSha256": "1bcc177060e1d0d0cfaa3eeb41fc5b60f571782ebafb95877467f3c1e4b292b0",
+      "rootOrder": "亻:W|艹:A|勹:Q|口:K|攵:T",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "儇",
+      "outlineSha256": "b9703f4edee2c3ff4adcdcbd9efbd8b49c84aafcc7dd2ed710173f9cafdea466",
+      "rootOrder": "亻:W|罒:L|一:G|口:K|衣底形根:E",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10,
+          11
+        ],
+        [
+          12,
+          13,
+          14,
+          15
+        ]
+      ]
+    },
+    {
+      "character": "儋",
+      "outlineSha256": "13541adbce449d87bbb242c123879b9e2d0a0a4630fa858c4b002a61b446c7b8",
+      "rootOrder": "亻:W|⺈:Q|厂:D|八:W|言:Y",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ]
+      ]
+    },
+    {
+      "character": "儒",
+      "outlineSha256": "69b699c5ec670cf632c83fecba8800517599a873598c84dc3f062bbf599dfc31",
+      "rootOrder": "亻:W|雨:F|丆:D|冂:M|两竖形根:J",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12
+        ],
+        [
+          13,
+          14
+        ],
+        [
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "character": "儡",
+      "outlineSha256": "4e933f2413c038022a76d9acf7fe2433915dec74072d91695e6ccf220b9c1d98",
+      "rootOrder": "亻:W|田:L|田:L|田:L",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        [
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      ]
+    },
+    {
+      "character": "儿",
+      "outlineSha256": "86695f1a9771fca5415097669c17dfc79040626f12b2e300784ccc3a303470e4",
+      "rootOrder": "儿:Q",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "兀",
+      "outlineSha256": "a30a63d8cc01484b81cde498026db9a7c7623f1ea06be9325776efc67acb812a",
+      "rootOrder": "一:G|儿:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "character": "允",
+      "outlineSha256": "c9b72145f7702c6a62e32baac0953efc9c99bc6af9eb28b42097b010737d0b06",
+      "rootOrder": "厶:C|儿:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "元",
+      "outlineSha256": "c0b34832cea0d33be888cbe89459658445463faf5da1adde4b46bf8d9cea9f76",
+      "rootOrder": "二:F|儿:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "兄",
+      "outlineSha256": "9bec590aecffe08b584cc04c1d10e5c9e60d59897ccac0ac9ecac4d5b95a7e43",
+      "rootOrder": "口:K|儿:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "充",
+      "outlineSha256": "6355543ceebe9894cbf8f6e6fc1d87789541507bedc22337a311dbc4ccd56767",
+      "rootOrder": "亠:Y|厶:C|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "兆",
+      "outlineSha256": "1b133a91edbc1044c21e99358b20dd0a2a5f96f9de0c3a33950eca64538aed73",
+      "rootOrder": "兆字外侧四笔:I|儿形根:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          2,
+          3,
+          5,
+          6
+        ],
+        [
+          1,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "先",
+      "outlineSha256": "dcd7d609c1a20306a81b5cbdc51ed9adb4e37e600db6c7401bb14cc0f145f7a8",
+      "rootOrder": "丿:T|土:F|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "光",
+      "outlineSha256": "bb185ad0056c99edf5b129d8b7e085a0fc3149aa2b1a10f6d10834bd57fc56fe",
+      "rootOrder": "⺌:I|兀形根:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "克",
+      "outlineSha256": "33688cd9e9f8f04ee0429066b980d3a4bf4f9aef950eed78b5cc5be553dfbfa1",
+      "rootOrder": "古:D|儿:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "免",
+      "outlineSha256": "ac36667aeaaf1e401d671d753dba9d20a2c31a4cc7d41cbed3e9dd7f43ce9621",
+      "rootOrder": "⺈:Q|口:K|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "兑",
+      "outlineSha256": "bda0e76ade207ef7bf3f2f6a6da03f18729ad5cc64ff53c852e8f3fb05d6e47e",
+      "rootOrder": "丷:U|口:K|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "兔",
+      "outlineSha256": "2900d61657942d8f272d50f60725284b8c7302f7d8818064a65d5f437162b4e5",
+      "rootOrder": "⺈:Q|口:K|儿:Q|丶:Y",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8
+        ]
+      ]
+    },
+    {
+      "character": "兕",
+      "outlineSha256": "7849db01efdf0ee630bc56d6d247a2b9367430c3bb3eefdbe0d20bc2d61195a0",
+      "rootOrder": "冂:M|冂:M|一:G|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "兖",
+      "outlineSha256": "823d6e7de9b1db092de239f1f950cba45954dff8944947afeca349f982cb094c",
+      "rootOrder": "六:U|厶:C|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "党",
+      "outlineSha256": "35557eea4ca75dee853da94ae50c2766f3158c5b906ee408bc73ba4f22b7eafa",
+      "rootOrder": "⺌:I|冖:P|口:K|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          7,
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "兜",
+      "outlineSha256": "e275ac27e809378e8002e5cc1b9fd249da86bf19b6ead5d9ca8620a873cf671d",
+      "rootOrder": "卯字左形:Q|白:R|兜字右折形:N|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9
+        ],
+        [
+          10,
+          11
+        ]
+      ]
+    },
+    {
+      "character": "兢",
+      "outlineSha256": "ee178554c04217305c6ee4eadfb393bb0de8b562d30240f39e87ce9665558829",
+      "rootOrder": "古:D|儿:Q|古:D|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        [
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "入",
+      "outlineSha256": "7008d8a6df60c3b2bb914119df31caed7de9ab3facaa1267f7e186bce2296f46",
+      "rootOrder": "丿:T|乀:Y",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "character": "全",
+      "outlineSha256": "361a2e8c0956e4f675af736e69e1bbddc9421fc9a4df898c0688a3682841a043",
+      "rootOrder": "𠆢:W|王:G",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "八",
+      "outlineSha256": "9a4ec848e714affbbf6bfa63651dad0ec7c9a42dbfa6d6c006d42fb45cc651f3",
+      "rootOrder": "八:W",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "公",
+      "outlineSha256": "2c39663319a34f5607b33ba36a5009a39dc13377bb5eecd8b5c2aed72c96ccee",
+      "rootOrder": "八:W|厶:C",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "六",
+      "outlineSha256": "99757569a44d72b16d7445d7acff45dd15a33af0975a1383e299dfe122e0f8db",
+      "rootOrder": "六:U",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "兮",
+      "outlineSha256": "ab25f5b8871be24428197d40cdb18ef1e38015fb5f563f621f3eca94ea53c5a0",
+      "rootOrder": "八:W|一:G|竖折折钩:N",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "character": "兰",
+      "outlineSha256": "6e44b82fb28c9fa4d7bf9ae349f192a55fc7749fc1d6c1b943b3686d2029c813",
+      "rootOrder": "丷形根（两点一横）:U|二:F",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "共",
+      "outlineSha256": "e7225b33f6da62a99ebdadce00ee769d8d9c08174473e65c17c3b2c767c64a72",
+      "rootOrder": "龷:A|八:W",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "关",
+      "outlineSha256": "0f7e58918cd11fafa2120c880c8f0f69fac68518e071693050c2aadc9298f34a",
+      "rootOrder": "丷形根（两点一横）:U|大:D",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "兴",
+      "outlineSha256": "7f13840fd9042cde53e36ce43f23e3c69ae6907aa0ee2c57bd68882d96cebe19",
+      "rootOrder": "兴字头:I|八:W",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "兵",
+      "outlineSha256": "34a84ad23c02e5fe3e3f2c1d10a4e3e4c52713c64a766a30d37d842390420a7b",
+      "rootOrder": "丘字上部:R|一:G|八:W",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "其",
+      "outlineSha256": "a78ee29030255155b84093b803f21c446b265cda0bef6cddcc4f7329cafbbf59",
+      "rootOrder": "其字下横以上的甘形:A|三形根:D|八:W",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "具",
+      "outlineSha256": "38374a9bc204dcc03575792ba00f965f41768a29d21ac4def707c9111b7b1e1f",
+      "rootOrder": "具字头:H|八:W",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "典",
+      "outlineSha256": "04bc64c31259074f4819a7245131b09a4915cd627e902a4d1346cf3d22a6813a",
+      "rootOrder": "典字上框:M|廾形根:A|八:W",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "兹",
+      "outlineSha256": "8093111f817deeae314fbb87b23bcfc1669f2ba6cf29c0be418a00d638f6faaf",
+      "rootOrder": "丷形根（两点一横）:U|幺:X|幺:X",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ]
+      ]
+    },
+    {
+      "character": "养",
+      "outlineSha256": "836c7b3fd5a921e724b6c71919cb94c94806663cb6d5a06ddca2e86289f10ce9",
+      "rootOrder": "羊字上部:U|羊下三横一撇形:D|捺:Y|两竖形根:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8,
+          9
+        ]
+      ]
+    },
+    {
+      "character": "兼",
+      "outlineSha256": "8b055d7103a32ed18536c20cbeefe00563da938557dc69e2dcd4407c2e13443f",
+      "rootOrder": "䒑（点撇横）:U|彐形根:V|兼字下部:O",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "兽",
+      "outlineSha256": "1a5644469fc36f8c5c55c964f0f7baaf63cef8627e8370cd70f953f23b21571c",
+      "rootOrder": "丷:U|田:L|一:G|口:K",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10,
+          11
+        ]
+      ]
+    },
+    {
+      "character": "冀",
+      "outlineSha256": "08f9fb9e02e4d9a51a13bc7fe10e96dd7e85e4f689e46a0bf4b5de26ee88c534",
+      "rootOrder": "北字左形:U|匕:X|田:L|龷:A|八:W",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        [
+          11,
+          12,
+          13,
+          14
+        ],
+        [
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "character": "冁",
+      "outlineSha256": "18e2127bc06ae9577132b847ad3bc29be3308f3f649eb228165f0202efe5dab8",
+      "rootOrder": "丷:U|日:J|十:F|尸:N|龷:A|衣底形根:E",
+      "positions": "1,2,3,6",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          10,
+          11
+        ],
+        [
+          12,
+          13,
+          14,
+          15
+        ],
+        [
+          16,
+          17,
+          18
+        ]
+      ]
+    },
+    {
+      "character": "冂",
+      "outlineSha256": "3a117df7343508e89544f26d3984deb64adccd767f35332c81c78dc8baedf58d",
+      "rootOrder": "冂:M",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "内",
+      "outlineSha256": "3a502b7e925c1cfed046e6514935593295af29f70257a285eaf5e097c8a6f04b",
+      "rootOrder": "冂:M|人:W",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "冈",
+      "outlineSha256": "3a2c776280e02f11994112508e629b797764fe6adeaad02e860cfa9c2e8e99dd",
+      "rootOrder": "冂:M|乂:Q",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "冉",
+      "outlineSha256": "c0c429c2fff66b1ecd21833b889977298f3fc6a1f24493bc6e465edbdf9ffea1",
+      "rootOrder": "冂:M|土:F",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "册",
+      "outlineSha256": "6fdae658f7e6a53339c3494885dfd127325152afe6624d9f2dd25388ba05baaa",
+      "rootOrder": "几形框:M|几形框:M|一:G",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "character": "再",
+      "outlineSha256": "9ea6ffaaa421efe57a61e47b470514dcf0a9e8ca3ad60f8d2e2474b2fa89de04",
+      "rootOrder": "一:G|冂:M|土:F",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "冒",
+      "outlineSha256": "80ac587ae88b793c5ec62f04656ca331cc5a76bc3e5b4bc30e03ef354d121600",
+      "rootOrder": "日形根:J|目:H",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      ]
+    },
+    {
+      "character": "冕",
+      "outlineSha256": "79b6f0e73e4566465b9cd8f7a9bfb9c80ce699771cf9f51c33b921ca488bef83",
+      "rootOrder": "日形根:J|⺈:Q|口:K|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ],
+        [
+          10,
+          11
+        ]
+      ]
+    },
+    {
+      "character": "冖",
+      "outlineSha256": "21fd47f1b86d1056d0c21f0cdcb1ef8c6e22fbaf39d9e56a880099bb3ed26359",
+      "rootOrder": "冖:P",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "冗",
+      "outlineSha256": "ffa3202b80b46036b957a73f2f9f3c6e653d6d4f5feb7a17dee4327e2652f24d",
+      "rootOrder": "冖:P|几:M",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "写",
+      "outlineSha256": "bb056293d453162cfd9ead4245b8058c68b7eb05274e57038c2fe12855231e5d",
+      "rootOrder": "冖:P|一:G|竖折折钩:N|一:G",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "character": "军",
+      "outlineSha256": "0f43e2ff7b9f980ab50eb6b0087670bb39396a528daa61ff8ac8ab683c081cb4",
+      "rootOrder": "冖:P|车:L",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "农",
+      "outlineSha256": "ba7ff2848f988afc2f51c7cf6f6fff604e60a48fac419fa6ab49b5f0e53b8694",
+      "rootOrder": "冖:P|衣底形根:E",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "冠",
+      "outlineSha256": "53df2b0d9c417b45e8cab3809fe055cf9dc9c0b898522b5f38a812f409e442a3",
+      "rootOrder": "冖:P|二:F|儿:Q|寸:F",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ]
+      ]
+    },
+    {
+      "character": "冢",
+      "outlineSha256": "2984f5659f27e5e52ab96c2a0e574095b569396c4521f77cc1ecc6615655ef94",
+      "rootOrder": "冖:P|豕:E|丶:Y",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7,
+          9,
+          10
+        ],
+        [
+          8
+        ]
+      ]
+    },
+    {
+      "character": "冤",
+      "outlineSha256": "a4eaf5d6a7fe43b5484baca488ecca0d5f7a5ccd613497a9e8e029dce622f2fa",
+      "rootOrder": "冖:P|⺈:Q|口:K|儿:Q|丶:Y",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9
+        ],
+        [
+          10
+        ]
+      ]
+    },
+    {
+      "character": "冥",
+      "outlineSha256": "dccebfa3868862866cd35a7ca206c60b40ce0015f8aed459f4ab49d0ca77a858",
+      "rootOrder": "冖:P|日:J|六:U",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "冫",
+      "outlineSha256": "a98dfb1c51911c0ddf808ee5da60fbbf2b1686f82fe2cad02b35b13dd308e28a",
+      "rootOrder": "冫:U",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "冬",
+      "outlineSha256": "83dafd257921932c2a54d8464fe5260ebc0ac9b8de8ef64207d612e9da2f1afb",
+      "rootOrder": "夂:T|冬字底:U",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "冯",
+      "outlineSha256": "d6e7e04918cf35cd52c3436db6710537bbe97c1fac497501080bd0348c25afc2",
+      "rootOrder": "冫:U|马:C",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "冰",
+      "outlineSha256": "7a2163b075d1c1322fe218acb4918bcec2865a4b55bab312122f59b5c8614592",
+      "rootOrder": "冫:U|水:I",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "冱",
+      "outlineSha256": "d41b5b27c743b7ef91c068d12160e0f4b0c6574fac6bb964f6d2f1c81c6b939a",
+      "rootOrder": "冫:U|一:G|彑形根:X|一:G",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6
+        ]
+      ]
+    },
+    {
+      "character": "冲",
+      "outlineSha256": "b194ec2a7bd2c16b6cdc961cc9de91819b6d97d25380b397c1c43e0f93e72dd9",
+      "rootOrder": "冫:U|口:K|丨:H",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6
+        ]
+      ]
+    },
+    {
+      "character": "决",
+      "outlineSha256": "f1cd930f4508ac03964d6a2f8a4fc50fe3b620e75ed96053300baa7dc985c6ab",
+      "rootOrder": "冫:U|夬字首折:N|人:W",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "况",
+      "outlineSha256": "0a7464b3afee986ae0e9c112c11afc72939d48fcd58859213c3455b433bd2902",
+      "rootOrder": "冫:U|口:K|儿:Q",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "冶",
+      "outlineSha256": "79dd8c06117799b6709b9a4de2ff78341fefbd403814d28b8c9e3b1e53e790c1",
+      "rootOrder": "冫:U|厶:C|口:K",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "冷",
+      "outlineSha256": "a9e3baa21ceb49671410d28dabfa33156bd4e23bb487333fcee07f6f1defb2e8",
+      "rootOrder": "冫:U|人:W|丶:Y|龴:C",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "冻",
+      "outlineSha256": "f6a34f2eac778a7eae36017fdfbf62f898f7bcc98f56b44b93a8a6e47ee0972f",
+      "rootOrder": "冫:U|七形根:A|小:I",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "冼",
+      "outlineSha256": "361aee0d544f1b04091362635f772a4be56d09f1e91396bc664f9ffd2ff9598d",
+      "rootOrder": "冫:U|丿:T|土:F|儿:Q",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "冽",
+      "outlineSha256": "1c833a09a65dcf8b1b4dbf768ab49c7c6331ce8914ba586e2daf9f73411cd15c",
+      "rootOrder": "冫:U|一:G|夕:Q|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "净",
+      "outlineSha256": "4289a4b80101ca8f436148e4748fde53190262f35e5b4ab3ab1488d81831dbe3",
+      "rootOrder": "冫:U|⺈:Q|彐:V|竖钩:H",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7
+        ],
+        [
+          8
+        ]
+      ]
+    },
+    {
+      "character": "凄",
+      "outlineSha256": "13e1bed19b4bf7f68438582656a25e0265ee72ed08a3151a6beaa9b1b80e618e",
+      "rootOrder": "冫:U|一:G|妻字中形:V|女:V",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "准",
+      "outlineSha256": "c99620dc37e39d496c11dda75027c1bb6b3d5ce433a849b4b46a2c6d8950817f",
+      "rootOrder": "冫:U|亻:W|隹字右形:Y",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "凇",
+      "outlineSha256": "ad84c2a18d2db87a1a1e67740bfca68157759095ff51b9d50a36d4c1223a81d6",
+      "rootOrder": "冫:U|木:S|八:W|厶:C",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "凉",
+      "outlineSha256": "2ccff8f46474d237d959ef24a4eccbbb3cbdc448a389e88b21a6c20cd27f2f22",
+      "rootOrder": "冫:U|京字头:Y|小:I",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "凋",
+      "outlineSha256": "20594fcbe8d9363a0821be638f0e2ef27bfaf9e66b229082e1458aeeb88976fd",
+      "rootOrder": "冫:U|几形框:M|土:F|口:K",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "凌",
+      "outlineSha256": "70eb6c54736f71d5af38e03a8958a394ebb913f36d4792cbd5eefe28577ff184",
+      "rootOrder": "冫:U|土:F|八:W|折文:T",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10
+        ]
+      ]
+    },
+    {
+      "character": "减",
+      "outlineSha256": "290cf6740a7aa618742de941fb6dcfc801dc65ba2fb8a35be47826d86b3af53e",
+      "rootOrder": "冫:U|厂:D|一:G|口:K|斜钩:N|丶:Y|丿:T",
+      "positions": "1,2,3,7",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7,
+          8
+        ],
+        [
+          9
+        ],
+        [
+          11
+        ],
+        [
+          10
+        ]
+      ]
+    },
+    {
+      "character": "凑",
+      "outlineSha256": "fd159c72e7f9c25804819eaeab1bd742d81230037956e2037fd744ae5d0b1c12",
+      "rootOrder": "冫:U|三:D|人:W|一:G|大:D",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9,
+          10,
+          11
+        ]
+      ]
+    },
+    {
+      "character": "凛",
+      "outlineSha256": "cf8767cf9dd966b354321156d5f4dab485713ce0fef5f35f0225744b5c9eb85b",
+      "rootOrder": "冫:U|亠:Y|囗:L|口:K|二:F|小:I",
+      "positions": "1,2,3,6",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          10
+        ],
+        [
+          7,
+          8,
+          9
+        ],
+        [
+          11,
+          12
+        ],
+        [
+          13,
+          14,
+          15
+        ]
+      ]
+    },
+    {
+      "character": "凝",
+      "outlineSha256": "fe238094681c0078591d9b03ca902f6a95db0106590a3da728b56ccad06d311d",
+      "rootOrder": "冫:U|匕:X|𠂉:T|大:D|龴:C|横折:N|龰:H",
+      "positions": "1,2,3,7",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ],
+        [
+          10,
+          11
+        ],
+        [
+          12
+        ],
+        [
+          13,
+          14,
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "character": "几",
+      "outlineSha256": "f2ce6b4e32cf20d85d93314a0751cda115ff98fffa83297d0337058dbca7610c",
+      "rootOrder": "几:M",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "凡",
+      "outlineSha256": "1d9883d5ca977f30ed49d98f583437e8533015ca10d07ba76a0425b2724f75aa",
+      "rootOrder": "几:M|丶:Y",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    {
+      "character": "凤",
+      "outlineSha256": "ff35e03ad7886cd149e96436594819edd0d1db396f6288e927da92776c82b955",
+      "rootOrder": "几形框:M|又:C",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "凫",
+      "outlineSha256": "3f2b41e12da5fee9656d5199656dd0ff5b00e75d629c1c81cc2fdf55a2b20050",
+      "rootOrder": "鸟字头:Q|丶:Y|鸟字折身:N|几:M",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "凭",
+      "outlineSha256": "62096c2d0c506b7680f150ac04e912aec4f04535236fd0e97429137622ddcd03",
+      "rootOrder": "亻:W|丿:T|士:F|几:M",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "凯",
+      "outlineSha256": "55c9a32436a7ed8eea3a9c674fa561d01347683edbd32758572328526c350d73",
+      "rootOrder": "山:M|己:N|几:M",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "凰",
+      "outlineSha256": "456b40b5a78d46fcb4327925910fc9d06078417faee231fa5a5601be1239dbe8",
+      "rootOrder": "几形框:M|白:R|王:G",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        [
+          8,
+          9,
+          10,
+          11
+        ]
+      ]
+    },
+    {
+      "character": "凳",
+      "outlineSha256": "dd735546fa343f7814f02c07c9baf12c51b0d0e3990a84a8ea537bc93dca0283",
+      "rootOrder": "癶（登字头）:W|一:G|口:K|豆字底:U|几:M",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7,
+          8,
+          9
+        ],
+        [
+          10,
+          11,
+          12
+        ],
+        [
+          13,
+          14
+        ]
+      ]
+    },
+    {
+      "character": "凵",
+      "outlineSha256": "5a7c9912abdffe3ffa06bce86ce08b3720fdf40d0a899c4eed547e11bcb37ed3",
+      "rootOrder": "凵:B",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "凶",
+      "outlineSha256": "5a20c671af097c9df4f739cac4cab6e69104c5459bbc30c1213e37be54c0ad00",
+      "rootOrder": "乂:Q|凵:B",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "凸",
+      "outlineSha256": "98a7dec2f0c1b7c8391e6ffd54eceb32750036123ab162380244ba930a647ea7",
+      "rootOrder": "上形根:H|一:G|冂:M|一:G",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "character": "凹",
+      "outlineSha256": "43251435bf345a7dc918ac7973c0a1f07a53cd44665f8bf1737bb71db830649c",
+      "rootOrder": "冂:M|冂:M|一:G",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "character": "出",
+      "outlineSha256": "1b6ed6202ed9032f5435a936a29d76b4edc172101015384c8682ed3b70b27b41",
+      "rootOrder": "凵:B|山:M",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "击",
+      "outlineSha256": "47e0de9686bdff12a2e64c3ca7ff248685b41a86b41ad16775dce5257fa57322",
+      "rootOrder": "二:F|山形根:M",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "凼",
+      "outlineSha256": "a4f74597f0ed143a84dfc9b9073d1f7dcad8b5646b9d308c33659309a4562274",
+      "rootOrder": "水:I|凵:B",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "函",
+      "outlineSha256": "c6cc6151fa70c1b9a5ab9fb4f18491d7e583e00b000fe500b090077cb9fae853",
+      "rootOrder": "了:B|四笔水形:I|凵:B",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "凿",
+      "outlineSha256": "8118e04bd1cc0d1858fa91d0aedef5ca0499d0ce5be1e26c069aa86bf5e3c504",
+      "rootOrder": "业字上部:O|一:G|两点一横形根:U|十:F|凵:B",
+      "positions": "1,2,3,5",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7,
+          8
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          11,
+          12
+        ]
+      ]
+    },
+    {
+      "character": "刀",
+      "outlineSha256": "d297defd5f869a32a8d6a87103c231d2d840426545cd9d756e821b56aac7aa82",
+      "rootOrder": "刀:V",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "刁",
+      "outlineSha256": "e020c48fe437655751cea2e706fe47603eff4083b618e09db98345eee7ec5347",
+      "rootOrder": "横折钩:N|提:G",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "character": "刂",
+      "outlineSha256": "ae574e4ea562992f09f9d007cf9cbf91869299b7f739bd74d8eecfc68c153115",
+      "rootOrder": "刂:J",
+      "positions": "-",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "character": "刃",
+      "outlineSha256": "55f14d16495169edcec2c54cdba5b445c4256f937576bc5b6fc409ee15d4f91c",
+      "rootOrder": "刀:V|丶:Y",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ]
+      ]
+    },
+    {
+      "character": "分",
+      "outlineSha256": "56fdbb6ff77ec65dbba855fdc67b1b88c9cba3fcca0f06ad3d01bc8c509ff895",
+      "rootOrder": "八:W|刀:V",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "切",
+      "outlineSha256": "d5c055c5dd67e46681953f642c5ae29f746b68954bdf818db2822093c8d1e16f",
+      "rootOrder": "七:A|刀:V",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "刈",
+      "outlineSha256": "736b4370e96475c023f1e337868a973a72ecdfe925e656226c6ad2d313962ff2",
+      "rootOrder": "乂:Q|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "character": "刊",
+      "outlineSha256": "b348055c3cabf8b3e9c4a65ac619632d00fbe9d1241c69d9f65d102b115f00e1",
+      "rootOrder": "干:F|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "刍",
+      "outlineSha256": "f300954dea2b116f7c8f1e09cdc1f0a8250a3fae2a28108a92445e42ce2db796",
+      "rootOrder": "⺈:Q|彐形根:V",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ]
+    },
+    {
+      "character": "刎",
+      "outlineSha256": "b24f9ac46f1ad378ad87ddf33f082d3241380887217303c8f8c8ac291ac55c76",
+      "rootOrder": "勹:Q|两撇形根:R|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "刑",
+      "outlineSha256": "0c1b0b630239f53dfca13919b80aedc904a1ef3f58333ab22533534e7a30658b",
+      "rootOrder": "一:G|廾:A|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "划",
+      "outlineSha256": "8b76c62aa50ed34308dac4b30df8c44a5160c2e957dea88341dd82b3d03a0546",
+      "rootOrder": "戈:A|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "刖",
+      "outlineSha256": "b3819075550837db2d0c59599265182c436d35dd225145a6579a8b0a0473fea2",
+      "rootOrder": "月:E|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "列",
+      "outlineSha256": "628016c249301f1a1e343d4c4f9556cc80dc3d4b92d854ca6a97ee3181264ef9",
+      "rootOrder": "一:G|夕:Q|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "刘",
+      "outlineSha256": "4facb8b65264f70fbc2db2c805f8daf36fa5eaf4d32d301e4e5c8408bb67e3cf",
+      "rootOrder": "文:Y|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "则",
+      "outlineSha256": "aa7992d4f8003707db080ee49cb56eacab68793dccacd72290bf8a039037fbfb",
+      "rootOrder": "贝:M|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "刚",
+      "outlineSha256": "6848050ee5d898972ca94b78ce4db1572698513b4d5b6a706f8a0935482a5c63",
+      "rootOrder": "冂:M|乂:Q|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "创",
+      "outlineSha256": "10870d65a7fdf26cf06b4936c9a0d6689720ec3a754856555eafcc188db43d3a",
+      "rootOrder": "人:W|㔾:B|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "character": "初",
+      "outlineSha256": "fde4c5ce68bce18590d1c17b948863f8a55eca60a356b955c50d178e556cc2b5",
+      "rootOrder": "衣字旁前三笔:P|后两笔形根:U|刀:V",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "删",
+      "outlineSha256": "e993ba1c26aa3b2540fa5f75304731beb516fd83ac1a7a42f444cdb04f5c2ad3",
+      "rootOrder": "几形框:M|几形框:M|一:G|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "判",
+      "outlineSha256": "6b04bb35bd4cc3106654e06a8d1d97d30f3b8e8505b7438d92a9a4218557e361",
+      "rootOrder": "丷:U|半字下部（交叉三笔）:D|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "刨",
+      "outlineSha256": "638f01d07c3a3b6dc2343aed81516dfa5b6cfe1c5d94df9d46ac33a7bf1fa6ee",
+      "rootOrder": "勹:Q|巳:N|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "利",
+      "outlineSha256": "52945503ca8b230c02a9caedd1e3fa4efac36ce07f6188292ea14d4b2584c1fe",
+      "rootOrder": "禾:T|刂:J",
+      "positions": "1,2",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "别",
+      "outlineSha256": "57dbdac642d3533c292a16ffe619ed3806c88b873c999973b9e711f3e0060ef9",
+      "rootOrder": "口:K|力:L|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "刭",
+      "outlineSha256": "7f4c1fb6a4d16cc96f824eba83f73ab90f3f1cc244f1ee725a0c74b029e02bfe",
+      "rootOrder": "又形根:C|工:A|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          6,
+          7
+        ]
+      ]
+    },
+    {
+      "character": "刮",
+      "outlineSha256": "3ff029f69f0e5f19238a8b5547d1a5258622cb2e21366c628ecd0572b5629ae6",
+      "rootOrder": "丿:T|古:D|刂:J",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "到",
+      "outlineSha256": "9562537eb15ad853f4d0a02d0b5853f02ec24f9ba046969474a75a572cee2bed",
+      "rootOrder": "一:G|厶:C|土:F|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "刳",
+      "outlineSha256": "c1396ae6f868b4c46ab16c8bd9d850b4f1f657484f4ed78c56ea05d07213cfe5",
+      "rootOrder": "大:D|二:F|竖折折钩:N|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "制",
+      "outlineSha256": "bb799d177445d7cc946e042955f932f308aff40b9b0dfa26190d7494e95fe6c8",
+      "rootOrder": "牛字上形:R|冂:M|丨:H|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "刷",
+      "outlineSha256": "7c5c17e1f3ac7ec369da3a3b3e33163fbbc3f87fa2527ce1cf250e43a132e916",
+      "rootOrder": "尸:N|冂:M|丨:H|刂:J",
+      "positions": "1,2,3,4",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7,
+          8
+        ]
+      ]
+    },
+    {
+      "character": "券",
+      "outlineSha256": "2032b7c2bad589bbfbc31067a6019abaad5fe97cdc9f260e79934b9781a8e5ea",
+      "rootOrder": "丷形根（两点一横）:U|大:D|刀:V",
+      "positions": "1,2,3",
+      "rootStrokes": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          4,
+          5,
+          6
+        ],
+        [
+          7,
+          8
         ]
       ]
     }
