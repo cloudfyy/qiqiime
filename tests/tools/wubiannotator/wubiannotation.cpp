@@ -4,6 +4,7 @@
 #include "common/support.h"
 #include "common/configfixture.h"
 #include "common/support/dictcodec.h"
+#include "common/ui/dlgutil.h"
 #include "common/ui/uiutil.h"
 #include "tools/wubiannotator/canvas.h"
 
@@ -27,6 +28,7 @@ using namespace qiqi::wubi_annotation;
 constexpr std::string_view kOutline = R"({"strokes":["M1 1 H20 V3 H1 Z","M0 10 Q10 14 20 10 L20 12 Q10 16 0 12 Z","M100 340 C300 340 700 340 900 340 V460 H100 Z"],"medians":[[[1,2],[20,2]],[[0,11],[10,13],[20,11]],[[100,400],[900,400]]],"radStrokes":[0]})";
 constexpr std::string_view kSingleStrokeOutline =
     R"({"strokes":["M100 500 H900 V600 H100 Z"],"medians":[[[100,550],[900,550]]]})";
+constexpr int kExport = 102;
 constexpr int kAnnotationFilter = 104;
 constexpr int kEdit = 110;
 constexpr int kClear = 111;
@@ -399,8 +401,10 @@ void TestRootGroupScroll(HWND window, HWND query) {
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 4);
     ClickButton(window, kClear);
-    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
-    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 4);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 0);
+    ClickButton(window, kFirstStroke);
+    QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kStepText)).contains(L"Empty root groups: #2 冂:M"));
 }
 
 void TestTwoRootReflow(HWND window, HWND query) {
@@ -449,6 +453,44 @@ void TestTwoRootReflow(HWND window, HWND query) {
     QIQI_TEST_CHECK(::EqualRect(&client, &update));
 }
 
+thread_local std::wstring draft_export_path;
+
+BOOL WINAPI SelectDraftExportPath(OPENFILENAMEW* dialog) {
+    if (draft_export_path.empty()) return FALSE;
+    QIQI_TEST_CHECK(wcscpy_s(dialog->lpstrFile, dialog->nMaxFile, draft_export_path.c_str()) == 0);
+    return TRUE;
+}
+
+DWORD WINAPI DraftDialogCancelled() noexcept { return ERROR_SUCCESS; }
+
+void TestUnsavedDraftTitle(HWND window) {
+    std::filesystem::path root;
+    QIQI_TEST_CHECK(GetAppDataDirectoryResult(root) == S_OK && std::filesystem::is_directory(root));
+    const dialog_detail::ScopedFileDialogApiOverrideForTest picker({
+        .save = &SelectDraftExportPath,
+        .error = &DraftDialogCancelled,
+    });
+    const auto restore_path = gsl::finally([previous = std::move(draft_export_path)]() mutable noexcept {
+        draft_export_path.swap(previous);
+    });
+    draft_export_path.clear();
+    ClickButton(window, kExport);
+    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+
+    draft_export_path = root.wstring();
+    ClickButton(window, kExport);
+    QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kStatusText)).starts_with(L"Could not save the annotation draft."));
+    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+
+    const auto saved = root / L"title-test.json";
+    draft_export_path = saved.wstring();
+    ClickButton(window, kExport);
+    QIQI_TEST_CHECK(std::filesystem::is_regular_file(saved));
+    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order");
+    ClickButton(window, kFirstStroke);
+    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+}
+
 void TestWindow(const std::filesystem::path& table) {
     const test::ConfigTestEnvironment environment;
     QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride() &&
@@ -486,6 +528,7 @@ void TestWindow(const std::filesystem::path& table) {
         const HWND progress = ::GetDlgItem(window, kProgress);
         CheckProgress(window, L"未标注 6762  ·  部分标注 1  ·  标注完整 0  ·  总计 6763");
         ClickButton(window, kClear);
+        QIQI_TEST_CHECK(test::ControlText(window) == L"五笔拆字与笔顺 *");
         const HWND query = ::GetDlgItem(window, 103);
         QIQI_TEST_CHECK(::SetWindowTextW(query, L"local filter"));
         QiQiConfig english;
@@ -493,7 +536,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(SaveConfigToRegistry(english));
         const auto revision = QueryRegistryConfigSequence();
         std::ignore = ::SendMessageW(window, WM_SETTINGCHANGE, 0, 0);
-        QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order");
+        QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
         QIQI_TEST_CHECK(test::ControlText(root_title) == L"Wubi root groups");
         QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, 101)) == L"Import draft...");
         QIQI_TEST_CHECK(test::ControlText(add) == L"Add unmarked");
@@ -516,6 +559,7 @@ void TestWindow(const std::filesystem::path& table) {
         TestRootGroups(window, query);
         TestRootGroupScroll(window, query);
         TestTwoRootReflow(window, query);
+        TestUnsavedDraftTitle(window);
         // Destroy directly to avoid the unsaved draft prompt.
         QIQI_TEST_CHECK(::DestroyWindow(window));
     });

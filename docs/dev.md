@@ -818,7 +818,8 @@ In **Wubi root groups**, each row shows the root, its stroke count, and the
 matching color on the glyph. In editing mode, selecting a group outlines its
 assigned strokes on the canvas. An empty group has no strokes to highlight.
 Scroll if there are more than four groups. Select a group, then click a stroke or its number.
-The group list keeps its scroll position while strokes are marked or cleared.
+Marking or removing individual strokes keeps the group's selection and scroll position.
+**Clear marks for current character** selects the first group and scrolls back to it.
 Click the stroke again in the same group to remove it. To move it, select
 another group and click the same stroke. The most recently assigned stroke
 has a thicker outline in the selected group and an asterisk on its number.
@@ -832,14 +833,17 @@ Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
 Import validates all entries before changing marks, resumes at the first
 unmarked character in the imported order, and preserves unrelated marks.
-Export before closing the tool; it does not save annotations automatically.
+A `*` at the end of the window title indicates changes not yet exported.
+Only a successful export clears the marker; canceling or failing to export
+leaves it in place. The tool does not save annotations automatically.
 Export to the default path to resume from the new draft on the next launch.
 
 `QiQiWubiAnnotationTest` verifies native geometry, including overlapping stroke
 hit tests, discarding old hit regions on glyph changes, and whole-stroke
 playback when a centerline is missing. It covers startup draft loading,
 draft round trips, batch addition, the one-line progress display, and root
-selection, reassignment, and removal. It also checks that switching to two
+selection, reassignment, removal, and reset to the first group when clearing all marks.
+It also checks that switching to two
 root groups redraws the status text after layout without copying old pixels,
 that playback hides the asterisk, and that a refresh rewrites only the stroke
 numbers whose asterisk changes.

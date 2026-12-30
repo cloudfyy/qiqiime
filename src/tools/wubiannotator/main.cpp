@@ -132,6 +132,20 @@ private:
         return T(L"五笔拆字与笔顺", L"Wubi breakdown and stroke order");
     }
 
+    HRESULT RelabelWindowTitle() const {
+        if (!dirty_) return ::SetWindowTextW(window_, Title()) ? S_OK : LastErrorToHResult();
+        const auto title = std::wstring(Title()) + L" *";
+        return ::SetWindowTextW(window_, title.c_str()) ? S_OK : LastErrorToHResult();
+    }
+
+    void SetDirty(bool dirty) {
+        if (dirty_ == dirty) return;
+        dirty_ = dirty;
+        if (const HRESULT hr = RelabelWindowTitle(); FAILED(hr)) {
+            ReportCallbackError(hr, "Wubi annotator title update");
+        }
+    }
+
     bool Register(const wchar_t* name, WNDPROC proc, HICON icon, HICON small_icon) const noexcept {
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
@@ -315,8 +329,8 @@ private:
     }
 
     HRESULT RelabelControls() const {
-        const std::array<std::pair<HWND, const wchar_t*>, 12> labels{{
-            {window_, Title()},
+        if (const HRESULT hr = RelabelWindowTitle(); FAILED(hr)) return hr;
+        const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
             {import_, T(L"导入草稿…", L"Import draft...")},
             {export_, T(L"导出草稿…", L"Export draft...")},
             {query_label_, T(L"筛选单字", L"Find characters")},
@@ -482,7 +496,7 @@ private:
         if (save) {
             if (auto exported = document_.Export(path); !exported) Report(exported.error());
             else {
-                dirty_ = false;
+                SetDirty(false);
                 Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
                 SetDraftName(path.filename().wstring());
             }
@@ -539,7 +553,7 @@ private:
             Status(T(L"已没有可添加的未标注字。", L"No more unmarked characters to add."));
             return;
         }
-        dirty_ = true;
+        SetDirty(true);
         if (ResetWorklistFilters(WorklistFilter::Unmarked)) RefreshList(added.front());
     }
 
@@ -738,9 +752,9 @@ private:
         if (stroke && set_caption(*stroke, true)) displayed_recent_stroke_ = stroke;
     }
 
-    void RefreshRootGroups() {
-        const auto top = ::SendMessageW(roots_, LB_GETTOPINDEX, 0, 0);
-        const auto selection = ::SendMessageW(roots_, LB_GETCURSEL, 0, 0);
+    void RefreshRootGroups(bool reset_to_first = false) {
+        const LRESULT top = reset_to_first ? 0 : ::SendMessageW(roots_, LB_GETTOPINDEX, 0, 0);
+        const LRESULT selection = reset_to_first ? 0 : ::SendMessageW(roots_, LB_GETCURSEL, 0, 0);
         ::SendMessageW(roots_, WM_SETREDRAW, FALSE, 0);
         const auto redraw = gsl::finally([this]() noexcept {
             ::SendMessageW(roots_, WM_SETREDRAW, TRUE, 0);
@@ -942,7 +956,7 @@ private:
         const size_t index = stroke - 1;
         if (document_.Toggle(*selected_, root_, stroke)) recent_stroke_ = index;
         else if (recent_stroke_ == index) recent_stroke_.reset();
-        dirty_ = true;
+        SetDirty(true);
         const auto status = document_.Coverage(selected_->character).status;
         if (old_status != status) {
             UpdateProgress();
@@ -1111,11 +1125,12 @@ private:
                 case Clear:
                     if (selected_ && mode_ == Mode::Edit) {
                         document_.Clear(*selected_);
+                        root_ = 0;
                         recent_stroke_.reset();
-                        dirty_ = true;
+                        SetDirty(true);
                         UpdateProgress();
                         RefreshList(selected_->character, true);
-                        RefreshRootGroups();
+                        RefreshRootGroups(true);
                         RefreshDisplay();
                         Status(T(L"已清除当前字标注。", L"Cleared the marks for the current character."));
                     }
