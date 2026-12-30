@@ -780,21 +780,46 @@ and refreshes when it changes, without reloading or modifying the draft.
 The tool icon can be regenerated with
 `powershell -NoProfile -File .\scripts\generate_monitor_icon.ps1 -WubiAnnotatorOnly`.
 
-Paste characters into **Find characters**, select a root, and click a stroke
-or its number to mark it. In editing mode, the most recently assigned stroke
-has an outline and an asterisk on its number. These markers are not saved.
-The raw stroke pane highlights the corresponding
-entries. Both take-order and handwriting playback use the current glyph's
-cached Direct2D paths. Import and export use the website's version 1 draft
+At startup, the normal x64 and x86 builds load the repository's
+`data\wubi-stroke-draft.json` if present. If it is absent, the tool checks
+for the same file next to its runtime `wubisplit.tsv`; with neither file it
+starts with an empty draft. A file that cannot be read or validated is
+reported, not replaced. The name of the last loaded or exported draft appears
+next to the draft buttons.
+
+Paste characters into **Find characters**, or click **Add unmarked** to append
+up to 20 characters from the GB2312 table in table order. Each click skips
+characters already in the worklist or with any marks, clears the search and
+status filter when it adds characters, and selects the first new character.
+This only queues work: no strokes are assigned, and outlines are loaded only
+when needed. The new characters are included when exporting the draft.
+
+The one-line footer shows the current status and `marked/total`. The total
+is the full GB2312 table, and a character is counted as marked once it has
+at least one stroke marked. Adding characters to the worklist or changing
+filters does not change these counts.
+
+In **Wubi root groups**, each row shows the root, its stroke count, and the
+matching color on the glyph. The active root is outlined; scroll if there
+are more than four groups. Select a group, then click a stroke or its number.
+Click the stroke again in the same group to remove it. To move it, select
+another group and click the same stroke. In editing mode, the most recently assigned stroke has an
+outline and an asterisk on its number. These markers are not saved.
+The raw stroke pane highlights the corresponding entries. Both take-order and
+handwriting playback use the current glyph's cached Direct2D paths.
+Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
 Import validates all entries before changing marks, resumes at the first
 unmarked character in the imported order, and preserves unrelated marks.
 Export before closing the tool; it does not save annotations automatically.
+Export to the default path to resume from the new draft on the next launch.
 
-`QiQiWubiAnnotationTest` verifies native geometry, draft round trips, and the
-recent-stroke indicator in the native window. It checks that playback hides
-the asterisk and that a refresh rewrites only the stroke numbers whose asterisk
-changes.
+`QiQiWubiAnnotationTest` verifies native geometry, startup draft loading,
+draft round trips, batch addition, the one-line progress display, and root
+selection, reassignment, and removal. It also checks that switching to two
+root groups redraws the status text after layout without copying old pixels,
+that playback hides the asterisk, and that a refresh rewrites only the stroke
+numbers whose asterisk changes.
 To additionally check all 6,763 outlines and time actual draft imports, run
 `.\build\x64\Release\qiqi_wubi_annotation_test.exe .\build\x64\data\wubisplit.tsv .\build\x64\data\hanzi-writer`
 followed by any draft paths to validate.

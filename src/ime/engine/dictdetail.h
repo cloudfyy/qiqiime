@@ -61,6 +61,13 @@ constexpr uint32_t SingleUtf16Scalar(std::wstring_view text) noexcept {
         0x10000u + ((first - 0xD800u) << 10) + (gsl::at(text, 1) - 0xDC00u);
 }
 
+inline std::wstring ScalarText(uint32_t value) {
+    if (value <= 0xFFFFu) return std::wstring(1, gsl::narrow_cast<wchar_t>(value));
+    value -= 0x10000u;
+    return {gsl::narrow_cast<wchar_t>(0xD800u + (value >> 10)),
+        gsl::narrow_cast<wchar_t>(0xDC00u + (value & 0x3FFu))};
+}
+
 std::vector<std::wstring_view> SplitUtf16Codepoints(std::wstring_view text);
 
 bool MatchesFullWubiCode(const FullCodeIndex& index, uint32_t packed_code, std::wstring_view word);

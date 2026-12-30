@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,11 @@ public:
     static HRESULT AcquireBundled(std::shared_ptr<const WubiDecompositionIndex>& output) noexcept;
     // S_FALSE means no reviewed split. Misses and failures leave output unchanged.
     HRESULT Lookup(std::wstring_view character, WubiDecomposition& output) const noexcept;
+
+    // Enumerates the characters in table order without decoding the rows.
+    auto Scalars() const noexcept {
+        return std::views::transform(rows_, [](const Row& row) noexcept { return row.scalar; });
+    }
 
 private:
     struct Row {

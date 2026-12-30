@@ -24,22 +24,31 @@ namespace {
 
 constexpr std::wstring_view kWindowClass = L"QiQiIMEWubiAnnotator";
 constexpr std::wstring_view kCanvasClass = L"QiQiIMEWubiAnnotatorCanvas";
+constexpr wchar_t kDefaultDraftName[] = L"wubi-stroke-draft.json";
 constexpr UINT_PTR kPlaybackTimer = 1;
 constexpr UINT_PTR kLoadTimer = 2;
 constexpr ULONGLONG kTakeStepMs = 750;
 constexpr ULONGLONG kWriteStepMs = 520;
+constexpr size_t kUnmarkedBatchSize = 20;
+constexpr int kRootRowHeight = 26;
+constexpr size_t kVisibleRootRows = 4;
 constexpr auto kColors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31, 134, 101),
     RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115)};
 
 enum class Control : int {
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
-    Play, Next, Write, Stop, Clear, Data, FirstStroke = 1000
+    Play, Next, Write, Stop, Clear, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
+    FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
 using LoadResult = std::variant<Result<Selection>, Result<std::wstring>>;
 
 bool Success(HRESULT hr, std::string_view operation) noexcept {
     return log::CheckHResult(hr, operation, log::Level::warn, {.keyword = log::Keyword::UI});
+}
+
+COLORREF RootColor(size_t index) noexcept {
+    return gsl::at(kColors, index % kColors.size());
 }
 
 class Window final {
@@ -53,11 +62,12 @@ public:
     Window(Window&&) = delete;
     Window& operator=(Window&&) = delete;
 
-    int Run(int show) {
+    int Run(int show, std::filesystem::path table) {
         language_ = ResolveUiLanguage(LoadConfig().ui_language);
-        std::filesystem::path table;
-        const HRESULT resolved = ResolveSharedRuntimeDataPath(L"wubisplit.tsv", table);
-        if (FAILED(resolved)) return Fatal(T(L"无法定位拆字表。", L"Could not locate the decomposition table."), resolved);
+        if (table.empty()) {
+            const HRESULT resolved = ResolveSharedRuntimeDataPath(L"wubisplit.tsv", table);
+            if (FAILED(resolved)) return Fatal(T(L"无法定位拆字表。", L"Could not locate the decomposition table."), resolved);
+        }
         if (auto opened = document_.OpenTable(table); !opened) {
             return Fatal(T(opened.error().zh, opened.error().en), opened.error().code);
         }
@@ -65,12 +75,11 @@ public:
         const HRESULT app_data = GetAppDataDirectoryResult(cache);
         if (FAILED(app_data)) return Fatal(T(L"无法定位笔画数据缓存。", L"Could not locate the stroke data cache."), app_data);
         document_.SetOnlineCache(cache / L"stroke-data" / kOutlineRevision);
-        std::filesystem::path folder;
-        if (SUCCEEDED(ResolveSharedRuntimeDataPath(L"hanzi-writer", folder))) {
-            const DWORD attributes = ::GetFileAttributesW(folder.c_str());
-            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                if (auto set = document_.SetGlyphFolder(folder); !set) return Fatal(T(set.error().zh, set.error().en), set.error().code);
-            }
+        const auto data = table.parent_path();
+        const auto folder = data / L"hanzi-writer";
+        const DWORD attributes = ::GetFileAttributesW(folder.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            if (auto set = document_.SetGlyphFolder(folder); !set) return Fatal(T(set.error().zh, set.error().en), set.error().code);
         }
         const ScopedModule rich_edit(::LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
         if (!rich_edit) return Fatal(T(L"无法加载笔画数据显示控件。", L"Could not load the stroke data control."), LastErrorToHResult());
@@ -90,6 +99,7 @@ public:
             bounds.bottom - bounds.top, nullptr, nullptr, instance_, this));
         if (!window) return Fatal(T(L"无法创建工具窗口。", L"Could not create the tool window."), LastErrorToHResult());
         std::ignore = Success(config_subscription_.Subscribe(window.Get()), "Wubi annotator config subscription");
+        LoadDefaultDraft(data);
         ::ShowWindow(window.Get(), show);
         MSG message{};
         BOOL result = FALSE;
@@ -213,15 +223,33 @@ private:
         if (status_) ::SetWindowTextW(status_, T(L"窗口操作失败，详情见日志。", L"Window operation failed; see the log."));
     }
 
-    void Report(const Problem& error) {
+    void Report(const Problem& error, std::wstring_view filename = {}) {
         std::ignore = Success(error.code, "Wubi annotator document operation");
         std::wstring operation = T(error.zh, error.en);
+        if (!filename.empty()) operation.append(std::format(L" [{}]", filename));
         if (!error.character.empty()) operation.append(std::format(L" [{}]", error.character));
         Status(std::format(L"{} (0x{:08X})", operation, gsl::narrow_cast<ULONG>(error.code)));
     }
 
     void Status(const std::wstring& text) const noexcept {
         if (!::SetWindowTextW(status_, text.c_str())) std::ignore = Success(LastErrorToHResult(), "Wubi annotator status");
+    }
+
+    void UpdateProgress() {
+        const auto label = std::format(L"{}/{}", document_.MarkedCount(), document_.CharacterCount());
+        if (!::SetWindowTextW(progress_, label.c_str())) ReportCallbackError(LastErrorToHResult());
+    }
+
+    HRESULT RelabelDraftName() const {
+        const std::wstring label = draft_name_.empty()
+            ? T(L"笔画数据按需下载并缓存", L"Stroke data is downloaded on demand and cached")
+            : Format(L"草稿：{}", L"Draft: {}", draft_name_);
+        return ::SetWindowTextW(source_, label.c_str()) ? S_OK : LastErrorToHResult();
+    }
+
+    void SetDraftName(std::wstring name) {
+        draft_name_ = std::move(name);
+        if (const HRESULT hr = RelabelDraftName(); FAILED(hr)) ReportCallbackError(hr);
     }
 
     HWND Child(const wchar_t* class_name, const wchar_t* text, DWORD style, Control id = {}, DWORD ex = 0) noexcept {
@@ -235,29 +263,32 @@ private:
         using enum Control;
         import_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Import);
         export_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Export);
-        source_ = Child(WC_STATICW, L"", SS_PATHELLIPSIS);
+        source_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, DraftName);
         query_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
         query_ = Child(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, Query, WS_EX_CLIENTEDGE);
+        add_unmarked_ = Child(WC_BUTTONW, L"", WS_TABSTOP, AddUnmarked);
         filter_ = Child(WC_COMBOBOXW, L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, AnnotationFilter);
         list_ = Child(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
             Characters, WS_EX_CLIENTEDGE);
         drawing_ = Child(kCanvasClass.data(), L"", 0);
+        root_title_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE, RootTitle);
+        roots_ = Child(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT |
+            LBS_OWNERDRAWFIXED | LBS_HASSTRINGS, Roots);
         codes_ = Child(WC_STATICW, L"", SS_LEFT);
-        roots_ = Child(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-            Roots, WS_EX_CLIENTEDGE);
         play_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Play);
         next_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Next);
         write_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Write);
         stop_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Stop);
         clear_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Clear);
-        step_ = Child(WC_STATICW, L"", SS_LEFT);
+        step_ = Child(WC_STATICW, L"", SS_LEFT, StepText);
         data_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
         raw_ = Child(MSFTEDIT_CLASS, L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY |
             ES_AUTOVSCROLL | ES_NOHIDESEL, Data, WS_EX_CLIENTEDGE);
-        status_ = Child(WC_STATICW, L"", SS_LEFT);
-        if (!import_ || !export_ || !source_ || !query_label_ || !query_ || !filter_ || !list_ ||
-            !drawing_ || !codes_ || !roots_ || !play_ || !next_ || !write_ || !stop_ || !clear_ || !step_ ||
-            !data_label_ || !raw_ || !status_) return false;
+        progress_ = Child(WC_STATICW, L"", SS_RIGHT | SS_CENTERIMAGE, Progress);
+        status_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, StatusText);
+        if (!import_ || !export_ || !source_ || !query_label_ || !query_ || !add_unmarked_ || !filter_ || !list_ ||
+            !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !stop_ || !clear_ || !step_ ||
+            !data_label_ || !raw_ || !progress_ || !status_) return false;
         ::SendMessageW(query_, EM_SETLIMITTEXT, 32768, 0);
         ::SendMessageW(raw_, EM_EXLIMITTEXT, 0, 512 * 1024);
         const HRESULT labels = RelabelControls();
@@ -266,18 +297,20 @@ private:
             return false;
         }
         UpdateFont();
-        Status(T(L"输入文字筛选，或导入草稿。", L"Filter characters or import a draft."));
+        Status(T(L"输入文字筛选、添加未标注字，或导入草稿。", L"Filter characters, add unmarked characters, or import a draft."));
+        UpdateProgress();
         RefreshDisplay();
         return true;
     }
 
-    HRESULT RelabelControls() const noexcept {
-        const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
+    HRESULT RelabelControls() const {
+        const std::array<std::pair<HWND, const wchar_t*>, 12> labels{{
             {window_, Title()},
             {import_, T(L"导入草稿…", L"Import draft...")},
             {export_, T(L"导出草稿…", L"Export draft...")},
-            {source_, T(L"笔画数据按需下载并缓存", L"Stroke data is downloaded on demand and cached")},
             {query_label_, T(L"筛选单字", L"Find characters")},
+            {add_unmarked_, T(L"添加未标注字", L"Add unmarked")},
+            {root_title_, T(L"字根分组", L"Wubi root groups")},
             {play_, T(L"播放取码", L"Play take order")},
             {next_, T(L"取码单步", L"Step")},
             {write_, T(L"播放笔顺", L"Play stroke order")},
@@ -293,8 +326,10 @@ private:
         for (const auto* label : {T(L"全部", L"All"), T(L"未标注", L"Unmarked"), T(L"已标注", L"Marked")}) {
             if (::SendMessageW(filter_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)) < 0) return E_OUTOFMEMORY;
         }
-        return ::SendMessageW(filter_, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(std::max<LRESULT>(current, 0)), 0) == CB_ERR
-            ? E_FAIL : S_OK;
+        if (::SendMessageW(filter_, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(std::max<LRESULT>(current, 0)), 0) == CB_ERR) {
+            return E_FAIL;
+        }
+        return RelabelDraftName();
     }
 
     void RefreshLanguage() {
@@ -311,6 +346,7 @@ private:
         if (FAILED(labels)) Report({labels, L"无法更新界面文字。", L"Could not update the interface text.", {}});
         else Status(T(L"界面语言已更新。", L"Interface language updated."));
         UpdateFont();
+        RefreshRootGroups();
         RefreshDisplay();
         Layout();
     }
@@ -339,21 +375,26 @@ private:
         const int margin = Scale(12), gap = Scale(8), row = Scale(30);
         const int width = gsl::narrow_cast<int>(client.right), height = gsl::narrow_cast<int>(client.bottom);
         const auto move = [&](HWND hwnd, int x, int y, int w, int h) noexcept {
-            if (!::MoveWindow(hwnd, x, y, std::max(w, 1), std::max(h, 1), TRUE)) {
+            // Moving the right pane can temporarily overlap another child's old bounds.
+            if (!::SetWindowPos(hwnd, nullptr, x, y, std::max(w, 1), std::max(h, 1),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW)) {
                 std::ignore = Success(LastErrorToHResult(), "Wubi annotator layout");
             }
         };
         const int button = Scale(138);
         move(import_, margin, margin, button, row);
         move(export_, margin + button + gap, margin, button, row);
-        move(source_, margin + (button + gap) * 2, margin + Scale(5), width - margin * 2 - (button + gap) * 2, row);
+        move(source_, margin + (button + gap) * 2, margin, width - margin * 2 - (button + gap) * 2, row);
         const int second = margin + row + gap;
         const int label = Scale(110);
+        const int filter_left = width - margin - button;
+        const int add_left = filter_left - gap - button;
         move(query_label_, margin, second, label, row);
-        move(query_, margin + label, second, width - 2 * margin - label - gap - button, row);
-        move(filter_, width - margin - button, second, button, Scale(180));
+        move(query_, margin + label, second, add_left - gap - margin - label, row);
+        move(add_unmarked_, add_left, second, button, row);
+        move(filter_, filter_left, second, button, Scale(180));
         const int top = second + row + gap;
-        const int bottom = height - Scale(49);
+        const int bottom = height - margin - gap - row;
         const int list_width = Scale(110);
         const int canvas_left = margin + list_width + gap;
         const int right_width = std::max(Scale(305), width * 39 / 100);
@@ -369,10 +410,15 @@ private:
             move(gsl::at(numbers_, i), canvas_left + (index % columns) * Scale(42),
                 numbers_top + (index / columns) * row, Scale(37), row - Scale(3));
         }
-        move(codes_, right, top, right_width, Scale(72));
-        const int root_y = top + Scale(74);
-        move(roots_, right, root_y, right_width, Scale(86));
-        const int buttons_y = root_y + Scale(89);
+        const int title_height = Scale(24);
+        const int root_y = top + title_height;
+        const size_t root_count = selected_ ? selected_->split.roots.size() : 1;
+        const int roots_height = Scale(kRootRowHeight) * gsl::narrow_cast<int>(std::min(root_count, kVisibleRootRows));
+        move(root_title_, right, top, right_width, title_height);
+        move(roots_, right, root_y, right_width, roots_height);
+        const int codes_y = root_y + roots_height + gap;
+        move(codes_, right, codes_y, right_width, Scale(72));
+        const int buttons_y = codes_y + Scale(74);
         const int third = (right_width - gap * 2) / 3;
         move(play_, right, buttons_y, third, row);
         move(next_, right + third + gap, buttons_y, third, row);
@@ -383,12 +429,18 @@ private:
         move(step_, right, step_y, right_width, Scale(35));
         move(data_label_, right, step_y + Scale(35), right_width, Scale(24));
         move(raw_, right, step_y + Scale(61), right_width, bottom - step_y - Scale(61));
-        move(status_, margin, bottom + gap, width - margin * 2, height - bottom - gap);
+        const int progress_width = Scale(96);
+        const int progress_left = width - margin - progress_width;
+        move(status_, margin, bottom + gap, progress_left - gap - margin, row);
+        move(progress_, progress_left, bottom + gap, progress_width, row);
+        if (!::RedrawWindow(window_, &client, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN)) {
+            std::ignore = Success(E_FAIL, "Wubi annotator layout redraw");
+        }
     }
 
     void DraftDialog(bool save) {
         std::array<wchar_t, kWin32PathBufferChars> name{};
-        if (save) wcscpy_s(name.data(), name.size(), L"wubi-stroke-draft.json");
+        if (save) wcscpy_s(name.data(), name.size(), kDefaultDraftName);
         const auto result = dialog_detail::PromptForFile(window_,
             save ? T(L"导出标注草稿", L"Export annotation draft") : T(L"导入标注草稿", L"Import annotation draft"),
             T(L"标注草稿 (*.json)\0*.json\0", L"Annotation draft (*.json)\0*.json\0"), name,
@@ -404,11 +456,63 @@ private:
             else {
                 dirty_ = false;
                 Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
+                SetDraftName(path.filename().wstring());
             }
             return;
         }
-        StartLoad(T(L"正在导入草稿并准备笔画数据…", L"Importing the draft and loading stroke data..."),
-            [this, path](std::stop_token stop) -> LoadResult { return document_.Import(path, stop); }, true);
+        StartDraftImport(path);
+    }
+
+    void StartDraftImport(const std::filesystem::path& path) {
+        auto name = path.filename().wstring();
+        auto text = Format(L"正在读取标注草稿「{}」…", L"Loading annotation draft: {}", name);
+        StartLoad(std::move(text),
+            [this, path](std::stop_token stop) -> LoadResult { return document_.Import(path, stop); }, std::move(name));
+    }
+
+    bool TryStartDefaultDraft(const std::filesystem::path& path) {
+        if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            StartDraftImport(path);
+            return true;
+        }
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return false;
+        Report({Win32ErrorToHResult(error), L"无法访问标注草稿。", L"Could not access the annotation draft.", {}},
+            kDefaultDraftName);
+        return true;
+    }
+
+    void LoadDefaultDraft(const std::filesystem::path& data) {
+        // The standard build/<arch>/data layout shares one editable draft in the repository.
+        const auto build = data.parent_path().parent_path();
+        if (build.filename() == L"build" &&
+            TryStartDefaultDraft(build.parent_path() / L"data" / kDefaultDraftName)) return;
+        std::ignore = TryStartDefaultDraft(data / kDefaultDraftName);
+    }
+
+    bool ResetWorklistFilters() noexcept {
+        ignore_query_ = true;
+        const BOOL cleared = ::SetWindowTextW(query_, L"");
+        ignore_query_ = false;
+        if (!cleared) {
+            ReportCallbackError(LastErrorToHResult());
+            return false;
+        }
+        if (::SendMessageW(filter_, CB_SETCURSEL, 0, 0) == CB_ERR) {
+            ReportCallbackError(E_FAIL);
+            return false;
+        }
+        return true;
+    }
+
+    void AddUnmarkedBatch() {
+        const auto added = document_.AppendUnmarked(kUnmarkedBatchSize);
+        if (added.empty()) {
+            Status(T(L"已没有可添加的未标注字。", L"No more unmarked characters to add."));
+            return;
+        }
+        dirty_ = true;
+        if (ResetWorklistFilters()) RefreshList(added.front());
     }
 
     void RefreshList(std::wstring_view preferred = {}, bool keep_editing = false) {
@@ -471,7 +575,7 @@ private:
     }
 
     template <typename Work>
-    void StartLoad(std::wstring text, Work work, bool importing = false) {
+    void StartLoad(std::wstring text, Work work, std::wstring draft_name = {}) {
         Expects(!pending_.valid());
         StopPlayback();
         RefreshDisplay();
@@ -486,7 +590,7 @@ private:
         pending_ = std::async(std::launch::async, [work = std::move(work), stop = load_stop_.get_token()]() mutable {
             return work(stop);
         });
-        loading_draft_ = importing;
+        loading_draft_name_ = std::move(draft_name);
         UpdateControls();
         Status(text);
     }
@@ -498,6 +602,7 @@ private:
             std::ignore = ::DestroyWindow(window_);
             return;
         }
+        auto draft_name = std::exchange(loading_draft_name_, std::wstring{});
         std::optional<LoadResult> loaded;
         try {
             loaded.emplace(pending_.get());
@@ -515,17 +620,17 @@ private:
         const bool refilter = std::exchange(filter_pending_, false);
         if (auto* imported = std::get_if<Result<std::wstring>>(&result)) {
             if (!*imported) {
-                Report(imported->error());
+                Report(imported->error(), draft_name);
                 return;
             }
             recent_stroke_.reset();
-            ignore_query_ = true;
-            ::SetWindowTextW(query_, L"");
-            ignore_query_ = false;
-            ::SendMessageW(filter_, CB_SETCURSEL, 0, 0);
-            RefreshList(**imported, false);
+            SetDraftName(std::move(draft_name));
+            UpdateProgress();
+            if (!ResetWorklistFilters()) return;
+            RefreshList(**imported);
             if (!pending_.valid()) {
                 Status(T(L"已导入标注草稿。", L"Annotation draft imported."));
+                RefreshRootGroups();
                 RefreshDisplay();
             }
             return;
@@ -542,6 +647,7 @@ private:
         const HRESULT hr = canvas_.SetGlyph(selected_ ? selected_->glyph : nullptr);
         if (FAILED(hr)) ReportCallbackError(hr);
         UpdateNumbers();
+        RefreshRootGroups();
         RefreshDisplay();
         Layout();
         if (refilter) RefreshList();
@@ -567,8 +673,8 @@ private:
         const bool available = !pending_.valid();
         const bool ready = available && selected_.has_value();
         const bool editing = ready && mode_ == Mode::Edit;
-        ::EnableWindow(query_, available || !loading_draft_);
-        for (HWND control : {list_, import_}) ::EnableWindow(control, available);
+        ::EnableWindow(query_, available || loading_draft_name_.empty());
+        for (HWND control : {list_, import_, add_unmarked_}) ::EnableWindow(control, available);
         for (HWND control : {filter_, export_}) ::EnableWindow(control, available && !document_.Worklist().empty());
         for (HWND button : {play_, next_, write_}) ::EnableWindow(button, ready);
         ::EnableWindow(stop_, ready && !editing);
@@ -591,6 +697,78 @@ private:
         if (stroke && set_caption(*stroke, true)) displayed_recent_stroke_ = stroke;
     }
 
+    void RefreshRootGroups() {
+        ::SendMessageW(roots_, WM_SETREDRAW, FALSE, 0);
+        const auto redraw = gsl::finally([this]() noexcept {
+            ::SendMessageW(roots_, WM_SETREDRAW, TRUE, 0);
+            std::ignore = ::InvalidateRect(roots_, nullptr, TRUE);
+        });
+        ::SendMessageW(roots_, LB_RESETCONTENT, 0, 0);
+        if (!selected_) return;
+        const auto& split = selected_->split;
+        const auto& marks = document_.Marks(*selected_);
+        for (size_t i = 0; i < split.roots.size(); ++i) {
+            const bool taken = std::ranges::find(split.take_order, i) != split.take_order.end();
+            const auto label = Format(L"{} · {} 笔{}", L"{} · {} strokes{}",
+                gsl::at(split.roots, i), gsl::at(marks, i).size(), taken ? L"" : T(L" · 不取", L" · skipped"));
+            const LRESULT entry = ::SendMessageW(roots_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            if (entry < 0) {
+                ReportCallbackError(entry == LB_ERRSPACE ? E_OUTOFMEMORY : E_FAIL);
+                break;
+            }
+        }
+    }
+
+    void PaintRootGroup(const DRAWITEMSTRUCT& item) {
+        const HDC dc = item.hDC;
+        if (!::FillRect(dc, &item.rcItem, ::GetSysColorBrush(COLOR_WINDOW))) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        if (item.itemID == UINT_MAX) return;
+        const LRESULT length = ::SendMessageW(roots_, LB_GETTEXTLEN, item.itemID, 0);
+        if (length == LB_ERR) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        std::wstring label(gsl::narrow_cast<size_t>(length) + 1, L'\0');
+        const LRESULT copied = ::SendMessageW(roots_, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(label.data()));
+        if (copied == LB_ERR) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        label.resize(gsl::narrow_cast<size_t>(copied));
+
+        const bool active = (item.itemState & ODS_SELECTED) != 0;
+        RECT bounds = item.rcItem;
+        ::InflateRect(&bounds, -Scale(1), -Scale(2));
+        if (!::FrameRect(dc, &bounds, ::GetSysColorBrush(active ? COLOR_HIGHLIGHT : COLOR_3DSHADOW))) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        const ScopedSaveDC saved(dc);
+        const ScopedSelectObject brush(dc, ::GetStockObject(DC_BRUSH));
+        const ScopedSelectObject pen(dc, ::GetStockObject(NULL_PEN));
+        const int diameter = Scale(10);
+        const LONG left = bounds.left + Scale(8);
+        const LONG top = bounds.top + (bounds.bottom - bounds.top - diameter) / 2;
+        if (!saved || !brush || !pen || ::SetDCBrushColor(dc, RootColor(item.itemID)) == CLR_INVALID ||
+            !::Ellipse(dc, left, top, left + diameter, top + diameter)) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        RECT text = bounds;
+        text.left = left + diameter + Scale(6);
+        text.right -= Scale(6);
+        const COLORREF text_color = ::GetSysColor((item.itemState & ODS_DISABLED) ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT);
+        dialog_detail::DrawDialogText(dc, font_.Get(), text_color,
+            text, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if ((item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS) {
+            ::InflateRect(&bounds, -Scale(2), -Scale(2));
+            if (!::DrawFocusRect(dc, &bounds)) ReportCallbackError(E_FAIL);
+        }
+    }
+
     void RefreshDisplay() {
         UpdateControls();
         const bool editing = mode_ == Mode::Edit;
@@ -602,28 +780,18 @@ private:
             const auto subtitle = Format(L"全码 {}  简码 {}\r\n{}", L"Full {}  Short {}\r\n{}",
                 split.text.full_code, split.text.short_code, split.text.note);
             ::SetWindowTextW(codes_, subtitle.c_str());
-            ::SendMessageW(roots_, WM_SETREDRAW, FALSE, 0);
-            ::SendMessageW(roots_, LB_RESETCONTENT, 0, 0);
-            size_t coded = 0;
-            for (size_t i = 0; i < split.roots.size(); ++i) {
-                const bool taken = std::ranges::find(split.take_order, i) != split.take_order.end();
-                const size_t count = gsl::at(marks, i).size();
-                if (taken && count > 0) ++coded;
-                const auto label = Format(L"{} · {} 笔{}", L"{} · {} strokes{}",
-                    gsl::at(split.roots, i), count, taken ? L"" : T(L" · 不取", L" · skipped"));
-                if (::SendMessageW(roots_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str())) < 0) {
-                    ReportCallbackError(E_OUTOFMEMORY);
-                    break;
-                }
-            }
             const size_t focus = editing ? root_ :
                 (mode_ == Mode::Take && step_index_ < split.take_order.size() ?
                     gsl::at(split.take_order, step_index_) : split.roots.size());
-            if (focus < split.roots.size()) ::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(focus), 0);
-            ::SendMessageW(roots_, WM_SETREDRAW, TRUE, 0);
-            ::InvalidateRect(roots_, nullptr, TRUE);
+            const LRESULT root_selection = focus < split.roots.size() ? gsl::narrow_cast<LRESULT>(focus) : LB_ERR;
+            if (::SendMessageW(roots_, LB_GETCURSEL, 0, 0) != root_selection) {
+                const auto changed = ::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(root_selection), 0);
+                if (root_selection != LB_ERR && changed == LB_ERR) ReportCallbackError(E_FAIL);
+            }
             std::wstring details;
             if (editing) {
+                const auto coded = std::ranges::count_if(split.take_order,
+                    [&](size_t index) { return !gsl::at(marks, index).empty(); });
                 details = Format(L"{}/{} 个取码字根已分组（未复核草稿）",
                     L"{}/{} coded roots marked (unreviewed draft)", coded, split.take_order.size());
                 if (recent_stroke_) {
@@ -655,7 +823,7 @@ private:
         const auto& order = selected_->split.take_order;
         for (size_t i = 0; i < marks.size(); ++i) {
             if (mode_ == Mode::Take && (step_index_ >= order.size() || gsl::at(order, step_index_) != i)) continue;
-            for (const auto stroke : gsl::at(marks, i)) gsl::at(colors_, stroke - 1) = gsl::at(kColors, i % kColors.size());
+            for (const auto stroke : gsl::at(marks, i)) gsl::at(colors_, stroke - 1) = RootColor(i);
         }
     }
 
@@ -688,7 +856,11 @@ private:
         if (document_.Toggle(*selected_, root_, stroke)) recent_stroke_ = index;
         else if (recent_stroke_ == index) recent_stroke_.reset();
         dirty_ = true;
-        if (old_marks != document_.HasMarks(selected_->character)) RefreshList(selected_->character, true);
+        if (old_marks != document_.HasMarks(selected_->character)) {
+            UpdateProgress();
+            RefreshList(selected_->character, true);
+        }
+        RefreshRootGroups();
         RefreshDisplay();
         Highlight(stroke);
     }
@@ -755,6 +927,19 @@ private:
             dpi_ = ::GetDpiForWindow(hwnd);
             return CreateControls() ? 0 : -1;
         case WM_SIZE: Layout(); return 0;
+        case WM_MEASUREITEM:
+            if (wp == gsl::narrow_cast<WPARAM>(std::to_underlying(Control::Roots))) {
+                auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+                item.itemHeight = gsl::narrow_cast<UINT>(Scale(kRootRowHeight));
+                return TRUE;
+            }
+            break;
+        case WM_DRAWITEM:
+            if (wp == gsl::narrow_cast<WPARAM>(std::to_underlying(Control::Roots))) {
+                PaintRootGroup(*reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
+                return TRUE;
+            }
+            break;
         case kToolConfigChangedMessage:
             config_subscription_.RequestRefresh(hwnd);
             return 0;
@@ -768,6 +953,9 @@ private:
             dpi_ = HIWORD(wp);
             const auto* rect = reinterpret_cast<const RECT*>(lp);
             UpdateFont();
+            if (::SendMessageW(roots_, LB_SETITEMHEIGHT, 0, Scale(kRootRowHeight)) == LB_ERR) {
+                ReportCallbackError(E_FAIL);
+            }
             if (!::SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top,
                     SWP_NOZORDER | SWP_NOACTIVATE)) ReportCallbackError(LastErrorToHResult());
             Layout();
@@ -784,7 +972,7 @@ private:
             const auto id = Control{LOWORD(wp)};
             const int event = HIWORD(wp);
             if (pending_.valid()) {
-                if (id == Query && event == EN_CHANGE && !loading_draft_) filter_pending_ = true;
+                if (id == Query && event == EN_CHANGE && loading_draft_name_.empty()) filter_pending_ = true;
                 return 0;
             }
             if ((id == Query && event == EN_CHANGE && !ignore_query_) ||
@@ -797,6 +985,7 @@ private:
                 switch (id) {
                 case Import: DraftDialog(false); break;
                 case Export: DraftDialog(true); break;
+                case AddUnmarked: AddUnmarkedBatch(); break;
                 case Play: PlayMode(Mode::Take); break;
                 case Write: PlayMode(Mode::Writing); break;
                 case Stop: StopPlayback(); RefreshDisplay(); break;
@@ -813,7 +1002,9 @@ private:
                         document_.Clear(*selected_);
                         recent_stroke_.reset();
                         dirty_ = true;
+                        UpdateProgress();
                         RefreshList(selected_->character, true);
+                        RefreshRootGroups();
                         RefreshDisplay();
                         Status(T(L"已清除当前字标注。", L"Cleared the marks for the current character."));
                     }
@@ -835,7 +1026,7 @@ private:
         }
         case WM_CLOSE:
             if (dirty_ && ::MessageBoxW(hwnd,
-                    T(L"尚有未导出的标注。确定关闭窗口？", L"Some marks have not been exported. Close anyway?"),
+                    T(L"尚有未导出的草稿更改。确定关闭窗口？", L"Some draft changes have not been exported. Close anyway?"),
                     Title(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return 0;
             if (pending_.valid()) {
                 close_after_load_ = true;
@@ -848,8 +1039,9 @@ private:
             StopTimer();
             ::PostQuitMessage(0);
             return 0;
-        default: return ::DefWindowProcW(hwnd, message, wp, lp);
+        default: break;
         }
+        return ::DefWindowProcW(hwnd, message, wp, lp);
     }
 
     HINSTANCE instance_;
@@ -859,6 +1051,8 @@ private:
     Document document_;
     Canvas canvas_;
     std::optional<Selection> selected_;
+    std::wstring draft_name_;
+    std::wstring loading_draft_name_;
     std::vector<std::wstring> visible_;
     std::vector<HWND> numbers_;
     std::array<COLORREF, kMaxStrokes> colors_{};
@@ -873,33 +1067,39 @@ private:
     bool ignore_query_ = false;
     bool dirty_ = false;
     bool close_after_load_ = false;
-    bool loading_draft_ = false;
     bool filter_pending_ = false;
     bool language_refresh_pending_ = false;
     HWND window_ = nullptr, import_ = nullptr, export_ = nullptr, source_ = nullptr;
-    HWND query_label_ = nullptr, query_ = nullptr, filter_ = nullptr, list_ = nullptr, drawing_ = nullptr;
-    HWND codes_ = nullptr, roots_ = nullptr, play_ = nullptr, next_ = nullptr, write_ = nullptr, stop_ = nullptr,
-        clear_ = nullptr, step_ = nullptr, data_label_ = nullptr, raw_ = nullptr, status_ = nullptr;
+    HWND query_label_ = nullptr, query_ = nullptr, add_unmarked_ = nullptr, filter_ = nullptr, list_ = nullptr,
+        drawing_ = nullptr;
+    HWND root_title_ = nullptr, roots_ = nullptr, codes_ = nullptr, play_ = nullptr, next_ = nullptr,
+        write_ = nullptr, stop_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
+        raw_ = nullptr, progress_ = nullptr, status_ = nullptr;
     std::stop_source load_stop_;
     // The async future joins before the document and other window members are destroyed.
     std::future<LoadResult> pending_;
 };
 
 } // namespace
-} // namespace qiqi::wubi_annotation
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
+int RunAnnotator(HINSTANCE instance, int show, std::filesystem::path table) {
     std::ignore = ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    std::ignore = qiqi::log::EnsureInitialized();
-    const auto cleanup_log = gsl::finally([]() noexcept { qiqi::log::Shutdown(); });
-    const qiqi::ScopedComInitialization com(COINIT_APARTMENTTHREADED);
-    qiqi::wubi_annotation::Window window(instance);
+    std::ignore = log::EnsureInitialized();
+    const auto cleanup_log = gsl::finally([]() noexcept { log::Shutdown(); });
+    const ScopedComInitialization com(COINIT_APARTMENTTHREADED);
+    Window window(instance);
     if (FAILED(com.Result())) return window.Fatal(L"COM initialization failed.", com.Result());
     try {
-        return window.Run(show);
+        return window.Run(show, std::move(table));
     } catch (const std::bad_alloc&) {
         return window.Fatal(L"Wubi annotator failed to allocate memory.", E_OUTOFMEMORY);
     } catch (const std::exception&) {
         return window.Fatal(L"Wubi annotator could not start.", E_FAIL);
     }
+}
+
+} // namespace qiqi::wubi_annotation
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
+    return qiqi::wubi_annotation::RunAnnotator(instance, show, {});
 }

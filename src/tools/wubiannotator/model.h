@@ -61,8 +61,11 @@ public:
     Result<void> SetGlyphFolder(const std::filesystem::path& path);
     void SetOnlineCache(std::filesystem::path path) noexcept { online_cache_ = std::move(path); }
     const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }
+    size_t CharacterCount() const noexcept { return index_.Scalars().size(); }
+    size_t MarkedCount() const noexcept;
 
     Result<std::vector<std::wstring>> Filter(std::wstring_view text);
+    std::vector<std::wstring> AppendUnmarked(size_t limit);
     Result<Selection> Select(std::wstring_view character, std::stop_token stop = {});
     Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {});
     Result<void> Export(const std::filesystem::path& file) const;

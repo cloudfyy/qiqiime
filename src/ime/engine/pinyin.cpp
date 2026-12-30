@@ -39,13 +39,6 @@ constexpr uint32_t PackSyllable(std::wstring_view syllable) noexcept {
     return key;
 }
 
-std::wstring ScalarText(uint32_t value) {
-    if (value <= 0xFFFFu) return std::wstring(1, gsl::narrow_cast<wchar_t>(value));
-    value -= 0x10000u;
-    return {gsl::narrow_cast<wchar_t>(0xD800u + (value >> 10)),
-        gsl::narrow_cast<wchar_t>(0xDC00u + (value & 0x3FFu))};
-}
-
 } // namespace
 
 HRESULT PinyinIndex::Open(
@@ -256,7 +249,7 @@ PinyinIndex::LookupWithBudget(
             break;
         }
         candidates.push_back(
-            ScalarText(row.ReadLe32()));
+            dictdetail::ScalarText(row.ReadLe32()));
         if (candidate_limit != 0 &&
             candidates.size() >
                 candidate_limit) {

@@ -222,6 +222,20 @@ Result<std::vector<std::wstring>> Document::Filter(std::wstring_view text) {
     return matches;
 }
 
+std::vector<std::wstring> Document::AppendUnmarked(size_t limit) {
+    std::set<uint32_t> queued;
+    for (const auto& name : worklist_) queued.insert(dictdetail::SingleUtf16Scalar(name));
+    std::vector<std::wstring> added;
+    for (const uint32_t scalar : index_.Scalars()) {
+        if (added.size() == limit) break;
+        if (queued.contains(scalar)) continue;
+        auto name = dictdetail::ScalarText(scalar);
+        if (!HasMarks(name)) added.push_back(std::move(name));
+    }
+    worklist_.append_range(added);
+    return added;
+}
+
 Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view character, std::stop_token stop) {
     Expects(dictdetail::IsSingleUtf16Codepoint(character));
     if (stop.stop_requested()) {
@@ -384,6 +398,11 @@ const Groups& Document::Marks(const Selection& selection) const {
 bool Document::HasMarks(std::wstring_view character) const {
     const auto found = entries_.find(character);
     return found != entries_.end() && Marked(found->second.groups);
+}
+
+size_t Document::MarkedCount() const noexcept {
+    return gsl::narrow_cast<size_t>(std::ranges::count_if(entries_,
+        [](const auto& item) noexcept { return Marked(item.second.groups); }));
 }
 
 bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) {
