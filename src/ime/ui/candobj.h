@@ -256,7 +256,7 @@ public:
     }
     void DisableDirect2DForTest() noexcept { d2d_dc_target_.Reset(); }
     std::vector<CandidatePaintItem> PaintItemsForTest() const { return BuildPaintItems(!::IsRectEmpty(&wubi_glyph_rect_)); }
-    void SetWubiGlyphPackPathForTest(std::filesystem::path path) { glyph_pack_test_path_ = std::move(path); }
+    void SetWubiGlyphPackPathForTest(std::filesystem::path path) noexcept { glyph_pack_test_path_ = std::move(path); }
     RECT WubiGlyphRectForTest() const noexcept { return ViewportRect(wubi_glyph_rect_); }
     static constexpr size_t kEmojiTabsForTest() noexcept { return kEmojiTabs; }
     void SetAccessibilityEventObserverForTest(std::function<void(EVENTID)> observer) noexcept {

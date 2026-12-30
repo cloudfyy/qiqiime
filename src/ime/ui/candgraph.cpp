@@ -16,7 +16,7 @@ namespace {
 
 using namespace wubi_annotation;
 
-bool TargetsStroke(GlyphKey step, size_t stroke, uint8_t owner) noexcept {
+constexpr bool TargetsStroke(GlyphKey step, size_t stroke, uint8_t owner) noexcept {
     return (step.target == KeyTarget::Root && step.index == owner) ||
         (step.target == KeyTarget::Stroke && step.index == stroke);
 }
