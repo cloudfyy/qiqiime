@@ -186,6 +186,20 @@ assets are already available. Per-version changes remain in the
   only the roots used for coding are labeled "Selected roots only." Both
   architectures use the same Wubi split section. If it is unavailable,
   ordinary input still works.
+- **Graphical Wubi assistance is in development.** In builds that include it,
+  enable **Include graphics and keys in Wubi split hints** in Candidates after
+  enabling split hints; both options are off by default. For highlighted
+  characters with graphical data, the IME-drawn popup shows color-coded root
+  strokes, coding steps and keys, and full and short codes. During normal Wubi
+  input it also highlights matched keys. For example, typing `wt` and
+  highlighting 伥 displays the following preview. Graphical annotations are
+  being added gradually; other characters retain text hints. The preview works
+  offline. Its appearance and coverage may change, and availability depends on
+  the installed version. The separate [web tool](https://cloudfyy.github.io/qiqiime/wubi.html?lang=en)
+  also supports stroke-order lookup and root annotation.
+
+  ![Graphical Wubi assistance in development: typing wt and highlighting 伥 shows colored roots, WTAY keys, and full and short codes.](site/assets/images/wubi-decomposition.png)
+
 - Standalone settings, dictionary manager, and local ETW log-monitor tools.
   Settings and tool interfaces support Simplified Chinese and English.
 - The standalone Settings window has seven pages: Input, Dictionary, Candidates,
