@@ -104,6 +104,11 @@ void TestEmojiSessionRouting() {
         service->emoji_session_);
     auto& ui = *service->emoji_ui_.Get();
     ui.MoveWindowTo(emoji_toolbar_button);
+    const auto search_text_contains = [](const CandidatePaintItem& item, std::wstring_view expected) {
+        auto text = item.text;
+        std::erase(text, L'\n');
+        return text.contains(expected);
+    };
     auto paint_items = ui.PaintItemsForTest();
     QIQI_TEST_CHECK(paint_items.size() >= 3 + ui.kEmojiTabsForTest() + 1);
     const auto search_box = std::ranges::find_if(
@@ -121,8 +126,7 @@ void TestEmojiSessionRouting() {
                 item.selection_style == CandidatePaintItem::SelectionStyle::Underline;
         });
     QIQI_TEST_CHECK(search_box != paint_items.end() &&
-        search_box->text.contains(
-            L"search emoji and symbols"));
+        search_text_contains(*search_box, L"search emoji and symbols"));
     if (!ui.Appearance().high_contrast) {
         const auto color = search_box->text_color_override;
         QIQI_TEST_CHECK(color && GetRValue(*color) == GetGValue(*color) &&
@@ -251,6 +255,9 @@ void TestEmojiSessionRouting() {
     QIQI_TEST_CHECK(category() == L"All emoji and symbols" && category_changes == 2);
     context->range_->text_.clear();
     service->CloseEmojiSession();
+    config.candidate_layout = CandidateLayout::Horizontal;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     QIQI_TEST_CHECK(
         service->OpenEmojiPicker(
             context.Get(),
@@ -398,7 +405,7 @@ void TestEmojiSessionRouting() {
     const auto updated_search_box = std::ranges::find_if(
         paint_items, [](const CandidatePaintItem& item) { return item.boxed; });
     QIQI_TEST_CHECK(updated_search_box != paint_items.end() &&
-        updated_search_box->text.contains(L"woman technologist") &&
+        search_text_contains(*updated_search_box, L"woman technologist") &&
         !updated_search_box->text_color_override &&
         updated_search_box->color_role == SkinColor::CodeText);
     QIQI_TEST_CHECK(service->emoji_session_->Query() == L"woman technologist" &&
