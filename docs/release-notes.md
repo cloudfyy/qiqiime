@@ -1,3 +1,40 @@
+# QiQiIME 1.7.0 五笔笔画标注工具
+
+数字版本：`1.7.0`；发行标签：`v1.7.0`。
+
+- **原生标注工具**：MSI 和双架构运行组件 ZIP 新增五笔笔画标注工具，MSI 提供中英文
+  开始菜单入口，配套 PDB 放在独立符号包。工具支持字根分组、笔顺和取码播放、每批追加
+  最多 20 个未标注字，并用 `已标注/总数` 显示 GB2312 全表进度。
+- **网页与草稿**：网页可标注字根和笔画，导入时定位到第一个未标注字。两种工具使用同一
+  草稿格式；源码包含[标注草稿](../data/wubi-stroke-draft.json)，安装包不包含草稿或字形轮廓。
+  按需获取的 Hanzi Writer Data 已列入第三方声明及 About 许可列表。
+- **候选提示**：启用后，普通五笔输入也可显示高亮单字的拆字提示，无需先按 `z`。
+  功能仍默认关闭，只支持 GB2312 汉字，不改变候选排序和上屏。
+- **验证与发布**：版本升级前的 x64/x86 标注、引擎及安装包定向测试已通过。
+  `v1.7.0` 的正式构建、测试及附件以 Release 工作流结果为准。
+
+## English
+
+Source version `1.7.0`; release tag `v1.7.0`.
+
+- **Native stroke annotator:** The MSI and dual-architecture runtime ZIP include
+  the Wubi Stroke Annotator. The MSI adds a localized Start menu shortcut, and
+  matching PDBs are in the separate symbols ZIP. The tool supports color-coded
+  root groups, playback, batches of up to 20 unmarked characters, and GB2312
+  progress as `marked/total`.
+- **Website and drafts:** The website supports stroke grouping and resumes at
+  the first unmarked character on import. Both tools use the same draft format.
+  The source includes an [annotation draft](../data/wubi-stroke-draft.json);
+  installers contain neither drafts nor outlines. The third-party notices and
+  About license list now credit the Hanzi Writer Data outlines loaded on demand.
+- **Candidate hints:** With the option enabled, ordinary Wubi input shows
+  decomposition for the highlighted single character without a `z` lookup.
+  The option is off by default and limited to GB2312 Han characters. Candidate
+  order and commits are unchanged.
+- **Validation and release:** Focused annotator, engine, and installer checks
+  passed on x64 and x86 before this version bump. The `v1.7.0` Release workflow
+  is authoritative for the tagged build, tests, and published assets.
+
 # QiQiIME 1.6.6 GB2312 五笔拆字提示
 
 数字版本：`1.6.6`；发行标签：`v1.6.6`。

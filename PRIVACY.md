@@ -31,6 +31,13 @@ a draft. The requests do not include the surrounding text, draft file, or
 annotations. Filtering and editing run in the browser; import and export do
 not upload or save drafts to the project.
 
+## Native Wubi stroke annotator
+
+The desktop annotator uses local or cached outlines first. When an outline is
+missing, it requests the corresponding character from the same public source
+and caches the result locally. The character is in the request URL; draft files
+and annotations are not uploaded. Drafts are saved only by an explicit export.
+
 ## Input, clipboard, and saved data
 
 - The IME processes key events and composition text to provide input. It does not

@@ -368,6 +368,8 @@ void TestSettingsDialogControls() {
     for (const std::wstring_view component :
          {
              L"rime-wubi86-jidian",
+             L"Hanzi Writer Data",
+             L"Arphic Public License",
              L"Microsoft GSL",
              L"nlohmann/json",
              L"miniz",

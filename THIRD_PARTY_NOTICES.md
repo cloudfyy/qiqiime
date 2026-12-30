@@ -2,8 +2,9 @@
 
 QiQiIME's own code is distributed under
 [GNU GPL version 3 or any later version](LICENSE) (`GPL-3.0-or-later`). This does not
-replace the licenses or copyright notices of the materials below. The complete
-third-party license texts accompany distributions in [licenses](licenses/).
+replace the licenses or copyright notices of the materials below. The license
+texts for bundled third-party materials accompany distributions in
+[licenses](licenses/). On-demand data licenses are linked below.
 
 ## Jidian Wubi dictionaries
 
@@ -145,6 +146,23 @@ The output SHA-256 is
 Both binaries ship once beside the dictionaries and remain under the Haifeng
 BSD-3-Clause attribution. Normal builds need neither raw source files nor
 network access.
+
+## Hanzi Writer Data stroke outlines
+
+- Source: [Hanzi Writer Data at revision `68d10a4b`](https://github.com/chanind/hanzi-writer-data/tree/68d10a4b21150cae5e1ebbd223eed289cf32d90c).
+  It uses data from [Make Me a Hanzi](https://github.com/skishore/makemeahanzi),
+  extracted from fonts by Arphic Technology Co., Ltd. (1999).
+- License: [Arphic Public License](https://raw.githubusercontent.com/chanind/hanzi-writer-data/68d10a4b21150cae5e1ebbd223eed289cf32d90c/ARPHICPL.TXT),
+  separate from the licenses of QiQiIME and the Hanzi Writer source code.
+- Use: The Wubi annotation page requests per-character outline JSON as needed.
+  The native annotator reads prepared or cached outlines first, then fetches
+  missing outlines from the same pinned revision. Neither tool bundles the
+  Hanzi Writer JavaScript library.
+- Distribution: The website assets, MSI, and runtime ZIP do not bundle these
+  outlines. The [source-tree draft](data/wubi-stroke-draft.json) contains
+  characters, root labels, stroke indices, and fingerprints, not outlines or
+  centerlines. If redistributing outline files, retain the unaltered upstream
+  license and follow its terms for copies and modifications.
 
 ## Unicode Unihan pinyin index
 
@@ -291,4 +309,7 @@ notices for any additional material actually redistributed in a future release.
 这确立可复现来源，不捏造当年未记录的原下载提交，也不改用上游后来的 MIT 许可。
 海峰词库文件头和随包文件均保留完整 BSD 三条款及免责声明，GSL、JSON、miniz 和
 FTXUI 附 MIT 全文。
+网页与原生五笔标注工具使用固定版本的 Hanzi Writer Data，源自 Make Me a Hanzi
+和文鼎科技字型，适用 Arphic Public License。字形轮廓不随安装包或运行组件 ZIP
+分发；源码中的标注草稿只保存分组和校验信息，不含字形轮廓。
 源码和后续 ZIP/MSI 均应保留这些声明与许可文件；更新时需同步核对。
