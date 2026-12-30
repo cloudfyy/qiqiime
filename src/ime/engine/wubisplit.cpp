@@ -32,12 +32,6 @@ constexpr size_t kShortCodeColumn = 9;
 constexpr size_t kNoteColumn = 10;
 using DecompositionColumns = std::array<std::wstring_view, kNoteColumn + 1>;
 
-[[gsl::suppress("type.1")]]
-std::string_view MappedText(const ReadOnlyFileMapping& mapping) noexcept {
-    const auto bytes = mapping.Bytes();
-    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
 std::string_view TakeLine(std::string_view& text) noexcept {
     const size_t end = text.find('\n');
     if (end == std::string_view::npos) return {};
@@ -59,11 +53,19 @@ bool ReadColumns(std::wstring_view line, DecompositionColumns& columns) noexcept
 } // namespace
 
 HRESULT WubiDecompositionIndex::Open(const std::filesystem::path& path) noexcept {
-    ReadOnlyFileMapping mapped;
-    const HRESULT opened = mapped.Open(path, 1, kMaxTableBytes);
+    return OpenSource(&path);
+}
+
+HRESULT WubiDecompositionIndex::OpenBundled() noexcept {
+    return OpenSource(nullptr);
+}
+
+HRESULT WubiDecompositionIndex::OpenSource(const std::filesystem::path* path) noexcept {
+    RuntimeDataMapping mapped;
+    const HRESULT opened = mapped.Open(path, RuntimeDataSection::WubiSplit, 1, kMaxTableBytes);
     if (FAILED(opened)) return opened;
 
-    const auto bytes = MappedText(mapped);
+    const auto bytes = mapped.Text();
     auto rest = bytes;
     const auto version = TakeLine(rest);
     if (!version.starts_with(kVersionPrefix)) return kInvalidTable;
@@ -88,7 +90,6 @@ HRESULT WubiDecompositionIndex::Open(const std::filesystem::path& path) noexcept
             previous = scalar;
         }
         if (rows.empty()) return kInvalidTable;
-        mapping_.Reset();
         mapping_ = std::move(mapped);
         rows_ = std::move(rows);
         return S_OK;
@@ -106,12 +107,9 @@ HRESULT WubiDecompositionIndex::AcquireBundled(
         output = std::move(shared);
         return S_OK;
     }
-    std::filesystem::path path;
-    const HRESULT resolved = ResolveSharedRuntimeDataPath(L"wubisplit.tsv", path);
-    if (FAILED(resolved)) return resolved;
     try {
         auto index = std::make_shared<WubiDecompositionIndex>();
-        const HRESULT opened = index->Open(path);
+        const HRESULT opened = index->OpenBundled();
         if (FAILED(opened)) return opened;
         QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "WubiDecomposition(stage=data-ready, rows={}, bytes={})",
             index->rows_.size(), index->mapping_.Bytes().size());
@@ -129,7 +127,7 @@ HRESULT WubiDecompositionIndex::Lookup(std::wstring_view character, WubiDecompos
     const auto row = std::ranges::lower_bound(rows_, scalar, {}, &Row::scalar);
     if (row == rows_.end() || row->scalar != scalar) return S_FALSE;
     try {
-        auto text = MappedText(mapping_).substr(row->offset);
+        auto text = mapping_.Text().substr(row->offset);
         std::wstring decoded;
         const HRESULT read = Utf8ToWideResult(TakeLine(text), decoded);
         if (FAILED(read)) return read;

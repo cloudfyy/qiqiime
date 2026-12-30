@@ -157,6 +157,8 @@ void TestChoicesAndSerialization(MSIHANDLE install, const UiState& ui) {
         L"C:\\Program Files\\QiQiIME"));
     QIQI_TEST_CHECK(IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME\\data\\wubisplit.tsv",
         L"C:\\Program Files\\QiQiIME"));
+    QIQI_TEST_CHECK(IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME\\data\\qiqiime-data.dat",
+        L"C:\\Program Files\\QiQiIME"));
     QIQI_TEST_CHECK(IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME\\x64\\QiQiIMEWubiAnnotator.exe",
         L"C:\\Program Files\\QiQiIME"));
     QIQI_TEST_CHECK(IsPendingProgramFile(L"\\??\\C:\\Program Files\\QiQiIME\\x86\\QiQiIMEWubiAnnotator.exe",

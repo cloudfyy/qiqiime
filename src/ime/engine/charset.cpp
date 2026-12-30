@@ -10,7 +10,6 @@
 namespace qiqi {
 namespace {
 
-constexpr std::wstring_view kIndexName = L"charset.idx";
 constexpr uint32_t kMagic = 0x49534351u; // QCSI
 constexpr uint32_t kVersion = 1;
 constexpr size_t kHeaderSize = 16;
@@ -69,10 +68,15 @@ constexpr uint8_t MembershipMask(
 
 HRESULT CharacterSetIndex::Open(
     const std::filesystem::path& path) noexcept {
-    ReadOnlyFileMapping mapped;
+    return OpenSource(&path);
+}
+
+HRESULT CharacterSetIndex::OpenSource(const std::filesystem::path* path) noexcept {
+    RuntimeDataMapping mapped;
     const HRESULT opened =
         mapped.Open(
             path,
+            RuntimeDataSection::Charset,
             kMaxIndexSize,
             kMaxIndexSize);
     if (FAILED(opened)) {
@@ -106,19 +110,12 @@ HRESULT CharacterSetIndex::Open(
         return HRESULT_FROM_WIN32(ERROR_CRC);
     }
 
-    mapping_.Reset();
     mapping_ = std::move(mapped);
     return S_OK;
 }
 
 HRESULT CharacterSetIndex::OpenBundled() noexcept {
-    std::filesystem::path path;
-    const HRESULT resolved =
-        ResolveSharedRuntimeDataPath(
-            kIndexName, path);
-    return SUCCEEDED(resolved)
-        ? Open(path)
-        : resolved;
+    return OpenSource(nullptr);
 }
 
 bool CharacterSetIndex::Allows(

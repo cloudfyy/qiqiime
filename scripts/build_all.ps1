@@ -111,10 +111,14 @@ if ($Package) {
         }
     }
 
-    foreach ($fileName in $QiQiDataFileNames) {
+    foreach ($fileName in $QiQiDictionaryFileNames) {
         $srcFile = Join-Path $QiQiRepoRoot "data\$fileName"
         Copy-Item $srcFile -Destination (Join-Path $pkgDir "data")
     }
+    $packs = @($targets | ForEach-Object { Join-Path $_.BuildDir "data\$QiQiRuntimeDataPack" })
+    $packHashes = @($packs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } | Sort-Object -Unique)
+    if ($packHashes.Count -ne 1) { throw "The x64 and x86 runtime data packs differ." }
+    Copy-Item -LiteralPath $packs[0] -Destination (Join-Path $pkgDir "data")
 
     Copy-Item (Join-Path $PSScriptRoot "common.ps1") -Destination (Join-Path $pkgDir "scripts\common.ps1")
     Copy-Item (Join-Path $PSScriptRoot "register_ime.ps1") -Destination (Join-Path $pkgDir "scripts\register_ime.ps1")

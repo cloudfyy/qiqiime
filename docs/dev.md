@@ -765,8 +765,9 @@ cmake --build --preset x64-release --target QiQiIMEWubiAnnotator
 .\build\x64\Release\QiQiIMEWubiAnnotator.exe
 ```
 
-The tool reads the same `data\wubisplit.tsv` as the IME. No folder setup is
-required. It first uses any prepared outline files under
+The tool reads the same Wubi split section of `data\qiqiime-data.dat` as the IME.
+The source `data\wubisplit.tsv` still feeds the website. No folder setup is
+required. For glyphs it first uses any prepared outline files under
 `build\<architecture>\data\hanzi-writer` and cached files under
 `%LOCALAPPDATA%\QiQiIME\stroke-data\<revision>`. Missing outlines are fetched
 by character from the [pinned Hanzi Writer Data tree](https://github.com/chanind/hanzi-writer-data/tree/68d10a4b21150cae5e1ebbd223eed289cf32d90c)
@@ -1223,12 +1224,27 @@ The script first builds and tests both architectures, then stages:
 - With WiX available, four MSI files:
   `QiQiIME-v<version>-win-<x64|x86>-<zh-CN|en-US>.msi`.
 
+The installed `data` directory contains three dictionary texts and one
+`qiqiime-data.dat`. The build's `qiqi_runtime_data` target packs the seven
+unchanged source tables: full code, pinyin, conversion, charset, emoji,
+symbols, and Wubi split. The order is part of the QQDP v1 format: three
+little-endian 32-bit header fields (magic, version, section count), followed
+by seven `(id, offset, length)` entries of three little-endian 32-bit fields
+with eight-byte-aligned sections. Both
+architectures generate identical bytes and packaging stages only one copy.
+Readers share a read-only mapping in each process and validate the section
+they use; the original loose files in the build tree support explicit-path
+tests and benchmarks, not runtime fallback. `RuntimeDataPack` diagnostics use
+the Dictionary keyword and retain the failing HRESULT, with section IDs and
+bounds where relevant. They do not include paths or table contents. Drafts
+and glyphs stay separate.
+
 Without WiX, ZIP packaging still runs but MSI generation is skipped with a warning.
 When MSI files are generated, [packages.ps1](../tests/installer/packages.ps1)
 checks their databases for architecture, upgrade/component identity, payload,
 shortcuts, and registration order. When adding a [WiX component](../installer/QiQiIME.wxs),
 update its expected GUID and payload checks without changing existing component
-GUIDs. The expected shared index and license lists contribute to the file count.
+GUIDs. The shared data pack and license list contribute to the file count.
 Ordinary CTest checks sources without creating MSI files; it does not certify real
 installation or upgrade behavior.
 

@@ -203,26 +203,8 @@
         <File Id="FileDictHaifeng" Source="$(var.StageDir)\data\wubi86_haifeng.txt" />
         <RemoveFile Id="RemovePrebuiltQdict" Name="*.qdict" On="uninstall" />
       </Component>
-      <Component Id="CmpFullCodeIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0108">
-        <File Id="FileFullCodeIndex" Source="$(var.StageDir)\data\full.idx" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpPinyinIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0109">
-        <File Id="FilePinyinIndex" Source="$(var.StageDir)\data\pinyin.idx" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpConversionIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0110">
-        <File Id="FileConversionIndex" Source="$(var.StageDir)\data\conv.idx" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpCharacterSetIndex" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0111">
-        <File Id="FileCharacterSetIndex" Source="$(var.StageDir)\data\charset.idx" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpEmojiCatalog" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0115">
-        <File Id="FileEmojiCatalog" Source="$(var.StageDir)\data\emoji.tsv" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpSymbolCatalog" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0116">
-        <File Id="FileSymbolCatalog" Source="$(var.StageDir)\data\symbols.tsv" KeyPath="yes" />
-      </Component>
-      <Component Id="CmpWubiDecomposition" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0117">
-        <File Id="FileWubiDecomposition" Source="$(var.StageDir)\data\wubisplit.tsv" KeyPath="yes" />
+      <Component Id="CmpRuntimeDataPack" Directory="DirData" Guid="$(var.ComponentGuidPrefix)0120">
+        <File Id="FileRuntimeDataPack" Source="$(var.StageDir)\data\qiqiime-data.dat" KeyPath="yes" />
       </Component>
 
       <!-- Management scripts -->

@@ -102,6 +102,8 @@ set(QIQI_WIN_SOURCES
     platform/appcontainer.h
     platform/fileutil.cpp
     platform/fileutil.h
+    platform/runtimedata.cpp
+    platform/runtimedata.h
 )
 add_library(qiqi_win STATIC
     ${QIQI_WIN_SOURCES}

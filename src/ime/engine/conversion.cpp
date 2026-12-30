@@ -35,7 +35,7 @@ Row ReadRow(std::span<const uint8_t> records, size_t index) noexcept {
 [[gsl::suppress("type.1")]]
 std::wstring_view TextPool(std::span<const uint8_t> bytes) noexcept {
     static_assert(sizeof(wchar_t) == 2 && std::endian::native == std::endian::little);
-    // The mapping is page-aligned and the header and records have even sizes.
+    // Both file and section bases are aligned, and the header and records have even sizes.
     return {reinterpret_cast<const wchar_t*>(bytes.data()), bytes.size() / sizeof(wchar_t)};
 }
 
@@ -73,8 +73,12 @@ std::wstring_view FindReplacement(
 } // namespace
 
 HRESULT ConversionIndex::Open(const std::filesystem::path& path) noexcept {
-    ReadOnlyFileMapping mapped;
-    const HRESULT opened = mapped.Open(path, kHeaderBytes + 2 * kRecordBytes, kMaxBytes);
+    return OpenSource(&path);
+}
+
+HRESULT ConversionIndex::OpenSource(const std::filesystem::path* path) noexcept {
+    RuntimeDataMapping mapped;
+    const HRESULT opened = mapped.Open(path, RuntimeDataSection::Conversion, kHeaderBytes + 2 * kRecordBytes, kMaxBytes);
     if (FAILED(opened)) return opened;
     const auto bytes = mapped.Bytes();
     codec::BinarySpanReader header(bytes.first(kHeaderBytes));
@@ -94,7 +98,6 @@ HRESULT ConversionIndex::Open(const std::filesystem::path& path) noexcept {
     if (!ValidRows(payload.first(s2t * kRecordBytes), pool) ||
         !ValidRows(payload.subspan(s2t * kRecordBytes, t2s * kRecordBytes), pool))
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-    mapping_.Reset();
     mapping_ = std::move(mapped);
     s2t_count_ = s2t;
     t2s_count_ = t2s;
@@ -102,9 +105,7 @@ HRESULT ConversionIndex::Open(const std::filesystem::path& path) noexcept {
 }
 
 HRESULT ConversionIndex::OpenBundled() noexcept {
-    std::filesystem::path path;
-    const HRESULT resolved = ResolveSharedRuntimeDataPath(L"conv.idx", path);
-    return SUCCEEDED(resolved) ? Open(path) : resolved;
+    return OpenSource(nullptr);
 }
 
 std::wstring ConversionIndex::Convert(std::wstring_view text, OutputConversion mode) const {

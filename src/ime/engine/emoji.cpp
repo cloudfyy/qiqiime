@@ -130,25 +130,18 @@ MatchRank RankKeywords(std::wstring_view keys, std::wstring_view query) noexcept
 
 HRESULT EmojiCatalog::OpenBundled() noexcept {
     try {
-        std::filesystem::path emoji_path;
-        HRESULT result = ResolveSharedRuntimeDataPath(L"emoji.tsv", emoji_path);
-        if (FAILED(result)) return result;
-        std::string emoji_bytes;
-        result = ReadFileToUtf8StringResult(emoji_path, emoji_bytes, kMaxCatalogBytes);
+        RuntimeDataMapping data;
+        HRESULT result = data.Open(nullptr, RuntimeDataSection::Emoji, 1, kMaxCatalogBytes);
         if (FAILED(result)) return result;
         PinyinIndex pinyin;
         result = pinyin.OpenBundled(true);
         if (FAILED(result)) return result;
         EmojiCatalog catalog;
-        result = catalog.Load(emoji_bytes, pinyin);
+        result = catalog.Load(data.Text(), pinyin);
         if (FAILED(result)) return result;
-        std::filesystem::path symbol_path;
-        result = ResolveSharedRuntimeDataPath(L"symbols.tsv", symbol_path);
+        result = data.Open(nullptr, RuntimeDataSection::Symbols, 1, kMaxCatalogBytes);
         if (FAILED(result)) return result;
-        std::string symbol_bytes;
-        result = ReadFileToUtf8StringResult(symbol_path, symbol_bytes, kMaxCatalogBytes);
-        if (FAILED(result)) return result;
-        result = catalog.LoadSymbols(symbol_bytes, pinyin);
+        result = catalog.LoadSymbols(data.Text(), pinyin);
         if (FAILED(result)) return result;
         records_ = std::move(catalog.records_);
         common_ = std::move(catalog.common_);

@@ -138,16 +138,17 @@ assets are already available. Per-version changes remain in the
   three-key full codes such as `vbg` for 好. Practice hides abbreviations,
   completion results, wildcards, and unverified aliases without changing
   dictionaries or saved completion preferences. Temporary English, punctuation,
-  and raw-code commits are unchanged. The shared `data\full.idx` is mapped only
-  when enabling practice. A missing, invalid, or unreadable index prevents
-  enabling practice; ordinary input does not depend on it.
+  and raw-code commits are unchanged. The full-code section of the shared
+  `data\qiqiime-data.dat` is accessed only when enabling practice. A missing,
+  invalid, or unreadable index prevents enabling practice; ordinary input
+  does not depend on it.
 - **Candidate character-set filtering** (`character_set_filter`, under
   Settings → Candidates) offers GB2312, GBK, or "Current dictionary" and
   defaults to no restriction. Exact, completion, wildcard, pinyin, paging,
   phrase commits, and unique four-code auto-commit all consume the same
   filtered candidate list. A phrase is hidden if any CJK ideograph is outside
   the selected set; ASCII, punctuation, digits, and emoji are unaffected.
-  Restricted modes open the shared `data\charset.idx` only when selected.
+  Restricted modes read the character-set section of the shared pack only when selected.
   Missing, invalid, or unreadable data retains the previous setting and reports
   the actual failure; dictionary selection does not imply a character set.
 - **Phrase-character selection** (off by default, under Settings → Input):
@@ -183,8 +184,8 @@ assets are already available. Per-version changes remain in the
   popup, covering all 6,763 GB2312 Han characters. It works during normal Wubi
   input without enabling `z` pinyin lookup, and also during lookup. Entries with
   only the roots used for coding are labeled "Selected roots only." Both
-  architectures use the same external `data\wubisplit.tsv`. If it is unavailable,
-  lookup and input still work.
+  architectures use the same Wubi split section. If it is unavailable,
+  ordinary input still works.
 - Standalone settings, dictionary manager, and local ETW log-monitor tools.
   Settings and tool interfaces support Simplified Chinese and English.
 - The standalone Settings window has seven pages: Input, Dictionary, Candidates,

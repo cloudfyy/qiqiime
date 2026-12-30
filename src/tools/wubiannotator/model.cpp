@@ -153,7 +153,7 @@ Result<Glyph> ParseGlyph(std::string_view input, std::wstring_view character) {
 }
 
 Result<void> Document::OpenTable(const std::filesystem::path& path) {
-    const HRESULT hr = index_.Open(path);
+    const HRESULT hr = path.empty() ? index_.OpenBundled() : index_.Open(path);
     if (FAILED(hr)) return Fail(hr, L"无法打开拆字表。", L"Could not open the decomposition table.");
     return {};
 }

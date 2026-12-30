@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "common/support.h"
+#include "common/platform/runtimedata.h"
 #include "common/support/dictcodec.h"
 #include "ime/engine/conversion.h"
 #include "ime/engine/emoji.h"
@@ -19,6 +20,52 @@
 #include <utility>
 
 namespace qiqi::test {
+
+void TestRuntimeDataPack() {
+    std::filesystem::path path;
+    QIQI_TEST_CHECK(ResolveSharedRuntimeDataPath(kRuntimeDataPackName, path) == S_OK);
+    RuntimeDataPack pack;
+    QIQI_TEST_CHECK(pack.Open(path) == S_OK);
+    for (const auto& [section, filename] : {
+            std::pair{RuntimeDataSection::FullCode, L"full.idx"},
+            std::pair{RuntimeDataSection::Pinyin, L"pinyin.idx"},
+            std::pair{RuntimeDataSection::Conversion, L"conv.idx"},
+            std::pair{RuntimeDataSection::Charset, L"charset.idx"},
+            std::pair{RuntimeDataSection::Emoji, L"emoji.tsv"},
+            std::pair{RuntimeDataSection::Symbols, L"symbols.tsv"},
+            std::pair{RuntimeDataSection::WubiSplit, L"wubisplit.tsv"}}) {
+        std::string loose;
+        QIQI_TEST_CHECK(ReadFileToUtf8StringResult(path.parent_path() / filename, loose) == S_OK);
+        QIQI_TEST_CHECK(std::ranges::equal(pack.Section(section), codec::AsByteSpan(loose)));
+    }
+
+    std::string damaged;
+    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(path, damaged) == S_OK);
+    const auto fixture = std::filesystem::temp_directory_path() /
+        (L"qiqi-runtime-data-" + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+            std::to_wstring(::GetTickCount64()) + L".dat");
+    const auto cleanup = gsl::finally([&fixture]() noexcept {
+        std::error_code error;
+        std::ignore = std::filesystem::remove(fixture, error);
+        QIQI_TEST_CHECK_CLEANUP(!error);
+    });
+    const auto wubi = pack.Section(RuntimeDataSection::WubiSplit);
+    const auto reject = [&](HRESULT expected) {
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(fixture, codec::AsByteSpan(damaged)) == S_OK);
+        QIQI_TEST_CHECK(pack.Open(fixture) == expected);
+        QIQI_TEST_CHECK(pack.Section(RuntimeDataSection::WubiSplit).data() == wubi.data());
+    };
+    const auto original_version = std::exchange(gsl::at(damaged, 4), '\x02');
+    reject(HRESULT_FROM_WIN32(ERROR_UNKNOWN_REVISION));
+    gsl::at(damaged, 4) = original_version;
+    damaged.pop_back();
+    reject(HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+
+    WubiDecompositionIndex splits;
+    WubiDecomposition split;
+    QIQI_TEST_CHECK(splits.OpenBundled() == S_OK && splits.Lookup(L"鼎", split) == S_OK);
+    QIQI_TEST_CHECK(split.full_code == L"HNDN" && split.selected_roots_only);
+}
 
 void TestEmojiCatalog() {
     EmojiCatalog catalog;

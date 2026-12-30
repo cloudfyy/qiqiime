@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/config/cfgtypes.h"
-#include "common/platform/fileutil.h"
+#include "common/platform/runtimedata.h"
 
 namespace qiqi {
 
@@ -15,7 +15,8 @@ public:
     std::wstring Convert(std::wstring_view text, OutputConversion mode) const;
 
 private:
-    ReadOnlyFileMapping mapping_;
+    HRESULT OpenSource(const std::filesystem::path* path) noexcept;
+    RuntimeDataMapping mapping_;
     size_t s2t_count_ = 0;
     size_t t2s_count_ = 0;
 };

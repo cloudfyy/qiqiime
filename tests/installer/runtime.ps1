@@ -90,13 +90,11 @@ try {
     Remove-Item -LiteralPath $dataFile
     Assert-MissingRuntime $dlls $false "Missing required data file*"
     [System.IO.File]::WriteAllText($dataFile, "")
-    foreach ($name in "full.idx", "pinyin.idx", "conv.idx", "charset.idx", "emoji.tsv", "symbols.tsv", "wubisplit.tsv") {
-        $sharedIndex = Join-Path $dataDir $name
-        $misplacedIndex = Join-Path $x86Dir $name
-        Move-Item -LiteralPath $sharedIndex -Destination $misplacedIndex
-        Assert-MissingRuntime $dlls $false "Missing shared data file ($name)*"
-        Move-Item -LiteralPath $misplacedIndex -Destination $sharedIndex
-    }
+    $sharedPack = Join-Path $dataDir $QiQiRuntimeDataPack
+    $misplacedPack = Join-Path $x86Dir $QiQiRuntimeDataPack
+    Move-Item -LiteralPath $sharedPack -Destination $misplacedPack
+    Assert-MissingRuntime $dlls $false "Missing shared data file ($QiQiRuntimeDataPack)*"
+    Move-Item -LiteralPath $misplacedPack -Destination $sharedPack
 
     $x64Dir = Join-Path $fixture "x64"
     New-Item -ItemType Directory -Path $x64Dir -Force | Out-Null

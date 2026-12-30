@@ -111,41 +111,25 @@ try {
                         "CmpDocs" { "0105" }
                         "CmpStartMenuShortcuts" { "0106" }
                         "CmpLicenses" { "0107" }
-                        "CmpFullCodeIndex" { "0108" }
-                        "CmpPinyinIndex" { "0109" }
-                        "CmpConversionIndex" { "0110" }
-                        "CmpCharacterSetIndex" { "0111" }
                         "CmpConfigBrokerLowX64" { "0112" }
                         "CmpConfigBrokerLowX86" { "0113" }
                         "CmpBrokerLauncher" { "0114" }
-                        "CmpEmojiCatalog" { "0115" }
-                        "CmpSymbolCatalog" { "0116" }
-                        "CmpWubiDecomposition" { "0117" }
                         "CmpWubiAnnotatorX64" { "0118" }
                         "CmpWubiAnnotatorX86" { "0119" }
+                        "CmpRuntimeDataPack" { "0120" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
                 }
                 $files = @(Read-MsiTable $database "File" @("File", "Component_", "FileName"))
-                $indexComponents = @{
-                    "full.idx" = "CmpFullCodeIndex"
-                    "pinyin.idx" = "CmpPinyinIndex"
-                    "conv.idx" = "CmpConversionIndex"
-                    "charset.idx" = "CmpCharacterSetIndex"
-                    "emoji.tsv" = "CmpEmojiCatalog"
-                    "symbols.tsv" = "CmpSymbolCatalog"
-                    "wubisplit.tsv" = "CmpWubiDecomposition"
-                }
                 $expectedBaseFileCount = if ($arch -eq "x64") { 34 } else { 25 }
-                $expectedFileCount = $expectedBaseFileCount + $indexComponents.Count + $expectedLicenses.Count
+                $expectedFileCount = $expectedBaseFileCount + 1 + $expectedLicenses.Count
                 Assert-True ($files.Count -eq $expectedFileCount) "Unexpected payload count in ${path}: expected $expectedFileCount, found $($files.Count)."
-                foreach ($name in $indexComponents.Keys) {
-                    $indexFile = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq $name })
-                    $indexComponent = @($components | Where-Object { $_.Component -eq $indexComponents[$name] })
-                    Assert-True ($indexFile.Count -eq 1 -and $indexFile[0].Component_ -eq $indexComponents[$name] -and
-                        $indexComponent.Count -eq 1 -and $indexComponent[0].Directory_ -eq "DirData") "Expected one shared data\$name in $path"
-                }
+                $pack = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq 'qiqiime-data.dat' })
+                $packComponent = @($components | Where-Object Component -eq 'CmpRuntimeDataPack')
+                Assert-True ($pack.Count -eq 1 -and $pack[0].Component_ -eq 'CmpRuntimeDataPack' -and
+                    $packComponent.Count -eq 1 -and $packComponent[0].Directory_ -eq 'DirData') `
+                    "Expected one shared data\qiqiime-data.dat in $path"
                 $documentation = @($files | Where-Object { $_.Component_ -eq "CmpDocs" } | ForEach-Object { $_.FileName.Split('|')[-1] })
                 foreach ($name in @("LICENSE", "README.md", "README.en.md", "PRIVACY.md", "CODE_SIGNING.md", "THIRD_PARTY_NOTICES.md", "install.md", "log.md", "release-notes.md")) {
                     Assert-True ($name -in $documentation) "Missing documentation $name in $path"

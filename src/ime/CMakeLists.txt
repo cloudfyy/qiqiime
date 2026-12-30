@@ -71,13 +71,25 @@ add_library(qiqi_dictclient STATIC
 target_link_libraries(qiqi_dictclient PUBLIC qiqi_engine PRIVATE qiqi_config)
 qiqi_forbid_link(qiqi_dictclient qiqi_ui)
 
-configure_file("${PROJECT_SOURCE_DIR}/data/full.idx" "${CMAKE_BINARY_DIR}/data/full.idx" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/pinyin.idx" "${CMAKE_BINARY_DIR}/data/pinyin.idx" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/conv.idx" "${CMAKE_BINARY_DIR}/data/conv.idx" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/charset.idx" "${CMAKE_BINARY_DIR}/data/charset.idx" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/emoji.tsv" "${CMAKE_BINARY_DIR}/data/emoji.tsv" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/symbols.tsv" "${CMAKE_BINARY_DIR}/data/symbols.tsv" COPYONLY)
-configure_file("${PROJECT_SOURCE_DIR}/data/wubisplit.tsv" "${CMAKE_BINARY_DIR}/data/wubisplit.tsv" COPYONLY)
+set(QIQI_RUNTIME_DATA_INPUTS)
+foreach(section IN ITEMS full.idx pinyin.idx conv.idx charset.idx emoji.tsv symbols.tsv wubisplit.tsv)
+    set(source_file "${PROJECT_SOURCE_DIR}/data/${section}")
+    list(APPEND QIQI_RUNTIME_DATA_INPUTS "${source_file}")
+    # Explicit-path test and benchmark fixtures still use the original tables.
+    configure_file("${source_file}" "${CMAKE_BINARY_DIR}/data/${section}" COPYONLY)
+endforeach()
+find_program(QIQI_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
+set(QIQI_RUNTIME_DATA_SCRIPT "${PROJECT_SOURCE_DIR}/scripts/generate_runtime_data.ps1")
+set(QIQI_RUNTIME_DATA_PACK "${CMAKE_BINARY_DIR}/data/qiqiime-data.dat")
+add_custom_command(
+    OUTPUT "${QIQI_RUNTIME_DATA_PACK}"
+    COMMAND "${QIQI_POWERSHELL_EXECUTABLE}" -NoLogo -NoProfile -ExecutionPolicy Bypass
+        -File "${QIQI_RUNTIME_DATA_SCRIPT}"
+        -SourceDirectory "${PROJECT_SOURCE_DIR}/data" -OutputPath "${QIQI_RUNTIME_DATA_PACK}"
+    DEPENDS "${QIQI_RUNTIME_DATA_SCRIPT}" ${QIQI_RUNTIME_DATA_INPUTS}
+    VERBATIM)
+add_custom_target(qiqi_runtime_data DEPENDS "${QIQI_RUNTIME_DATA_PACK}")
+add_dependencies(qiqi_engine qiqi_runtime_data)
 
 set(QIQIIME_SOURCES
     tsf/dllmain.cpp

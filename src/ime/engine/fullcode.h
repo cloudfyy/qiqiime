@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/platform/fileutil.h"
+#include "common/platform/runtimedata.h"
 
 namespace qiqi {
 
@@ -14,7 +14,8 @@ public:
     uint32_t CharacterCode(std::wstring_view character) const noexcept;
 
 private:
-    ReadOnlyFileMapping mapping_;
+    HRESULT OpenSource(const std::filesystem::path* path) noexcept;
+    RuntimeDataMapping mapping_;
 };
 
 } // namespace qiqi

@@ -57,7 +57,7 @@ Result<Glyph> ParseGlyph(std::string_view input, std::wstring_view character);
 
 class Document final {
 public:
-    Result<void> OpenTable(const std::filesystem::path& path);
+    Result<void> OpenTable(const std::filesystem::path& path = {});
     Result<void> SetGlyphFolder(const std::filesystem::path& path);
     void SetOnlineCache(std::filesystem::path path) noexcept { online_cache_ = std::move(path); }
     const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }

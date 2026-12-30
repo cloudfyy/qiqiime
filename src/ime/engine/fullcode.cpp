@@ -10,7 +10,6 @@
 namespace qiqi {
 namespace {
 
-constexpr std::wstring_view kIndexName = L"full.idx";
 constexpr uint32_t kMagic = 0x58444951u; // QIDX
 constexpr uint32_t kVersion = 1;
 constexpr size_t kHeaderSize = 16;
@@ -22,8 +21,12 @@ constexpr uint64_t kPayloadHash = 0xC0696CC5E7CAD601ull;
 } // namespace
 
 HRESULT FullCodeIndex::Open(const std::filesystem::path& path) noexcept {
-    ReadOnlyFileMapping mapped;
-    const HRESULT opened = mapped.Open(path, kHeaderSize + kRecordSize, kMaxIndexSize);
+    return OpenSource(&path);
+}
+
+HRESULT FullCodeIndex::OpenSource(const std::filesystem::path* path) noexcept {
+    RuntimeDataMapping mapped;
+    const HRESULT opened = mapped.Open(path, RuntimeDataSection::FullCode, kHeaderSize + kRecordSize, kMaxIndexSize);
     if (FAILED(opened)) return opened;
 
     const auto bytes = mapped.Bytes();
@@ -35,15 +38,12 @@ HRESULT FullCodeIndex::Open(const std::filesystem::path& path) noexcept {
     if (header.ReadLe32() != 0 || payload.size() % kRecordSize != 0 ||
         count != payload.size() / kRecordSize) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     if (codec::ComputeFnv1a64(payload) != kPayloadHash) return HRESULT_FROM_WIN32(ERROR_CRC);
-    mapping_.Reset();
     mapping_ = std::move(mapped);
     return S_OK;
 }
 
 HRESULT FullCodeIndex::OpenBundled() noexcept {
-    std::filesystem::path path;
-    const HRESULT resolved = ResolveSharedRuntimeDataPath(kIndexName, path);
-    return SUCCEEDED(resolved) ? Open(path) : resolved;
+    return OpenSource(nullptr);
 }
 
 uint32_t FullCodeIndex::CharacterCode(std::wstring_view character) const noexcept {

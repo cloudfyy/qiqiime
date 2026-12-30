@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/config/cfgtypes.h"
-#include "common/platform/fileutil.h"
+#include "common/platform/runtimedata.h"
 
 #include <string_view>
 
@@ -19,7 +19,8 @@ public:
         CharacterSetFilter filter) const noexcept;
 
 private:
-    ReadOnlyFileMapping mapping_;
+    HRESULT OpenSource(const std::filesystem::path* path) noexcept;
+    RuntimeDataMapping mapping_;
 };
 
 } // namespace qiqi

@@ -384,29 +384,29 @@ retains its own objects and heap allocations. In-memory fallback is available
 only when usable binary data was produced; it cannot recover an unreadable source
 or guarantee dictionary availability.
 
-Full-code practice uses the shared `data\full.idx` alongside the bundled
-dictionaries. Normal input does not open this file. When practice is enabled,
-the engine opens the installed file with read access, validates its version
-and pinned payload, and retains a read-only mapping. MSI's existing inherited
-read/execute access covers this file; no extra capabilities or write grants are
+The installed `data\qiqiime-data.dat` contains the shared read-only sections.
+Full-code practice accesses its full-code section only when enabled and
+validates the existing index version and pinned payload. MSI's inherited
+read/execute access covers the pack; no extra capabilities or write grants are
 used. A missing or denied file leaves the host in its previous input mode and
 reports the failure. The AppContainer sync fixture checks both readable and
-denied cases with a real container token; it is not a real-app acceptance test.
+denied cases of the loose index with a real container token; it is not a
+real-app acceptance test of the installed pack.
 
 The optional leading-`z` pinyin lookup and single-character pinyin hints use
-the same policy for `data\pinyin.idx`. It needs no network, extra capability or
+the same policy for the pinyin section. It needs no network, extra capability or
 write access.
 If the index cannot be read or verified, the host reports the error and keeps
 the previous leading-`z` behavior or leaves the candidate hint disabled. The
 AppContainer fixture also verifies this fallback, read-only lookup, and denied
 writes for the pinyin index.
 
-The optional Wubi split hint maps `data\wubisplit.tsv` read-only
-under the same inherited data-directory access. If it cannot be opened or
-validated, only the split hint is unavailable; pinyin lookup is unchanged.
+The optional Wubi split hint reads the Wubi split section under the same
+inherited data-directory access. If that section cannot be read or validated,
+the split hint is unavailable without affecting candidate selection.
 
-Candidate character-set filtering uses the shared `data\charset.idx`. The IME
-opens and maps this 16 KiB bitmap only after selecting GB2312 or GBK, validates
+Candidate character-set filtering uses the pack's charset section. The IME
+accesses this 16 KiB bitmap only after selecting GB2312 or GBK, validates
 its pinned payload, and never writes it. Missing or denied access retains the
 previous effective setting and reports the original result. CJK membership is
 applied before candidate limits and paging; non-CJK characters remain unchanged.
@@ -414,8 +414,8 @@ The AppContainer fixture covers readable and denied access without granting a
 new capability.
 
 Wubi output supports Simplified Chinese (the default) and Traditional Chinese,
-using the same shared read-only layout for `data\conv.idx`. The IME does not
-write the index, grant new access, or modify dictionary files. If loading fails,
+using the same shared read-only layout for the conversion section. The IME does
+not write the index, grant new access, or modify dictionary files. If loading fails,
 it reports the error and retains the previous effective output; on startup
 without a usable index, it outputs the original dictionary text.
 The AppContainer fixture exercises both readable and denied index access.

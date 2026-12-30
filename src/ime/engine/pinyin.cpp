@@ -49,8 +49,13 @@ HRESULT PinyinIndex::Open(
 HRESULT PinyinIndex::Open(
     const std::filesystem::path& path,
     bool require_tone_marked_readings) noexcept {
-    ReadOnlyFileMapping mapped;
-    const HRESULT opened = mapped.Open(path, kVersion1HeaderBytes, kMaxBytes);
+    return OpenSource(&path, require_tone_marked_readings);
+}
+
+HRESULT PinyinIndex::OpenSource(
+    const std::filesystem::path* path, bool require_tone_marked_readings) noexcept {
+    RuntimeDataMapping mapped;
+    const HRESULT opened = mapped.Open(path, RuntimeDataSection::Pinyin, kVersion1HeaderBytes, kMaxBytes);
     if (FAILED(opened)) return opened;
     const auto bytes = mapped.Bytes();
     codec::BinarySpanReader prefix(bytes.first(8));
@@ -152,7 +157,6 @@ HRESULT PinyinIndex::Open(
         return HRESULT_FROM_WIN32(
             ERROR_NOT_SUPPORTED);
     }
-    mapping_.Reset();
     mapping_ = std::move(mapped);
     version_ = version;
     forward_count_ = forward_count;
@@ -167,11 +171,7 @@ HRESULT PinyinIndex::OpenBundled() noexcept {
 
 HRESULT PinyinIndex::OpenBundled(
     bool require_tone_marked_readings) noexcept {
-    std::filesystem::path path;
-    const HRESULT resolved = ResolveSharedRuntimeDataPath(L"pinyin.idx", path);
-    return SUCCEEDED(resolved)
-        ? Open(path, require_tone_marked_readings)
-        : resolved;
+    return OpenSource(nullptr, require_tone_marked_readings);
 }
 
 std::vector<std::wstring>

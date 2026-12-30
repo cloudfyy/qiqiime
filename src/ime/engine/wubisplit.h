@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/platform/fileutil.h"
+#include "common/platform/runtimedata.h"
 
 #include <cstdint>
 #include <memory>
@@ -27,6 +27,7 @@ struct WubiDecomposition {
 class WubiDecompositionIndex final {
 public:
     HRESULT Open(const std::filesystem::path& path) noexcept;
+    HRESULT OpenBundled() noexcept;
     static HRESULT AcquireBundled(std::shared_ptr<const WubiDecompositionIndex>& output) noexcept;
     // S_FALSE means no reviewed split. Misses and failures leave output unchanged.
     HRESULT Lookup(std::wstring_view character, WubiDecomposition& output) const noexcept;
@@ -42,7 +43,8 @@ private:
         uint32_t offset;
     };
 
-    ReadOnlyFileMapping mapping_;
+    HRESULT OpenSource(const std::filesystem::path* path) noexcept;
+    RuntimeDataMapping mapping_;
     std::vector<Row> rows_;
 };
 

@@ -65,8 +65,9 @@ public:
 
     int Run(int show, std::filesystem::path table) {
         language_ = ResolveUiLanguage(LoadConfig().ui_language);
+        std::filesystem::path data_file;
         if (table.empty()) {
-            const HRESULT resolved = ResolveSharedRuntimeDataPath(L"wubisplit.tsv", table);
+            const HRESULT resolved = ResolveSharedRuntimeDataPath(kRuntimeDataPackName, data_file);
             if (FAILED(resolved)) return Fatal(T(L"无法定位拆字表。", L"Could not locate the decomposition table."), resolved);
         }
         if (auto opened = document_.OpenTable(table); !opened) {
@@ -76,7 +77,7 @@ public:
         const HRESULT app_data = GetAppDataDirectoryResult(cache);
         if (FAILED(app_data)) return Fatal(T(L"无法定位笔画数据缓存。", L"Could not locate the stroke data cache."), app_data);
         document_.SetOnlineCache(cache / L"stroke-data" / kOutlineRevision);
-        const auto data = table.parent_path();
+        const auto data = (table.empty() ? data_file : table).parent_path();
         const auto folder = data / L"hanzi-writer";
         const DWORD attributes = ::GetFileAttributesW(folder.c_str());
         if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {

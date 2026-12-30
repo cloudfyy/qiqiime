@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/platform/fileutil.h"
+#include "common/platform/runtimedata.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -40,7 +40,8 @@ public:
         std::wstring_view character) const;
 
 private:
-    ReadOnlyFileMapping mapping_;
+    HRESULT OpenSource(const std::filesystem::path* path, bool require_tone_marked_readings) noexcept;
+    RuntimeDataMapping mapping_;
     uint32_t version_ = 0;
     uint32_t forward_count_ = 0;
     uint32_t reading_count_ = 0;

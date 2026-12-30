@@ -6,6 +6,10 @@ replace the licenses or copyright notices of the materials below. The license
 texts for bundled third-party materials accompany distributions in
 [licenses](licenses/). On-demand data licenses are linked below.
 
+The installed `data\qiqiime-data.dat` groups the bundled lookup tables without
+changing their bytes or licenses. The standalone source files linked below
+correspond to its individual sections.
+
 ## Jidian Wubi dictionaries
 
 - Upstream: [KyleBing/rime-wubi86-jidian](https://github.com/KyleBing/rime-wubi86-jidian).
@@ -143,7 +147,7 @@ generator rejects unexpected source cardinality, non-BMP GBK rows, and GB2312
 rows absent from GBK; the runtime independently pins the payload FNV-1a hash.
 The output SHA-256 is
 `894043d61d19bc51ba6464fdf61019ec95eb608c518ca315f463e41f7418434d`.
-Both binaries ship once beside the dictionaries and remain under the Haifeng
+Both tables ship once as sections of the shared pack and remain under the Haifeng
 BSD-3-Clause attribution. Normal builds need neither raw source files nor
 network access.
 
@@ -254,8 +258,8 @@ Regenerate from the four source files in the pinned directory:
 .\scripts\generate_conversion_index.ps1 -OpenCCDictionaryDirectory <path-to-OpenCC-data-dictionary>
 ```
 
-The generator pins the input hashes. Normal builds ship one read-only index
-for both architectures; neither build nor runtime downloads conversion data.
+The generator pins the input hashes. Normal builds ship this index as a
+read-only section shared by both architectures; neither build nor runtime downloads conversion data.
 
 ## Microsoft Guidelines Support Library (GSL)
 
