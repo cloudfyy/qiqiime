@@ -193,6 +193,13 @@ void TestEmojiCatalog() {
     EmojiSession picker(catalog);
     QIQI_TEST_CHECK(picker.ProcessKey(VK_DOWN, false).effect == EmojiKeyEffect::Update &&
         picker.SelectedInPage() == EmojiSession::kColumns);
+    QIQI_TEST_CHECK(picker.Select(0));
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_DOWN, false, true).effect == EmojiKeyEffect::Update &&
+        picker.SelectedInPage() == 1);
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_LEFT, false, true).effect == EmojiKeyEffect::Unchanged &&
+        picker.SelectedInPage() == 1);
+    QIQI_TEST_CHECK(picker.ProcessKey(VK_UP, false, true).effect == EmojiKeyEffect::Update &&
+        picker.SelectedInPage() == 0);
     QIQI_TEST_CHECK(picker.ProcessKey('1', true).effect == EmojiKeyEffect::PassThrough);
     for (const auto key : std::array<uint32_t, 5>{'S', 'M', 'I', 'L', 'E'}) {
         QIQI_TEST_CHECK(picker.ProcessKey(key, false).effect == EmojiKeyEffect::Update);

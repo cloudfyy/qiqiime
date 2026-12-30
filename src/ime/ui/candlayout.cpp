@@ -216,7 +216,7 @@ void CandidateUI::RecalculatePopupLayout() {
         return gsl::narrow_cast<int>(std::ranges::count(label, L'\n')) + 1;
     };
     const int row_height = std::max(line_height_ + vertical_padding * 2, ScaleByDpi(preferences_.easy_reading ? 44 : 28));
-    const bool vertical = !emoji_search_ && layout_ == CandidateLayout::Vertical;
+    const bool vertical = layout_ == CandidateLayout::Vertical;
     const size_t total_pages = ComputeTotalPages(all_candidates_.size(), page_size_);
     const auto page_labels = ResolveCandidatePageLabels(ui_language_, preferences_);
     const int button_width = preferences_.easy_reading
@@ -230,7 +230,8 @@ void CandidateUI::RecalculatePopupLayout() {
     const auto header_text = FormatHeaderText();
     const int search_padding = emoji_search_ ? padding * 2 : 0;
     const int header_width = MeasureTextWidth(screen_dc.Get(), header_text) + search_padding;
-    int natural_width = header_width + navigation_width + margin_x * 2 + (navigation_width ? item_gap : 0);
+    int natural_width = (emoji_search_ && vertical ? 0 : header_width) +
+        navigation_width + margin_x * 2 + (navigation_width ? item_gap : 0);
     int candidate_width = vertical ? 0 : margin_x;
     const auto [start, end] = ComputePageRange(all_candidates_.size(), page_size_, current_page_);
     for (size_t i = start; !emoji_search_ && i < end; ++i) {
@@ -241,7 +242,9 @@ void CandidateUI::RecalculatePopupLayout() {
     if (start >= end) candidate_width = MeasureTextWidth(screen_dc.Get(), GetUiStrings(ui_language_).candidate_empty);
     natural_width = std::max(natural_width, candidate_width + margin_x * 2);
     if (emoji_search_) {
-        natural_width = std::max(ScaleByDpi(kEmojiPopupMinWidth), natural_width +
+        const int minimum_width = ScaleByDpi(
+            vertical ? CandidateUI::kPopupWidth : kEmojiPopupMinWidth);
+        natural_width = std::max(minimum_width, natural_width +
             ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_));
     } else if (!vertical || !wubi_decomposition_hint_.empty()) {
         natural_width = std::max(ScaleByDpi(kPopupWidth), natural_width);
@@ -328,14 +331,21 @@ void CandidateUI::RecalculatePopupLayout() {
         int row_bottom = row_top + row_height;
         for (size_t i = start; i < end; ++i) {
             if (emoji_search_) {
-                constexpr int columns = gsl::narrow_cast<int>(EmojiSession::kColumns);
-                const int offset = gsl::narrow_cast<int>(i - start);
-                const int column = offset % columns;
-                const int top = row_top + (offset / columns) * row_height;
-                candidate_hit_rects_.push_back({margin_x + inner_width * column / columns, top,
-                    margin_x + inner_width * (column + 1) / columns, top + row_height});
+                if (vertical) {
+                    candidate_hit_rects_.push_back(
+                        {margin_x, row_top, margin_x + inner_width, row_top + row_height});
+                    row_bottom = row_top + row_height;
+                    row_top += row_height;
+                } else {
+                    constexpr int columns = gsl::narrow_cast<int>(EmojiSession::kColumns);
+                    const int offset = gsl::narrow_cast<int>(i - start);
+                    const int column = offset % columns;
+                    const int top = row_top + (offset / columns) * row_height;
+                    candidate_hit_rects_.push_back({margin_x + inner_width * column / columns, top,
+                        margin_x + inner_width * (column + 1) / columns, top + row_height});
+                    row_bottom = top + row_height;
+                }
                 candidate_labels_.push_back(gsl::at(integrated_candidates_, i));
-                row_bottom = top + row_height;
                 continue;
             }
             const std::wstring label = FormatCandidateLabel(i - start, gsl::at(all_candidates_, i));

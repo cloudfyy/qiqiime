@@ -75,6 +75,7 @@ void TestEmojiSessionRouting() {
     config.enable_emoji = true;
     config.emoji_hotkey_enabled = true;
     config.ui_language = UiLanguage::EnUs;
+    config.candidate_layout = CandidateLayout::Vertical;
     QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     QIQI_TEST_CHECK(service->OnChange(kGuidCompartmentConfigVersion) == S_OK);
     const auto loaded = service->emoji_catalog_load_;
@@ -158,10 +159,18 @@ void TestEmojiSessionRouting() {
         ::SendMessageW(ui.WindowHandle(), WM_LBUTTONDOWN, MK_LBUTTON,
             MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
     };
+    const RECT first_emoji = ui.CandidateRect(0);
+    const RECT second_emoji = ui.CandidateRect(1);
+    QIQI_TEST_CHECK(first_emoji.left == second_emoji.left &&
+        second_emoji.top > first_emoji.top);
     QIQI_TEST_CHECK(service->emoji_session_->Query().empty() &&
         (::GetWindowLongPtrW(ui.WindowHandle(), GWL_STYLE) & WS_VSCROLL) != 0 &&
         ui.ContentHeight() > ui.CurrentHeight() &&
-        ui.CandidateRect(3 * EmojiSession::kColumns).bottom <= ui.CurrentHeight());
+        ui.CandidateRect(1).bottom <= ui.CurrentHeight());
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_DOWN, 0, &eaten) == S_OK && eaten &&
+        service->emoji_session_->SelectedInPage() == 1);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_UP, 0, &eaten) == S_OK && eaten &&
+        service->emoji_session_->SelectedInPage() == 0);
     ::SendMessageW(ui.WindowHandle(), WM_VSCROLL, SB_PAGEDOWN, 0);
     QIQI_TEST_CHECK(ui.ScrollOffset() > 0);
     manager->focused_document_ = source_document;

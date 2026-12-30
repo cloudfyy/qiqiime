@@ -418,7 +418,7 @@ bool EmojiSession::HandlesKey(uint32_t vk, bool shift) noexcept {
         vk == VK_PRIOR || vk == VK_NEXT || vk == VK_OEM_MINUS || vk == VK_OEM_PLUS;
 }
 
-EmojiKeyResult EmojiSession::ProcessKey(uint32_t vk, bool shift) {
+EmojiKeyResult EmojiSession::ProcessKey(uint32_t vk, bool shift, bool vertical_layout) {
     if (!HandlesKey(vk, shift)) return {};
     if (vk == VK_ESCAPE) return {.effect = EmojiKeyEffect::Dismiss};
     if (vk == VK_TAB) {
@@ -437,8 +437,11 @@ EmojiKeyResult EmojiSession::ProcessKey(uint32_t vk, bool shift) {
             EmojiKeyEffect::Update : EmojiKeyEffect::Unchanged};
     }
     if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) {
+        if (vertical_layout && (vk == VK_LEFT || vk == VK_RIGHT)) {
+            return {.effect = EmojiKeyEffect::Unchanged};
+        }
         const bool forward = vk == VK_RIGHT || vk == VK_DOWN;
-        const size_t distance = vk == VK_UP || vk == VK_DOWN ? kColumns : 1;
+        const size_t distance = vertical_layout || vk == VK_LEFT || vk == VK_RIGHT ? 1 : kColumns;
         const bool moved = forward ? Select(selected_ + distance) :
             selected_ >= distance && Select(selected_ - distance);
         return {.effect = moved ? EmojiKeyEffect::Update : EmojiKeyEffect::Unchanged};

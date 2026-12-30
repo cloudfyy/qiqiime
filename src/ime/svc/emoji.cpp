@@ -154,6 +154,7 @@ void QiQiTextService::ApplyEmojiAppearance(CandidateUI& ui) {
     ui.SetSkinSnapshot(ime_skin_snapshot_);
     ui.SetDisplayPreferences(GetDisplayPreferences(config_));
     ui.SetFontPreferences(GetCandidateFontPreferences(config_));
+    ui.SetLayout(config_.candidate_layout);
 }
 
 void QiQiTextService::CloseEmojiSession() {
@@ -274,7 +275,8 @@ HRESULT QiQiTextService::CommitEmojiSelection(std::wstring_view sequence, ITfCon
 
 void QiQiTextService::ProcessEmojiKey(ITfContext* context, const KeyEvent& key) {
     try {
-        const auto result = emoji_session_->ProcessKey(key.vk, key.shift);
+        const auto result = emoji_session_->ProcessKey(
+            key.vk, key.shift, config_.candidate_layout == CandidateLayout::Vertical);
         switch (result.effect) {
         case EmojiKeyEffect::Update:
             RefreshEmojiSession();

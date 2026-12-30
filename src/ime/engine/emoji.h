@@ -88,7 +88,7 @@ public:
     void SetGroup(std::optional<EmojiGroup> group);
 
     static bool HandlesKey(uint32_t vk, bool shift) noexcept;
-    EmojiKeyResult ProcessKey(uint32_t vk, bool shift);
+    EmojiKeyResult ProcessKey(uint32_t vk, bool shift, bool vertical_layout = false);
 
 private:
     void ReplaceQuery(std::wstring query);
