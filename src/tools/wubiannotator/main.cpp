@@ -12,6 +12,7 @@
 #include <richedit.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <format>
@@ -24,7 +25,7 @@ namespace {
 
 constexpr std::wstring_view kWindowClass = L"QiQiIMEWubiAnnotator";
 constexpr std::wstring_view kCanvasClass = L"QiQiIMEWubiAnnotatorCanvas";
-constexpr wchar_t kDefaultDraftName[] = L"wubi-stroke-draft.json";
+constexpr std::wstring_view kDefaultDraftName = L"wubi-stroke-draft.json";
 constexpr UINT_PTR kPlaybackTimer = 1;
 constexpr UINT_PTR kLoadTimer = 2;
 constexpr ULONGLONG kTakeStepMs = 750;
@@ -439,8 +440,9 @@ private:
     }
 
     void DraftDialog(bool save) {
+        static_assert(kDefaultDraftName.size() < kWin32PathBufferChars);
         std::array<wchar_t, kWin32PathBufferChars> name{};
-        if (save) wcscpy_s(name.data(), name.size(), kDefaultDraftName);
+        if (save) std::ranges::copy(kDefaultDraftName, name.begin());
         const auto result = dialog_detail::PromptForFile(window_,
             save ? T(L"导出标注草稿", L"Export annotation draft") : T(L"导入标注草稿", L"Import annotation draft"),
             T(L"标注草稿 (*.json)\0*.json\0", L"Annotation draft (*.json)\0*.json\0"), name,

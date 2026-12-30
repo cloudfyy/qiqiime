@@ -90,7 +90,7 @@ void TestWritingClip() {
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == colors.front());
 }
 
-void ClickButton(HWND window, int id) noexcept {
+void ClickButton(HWND window, int id) {
     const HWND button = ::GetDlgItem(window, id);
     QIQI_TEST_CHECK(button && ::IsWindowEnabled(button));
     std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
@@ -190,7 +190,7 @@ void TestRootGroups(HWND window, HWND query) {
     const ScopedSelectObject selected(dc.Get(), bitmap.Get());
     QIQI_TEST_CHECK(selected);
     const auto swatch = [&](UINT index) {
-        DRAWITEMSTRUCT draw{ODT_LISTBOX, kRoots, index, ODA_DRAWENTIRE, 0, groups, dc.Get(),
+        const DRAWITEMSTRUCT draw{ODT_LISTBOX, kRoots, index, ODA_DRAWENTIRE, 0, groups, dc.Get(),
             {0, 0, bounds.right, row_height}, 0};
         QIQI_TEST_CHECK(::SendMessageW(window, WM_DRAWITEM, kRoots, reinterpret_cast<LPARAM>(&draw)) == TRUE);
         return ::GetPixel(dc.Get(), ScalePxByDpi(14, ::GetDpiForWindow(window)), row_height / 2);
@@ -233,7 +233,9 @@ void TestTwoRootReflow(HWND window, HWND query) {
         HWND button;
         bool overlapped = false;
         bool preserved_pixels_or_redrew = false;
-    } reflow{clear};
+    };
+#pragma warning(suppress : 26496) // The window subclass updates this through DWORD_PTR.
+    Reflow reflow{clear};
     const auto observe = [](HWND control, UINT message, WPARAM wp, LPARAM lp,
                              UINT_PTR, DWORD_PTR context) noexcept -> LRESULT {
         if (message == WM_WINDOWPOSCHANGING && lp) {
