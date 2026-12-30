@@ -157,14 +157,13 @@ void CandidateUI::PaintWubiGlyph(ID2D1SolidColorBrush& brush) const noexcept {
             return TargetsStroke(step, i, owner);
         });
         brush.SetColor(ColorRefToD2DColor(WubiRootInk(owner)));
-        brush.SetOpacity(active || steps.empty() || appearance_.high_contrast ? 1.0f : 0.55f);
         auto* const shape = gsl::at(wubi_shapes_, i).Get();
         d2d_dc_target_->FillGeometry(shape, &brush);
-        brush.SetOpacity(1.0f);
-        if (!steps.empty() && TargetsStroke(steps.back(), i, owner)) {
+        if (active) {
             DrawStrokeOutline(*d2d_dc_target_.Get(), *shape, brush,
                 ColorRefToD2DColor(skin_colors_.Get(SkinColor::Background)),
-                ColorRefToD2DColor(skin_colors_.Get(SkinColor::CandidateText)), transform._11, 1.0f);
+                ColorRefToD2DColor(skin_colors_.Get(SkinColor::CandidateText)),
+                transform._11, TargetsStroke(steps.back(), i, owner) ? 1.5f : 1.0f);
         }
     }
 }

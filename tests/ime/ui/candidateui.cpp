@@ -549,15 +549,9 @@ void TestWubiGlyphPreview() {
         const auto background = PaintCandidatePixel(*ui.Get(), outside);
         QIQI_TEST_CHECK(ink == *first_root->text_color_override && background != CLR_INVALID &&
             ColorContrastRatio(ink, background) >= 4.5);
-        if (theme != UiTheme::HighContrast) {
-            const auto second_root = std::ranges::find(items, L"2. 又", &CandidatePaintItem::text);
-            QIQI_TEST_CHECK(second_root != items.end() && second_root->text_color_override);
-            const POINT second{box.right - (box.right - box.left) / 4, inside.y};
-            const auto dimmed = PaintCandidatePixel(*ui.Get(), second);
-            QIQI_TEST_CHECK(dimmed != CLR_INVALID && dimmed != background &&
-                ColorContrastRatio(dimmed, background) + 0.5 <
-                    ColorContrastRatio(*second_root->text_color_override, background));
-        }
+        const POINT second{box.right - (box.right - box.left) / 4, inside.y};
+        const auto unmatched = PaintCandidatePixel(*ui.Get(), second);
+        QIQI_TEST_CHECK(unmatched != CLR_INVALID && ColorContrastRatio(unmatched, background) >= 3.0);
     }
 
     const auto check_text_fallback = [&] {

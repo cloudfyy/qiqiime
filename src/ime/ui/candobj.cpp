@@ -11,6 +11,7 @@
 #include "ime/fsm/fsm.h"
 #include <algorithm>
 #include <format>
+#include <utility>
 
 namespace qiqi {
 std::wstring_view PinyinAnnotation(
@@ -331,16 +332,25 @@ void CandidateUI::SetCandidates(std::wstring code,
     if (page_changed) changed_flags |= TF_CLUIE_CURRENTPAGE;
     ui_element_lifecycle_.MarkCandidateUpdate(changed_flags);
 
+    const auto previous_emoji_tab = std::exchange(previous_emoji_tab_, std::nullopt);
     RefreshPopupLayout();
     if (is_shown_ && hwnd_ && candidate_tree_changed) {
         std::ignore = RaiseAccessibilityStructureChanged();
     }
     if (is_shown_ && hwnd_) {
-        std::ignore = RaiseAccessibilityPageChanged(
-            old_current_page,
-            old_page_count,
-            old_previous_page_enabled,
-            old_next_page_enabled);
+        if (emoji_search_) {
+            const auto current_tab = ActiveEmojiTab();
+            if (previous_emoji_tab && *previous_emoji_tab != current_tab) {
+                std::ignore = RaiseAccessibilityItemStatusChanged(
+                    EmojiTabName(*previous_emoji_tab), EmojiTabName(current_tab));
+            }
+        } else {
+            std::ignore = RaiseAccessibilityPageChanged(
+                old_current_page,
+                old_page_count,
+                old_previous_page_enabled,
+                old_next_page_enabled);
+        }
     }
     if (is_shown_ && hwnd_ && AccessibleCandidateCount() > 0) {
         if (candidate_tree_changed || selection_changed) {
@@ -403,9 +413,13 @@ void CandidateUI::UpdateWubiDecompositionHint() {
 }
 
 void CandidateUI::SetEmojiSearch(bool enabled, std::optional<EmojiGroup> group) noexcept {
+    if (enabled && emoji_search_ && emoji_group_ != group && !previous_emoji_tab_) {
+        previous_emoji_tab_ = ActiveEmojiTab();
+    }
     emoji_search_ = enabled;
     emoji_group_ = group;
     if (!enabled) {
+        previous_emoji_tab_.reset();
         HideEmojiTabTooltip();
         emoji_user_positioned_ = false;
     }

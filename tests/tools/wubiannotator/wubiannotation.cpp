@@ -28,6 +28,7 @@ constexpr std::string_view kOutline = R"({"strokes":["M1 1 H20 V3 H1 Z","M0 10 Q
 constexpr std::string_view kSingleStrokeOutline =
     R"({"strokes":["M100 500 H900 V600 H100 Z"],"medians":[[[100,550],[900,550]]]})";
 constexpr int kAnnotationFilter = 104;
+constexpr int kEdit = 110;
 constexpr int kClear = 111;
 constexpr int kAddUnmarked = 113;
 constexpr int kProgress = 114;
@@ -176,7 +177,8 @@ void TestRecentStroke(HWND window, HWND query) {
     constexpr int kPlay = 107;
     constexpr int kNext = 108;
     constexpr int kWrite = 109;
-    QIQI_TEST_CHECK(!::GetDlgItem(window, 110));
+    const HWND edit = ::GetDlgItem(window, kEdit);
+    QIQI_TEST_CHECK(edit && test::ControlText(edit) == L"Return to annotation" && !::IsWindowEnabled(edit));
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
     WaitForEnabled(window, kFirstStroke + 2);
 
@@ -357,10 +359,21 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(::GetUpdateRect(canvas, nullptr, FALSE));
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(label(0) == L"目:H · 0 strokes" && label(1) == L"左下竖折:N · 1 strokes");
+    const HWND edit = ::GetDlgItem(window, kEdit);
     ClickButton(window, kNext);
     QIQI_TEST_CHECK(!::IsWindowEnabled(groups) && ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
-    ClickCanvas(window);
-    QIQI_TEST_CHECK(::IsWindowEnabled(groups) && ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 1);
+    QIQI_TEST_CHECK(::IsWindowEnabled(edit));
+    std::ignore = ::SetFocus(edit);
+    QIQI_TEST_CHECK(::GetFocus() == edit);
+    ClickButton(window, kEdit);
+    QIQI_TEST_CHECK(!::IsWindowEnabled(edit) && ::GetFocus() == groups &&
+        ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 1);
+    ClickButton(window, kNext);
+    const HWND step_button = ::GetDlgItem(window, kNext);
+    MSG escape{.hwnd = step_button, .message = WM_KEYDOWN, .wParam = VK_ESCAPE};
+    QIQI_TEST_CHECK(::IsDialogMessageW(window, &escape));
+    QIQI_TEST_CHECK(::IsWindowEnabled(groups) && !::IsWindowEnabled(edit) &&
+        ::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 1 && label(1) == L"左下竖折:N · 1 strokes");
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(label(1) == L"左下竖折:N · 0 strokes");
 }

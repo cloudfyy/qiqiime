@@ -32,27 +32,6 @@ std::wstring FormatPageStatus(
             L" / " + std::to_wstring(page_count) + L" 页";
 }
 
-HRESULT MakePageStatusVariant(
-    UiLanguage language, size_t page_index, size_t page_count, VARIANT* value) noexcept {
-    if (!value) return E_POINTER;
-    ::VariantInit(value);
-    if (page_count == 0) return S_OK;
-    try {
-        return MakeBstrVariant(
-            FormatPageStatus(language, page_index, page_count), value);
-    } catch (const std::bad_alloc&) {
-        QIQI_LOG_ERROR(
-            "CandidateUI page status allocation failed (hr=0x{:08x})",
-            gsl::narrow_cast<unsigned int>(E_OUTOFMEMORY));
-        return E_OUTOFMEMORY;
-    } catch (...) {
-        QIQI_LOG_ERROR(
-            "CandidateUI page status formatting failed (hr=0x{:08x})",
-            gsl::narrow_cast<unsigned int>(E_FAIL));
-        return E_FAIL;
-    }
-}
-
 HRESULT MakeRuntimeId(HWND hwnd, long child_id, SAFEARRAY** out) noexcept {
     const LONG count = child_id >= 0 ? 3 : 2;
     const std::array<long, 3> indices{
@@ -459,6 +438,7 @@ STDMETHODIMP CandidateUI::GetPropertyValue(
         case UIA_NamePropertyId:
             return MakeBstrVariant(emoji_search_ ? EmojiSearchTitle() : L"IME Candidate Window", value);
         case UIA_ItemStatusPropertyId: {
+            if (emoji_search_) return MakeBstrVariant(EmojiTabName(ActiveEmojiTab()), value);
             try {
                 const std::wstring status = AccessiblePageStatus();
                 return status.empty()
@@ -841,6 +821,21 @@ HRESULT CandidateUI::RaiseAccessibilityPropertyChanged(
     return hr;
 }
 
+HRESULT CandidateUI::RaiseAccessibilityItemStatusChanged(
+    std::wstring_view previous, std::wstring_view current) noexcept {
+    auto old_status = MakeEmptyAutomationVariant();
+    auto new_status = MakeEmptyAutomationVariant();
+    const auto clear_variants = gsl::finally([&]() noexcept {
+        std::ignore = ::VariantClear(&old_status);
+        std::ignore = ::VariantClear(&new_status);
+    });
+    HRESULT hr = previous.empty() ? S_OK : MakeBstrVariant(previous, &old_status);
+    if (SUCCEEDED(hr) && !current.empty()) hr = MakeBstrVariant(current, &new_status);
+    if (!log::CheckHResult(hr, "CandidateUI::AllocateItemStatus", log::Level::warn,
+            {.keyword = log::Keyword::UI})) return hr;
+    return RaiseAccessibilityPropertyChanged(this, UIA_ItemStatusPropertyId, old_status, new_status);
+}
+
 HRESULT CandidateUI::RaiseAccessibilityPageChanged(
     size_t previous_page,
     size_t previous_page_count,
@@ -854,23 +849,15 @@ HRESULT CandidateUI::RaiseAccessibilityPageChanged(
     }
 
     HRESULT result = S_OK;
-    auto old_status = MakeEmptyAutomationVariant();
-    auto new_status = MakeEmptyAutomationVariant();
-    const auto clear_variants = gsl::finally([&]() noexcept {
-        std::ignore = ::VariantClear(&old_status);
-        std::ignore = ::VariantClear(&new_status);
-    });
-    HRESULT hr = MakePageStatusVariant(
-        ui_language_, previous_page, previous_page_count, &old_status);
-    if (SUCCEEDED(hr)) {
-        hr = MakePageStatusVariant(
-            ui_language_, current_page_, page_count, &new_status);
+    try {
+        result = RaiseAccessibilityItemStatusChanged(
+            FormatPageStatus(ui_language_, previous_page, previous_page_count),
+            FormatPageStatus(ui_language_, current_page_, page_count));
+    } catch (const std::bad_alloc&) {
+        std::ignore = log::CheckHResult(E_OUTOFMEMORY, "CandidateUI::FormatPageStatus",
+            log::Level::warn, {.keyword = log::Keyword::UI});
+        return E_OUTOFMEMORY;
     }
-    if (FAILED(hr)) return hr;
-    result = PreserveFirstFailure(
-        result,
-        RaiseAccessibilityPropertyChanged(
-            this, UIA_ItemStatusPropertyId, old_status, new_status));
 
     const auto raise_enabled = [&](bool next_page, VARIANT_BOOL old_enabled) {
         if (previous_page_count <= 1 || page_count <= 1) return;

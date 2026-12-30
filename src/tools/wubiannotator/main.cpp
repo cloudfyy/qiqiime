@@ -35,8 +35,9 @@ constexpr int kRootRowHeight = 26;
 constexpr size_t kVisibleRootRows = 4;
 
 enum class Control : int {
+    Cancel = IDCANCEL,
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
-    Play, Next, Write, Clear = 111, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
+    Play, Next, Write, Edit, Clear, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
     FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
@@ -195,8 +196,7 @@ private:
             }
             if (message == WM_LBUTTONUP && self->selected_) {
                 if (self->mode_ != Mode::Edit) {
-                    self->StopPlayback();
-                    self->RefreshDisplay();
+                    self->ResumeEditing();
                     return 0;
                 }
                 RECT bounds{};
@@ -220,8 +220,8 @@ private:
         return ::DefWindowProcW(hwnd, message, wp, lp);
     }
 
-    void ReportCallbackError(HRESULT hr) noexcept {
-        std::ignore = Success(hr, "Wubi annotator window operation");
+    void ReportCallbackError(HRESULT hr, std::string_view operation = "Wubi annotator window operation") noexcept {
+        std::ignore = Success(hr, operation);
         if (status_) ::SetWindowTextW(status_, T(L"窗口操作失败，详情见日志。", L"Window operation failed; see the log."));
     }
 
@@ -289,6 +289,7 @@ private:
         play_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Play);
         next_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Next);
         write_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Write);
+        edit_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Edit);
         clear_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Clear);
         step_ = Child(WC_EDITW, L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, StepText);
         data_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
@@ -297,7 +298,7 @@ private:
         progress_ = Child(WC_STATICW, L"", SS_RIGHT | SS_CENTERIMAGE, Progress);
         status_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, StatusText);
         if (!import_ || !export_ || !source_ || !query_label_ || !query_ || !add_unmarked_ || !filter_ || !list_ ||
-            !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !clear_ || !step_ ||
+            !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !edit_ || !clear_ || !step_ ||
             !data_label_ || !raw_ || !progress_ || !status_) return false;
         ::SendMessageW(query_, EM_SETLIMITTEXT, 32768, 0);
         ::SendMessageW(raw_, EM_EXLIMITTEXT, 0, 512 * 1024);
@@ -314,7 +315,7 @@ private:
     }
 
     HRESULT RelabelControls() const {
-        const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
+        const std::array<std::pair<HWND, const wchar_t*>, 12> labels{{
             {window_, Title()},
             {import_, T(L"导入草稿…", L"Import draft...")},
             {export_, T(L"导出草稿…", L"Export draft...")},
@@ -324,6 +325,7 @@ private:
             {play_, T(L"播放取码", L"Play take order")},
             {next_, T(L"取码单步", L"Step")},
             {write_, T(L"播放笔顺", L"Play stroke order")},
+            {edit_, T(L"返回标注", L"Return to annotation")},
             {clear_, T(L"清除当前字标注", L"Clear current marks")},
             {data_label_, T(L"笔画数据", L"Stroke data")},
         }};
@@ -433,7 +435,9 @@ private:
         move(play_, right, buttons_y, third, row);
         move(next_, right + third + gap, buttons_y, third, row);
         move(write_, right + (third + gap) * 2, buttons_y, third, row);
-        move(clear_, right, buttons_y + row + gap, right_width, row);
+        const int half = (right_width - gap) / 2;
+        move(edit_, right, buttons_y + row + gap, half, row);
+        move(clear_, right + half + gap, buttons_y + row + gap, right_width - half - gap, row);
         const int step_y = buttons_y + row * 2 + gap * 2;
         const int step_height = Scale(60);
         const int raw_y = step_y + step_height + Scale(26);
@@ -714,6 +718,7 @@ private:
         for (HWND control : {list_, import_, add_unmarked_}) ::EnableWindow(control, available);
         for (HWND control : {filter_, export_}) ::EnableWindow(control, available && !document_.Worklist().empty());
         for (HWND button : {play_, next_, write_}) ::EnableWindow(button, ready);
+        ::EnableWindow(edit_, ready && !editing);
         ::EnableWindow(clear_, editing && document_.HasMarks(selected_->character));
         ::EnableWindow(roots_, editing);
         for (HWND number : numbers_) ::EnableWindow(number, editing);
@@ -880,7 +885,7 @@ private:
             else if (focus < split.roots.size()) details = std::format(L"{} · {}", step_index_ + 1, gsl::at(split.roots, focus));
             else details = Format(L"末笔识别键 {}（无额外笔画）", L"Last-stroke identifier {} (no extra stroke)",
                 split.text.identifier_key);
-            if (!editing) details.append(T(L"\r\n点击画布继续标注。", L"\r\nClick the canvas to resume editing."));
+            if (!editing) details.append(T(L"\r\n按 Esc 或选择「返回标注」。", L"\r\nPress Esc or choose Return to annotation."));
             if (!::SetWindowTextW(step_, details.c_str())) ReportCallbackError(LastErrorToHResult());
         } else {
             ::SetWindowTextW(codes_, L"");
@@ -959,6 +964,21 @@ private:
         StopTimer();
         mode_ = Mode::Edit;
         step_index_ = 0;
+    }
+
+    void ResumeEditing() {
+        if (mode_ == Mode::Edit) return;
+        const bool return_button_focused = ::GetFocus() == edit_;
+        StopPlayback();
+        RefreshDisplay();
+        if (return_button_focused) {
+            ::SetLastError(ERROR_SUCCESS);
+            std::ignore = ::SetFocus(roots_);
+            const DWORD error = ::GetLastError();
+            if (::GetFocus() != roots_) {
+                ReportCallbackError(Win32ErrorToHResult(error), "Wubi annotator resume focus");
+            }
+        }
     }
 
     size_t TakeSteps() const noexcept {
@@ -1078,6 +1098,8 @@ private:
                 case AddUnmarked: AddUnmarkedBatch(); break;
                 case Play: PlayMode(Mode::Take); break;
                 case Write: PlayMode(Mode::Writing); break;
+                case Edit:
+                case Cancel: ResumeEditing(); break;
                 case Next:
                     if (selected_) {
                         StopTimer();
@@ -1164,7 +1186,7 @@ private:
     HWND query_label_ = nullptr, query_ = nullptr, add_unmarked_ = nullptr, filter_ = nullptr, list_ = nullptr,
         drawing_ = nullptr;
     HWND root_title_ = nullptr, roots_ = nullptr, codes_ = nullptr, play_ = nullptr, next_ = nullptr,
-        write_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
+        write_ = nullptr, edit_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
         raw_ = nullptr, progress_ = nullptr, status_ = nullptr;
     std::stop_source load_stop_;
     // The async future joins before the document and other window members are destroyed.

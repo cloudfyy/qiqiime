@@ -330,6 +330,8 @@ private:
         PROPERTYID property_id,
         VARIANT old_value,
         VARIANT new_value) noexcept;
+    HRESULT RaiseAccessibilityItemStatusChanged(
+        std::wstring_view previous, std::wstring_view current) noexcept;
     HRESULT RaiseAccessibilityPageChanged(
         size_t previous_page,
         size_t previous_page_count,
@@ -422,6 +424,7 @@ private:
     bool emoji_search_ = false;
     bool emoji_user_positioned_ = false;
     std::optional<EmojiGroup> emoji_group_;
+    std::optional<size_t> previous_emoji_tab_;
     std::function<void(std::optional<EmojiGroup>)> emoji_group_callback_;
     int available_width_ = 1280;
     int available_height_ = 720;

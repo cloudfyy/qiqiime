@@ -75,7 +75,8 @@ Tab 栏的背景、文字、选中态、焦点及横向翻页箭头使用所选�
 `HelpText` 属性读取，不修改候选项名称或宿主取得的候选字符串。
 “五笔拆字提示同时显示图形和按键”默认关闭，且只在拆字提示开启时可设置。
 有本地图形数据时，候选窗底部会显示字形和按键；没有图形时仍显示文字提示，
-图形预览也不替代高亮项的 `HelpText`。
+图形预览也不替代高亮项的 `HelpText`。已匹配的笔画以描边区分，未匹配的笔画
+不会被淡化。
 “候选字集”独立于主词库提供 GB2312、GBK 和“当前词库”（不限制字集）；只限制 CJK
 表意字，ASCII、标点、数字和 Emoji 保留。候选过滤在数量截断、分页和唯一
 四码上屏前执行，词组含一个范围外表意字就整体隐藏。
@@ -265,6 +266,9 @@ Log Monitor 列表可用 `Enter` 或 `F6` 进入详情，详情中按 `Esc` 或 
 列表、详情、分隔条及工具栏具有不同的中英文 UIA 名称和帮助文本；
 进入详情仍暂停跟随，采集继续。
 
+五笔笔画标注工具可用字根列表和编号按钮标注。播放期间或结束后，按 `Esc`
+或选择「返回标注」即可继续编辑同一个字和字根，不需要点击画布。
+
 上述窗口继续使用原生 ListView、Edit、Toolbar 等 UIA 提供者；
 仅通过 Windows Accessible Property Services 补齐缺少的名称、帮助和快捷键。
 自动回归读取真实 UIA 属性，并在 96/144/192 DPI、200% 文字、关怀模式、
@@ -294,6 +298,8 @@ Log Monitor 列表可用 `Enter` 或 `F6` 进入详情，详情中按 `Esc` 或 
 主题决定明暗，皮肤决定色彩家族；系统及手选高对比度优先，选择皮肤不改变主题。
 候选窗、自绘快捷菜单、设置候选预览、Emoji／符号面板及其滚动条和分类提示、浮动工具条
 及其悬停提示接入皮肤。Emoji 滚动条保留原生操作及辅助功能；独立工具窗口换肤留待后续。
+用 Tab 或鼠标切换 Emoji／符号分类时，面板的 UIA `ItemStatus` 提供当前分类名称，
+并发送属性变化事件，不转移输入焦点。实际是否自动播报取决于读屏器。
 实际颜色读取注册表的已验证快照，程序内置配色只用于初始化缺失目录；
 一期不透明，固定二十一个稳定 ID，不支持仅靠新增注册表键添加新皮肤。
 详见[皮肤设计与配置契约](ime-skins.md)。
@@ -524,6 +530,15 @@ help, and keyboard-shortcut metadata. Automated tests read real UIA properties
 across 96/144/192 DPI, 200% text, Comfort mode, high contrast, and page/list
 focus transitions. This is not a claim of full Narrator, voice, or host
 certification.
+
+The Wubi Stroke Annotator provides a root list and numbered stroke buttons.
+During or after playback, press Escape or choose **Return to annotation** to
+resume editing the same character and root without clicking the canvas.
+In the IME's own candidate window, graphical Wubi hints retain text in the
+highlighted candidate's UIA `HelpText`. Matched strokes are outlined without
+dimming the others. The emoji and symbol picker exposes the active category
+through UIA `ItemStatus` and raises a property change when it switches, without
+moving input focus. Automatic speech depends on the screen reader.
 
 App-owned desktop UI, including the IME quick menu, floating status bar, tooltips,
 and Help/About, prefers Microsoft YaHei UI when displaying Simplified Chinese

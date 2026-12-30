@@ -3,6 +3,7 @@
 
 #include "ime/svc/test.h"
 #include "ime/svc/flowfixture.h"
+#include "ime/ui/automation.h"
 
 namespace qiqi::test::service_cases {
 
@@ -139,6 +140,17 @@ void TestEmojiSessionRouting() {
         CandidatePaintItem::SelectionStyle::Outline);
     BOOL shown = FALSE;
     QIQI_TEST_CHECK(ui.IsShown(&shown) == S_OK && shown);
+    const auto category = [&ui] {
+        return candidate_cases::ReadAutomationString(&ui, UIA_ItemStatusPropertyId);
+    };
+    unsigned category_changes = 0;
+    ui.SetAccessibilityPropertyObserverForTest([&](PROPERTYID property) noexcept {
+        if (property == UIA_ItemStatusPropertyId) ++category_changes;
+    });
+    const auto clear_observer = gsl::finally([&ui]() noexcept {
+        ui.SetAccessibilityPropertyObserverForTest({});
+    });
+    QIQI_TEST_CHECK(category() == L"All emoji and symbols");
     const RECT first_tab = active_tab->rect;
     const RECT title_rect = title_bar->rect;
     const RECT close_rect = close_button->rect;
@@ -216,6 +228,7 @@ void TestEmojiSessionRouting() {
             EmojiGroup::InputSymbols &&
         service->emoji_session_->Results().size() ==
             191);
+    QIQI_TEST_CHECK(category() == L"Input symbols" && category_changes == 1);
     QIQI_TEST_CHECK(
         service->OnKeyDown(
             context.Get(), VK_RETURN, 0, &eaten) ==
@@ -224,6 +237,9 @@ void TestEmojiSessionRouting() {
         service->emoji_session_ &&
         context->range_->text_ ==
             L"\u2014");
+    QIQI_TEST_CHECK(category_changes == 1);
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_TAB, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(category() == L"All emoji and symbols" && category_changes == 2);
     context->range_->text_.clear();
     service->CloseEmojiSession();
     QIQI_TEST_CHECK(

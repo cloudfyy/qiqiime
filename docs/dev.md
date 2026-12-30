@@ -825,8 +825,9 @@ has a thicker outline in the selected group and an asterisk on its number.
 These markers are not saved.
 The raw stroke pane highlights the corresponding entries. Both take-order and
 handwriting playback use the current glyph's cached Direct2D paths.
-Click anywhere on the canvas to return to editing during or after playback.
-That click does not assign a stroke.
+During or after playback, press **Esc**, choose **Return to annotation**, or
+click the canvas to resume editing the same character and root group. These
+actions do not assign a stroke.
 Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
 Import validates all entries before changing marks, resumes at the first
