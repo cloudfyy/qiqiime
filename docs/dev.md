@@ -261,6 +261,9 @@ on a worker that retains the WAV data, with at most one newer effect pending.
 
 `QiQiCandidateReplayTest` deterministically replays every Jidian and Haifeng
 input prefix plus isolated pin/block/promotion/short-code/single-character rules.
+Replay keeps the production scan and candidate limits but disables the elapsed
+time limit so runner load cannot change the saved candidate list. Interactive
+queries keep their time budget.
 It compares the results with the versioned JSONL baseline under
 `tests\ime\replay\baseline`; normal tests never update it. After an intentional
 candidate or dictionary change, review the reported first-choice, exact/short

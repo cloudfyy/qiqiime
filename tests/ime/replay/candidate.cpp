@@ -39,6 +39,7 @@ using Json = nlohmann::ordered_json;
 constexpr unsigned int kBaselineFormat = 1;
 constexpr unsigned int kGeneratorVersion = 1;
 constexpr size_t kMaximumReportedDifferences = 20;
+constexpr qiqi::CandidateQueryBudgetSettings kReplayBudget{.max_duration_ns = 0};
 constexpr std::array<std::string_view, 4> kRuntimeDataFiles{
     "wubi86_jidian.txt",
     "wubi86_jidian_extra.txt",
@@ -245,6 +246,8 @@ MakeRecord(
     std::string scenario,
     std::wstring_view code,
     qiqi::CandidateSnapshot snapshot) {
+    Require(snapshot.stats.truncation != qiqi::CandidateTruncationReason::TimeBudget,
+        "Candidate replay was truncated by the wall-clock budget.");
     return {
         .scenario = std::move(scenario),
         .code = std::wstring(code),
@@ -404,6 +407,7 @@ GenerateProductionProfile(
                     TraditionalToSimplified,
             .conversion_index =
                 &conversion,
+            .budget = kReplayBudget,
         });
     const auto codes =
         EnumerateQueryCodes(runtime);
@@ -524,6 +528,7 @@ GenerateRuleProfile(
                     TraditionalToSimplified,
             .conversion_index =
                 &conversion,
+            .budget = kReplayBudget,
         });
     WriteRecord(
         output,
@@ -554,6 +559,7 @@ GenerateRuleProfile(
                         TraditionalToSimplified,
                 .conversion_index =
                     &conversion,
+                .budget = kReplayBudget,
             });
     WriteRecord(
         output,
