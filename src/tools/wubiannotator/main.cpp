@@ -40,7 +40,7 @@ enum class Control : int {
     FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
-enum class WorklistFilter : int { All, Unmarked, Marked };
+enum class WorklistFilter : int { All, Unmarked, Marked, Partial, Complete };
 using LoadResult = std::variant<Result<Selection>, Result<std::wstring>>;
 
 bool Success(HRESULT hr, std::string_view operation) noexcept {
@@ -184,7 +184,7 @@ private:
                 }
                 const HRESULT hr = self->canvas_.Draw(paint.Get(), bounds,
                     std::span<const COLORREF>(self->colors_).first(self->StrokeCount()), self->Writing(),
-                    self->mode_ == Mode::Edit ? self->recent_stroke_ : std::nullopt);
+                    self->selected_strokes_, self->recent_stroke_);
                 if (hr == D2DERR_RECREATE_TARGET) {
                     std::ignore = ::InvalidateRect(hwnd, nullptr, FALSE);
                 } else if (FAILED(hr)) {
@@ -238,8 +238,17 @@ private:
     }
 
     void UpdateProgress() {
-        const auto label = std::format(L"{}/{}", document_.MarkedCount(), document_.CharacterCount());
-        if (!::SetWindowTextW(progress_, label.c_str())) ReportCallbackError(LastErrorToHResult());
+        const auto counts = document_.CountByStatus();
+        auto label = Format(L"未标注 {}  ·  部分标注 {}  ·  标注完整 {}  ·  总计 {}",
+            L"Unmarked {}  ·  Partial {}  ·  Complete {}  ·  Total {}",
+            counts.unmarked, counts.partial, counts.complete, document_.CharacterCount());
+        if (label == progress_text_) return;
+        if (!::SetWindowTextW(progress_, label.c_str())) {
+            ReportCallbackError(LastErrorToHResult());
+            return;
+        }
+        progress_text_ = std::move(label);
+        Layout();
     }
 
     HRESULT RelabelDraftName() const {
@@ -281,7 +290,7 @@ private:
         next_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Next);
         write_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Write);
         clear_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Clear);
-        step_ = Child(WC_STATICW, L"", SS_LEFT, StepText);
+        step_ = Child(WC_EDITW, L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, StepText);
         data_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
         raw_ = Child(MSFTEDIT_CLASS, L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY |
             ES_AUTOVSCROLL | ES_NOHIDESEL, Data, WS_EX_CLIENTEDGE);
@@ -323,7 +332,8 @@ private:
         }
         const auto current = ::SendMessageW(filter_, CB_GETCURSEL, 0, 0);
         ::SendMessageW(filter_, CB_RESETCONTENT, 0, 0);
-        for (const auto* label : {T(L"全部", L"All"), T(L"未标注", L"Unmarked"), T(L"已标注", L"Marked")}) {
+        for (const auto* label : {T(L"全部", L"All"), T(L"未标注", L"Unmarked"), T(L"有标注", L"Any marks"),
+                 T(L"部分标注", L"Partially marked"), T(L"标注完整", L"Complete")}) {
             if (::SendMessageW(filter_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)) < 0) return E_OUTOFMEMORY;
         }
         if (::SendMessageW(filter_, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(std::max<LRESULT>(current, 0)), 0) == CB_ERR) {
@@ -348,7 +358,7 @@ private:
         UpdateFont();
         RefreshRootGroups();
         RefreshDisplay();
-        Layout();
+        UpdateProgress();
     }
 
     void UpdateFont() noexcept {
@@ -425,10 +435,24 @@ private:
         move(write_, right + (third + gap) * 2, buttons_y, third, row);
         move(clear_, right, buttons_y + row + gap, right_width, row);
         const int step_y = buttons_y + row * 2 + gap * 2;
-        move(step_, right, step_y, right_width, Scale(35));
-        move(data_label_, right, step_y + Scale(35), right_width, Scale(24));
-        move(raw_, right, step_y + Scale(61), right_width, bottom - step_y - Scale(61));
-        const int progress_width = Scale(96);
+        const int step_height = Scale(60);
+        const int raw_y = step_y + step_height + Scale(26);
+        move(step_, right, step_y, right_width, step_height);
+        move(data_label_, right, step_y + step_height, right_width, Scale(24));
+        move(raw_, right, raw_y, right_width, bottom - raw_y);
+        int progress_width = Scale(400);
+        if (!progress_text_.empty()) {
+            const ScopedWindowDC dc(progress_);
+            const ScopedSelectObject selected(dc.Get(), font_.Get());
+            SIZE extent{};
+            if (dc && selected && ::GetTextExtentPoint32W(
+                    dc.Get(), progress_text_.data(), gsl::narrow_cast<int>(progress_text_.size()), &extent)) {
+                progress_width = gsl::narrow_cast<int>(extent.cx) + Scale(4);
+            } else {
+                std::ignore = Success(LastErrorToHResult(), "Wubi annotator status count measurement");
+            }
+        }
+        progress_width = std::min(progress_width, std::max(1, width - margin * 2 - gap - Scale(100)));
         const int progress_left = width - margin - progress_width;
         move(status_, margin, bottom + gap, progress_left - gap - margin, row);
         move(progress_, progress_left, bottom + gap, progress_width, row);
@@ -522,13 +546,24 @@ private:
             Report(matches.error());
             return;
         }
-        const auto filter = ::SendMessageW(filter_, CB_GETCURSEL, 0, 0);
+        const auto filter_index = ::SendMessageW(filter_, CB_GETCURSEL, 0, 0);
+        if (filter_index < 0 || filter_index > std::to_underlying(WorklistFilter::Complete)) {
+            ReportCallbackError(E_FAIL);
+            return;
+        }
+        const auto filter = WorklistFilter{gsl::narrow_cast<int>(filter_index)};
         const std::wstring keep(preferred.empty() && selected_ ? std::wstring_view(selected_->character) : preferred);
+        const auto matches_filter = [&](std::wstring_view value) {
+            if (filter == WorklistFilter::All) return true;
+            const auto state = document_.Coverage(value).status;
+            return (filter == WorklistFilter::Unmarked && state == AnnotationStatus::Unmarked) ||
+                (filter == WorklistFilter::Marked && state != AnnotationStatus::Unmarked) ||
+                (filter == WorklistFilter::Partial && state == AnnotationStatus::Partial) ||
+                (filter == WorklistFilter::Complete && state == AnnotationStatus::Complete);
+        };
         visible_.clear();
         for (const auto& value : *matches) {
-            if (filter <= std::to_underlying(WorklistFilter::All) ||
-                document_.HasMarks(value) == (filter == std::to_underlying(WorklistFilter::Marked)) ||
-                (keep_editing && value == keep)) {
+            if ((keep_editing && value == keep) || matches_filter(value)) {
                 visible_.push_back(value);
             }
         }
@@ -770,6 +805,44 @@ private:
         }
     }
 
+    std::wstring EditingDetails(const Selection& selection) const {
+        const auto& split = selection.split;
+        const auto& marks = document_.Marks(selection);
+        const auto coverage = document_.Coverage(selection.character);
+        const auto* state = coverage.status == AnnotationStatus::Complete ? T(L"标注完整", L"Complete") :
+            coverage.status == AnnotationStatus::Partial ? T(L"部分标注", L"Partially marked") : T(L"未标注", L"Unmarked");
+        const auto coded = std::ranges::count_if(split.take_order,
+            [&](size_t index) { return !gsl::at(marks, index).empty(); });
+        auto details = Format(L"{}：{}/{} 个取码字根已分组（未复核草稿）",
+            L"{}: {}/{} coded roots marked (unreviewed draft)", state, coded, split.take_order.size());
+        const auto list_missing = [this](const std::bitset<kMaxStrokes>& missing, const auto& label) {
+            std::wstring list;
+            for (size_t i = 0; i < missing.size(); ++i) {
+                if (!missing.test(i)) continue;
+                if (!list.empty()) list.append(T(L"、", L", "));
+                list.append(label(i));
+            }
+            return list;
+        };
+        if (coverage.missing_roots.any()) {
+            const auto groups = list_missing(coverage.missing_roots, [&](size_t i) {
+                return Format(L"第 {} 组 {}", L"#{} {}", i + 1, gsl::at(split.roots, i));
+            });
+            details.append(Format(L"\r\n缺少字根分组：{}", L"\r\nEmpty root groups: {}", groups));
+        }
+        if (coverage.missing_strokes.any()) {
+            const auto strokes = list_missing(coverage.missing_strokes, [](size_t i) { return std::to_wstring(i + 1); });
+            details.append(Format(L"\r\n未分组笔画：{}", L"\r\nUnassigned strokes: {}", strokes));
+        }
+        if (coverage.exceeds_root_limit) {
+            details.append(T(L"\r\n字根数超出图形包上限。", L"\r\nToo many root groups for the glyph pack."));
+        }
+        if (recent_stroke_) {
+            details.append(Format(L"\r\n刚标注：第 {} 笔", L"\r\nJust marked: stroke {}", *recent_stroke_ + 1));
+        }
+        return details;
+    }
+
     void RefreshDisplay() {
         UpdateControls();
         const bool editing = mode_ == Mode::Edit;
@@ -777,7 +850,6 @@ private:
             ? recent_stroke_ : std::nullopt);
         if (selected_) {
             const auto& split = selected_->split;
-            const auto& marks = document_.Marks(*selected_);
             const auto subtitle = Format(L"全码 {}  简码 {}\r\n{}", L"Full {}  Short {}\r\n{}",
                 split.text.full_code, split.text.short_code, split.text.note);
             ::SetWindowTextW(codes_, subtitle.c_str());
@@ -790,25 +862,18 @@ private:
                 if (root_selection != LB_ERR && changed == LB_ERR) ReportCallbackError(E_FAIL);
             }
             std::wstring details;
-            if (editing) {
-                const auto coded = std::ranges::count_if(split.take_order,
-                    [&](size_t index) { return !gsl::at(marks, index).empty(); });
-                details = Format(L"{}/{} 个取码字根已分组（未复核草稿）",
-                    L"{}/{} coded roots marked (unreviewed draft)", coded, split.take_order.size());
-                if (recent_stroke_) {
-                    details.append(Format(L"\r\n刚标注：第 {} 笔", L"\r\nJust marked: stroke {}", *recent_stroke_ + 1));
-                }
-            } else if (mode_ == Mode::Writing) details = step_index_ == StrokeCount()
+            if (editing) details = EditingDetails(*selected_);
+            else if (mode_ == Mode::Writing) details = step_index_ == StrokeCount()
                 ? T(L"笔顺播放完成。", L"Stroke order complete.")
                 : Format(L"书写第 {}/{} 笔", L"Writing stroke {}/{}", step_index_ + 1, StrokeCount());
             else if (focus < split.roots.size()) details = std::format(L"{} · {}", step_index_ + 1, gsl::at(split.roots, focus));
             else details = Format(L"末笔识别键 {}（无额外笔画）", L"Last-stroke identifier {} (no extra stroke)",
                 split.text.identifier_key);
             if (!editing) details.append(T(L"\r\n点击画布继续标注。", L"\r\nClick the canvas to resume editing."));
-            ::SetWindowTextW(step_, details.c_str());
+            if (!::SetWindowTextW(step_, details.c_str())) ReportCallbackError(LastErrorToHResult());
         } else {
             ::SetWindowTextW(codes_, L"");
-            ::SetWindowTextW(step_, L"");
+            if (!::SetWindowTextW(step_, L"")) ReportCallbackError(LastErrorToHResult());
         }
         UpdateColors();
         ::InvalidateRect(drawing_, nullptr, FALSE);
@@ -816,6 +881,7 @@ private:
 
     void UpdateColors() {
         colors_.fill(::GetSysColor(COLOR_GRAYTEXT));
+        selected_strokes_.reset();
         if (!selected_) return;
         if (mode_ == Mode::Writing) {
             std::fill_n(colors_.begin(), step_index_, ::GetSysColor(COLOR_WINDOWTEXT));
@@ -825,7 +891,10 @@ private:
         const auto& order = selected_->split.take_order;
         for (size_t i = 0; i < marks.size(); ++i) {
             if (mode_ == Mode::Take && (step_index_ >= order.size() || gsl::at(order, step_index_) != i)) continue;
-            for (const auto stroke : gsl::at(marks, i)) gsl::at(colors_, stroke - 1) = RootColor(i);
+            for (const auto stroke : gsl::at(marks, i)) {
+                gsl::at(colors_, stroke - 1) = RootColor(i);
+                if (mode_ == Mode::Edit && i == root_) selected_strokes_.set(stroke - 1);
+            }
         }
     }
 
@@ -853,12 +922,13 @@ private:
 
     void Assign(unsigned stroke) {
         if (pending_.valid() || !selected_ || mode_ != Mode::Edit || stroke < 1 || stroke > StrokeCount()) return;
-        const bool old_marks = document_.HasMarks(selected_->character);
+        const auto old_status = document_.Coverage(selected_->character).status;
         const size_t index = stroke - 1;
         if (document_.Toggle(*selected_, root_, stroke)) recent_stroke_ = index;
         else if (recent_stroke_ == index) recent_stroke_.reset();
         dirty_ = true;
-        if (old_marks != document_.HasMarks(selected_->character)) {
+        const auto status = document_.Coverage(selected_->character).status;
+        if (old_status != status) {
             UpdateProgress();
             RefreshList(selected_->character, true);
         }
@@ -980,9 +1050,16 @@ private:
             if ((id == Query && event == EN_CHANGE && !ignore_query_) ||
                 (id == AnnotationFilter && event == CBN_SELCHANGE)) RefreshList();
             else if (id == Characters && event == LBN_SELCHANGE) SelectRow();
-            else if (id == Roots && event == LBN_SELCHANGE && selected_) {
+            else if (id == Roots && event == LBN_SELCHANGE && selected_ && mode_ == Mode::Edit) {
                 const auto root = ::SendMessageW(roots_, LB_GETCURSEL, 0, 0);
-                if (root >= 0 && gsl::narrow_cast<size_t>(root) < selected_->split.roots.size()) root_ = gsl::narrow_cast<size_t>(root);
+                if (root >= 0) {
+                    const auto index = gsl::narrow_cast<size_t>(root);
+                    if (index < selected_->split.roots.size() && index != root_) {
+                        root_ = index;
+                        UpdateColors();
+                        if (!::InvalidateRect(drawing_, nullptr, FALSE)) ReportCallbackError(E_FAIL);
+                    }
+                }
             } else if (event == BN_CLICKED) {
                 switch (id) {
                 case Import: DraftDialog(false); break;
@@ -1054,9 +1131,11 @@ private:
     std::optional<Selection> selected_;
     std::wstring draft_name_;
     std::wstring loading_draft_name_;
+    std::wstring progress_text_;
     std::vector<std::wstring> visible_;
     std::vector<HWND> numbers_;
     std::array<COLORREF, kMaxStrokes> colors_{};
+    std::bitset<kMaxStrokes> selected_strokes_;
     ScopedGdiHandle<HFONT> font_;
     Mode mode_ = Mode::Edit;
     size_t step_index_ = 0;

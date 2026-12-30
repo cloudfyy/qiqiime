@@ -29,8 +29,28 @@ auto Fail(HRESULT hr, const wchar_t* zh, const wchar_t* en, std::wstring_view ch
     return std::unexpected(Problem{hr, zh, en, std::wstring(character)});
 }
 
-bool Marked(const Groups& groups) noexcept {
-    return std::ranges::any_of(groups, [](const auto& group) { return !group.empty(); });
+AnnotationCoverage AssessMarks(const Groups& groups, const Split& split, size_t stroke_count) noexcept {
+    Expects(stroke_count <= kMaxStrokes);
+    AnnotationCoverage coverage;
+    std::bitset<kMaxStrokes> assigned;
+    coverage.exceeds_root_limit = groups.size() > kMaxStrokes;
+    for (size_t root = 0; root < groups.size(); ++root) {
+        const auto& group = gsl::at(groups, root);
+        if (group.empty() && root < kMaxStrokes) coverage.missing_roots.set(root);
+        for (const auto stroke : group) {
+            Expects(stroke > 0 && stroke <= stroke_count);
+            assigned.set(stroke - 1);
+        }
+    }
+    if (assigned.none()) return {};
+    if (!split.text.selected_roots_only) {
+        for (size_t i = 0; i < stroke_count; ++i) {
+            if (!assigned.test(i)) coverage.missing_strokes.set(i);
+        }
+    }
+    coverage.status = coverage.exceeds_root_limit || coverage.missing_roots.any() || coverage.missing_strokes.any()
+        ? AnnotationStatus::Partial : AnnotationStatus::Complete;
+    return coverage;
 }
 
 constexpr bool GlyphMissing(HRESULT hr) noexcept {
@@ -354,7 +374,8 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
             }
             std::ranges::sort(target);
         }
-        imported.emplace(std::move(value), Entry{(*glyph)->fingerprint, std::move(groups)});
+        const auto coverage = AssessMarks(groups, *split, (*glyph)->paths.size());
+        imported.emplace(std::move(value), Entry{(*glyph)->fingerprint, std::move(groups), coverage});
     }
     if (stop.stop_requested()) {
         return Fail(HRESULT_FROM_WIN32(ERROR_CANCELLED), L"已取消导入草稿。", L"Draft import was cancelled.");
@@ -395,18 +416,31 @@ const Groups& Document::Marks(const Selection& selection) const {
     return entries_.at(selection.character).groups;
 }
 
-bool Document::HasMarks(std::wstring_view character) const {
+AnnotationCoverage Document::Coverage(std::wstring_view character) const {
     const auto found = entries_.find(character);
-    return found != entries_.end() && Marked(found->second.groups);
+    return found == entries_.end() ? AnnotationCoverage{} : found->second.coverage;
 }
 
-size_t Document::MarkedCount() const noexcept {
-    return gsl::narrow_cast<size_t>(std::ranges::count_if(entries_,
-        [](const auto& item) noexcept { return Marked(item.second.groups); }));
+bool Document::HasMarks(std::wstring_view character) const {
+    return Coverage(character).status != AnnotationStatus::Unmarked;
+}
+
+AnnotationCounts Document::CountByStatus() const noexcept {
+    AnnotationCounts counts;
+    for (const auto& entry : entries_ | std::views::values) {
+        if (entry.coverage.status == AnnotationStatus::Partial) ++counts.partial;
+        else if (entry.coverage.status == AnnotationStatus::Complete) ++counts.complete;
+    }
+    const auto marked = counts.partial + counts.complete;
+    const auto total = CharacterCount();
+    Expects(marked <= total);
+    counts.unmarked = total - marked;
+    return counts;
 }
 
 bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) {
-    auto& groups = entries_.at(selection.character).groups;
+    auto& entry = entries_.at(selection.character);
+    auto& groups = entry.groups;
     auto& target = gsl::at(groups, root);
     Expects(stroke > 0 && stroke <= selection.glyph->paths.size());
     const bool remove = std::ranges::find(target, stroke) != target.end();
@@ -416,11 +450,14 @@ bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) 
     for (size_t i = 0; i < groups.size(); ++i) {
         if (i != root || remove) std::erase(gsl::at(groups, i), stroke);
     }
+    entry.coverage = AssessMarks(groups, selection.split, selection.glyph->paths.size());
     return !remove;
 }
 
 void Document::Clear(const Selection& selection) {
-    for (auto& group : entries_.at(selection.character).groups) group.clear();
+    auto& entry = entries_.at(selection.character);
+    for (auto& group : entry.groups) group.clear();
+    entry.coverage = {};
 }
 
 } // namespace qiqi::wubi_annotation

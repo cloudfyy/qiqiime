@@ -7,6 +7,7 @@
 #include "tools/wubiannotator/download.h"
 #include "common/appearance/wubistroke.h"
 
+#include <bitset>
 #include <expected>
 #include <list>
 #include <map>
@@ -25,6 +26,21 @@ template <typename T>
 using Result = std::expected<T, Problem>;
 
 using Groups = std::vector<std::vector<unsigned>>;
+
+enum class AnnotationStatus { Unmarked, Partial, Complete };
+
+struct AnnotationCounts {
+    size_t unmarked = 0;
+    size_t partial = 0;
+    size_t complete = 0;
+};
+
+struct AnnotationCoverage {
+    AnnotationStatus status = AnnotationStatus::Unmarked;
+    std::bitset<kMaxStrokes> missing_roots;
+    std::bitset<kMaxStrokes> missing_strokes;
+    bool exceeds_root_limit = false;
+};
 
 struct TextRange {
     LONG start;
@@ -61,7 +77,7 @@ public:
     const std::vector<std::wstring>& Worklist() const noexcept { return worklist_; }
     size_t CharacterCount() const noexcept { return index_.Scalars().size(); }
     uint64_t TableFingerprint() const noexcept { return index_.Fingerprint(); }
-    size_t MarkedCount() const noexcept;
+    AnnotationCounts CountByStatus() const noexcept;
 
     Result<std::vector<std::wstring>> Filter(std::wstring_view text);
     std::vector<std::wstring> AppendUnmarked(size_t limit);
@@ -70,6 +86,7 @@ public:
     Result<void> Export(const std::filesystem::path& file) const;
 
     const Groups& Marks(const Selection& selection) const;
+    AnnotationCoverage Coverage(std::wstring_view character) const;
     bool HasMarks(std::wstring_view character) const;
     bool Toggle(const Selection& selection, size_t root, unsigned stroke);
     void Clear(const Selection& selection);
@@ -78,6 +95,7 @@ private:
     struct Entry {
         std::string outline_fingerprint;
         Groups groups;
+        AnnotationCoverage coverage{};
     };
 
     Result<Split> Describe(std::wstring_view character) const;

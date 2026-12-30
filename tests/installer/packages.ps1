@@ -37,6 +37,20 @@ function Read-MsiTable($Database, [string]$Table, [string[]]$Columns) {
     }
 }
 
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipName = "QiQiIME-v$Version-win-x64-x86"
+$zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory "$zipName.zip"))
+try {
+    foreach ($relative in @("data/wubiglyphs.dat", "licenses/ARPHICPL.TXT")) {
+        $name = ($relative -split '/')[-1]
+        $entries = @($zip.Entries | Where-Object { ($_.FullName -split '[/\\]')[-1] -eq $name })
+        Assert-True ($entries.Count -eq 1 -and $entries[0].Length -gt 0 -and
+            $entries[0].FullName.Replace('\', '/') -eq "$zipName/$relative") "Expected one $relative in $zipName.zip."
+    }
+} finally {
+    $zip.Dispose()
+}
+
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $upgradeCodes = @{}
 $componentIds = @{}
@@ -117,19 +131,31 @@ try {
                         "CmpWubiAnnotatorX64" { "0118" }
                         "CmpWubiAnnotatorX86" { "0119" }
                         "CmpRuntimeDataPack" { "0120" }
+                        "CmpWubiGlyphPack" { "0121" }
+                        "CmpWubiGlyphLicense" { "0122" }
                         default { throw "Unexpected component: $($component.Component)" }
                     }
                     Assert-True ($component.ComponentId -eq "{8E7B9D31-5A42-4C81-9F11-$guidPrefix$suffix}") "Component upgrade identity changed in $path"
                 }
                 $files = @(Read-MsiTable $database "File" @("File", "Component_", "FileName"))
                 $expectedBaseFileCount = if ($arch -eq "x64") { 34 } else { 25 }
-                $expectedFileCount = $expectedBaseFileCount + 1 + $expectedLicenses.Count
+                $expectedFileCount = $expectedBaseFileCount + 3 + $expectedLicenses.Count
                 Assert-True ($files.Count -eq $expectedFileCount) "Unexpected payload count in ${path}: expected $expectedFileCount, found $($files.Count)."
                 $pack = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq 'qiqiime-data.dat' })
                 $packComponent = @($components | Where-Object Component -eq 'CmpRuntimeDataPack')
                 Assert-True ($pack.Count -eq 1 -and $pack[0].Component_ -eq 'CmpRuntimeDataPack' -and
                     $packComponent.Count -eq 1 -and $packComponent[0].Directory_ -eq 'DirData') `
                     "Expected one shared data\qiqiime-data.dat in $path"
+                foreach ($glyphFile in @(
+                    @{ Name = "wubiglyphs.dat"; Component = "CmpWubiGlyphPack"; Directory = "DirData" },
+                    @{ Name = "ARPHICPL.TXT"; Component = "CmpWubiGlyphLicense"; Directory = "DirLicenses" }
+                )) {
+                    $payload = @($files | Where-Object { $_.FileName.Split('|')[-1] -eq $glyphFile.Name })
+                    $component = @($components | Where-Object Component -eq $glyphFile.Component)
+                    Assert-True ($payload.Count -eq 1 -and $payload[0].Component_ -eq $glyphFile.Component -and
+                        $component.Count -eq 1 -and $component[0].Directory_ -eq $glyphFile.Directory) `
+                        "Expected one $($glyphFile.Name) in $($glyphFile.Directory) in $path."
+                }
                 $documentation = @($files | Where-Object { $_.Component_ -eq "CmpDocs" } | ForEach-Object { $_.FileName.Split('|')[-1] })
                 foreach ($name in @("LICENSE", "README.md", "README.en.md", "PRIVACY.md", "CODE_SIGNING.md", "THIRD_PARTY_NOTICES.md", "install.md", "log.md", "release-notes.md")) {
                     Assert-True ($name -in $documentation) "Missing documentation $name in $path"

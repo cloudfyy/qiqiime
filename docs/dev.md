@@ -773,8 +773,8 @@ required. For glyphs it first uses any prepared outline files under
 `%LOCALAPPDATA%\QiQiIME\stroke-data\<revision>`. Missing outlines are fetched
 by character from the [pinned Hanzi Writer Data tree](https://github.com/chanind/hanzi-writer-data/tree/68d10a4b21150cae5e1ebbd223eed289cf32d90c)
 over HTTPS, validated and cached for offline use. The tool does not upload
-filter text or drafts. No third-party outline assets are bundled; retain their
-Arphic Public License if preparing a local directory from the source archive.
+filter text or drafts. Raw outline JSON files are not bundled; keep the
+upstream `ARPHICPL.TXT` with local copies from the source archive.
 The runtime ZIP and MSI include the annotator, and the MSI adds a shortcut in
 the **QiQi** Start menu folder. Matching x64 and x86 PDBs are in the separate
 symbols ZIP. Local drafts and cached outlines are not packaged. The annotator
@@ -800,17 +800,28 @@ selects the first new character.
 This only queues work: no strokes are assigned, and outlines are loaded only
 when needed. The new characters are included when exporting the draft.
 
-The one-line footer shows the current status and `marked/total`. The total
-is the full GB2312 table, and a character is counted as marked once it has
-at least one stroke marked. Adding characters to the worklist or changing
-filters does not change these counts.
+The one-line footer shows the current operation status and separate counts
+for **Unmarked**, **Partial**, **Complete**, and **Total**. The counts cover
+the whole GB2312 table, including characters not in the worklist. Adding
+characters to the worklist or changing filters does not change the counts.
+
+Use **Partially marked** to find entries with missing root groups or
+unassigned strokes. The selected character's details name the empty groups
+by their position and list the missing stroke numbers. **Complete** shows
+the characters eligible for graphical export; **Any marks** includes both
+partial and complete entries. Every listed root needs a stroke. Unless the
+split is marked **Selected roots only**, every stroke must also belong to a
+group. The annotator and glyph exporter use the same check. Completeness is
+not a review of the split, and incomplete drafts can still be saved.
 
 In **Wubi root groups**, each row shows the root, its stroke count, and the
-matching color on the glyph. The active root is outlined; scroll if there
-are more than four groups. Select a group, then click a stroke or its number.
+matching color on the glyph. In editing mode, selecting a group outlines its
+assigned strokes on the canvas. An empty group has no strokes to highlight.
+Scroll if there are more than four groups. Select a group, then click a stroke or its number.
 Click the stroke again in the same group to remove it. To move it, select
-another group and click the same stroke. In editing mode, the most recently assigned stroke has an
-outline and an asterisk on its number. These markers are not saved.
+another group and click the same stroke. The most recently assigned stroke
+has a thicker outline in the selected group and an asterisk on its number.
+These markers are not saved.
 The raw stroke pane highlights the corresponding entries. Both take-order and
 handwriting playback use the current glyph's cached Direct2D paths.
 Click anywhere on the canvas to return to editing during or after playback.
@@ -840,23 +851,27 @@ The IME and the annotator share the split reader and stroke geometry in
 `common`. Neither links to the other. The IME does not read annotation drafts,
 download outlines, or need the annotator installed.
 
-Generate a local preview pack from the matching TSV, prepared outlines from
-the pinned revision, and a saved draft:
+`.\scripts\build_all.ps1 -Package` generates the pack once from the x64
+build's bundled split table and `data\wubi-stroke-draft.json`. It uses
+prepared outlines under `build\x64\data\hanzi-writer`, or downloads the
+pinned Hanzi Writer Data archive on the first packaging run. It checks the
+upstream license byte-for-byte before using the outlines. To generate only
+the glyph pack after configuring and building x64:
 
 ```powershell
-cmake --build --preset x64-release --target qiqi_wubi_glyph_pack
-.\build\x64\Release\qiqi_wubi_glyph_pack.exe `
-    .\data\wubisplit.tsv .\build\x64\data\hanzi-writer `
-    .\data\wubi-stroke-draft.json .\build\x64\data\wubiglyphs.dat
+.\scripts\build_wubi_glyph_pack.ps1 -BuildDirectory .\build\x64
 ```
 
 The exporter validates the draft against the outlines and skips incomplete
-glyphs. `wubiglyphs.dat` is an optional read-only `QWGP` v1 file with a split
-table fingerprint, a sorted scalar index, and records containing the shapes,
-root ownership, and verified key steps. One pack works for x64 and x86; put
-it beside `qiqiime-data.dat` in the matching build or test installation.
-The pack is not bundled. Do not redistribute it without complying with the
-outline source's Arphic Public License, including its `ARPHICPL.TXT` terms.
+glyphs. `QWGP` v2 embeds a dated Arphic modification notice before the
+sorted scalar index. The pack still carries the split table fingerprint and
+the records with shapes, root ownership, and verified key steps. The IME
+also accepts older v1 development packs.
+
+The MSI and runtime ZIP carry one `data\wubiglyphs.dat` for both architectures,
+beside `qiqiime-data.dat`, and the unaltered `licenses\ARPHICPL.TXT`.
+Raw outlines and local caches are not part of the packages. Ordinary builds
+and installation do not download outline data.
 
 To check the feature in a real host, restart the host with the current test
 build. Enable **Show Wubi splits (GB2312 characters only)**

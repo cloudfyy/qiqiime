@@ -98,7 +98,8 @@ void Canvas::DrawWriting(WritingStroke stroke) noexcept {
 }
 
 HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> colors,
-    std::optional<WritingStroke> writing, std::optional<size_t> recent_stroke) {
+    std::optional<WritingStroke> writing, const std::bitset<kMaxStrokes>& selected_strokes,
+    std::optional<size_t> recent_stroke) {
     if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return S_OK;
     const HRESULT ready = EnsureResources();
     if (FAILED(ready)) return ready;
@@ -122,10 +123,14 @@ HRESULT Canvas::Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> color
         }
         if (writing && writing->index < paths_.size()) {
             DrawWriting(*writing);
-        } else if (recent_stroke && *recent_stroke < paths_.size()) {
-            DrawStrokeOutline(*target_.Get(), *gsl::at(paths_, *recent_stroke).Get(), *brush_.Get(),
-                ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW)), ColorRefToD2DColor(::GetSysColor(COLOR_WINDOWTEXT)),
-                transform._11, 2.0f);
+        } else if (selected_strokes.any()) {
+            const auto background = ColorRefToD2DColor(::GetSysColor(COLOR_WINDOW));
+            const auto highlight = ColorRefToD2DColor(::GetSysColor(COLOR_HIGHLIGHT));
+            for (size_t index = 0; index < paths_.size(); ++index) {
+                if (!selected_strokes.test(index)) continue;
+                DrawStrokeOutline(*target_.Get(), *gsl::at(paths_, index).Get(), *brush_.Get(),
+                    background, highlight, transform._11, recent_stroke == index ? 3.0f : 2.0f);
+            }
         }
         target_->SetTransform(D2D1::Matrix3x2F::Identity());
     }

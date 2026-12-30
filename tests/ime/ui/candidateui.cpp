@@ -499,7 +499,13 @@ void TestWubiGlyphPreview() {
         QIQI_TEST_CHECK_CLEANUP(!error);
     });
     const auto fingerprint = table.Fingerprint();
-    QIQI_TEST_CHECK(WriteGlyphPack(path, fingerprint, std::span(&glyph, 1)) == S_OK);
+    const auto glyphs = std::span(&glyph, 1);
+    QIQI_TEST_CHECK(WriteGlyphPack(path, fingerprint, glyphs) == S_OK);
+    {
+        GlyphPack legacy;
+        QIQI_TEST_CHECK(legacy.Open(path, fingerprint) == S_OK);
+    }
+    QIQI_TEST_CHECK(WriteGlyphPack(path, fingerprint, glyphs, "Synthetic preview fixture\n") == S_OK);
     GlyphPack wrong_table;
     QIQI_TEST_CHECK(wrong_table.Open(path, fingerprint ^ 1u) == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
 

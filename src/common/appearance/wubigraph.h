@@ -51,7 +51,7 @@ private:
 };
 
 HRESULT WriteGlyphPack(const std::filesystem::path& path, uint64_t table_fingerprint,
-    std::span<const GlyphPreview> glyphs) noexcept;
+    std::span<const GlyphPreview> glyphs, std::string_view notice = {}) noexcept;
 
 // An empty result means the canonical code cannot be mapped to verified steps.
 std::vector<GlyphKey> BuildGlyphKeys(const WubiDecomposition& split, std::span<const GlyphRoot> roots,

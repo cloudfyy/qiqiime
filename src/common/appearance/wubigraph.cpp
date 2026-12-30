@@ -15,9 +15,11 @@ namespace qiqi::wubi_annotation {
 namespace {
 
 constexpr uint32_t kMagic = 0x50475751u; // QWGP
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kLegacyVersion = 1;
+constexpr uint32_t kVersionWithNotice = 2;
 constexpr size_t kHeaderBytes = 20;
 constexpr size_t kRowBytes = 12;
+constexpr size_t kMaxNoticeBytes = 1024;
 constexpr size_t kMaxGlyphs = 6763;
 constexpr size_t kMaxPackBytes = 128u * 1024u * 1024u;
 constexpr size_t kMaxRecordBytes = 256u * 1024u;
@@ -161,19 +163,32 @@ HRESULT GlyphPack::Open(const std::filesystem::path& path, uint64_t table_finger
     const auto bytes = mapped.Bytes();
     codec::BinarySpanReader reader(bytes);
     if (reader.ReadLe32() != kMagic) return kInvalid;
-    if (reader.ReadLe32() != kVersion) return HRESULT_FROM_WIN32(ERROR_UNKNOWN_REVISION);
+    const uint32_t version = reader.ReadLe32();
+    if (version != kLegacyVersion && version != kVersionWithNotice) {
+        return HRESULT_FROM_WIN32(ERROR_UNKNOWN_REVISION);
+    }
     if (reader.ReadLe64() != table_fingerprint) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
     const size_t count = reader.ReadLe32();
-    if (count == 0 || count > kMaxGlyphs || count > (bytes.size() - kHeaderBytes) / kRowBytes) return kInvalid;
+    size_t directory_start = kHeaderBytes;
+    if (version == kVersionWithNotice) {
+        const size_t notice_bytes = reader.ReadLe32();
+        directory_start += sizeof(uint32_t);
+        if (notice_bytes == 0 || notice_bytes > kMaxNoticeBytes || notice_bytes > bytes.size() - directory_start) {
+            return kInvalid;
+        }
+        directory_start += notice_bytes;
+    }
+    if (count == 0 || count > kMaxGlyphs || count > (bytes.size() - directory_start) / kRowBytes) return kInvalid;
     try {
         std::vector<Row> rows;
         rows.reserve(count);
-        size_t end = kHeaderBytes + count * kRowBytes;
+        codec::BinarySpanReader directory(bytes.subspan(directory_start, count * kRowBytes));
+        size_t end = directory_start + count * kRowBytes;
         uint32_t previous = 0;
         for (size_t i = 0; i < count; ++i) {
-            const auto scalar = reader.ReadLe32();
-            const size_t offset = reader.ReadLe32();
-            const size_t length = reader.ReadLe32();
+            const auto scalar = directory.ReadLe32();
+            const size_t offset = directory.ReadLe32();
+            const size_t length = directory.ReadLe32();
             if (!ValidScalar(scalar) || scalar <= previous || offset != end ||
                 length == 0 || length > kMaxRecordBytes || length > bytes.size() - offset) return kInvalid;
             rows.push_back({scalar, offset, length});
@@ -205,16 +220,20 @@ HRESULT GlyphPack::Lookup(uint32_t scalar, GlyphPreview& preview) const noexcept
 }
 
 HRESULT WriteGlyphPack(const std::filesystem::path& path, uint64_t table_fingerprint,
-    std::span<const GlyphPreview> glyphs) noexcept {
-    if (glyphs.empty() || glyphs.size() > kMaxGlyphs) return kInvalid;
+    std::span<const GlyphPreview> glyphs, std::string_view notice) noexcept {
+    if (glyphs.empty() || glyphs.size() > kMaxGlyphs || notice.size() > kMaxNoticeBytes) return kInvalid;
     try {
         std::vector<uint8_t> bytes;
         std::vector<uint8_t> records;
         codec::AppendLe32(bytes, kMagic);
-        codec::AppendLe32(bytes, kVersion);
+        codec::AppendLe32(bytes, notice.empty() ? kLegacyVersion : kVersionWithNotice);
         codec::AppendLe64(bytes, table_fingerprint);
         codec::AppendLe32(bytes, gsl::narrow_cast<uint32_t>(glyphs.size()));
-        const size_t start = kHeaderBytes + glyphs.size() * kRowBytes;
+        if (!notice.empty()) {
+            codec::AppendLe32(bytes, gsl::narrow_cast<uint32_t>(notice.size()));
+            bytes.append_range(codec::AsByteSpan(notice));
+        }
+        const size_t start = bytes.size() + glyphs.size() * kRowBytes;
         uint32_t previous = 0;
         for (const auto& glyph : glyphs) {
             if (!ValidScalar(glyph.scalar) || glyph.scalar <= previous) return kInvalid;

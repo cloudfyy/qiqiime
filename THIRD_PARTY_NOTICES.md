@@ -162,11 +162,13 @@ network access.
   The native annotator reads prepared or cached outlines first, then fetches
   missing outlines from the same pinned revision. Neither tool bundles the
   Hanzi Writer JavaScript library.
-- Distribution: The website assets, MSI, and runtime ZIP do not bundle these
-  outlines. The [source-tree draft](data/wubi-stroke-draft.json) contains
-  characters, root labels, stroke indices, and fingerprints, not outlines or
-  centerlines. If redistributing outline files, retain the unaltered upstream
-  license and follow its terms for copies and modifications.
+- Distribution: The MSI and runtime ZIP include the derived
+  `data\wubiglyphs.dat` as a separate work under the Arphic Public License,
+  with an embedded dated modification notice and the unaltered
+  `licenses\ARPHICPL.TXT`. The whole derived pack is freely available under
+  that license. The QiQiIME program retains its own license. Raw outlines
+  and centerlines are not bundled. The [source-tree draft](data/wubi-stroke-draft.json)
+  contains characters, root labels, stroke indices, and fingerprints.
 
 ## Unicode Unihan pinyin index
 
@@ -314,6 +316,7 @@ notices for any additional material actually redistributed in a future release.
 海峰词库文件头和随包文件均保留完整 BSD 三条款及免责声明，GSL、JSON、miniz 和
 FTXUI 附 MIT 全文。
 网页与原生五笔标注工具使用固定版本的 Hanzi Writer Data，源自 Make Me a Hanzi
-和文鼎科技字型，适用 Arphic Public License。字形轮廓不随安装包或运行组件 ZIP
-分发；源码中的标注草稿只保存分组和校验信息，不含字形轮廓。
+和文鼎科技字型，适用 Arphic Public License。MSI 和运行组件 ZIP 以该许可分发
+派生图形包 `data\wubiglyphs.dat`，文件内注明修改内容和日期，并附原版
+`licenses\ARPHICPL.TXT`。原始笔画 JSON 和标注草稿不随安装包分发。
 源码和后续 ZIP/MSI 均应保留这些声明与许可文件；更新时需同步核对。

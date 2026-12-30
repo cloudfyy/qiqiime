@@ -84,7 +84,7 @@ void TestStrokeHitTesting() {
     QIQI_TEST_CHECK(canvas.HitTest(bounds, new_first, stroke) == S_FALSE && stroke == 1);
 }
 
-void TestWritingClip() {
+void TestCanvasDrawing() {
     auto glyph = ParseGlyph(kSingleStrokeOutline, L"一");
     QIQI_TEST_CHECK(glyph);
     Canvas canvas;
@@ -113,7 +113,8 @@ void TestWritingClip() {
 
     QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt) == S_OK);
     const COLORREF edge = ::GetPixel(dc.Get(), 55, 78);
-    QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt, 0) == S_OK);
+    const auto root_strokes = std::bitset<kMaxStrokes>{}.set(0);
+    QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, std::nullopt, root_strokes, 0) == S_OK);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 78) != edge);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 90) == colors.front());
 
@@ -123,6 +124,24 @@ void TestWritingClip() {
     QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, colors, WritingStroke{0, 0.5f}) == S_OK);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 195, 90) == ink);
     QIQI_TEST_CHECK(::GetPixel(dc.Get(), 55, 66) == ::GetSysColor(COLOR_WINDOW));
+
+    auto divided = ParseGlyph(
+        R"({"strokes":["M100 500 H300 V600 H100 Z","M400 500 H600 V600 H400 Z","M700 500 H900 V600 H700 Z"]})",
+        L"三");
+    QIQI_TEST_CHECK(divided && canvas.SetGlyph(std::make_shared<const Glyph>(std::move(*divided))) == S_OK);
+    const COLORREF fill = ::GetSysColor(COLOR_HIGHLIGHT) == colors.front() ? ink : colors.front();
+    const std::array group_colors{fill, fill, fill};
+    const auto edges = [&](const std::bitset<kMaxStrokes>& strokes) {
+        QIQI_TEST_CHECK(canvas.Draw(dc.Get(), bounds, group_colors, std::nullopt, strokes) == S_OK);
+        return std::array{::GetPixel(dc.Get(), 55, 78), ::GetPixel(dc.Get(), 125, 78), ::GetPixel(dc.Get(), 195, 78)};
+    };
+    const auto base = edges({});
+    const auto first_group = std::bitset<kMaxStrokes>{}.set(0).set(2);
+    const auto second_group = std::bitset<kMaxStrokes>{}.set(1);
+    const auto first = edges(first_group);
+    QIQI_TEST_CHECK(first.front() != base.front() && gsl::at(first, 1) == gsl::at(base, 1) && first.back() != base.back());
+    const auto second = edges(second_group);
+    QIQI_TEST_CHECK(second.front() == base.front() && gsl::at(second, 1) != gsl::at(base, 1) && second.back() == base.back());
 }
 
 void ClickButton(HWND window, int id) {
@@ -227,6 +246,63 @@ void TestAddUnmarked(HWND window, HWND query) {
     WaitForEnabled(window, kFirstStroke);
 }
 
+void CheckProgress(HWND window, std::wstring_view expected) {
+    const HWND progress = ::GetDlgItem(window, kProgress);
+    QIQI_TEST_CHECK(progress && test::ControlText(progress) == expected);
+    RECT counts{}, status{};
+    QIQI_TEST_CHECK(::GetWindowRect(progress, &counts) &&
+        ::GetWindowRect(::GetDlgItem(window, kStatusText), &status));
+    QIQI_TEST_CHECK(status.top == counts.top && status.bottom == counts.bottom && status.right <= counts.left);
+
+    const ScopedWindowDC dc(progress);
+    const ScopedSelectObject font(dc.Get(), reinterpret_cast<HFONT>(::SendMessageW(progress, WM_GETFONT, 0, 0)));
+    SIZE text{};
+    QIQI_TEST_CHECK(dc && font && ::GetTextExtentPoint32W(
+        dc.Get(), expected.data(), gsl::narrow_cast<int>(expected.size()), &text));
+    QIQI_TEST_CHECK(text.cx <= counts.right - counts.left);
+}
+
+void TestCoverageFilters(HWND window, HWND query) {
+    constexpr WPARAM kPartial = 3;
+    constexpr WPARAM kComplete = 4;
+    constexpr std::wstring_view partial_counts = L"Unmarked 6762  ·  Partial 1  ·  Complete 0  ·  Total 6763";
+    constexpr std::wstring_view complete_counts = L"Unmarked 6762  ·  Partial 0  ·  Complete 1  ·  Total 6763";
+    RECT window_bounds{};
+    MINMAXINFO limits{};
+    std::ignore = ::SendMessageW(window, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+    constexpr UINT resize_flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+    QIQI_TEST_CHECK(::GetWindowRect(window, &window_bounds) && limits.ptMinTrackSize.x > 0 &&
+        ::SetWindowPos(window, nullptr, 0, 0, limits.ptMinTrackSize.x,
+            window_bounds.bottom - window_bounds.top, resize_flags));
+    const auto restore_size = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::SetWindowPos(window, nullptr, 0, 0, window_bounds.right - window_bounds.left,
+            window_bounds.bottom - window_bounds.top, resize_flags));
+    });
+    const HWND list = ::GetDlgItem(window, 105);
+    const HWND step = ::GetDlgItem(window, kStepText);
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
+    WaitForEnabled(window, kFirstStroke);
+    QIQI_TEST_CHECK(test::ControlText(step).starts_with(L"Complete:"));
+    CheckProgress(window, complete_counts);
+    ClickButton(window, kFirstStroke + 2);
+    const auto description = test::ControlText(step);
+    QIQI_TEST_CHECK(description.starts_with(L"Partially marked:") && description.contains(L"Unassigned strokes: 3"));
+    CheckProgress(window, partial_counts);
+    SelectAnnotationFilter(window, kPartial);
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCOUNT, 0, 0) == 1);
+    ClickButton(window, kFirstStroke + 2);
+    QIQI_TEST_CHECK(test::ControlText(step).starts_with(L"Complete:"));
+    CheckProgress(window, complete_counts);
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCURSEL, 0, 0) == 0);
+    SelectAnnotationFilter(window, kComplete);
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCOUNT, 0, 0) == 1);
+    SelectAnnotationFilter(window, kPartial);
+    QIQI_TEST_CHECK(::SendMessageW(list, LB_GETCOUNT, 0, 0) == 0);
+    CheckProgress(window, complete_counts);
+    SelectAnnotationFilter(window, 0);
+    WaitForEnabled(window, kFirstStroke);
+}
+
 void TestRootGroups(HWND window, HWND query) {
     constexpr int kRoots = 106;
     constexpr int kNext = 108;
@@ -269,9 +345,16 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(label(0) == L"目:H · 0 strokes" && label(1) == L"左下竖折:N · 0 strokes");
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(label(0) == L"目:H · 1 strokes");
+    const auto details = test::ControlText(::GetDlgItem(window, kStepText));
+    QIQI_TEST_CHECK(details.contains(L"Empty root groups: #2 左下竖折:N") && !details.contains(L"Unassigned strokes"));
+    const HWND canvas = ::FindWindowExW(window, nullptr, L"QiQiIMEWubiAnnotatorCanvas", nullptr);
+    ::ShowWindow(window, SW_SHOWNOACTIVATE);
+    const auto hide = gsl::finally([window]() noexcept { ::ShowWindow(window, SW_HIDE); });
+    QIQI_TEST_CHECK(canvas && ::IsWindowVisible(canvas) && ::ValidateRect(canvas, nullptr));
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_SETCURSEL, 1, 0) == 1);
     std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(kRoots, LBN_SELCHANGE),
         reinterpret_cast<LPARAM>(groups));
+    QIQI_TEST_CHECK(::GetUpdateRect(canvas, nullptr, FALSE));
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(label(0) == L"目:H · 0 strokes" && label(1) == L"左下竖折:N · 1 strokes");
     ClickButton(window, kNext);
@@ -319,7 +402,7 @@ void TestTwoRootReflow(HWND window, HWND query) {
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"不"));
     WaitForEnabled(window, kFirstStroke);
     QIQI_TEST_CHECK(reflow.overlapped && !reflow.preserved_pixels_or_redrew);
-    QIQI_TEST_CHECK(test::ControlText(step) == L"0/2 coded roots marked (unreviewed draft)");
+    QIQI_TEST_CHECK(test::ControlText(step) == L"Unmarked: 0/2 coded roots marked (unreviewed draft)");
     RECT button_bounds{}, step_bounds{}, update{}, client{};
     QIQI_TEST_CHECK(::GetWindowRect(clear, &button_bounds) && ::GetWindowRect(step, &step_bounds) &&
         step_bounds.top > button_bounds.bottom);
@@ -362,12 +445,7 @@ void TestWindow(const std::filesystem::path& table) {
         const HWND add = ::GetDlgItem(window, kAddUnmarked);
         QIQI_TEST_CHECK(::IsWindowEnabled(add) && test::ControlText(add) == L"添加未标注字");
         const HWND progress = ::GetDlgItem(window, kProgress);
-        QIQI_TEST_CHECK(test::ControlText(progress) == L"1/6763");
-        RECT progress_bounds{}, status_bounds{};
-        QIQI_TEST_CHECK(::GetWindowRect(progress, &progress_bounds) &&
-            ::GetWindowRect(::GetDlgItem(window, kStatusText), &status_bounds));
-        QIQI_TEST_CHECK(status_bounds.top == progress_bounds.top && status_bounds.bottom == progress_bounds.bottom &&
-            status_bounds.right <= progress_bounds.left);
+        CheckProgress(window, L"未标注 6762  ·  部分标注 1  ·  标注完整 0  ·  总计 6763");
         ClickButton(window, kClear);
         const HWND query = ::GetDlgItem(window, 103);
         QIQI_TEST_CHECK(::SetWindowTextW(query, L"local filter"));
@@ -383,11 +461,12 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(test::ControlText(draft_name) == L"Draft: wubi-stroke-draft.json");
         QIQI_TEST_CHECK(::GetMenu(window) == nullptr && test::ControlText(query) == L"local filter");
         QIQI_TEST_CHECK(QueryRegistryConfigSequence() == revision);
-        const auto empty_progress = test::ControlText(progress);
-        QIQI_TEST_CHECK(empty_progress == L"0/6763");
+        constexpr std::wstring_view empty_progress = L"Unmarked 6763  ·  Partial 0  ·  Complete 0  ·  Total 6763";
+        CheckProgress(window, empty_progress);
         TestRecentStroke(window, query);
         const auto marked_progress = test::ControlText(progress);
-        QIQI_TEST_CHECK(marked_progress == L"1/6763");
+        QIQI_TEST_CHECK(marked_progress == L"Unmarked 6762  ·  Partial 0  ·  Complete 1  ·  Total 6763");
+        TestCoverageFilters(window, query);
         TestAddUnmarked(window, query);
         QIQI_TEST_CHECK(test::ControlText(progress) == marked_progress);
         SelectAnnotationFilter(window, 0);
@@ -411,11 +490,12 @@ void TestDraft(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(std::filesystem::create_directory(folder));
     const auto you_file = folder / L"优.json";
     const auto san_file = folder / L"三.json";
+    const auto ding_file = folder / L"鼎.json";
     const auto draft_file = folder / L"roundtrip.json";
     const auto bad_file = folder / L"bad.json";
     const auto cleanup = gsl::finally([&]() noexcept {
         std::error_code error;
-        for (const auto& file : {you_file, san_file, draft_file, bad_file, folder}) {
+        for (const auto& file : {you_file, san_file, ding_file, draft_file, bad_file, folder}) {
             std::ignore = std::filesystem::remove(file, error);
             QIQI_TEST_CHECK_CLEANUP(!error);
         }
@@ -423,6 +503,8 @@ void TestDraft(const std::filesystem::path& table) {
     for (const auto& path : {you_file, san_file}) {
         QIQI_TEST_CHECK(WriteFileAtomicallyResult(path, codec::AsByteSpan(kOutline)) == S_OK);
     }
+    const auto ding_outline = nlohmann::json{{"strokes", std::vector<std::string>(5, "M1 1 H20 V3 H1 Z")}}.dump();
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(ding_file, codec::AsByteSpan(ding_outline)) == S_OK);
 
     Document document;
     QIQI_TEST_CHECK(document.OpenTable(table) && document.SetGlyphFolder(folder));
@@ -451,7 +533,13 @@ void TestDraft(const std::filesystem::path& table) {
     restored.SetOnlineCache(folder);
     const auto selected = restored.Import(draft_file);
     QIQI_TEST_CHECK(selected && *selected == L"在" && restored.Worklist() == document.Worklist());
-    QIQI_TEST_CHECK(restored.MarkedCount() == 2);
+    const auto imported_counts = restored.CountByStatus();
+    QIQI_TEST_CHECK(imported_counts.partial == 2 && imported_counts.complete == 0 &&
+        imported_counts.unmarked == restored.CharacterCount() - 2);
+    const auto coverage = restored.Coverage(L"优");
+    QIQI_TEST_CHECK(coverage.status == AnnotationStatus::Partial &&
+        coverage.missing_roots.count() == 2 && coverage.missing_roots.test(0) && coverage.missing_roots.test(2) &&
+        coverage.missing_strokes.count() == 1 && coverage.missing_strokes.test(1));
     const auto restored_you = restored.Select(L"优");
     QIQI_TEST_CHECK(restored_you && restored.Marks(*restored_you) == document.Marks(*you));
     std::stop_source stopped;
@@ -466,7 +554,7 @@ void TestDraft(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(!restored.Import(bad_file) && restored.Marks(*restored_you) == document.Marks(*you));
     restored.Clear(*restored_you);
     QIQI_TEST_CHECK(!restored.HasMarks(L"优") && restored.HasMarks(L"三"));
-    QIQI_TEST_CHECK(restored.MarkedCount() == 1);
+    QIQI_TEST_CHECK(restored.CountByStatus().partial == 1);
     QIQI_TEST_CHECK(restored.Export(draft_file));
     QIQI_TEST_CHECK(ReadFileToUtf8StringResult(draft_file, bytes) == S_OK);
     const auto cleared = nlohmann::json::parse(bytes);
@@ -475,6 +563,16 @@ void TestDraft(const std::filesystem::path& table) {
     const size_t before_last = restored.CharacterCount() - restored.Worklist().size() - 1;
     QIQI_TEST_CHECK(restored.AppendUnmarked(before_last).size() == before_last);
     QIQI_TEST_CHECK(restored.AppendUnmarked(20).size() == 1 && restored.AppendUnmarked(20).empty());
+
+    const auto ding = restored.Select(L"鼎");
+    QIQI_TEST_CHECK(ding && ding->split.text.selected_roots_only && ding->split.roots.size() == 4);
+    for (size_t i = 0; i < ding->split.roots.size(); ++i) {
+        QIQI_TEST_CHECK(restored.Toggle(*ding, i, gsl::narrow_cast<unsigned>(i + 1)));
+    }
+    QIQI_TEST_CHECK(restored.Coverage(L"鼎").status == AnnotationStatus::Complete);
+    const auto final_counts = restored.CountByStatus();
+    QIQI_TEST_CHECK(final_counts.partial == 1 && final_counts.complete == 1 &&
+        final_counts.unmarked == restored.CharacterCount() - 2);
 }
 
 void CheckLocalData(ID2D1Factory& factory, const std::filesystem::path& table,
@@ -519,7 +617,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto factory = MakeFactory();
     TestStrokeGeometry(*factory.Get());
     TestStrokeHitTesting();
-    TestWritingClip();
+    TestCanvasDrawing();
     TestDraft(table);
     TestWindow(table);
     if (args.size() > 2) CheckLocalData(*factory.Get(), table, gsl::at(args, 2), args.subspan(3));

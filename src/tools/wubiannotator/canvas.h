@@ -6,6 +6,7 @@
 #include "common/ui/ctrlutil.h"
 #include "tools/wubiannotator/model.h"
 
+#include <bitset>
 #include <optional>
 
 namespace qiqi::wubi_annotation {
@@ -19,7 +20,8 @@ class Canvas final {
 public:
     HRESULT SetGlyph(std::shared_ptr<const Glyph> glyph);
     HRESULT Draw(HDC dc, const RECT& bounds, std::span<const COLORREF> colors,
-        std::optional<WritingStroke> writing, std::optional<size_t> recent_stroke = std::nullopt);
+        std::optional<WritingStroke> writing, const std::bitset<kMaxStrokes>& selected_strokes = {},
+        std::optional<size_t> recent_stroke = std::nullopt);
     HRESULT HitTest(const RECT& bounds, POINT point, unsigned& stroke) const noexcept;
 
 private:

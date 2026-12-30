@@ -77,6 +77,8 @@ if ($SkipTests) {
 }
 
 if ($Package) {
+    & (Join-Path $PSScriptRoot "build_wubi_glyph_pack.ps1") -BuildDirectory $targets[0].BuildDir -Config $Config
+
     Write-QiQiStep "Packaging Standalone Release Bundle (dist/)"
     $version = Get-QiQiVersion
     $dlls = Resolve-QiQiDllPaths -Config $Config
@@ -119,12 +121,15 @@ if ($Package) {
     $packHashes = @($packs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } | Sort-Object -Unique)
     if ($packHashes.Count -ne 1) { throw "The x64 and x86 runtime data packs differ." }
     Copy-Item -LiteralPath $packs[0] -Destination (Join-Path $pkgDir "data")
+    $glyphData = Join-Path $targets[0].BuildDir "data"
+    Copy-Item -LiteralPath (Join-Path $glyphData "wubiglyphs.dat") -Destination (Join-Path $pkgDir "data")
 
     Copy-Item (Join-Path $PSScriptRoot "common.ps1") -Destination (Join-Path $pkgDir "scripts\common.ps1")
     Copy-Item (Join-Path $PSScriptRoot "register_ime.ps1") -Destination (Join-Path $pkgDir "scripts\register_ime.ps1")
     Copy-Item (Join-Path $PSScriptRoot "unregister_ime.ps1") -Destination (Join-Path $pkgDir "scripts\unregister_ime.ps1")
     Copy-Item (Join-Path $PSScriptRoot "repair_appcontainer_access.ps1") -Destination (Join-Path $pkgDir "scripts\repair_appcontainer_access.ps1")
     Copy-QiQiReleaseDocumentation -Destination $pkgDir
+    Copy-Item -LiteralPath (Join-Path $glyphData "hanzi-writer\ARPHICPL.TXT") -Destination (Join-Path $pkgDir "licenses")
 
     Compress-Archive -Path $pkgDir -DestinationPath $zipPath -Force
     $zipSizeKB = [math]::Round((Get-Item $zipPath).Length / 1KB, 1)

@@ -3,9 +3,11 @@
 
 #include "common/appearance/wubigraph.h"
 #include "common/support/utf16.h"
+#include "tools/wubiannotator/download.h"
 #include "tools/wubiannotator/model.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <format>
 #include <iostream>
@@ -23,7 +25,9 @@ int Report(std::wstring_view operation, HRESULT result) {
 
 int BuildPack(std::span<wchar_t* const> args) {
     Document document;
-    const auto opened = document.OpenTable(gsl::at(args, 1));
+    const auto table_arg = gsl::at(args, 1);
+    const auto opened = std::wstring_view(table_arg) == L"--bundled-table"
+        ? document.OpenTable() : document.OpenTable(table_arg);
     if (!opened) return Report(opened.error().en, opened.error().code);
     const auto outlines = document.SetGlyphFolder(gsl::at(args, 2));
     if (!outlines) return Report(outlines.error().en, outlines.error().code);
@@ -33,16 +37,16 @@ int BuildPack(std::span<wchar_t* const> args) {
     std::vector<GlyphPreview> previews;
     size_t incomplete = 0;
     for (const auto& character : document.Worklist()) {
-        if (!document.HasMarks(character)) continue;
+        const auto status = document.Coverage(character).status;
+        if (status == AnnotationStatus::Unmarked) continue;
+        if (status == AnnotationStatus::Partial) {
+            ++incomplete;
+            continue;
+        }
         const auto selected = document.Select(character);
         if (!selected) return Report(selected.error().en, selected.error().code);
         const auto& split = selected->split;
         const auto& groups = document.Marks(*selected);
-        if (groups.size() > kMaxStrokes ||
-            std::ranges::any_of(groups, [](const auto& group) { return group.empty(); })) {
-            ++incomplete;
-            continue;
-        }
         GlyphPreview preview;
         preview.scalar = utf16::SingleUtf16Scalar(character);
         preview.owners.assign(selected->glyph->paths.size(), kUnassignedStroke);
@@ -50,10 +54,6 @@ int BuildPack(std::span<wchar_t* const> args) {
             for (const auto stroke : gsl::at(groups, i)) {
                 gsl::at(preview.owners, stroke - 1) = gsl::narrow_cast<uint8_t>(i);
             }
-        }
-        if (!split.text.selected_roots_only && std::ranges::contains(preview.owners, kUnassignedStroke)) {
-            ++incomplete;
-            continue;
         }
         for (size_t i = 0; i < split.roots.size(); ++i) {
             const std::wstring_view root = gsl::at(split.roots, i);
@@ -70,7 +70,14 @@ int BuildPack(std::span<wchar_t* const> args) {
     }
     if (previews.empty()) return Report(L"No complete glyph groups to export.", HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
     std::ranges::sort(previews, {}, &GlyphPreview::scalar);
-    const auto saved = WriteGlyphPack(gsl::at(args, 4), document.TableFingerprint(), previews);
+    const auto notice = std::format(
+        "\nArphic Public License. Copyright (C) 1999 Arphic Technology Co., Ltd.\n"
+        "Modified by QiQiIME on {:%F} UTC: selected annotated Hanzi Writer Data glyphs, "
+        "converted outlines to QWGP paths, and added Wubi root and key annotations.\n"
+        "This complete glyph pack is freely available under the Arphic Public License. "
+        "See licenses/ARPHICPL.TXT and THIRD_PARTY_NOTICES.md.\n",
+        std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now()));
+    const auto saved = WriteGlyphPack(gsl::at(args, 4), document.TableFingerprint(), previews, notice);
     if (FAILED(saved)) return Report(L"Could not write the offline glyph pack.", saved);
     std::wcout << std::format(L"Wrote {} glyphs; skipped {} partially marked characters.\n", previews.size(), incomplete);
     return EXIT_SUCCESS;
@@ -79,12 +86,18 @@ int BuildPack(std::span<wchar_t* const> args) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    const std::span<wchar_t* const> args(argv, gsl::narrow_cast<size_t>(argc));
+    if (args.size() == 2 && std::wstring_view(gsl::at(args, 1)) == L"--outline-revision") {
+        std::wcout << kOutlineRevision << L'\n';
+        return EXIT_SUCCESS;
+    }
     if (argc != 5) {
-        std::wcerr << L"Usage: qiqi_wubi_glyph_pack <wubisplit.tsv> <local-outlines> <draft.json> <output.dat>\n";
+        std::wcerr << L"Usage: qiqi_wubi_glyph_pack <wubisplit.tsv|--bundled-table> "
+            L"<local-outlines> <draft.json> <output.dat>\n";
         return EXIT_FAILURE;
     }
     try {
-        return BuildPack({argv, gsl::narrow_cast<size_t>(argc)});
+        return BuildPack(args);
     } catch (const std::bad_alloc&) {
         return Report(L"Could not allocate glyph pack data.", E_OUTOFMEMORY);
     } catch (const std::filesystem::filesystem_error& error) {
