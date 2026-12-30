@@ -293,7 +293,10 @@ including destruction of any callback captures.
   activation would fail before Broker method dispatch even with package-specific
   ACEs. Package DACLs are not a substitute for a missing capability. The client
   therefore selects the narrow read-only registry route before attempting DCOM;
-  this is not an activation failure followed by fallback.
+  this is not an activation failure followed by fallback. The interface-language
+  shortcut in read-only hosts is disabled and directs users to change settings
+  in another app or in QiQi Settings.
+  Switching Chinese/English input mode is a separate action and needs no write.
 - Clients use packet privacy and identity impersonation.
 - The broker verifies that the caller token belongs to its user SID. Desktop
   callers must use the broker's session; same-user AppContainer callers may

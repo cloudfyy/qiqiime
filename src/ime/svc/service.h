@@ -393,6 +393,7 @@ private:
     ComPtr<LangBarButton> langbar_btn_;
     std::unique_ptr<StatusBarUI> status_bar_;
     bool is_mmc_host_ = false;
+    bool ui_language_read_only_ = true;
     QiQiConfig config_{};
     uint64_t config_registry_sequence_ = 0;
     std::atomic_bool quick_settings_save_inflight_{false};

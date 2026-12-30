@@ -235,7 +235,9 @@ void QiQiTextService::InitCompartmentSinks() {
     InitConfigAsyncWindow();
     config::ConfigReadRoute route = config::ConfigReadRoute::Broker;
     const HRESULT routed = config::QueryProcessConfigReadRoute(route);
-    if (log::CheckHResult(routed, "IME::QueryStorageCapabilities")) {
+    const bool route_known = log::CheckHResult(routed, "IME::QueryStorageCapabilities");
+    ui_language_read_only_ = !route_known || route != config::ConfigReadRoute::Broker;
+    if (route_known) {
         if (route == config::ConfigReadRoute::AppContainerRegistry) {
             ShowSettingsToast(config_.ui_language, SettingsToastKind::ReadOnlyEnvironment);
         } else if (route == config::ConfigReadRoute::BuiltinDefaults) {
@@ -1169,6 +1171,12 @@ void QiQiTextService::HandleLangBarMenuAction(LangBarMenuId action_id) {
             break;
         }
         case LangBarMenuId::ToggleUiLanguage: {
+            if (ui_language_read_only_) {
+                QIQI_LOG_CAT_INFO(log::Keyword::Config,
+                    "Interface language quick switch unavailable without a writable configuration route");
+                ShowSettingsToast(config_.ui_language, SettingsToastKind::ReadOnlyEnvironment);
+                break;
+            }
             QiQiConfig updated_config = config_;
             updated_config.ui_language = (ResolveUiLanguage(updated_config.ui_language) == UiLanguage::EnUs)
                 ? UiLanguage::ZhCn
@@ -1454,6 +1462,7 @@ void QiQiTextService::UpdateUiIndicators() {
     lb_state.primary_dict = config_.primary_dict;
     lb_state.enable_jidian_extra = config_.enable_jidian_extra;
     lb_state.ui_language = config_.ui_language;
+    lb_state.ui_language_read_only = ui_language_read_only_;
     lb_state.display = GetDisplayPreferences(config_);
     lb_state.skin_snapshot = ime_skin_snapshot_;
 

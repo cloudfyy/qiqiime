@@ -55,6 +55,7 @@ struct LangBarState {
     PrimaryDict primary_dict = PrimaryDict::Jidian;
     bool enable_jidian_extra = true;
     UiLanguage ui_language = UiLanguage::Auto;
+    bool ui_language_read_only = false;
     DisplayPreferences display{};
     std::optional<ImeSkinSnapshot> skin_snapshot;
 };

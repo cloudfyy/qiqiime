@@ -223,7 +223,7 @@ void TestFunctionalLimitationNotifications() {
         auto manager = MakeComObject<MockTfThreadMgr>();
         const auto* foreground = ::GetForegroundWindow();
         QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
-        const ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
+        ScopedWindow toast(FindThreadWindowByClass(kSettingsToastWndClass));
         if (expected) {
             QIQI_TEST_CHECK(toast && ControlText(toast.Get()) == expected);
             QIQI_TEST_CHECK((::GetWindowLongPtrW(toast.Get(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0);
@@ -231,6 +231,37 @@ void TestFunctionalLimitationNotifications() {
         } else {
             QIQI_TEST_CHECK(!toast);
         }
+        toast.Reset();
+
+        auto* const button = dynamic_cast<LangBarButton*>(manager->langbar_item_.Get());
+        QIQI_TEST_CHECK(button);
+        const bool read_only = route != config::ConfigReadRoute::Broker;
+        const auto& strings = GetUiStrings(language);
+        ScopedGdiHandle<HBRUSH> background;
+        const auto menu = LangBarButton::BuildSharedPopupMenu(button->State(), nullptr, background);
+        QIQI_TEST_CHECK(menu);
+        constexpr auto kUiLanguage = std::to_underlying(LangBarMenuId::ToggleUiLanguage);
+        constexpr auto kInputMode = std::to_underlying(LangBarMenuId::ToggleChinese);
+        std::array<wchar_t, 128> label{};
+        QIQI_TEST_CHECK(::GetMenuStringW(menu.Get(), kUiLanguage, label.data(),
+            gsl::narrow_cast<int>(label.size()), MF_BYCOMMAND) > 0);
+        QIQI_TEST_CHECK(std::wstring_view(label.data()) ==
+            (read_only ? strings.ime_readonly_environment : strings.menu_toggle_ui_lang));
+        QIQI_TEST_CHECK(((::GetMenuState(menu.Get(), kUiLanguage, MF_BYCOMMAND) & MFS_DISABLED) != 0) == read_only);
+        QIQI_TEST_CHECK((::GetMenuState(menu.Get(), kInputMode, MF_BYCOMMAND) & MFS_DISABLED) == 0);
+
+        const auto revision = QueryRegistryConfigSequence();
+        QIQI_TEST_CHECK(button->OnMenuSelect(kUiLanguage) == S_OK);
+        const ScopedWindow switch_notice(FindThreadWindowByClass(kSettingsToastWndClass));
+        if (read_only) {
+            QIQI_TEST_CHECK(switch_notice && ControlText(switch_notice.Get()) == strings.ime_readonly_environment);
+            QIQI_TEST_CHECK(QueryRegistryConfigSequence() == revision && button->State().ui_language == language);
+        } else {
+            QIQI_TEST_CHECK(!switch_notice && QueryRegistryConfigSequence() > revision);
+            QIQI_TEST_CHECK(button->State().ui_language == UiLanguage::EnUs);
+        }
+        QIQI_TEST_CHECK(button->State().chinese_mode);
+        QIQI_TEST_CHECK(button->OnMenuSelect(kInputMode) == S_OK && !button->State().chinese_mode);
         QIQI_TEST_CHECK(service->Deactivate() == S_OK);
     }
     config::SetConfigReadRouteOverrideForTest(std::nullopt);

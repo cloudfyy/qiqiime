@@ -94,7 +94,9 @@ LangBarButton::MenuItems LangBarButton::BuildSharedMenuItems(const LangBarState&
         {LangBarMenuId::TogglePunctuation, str.menu_toggle_punct, state.chinese_punct},
         {},
         {LangBarMenuId::ToggleStatusBar, str.menu_toggle_status_bar, state.show_status_bar},
-        {LangBarMenuId::ToggleUiLanguage, str.menu_toggle_ui_lang},
+        {LangBarMenuId::ToggleUiLanguage,
+            state.ui_language_read_only ? str.ime_readonly_environment : str.menu_toggle_ui_lang,
+            false, !state.ui_language_read_only},
         {LangBarMenuId::OpenSettings, str.menu_open_settings},
         {LangBarMenuId::OpenHelp, str.menu_open_help},
         {LangBarMenuId::OpenAbout, str.menu_open_about}
