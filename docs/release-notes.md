@@ -1,3 +1,37 @@
+# QiQiIME 1.7.1 运行数据整合与候选回放修复
+
+数字版本：`1.7.1`；发行标签：`v1.7.1`。
+
+- **运行数据**：全码、拼音、繁简转换、字集、表情、符号和五笔拆字表合并到
+  `data\qiqiime-data.dat`，原始表内容不变。x64/x86 共用一份只读数据包，
+  三份词库仍独立，安装数据文件从十个减到四个。
+- **数据校验**：读取前验证数据包目录和边界，各段沿用原有解析和校验。
+  失败日志标明阶段并保留原始 HRESULT，不记录用户路径或数据内容。
+- **候选回放**：回放测试不再因运行机器的耗时而截断候选，仍保留扫描和候选上限。
+  不修改生产计时预算或候选基线。
+- **验证与发布**：版本升级前，[CI](https://github.com/cloudfyy/qiqiime/actions/runs/52668323619)
+  和双架构 [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/52668350050)
+  均通过。正式附件由 `v1.7.1` 的 Release 工作流生成。
+
+## English
+
+Source version `1.7.1`; release tag `v1.7.1`.
+
+- **Runtime data:** Full-code, pinyin, conversion, charset, emoji, symbol, and
+  Wubi split tables retain their original bytes in one read-only
+  `data\qiqiime-data.dat` shared by x64 and x86. The three dictionaries stay
+  separate, reducing the installed data file count from ten to four.
+- **Validation:** The loader checks the pack directory and bounds before using
+  the existing section readers. Failures identify the stage and preserve the
+  original HRESULT without logging user paths or table contents.
+- **Candidate replay:** Replay keeps the scan and candidate limits but no
+  longer truncates by elapsed time. Interactive query budgets and the
+  approved candidate baseline are unchanged.
+- **Release checks:** [CI](https://github.com/cloudfyy/qiqiime/actions/runs/52668323619)
+  and both [Nightly Lint jobs](https://github.com/cloudfyy/qiqiime/actions/runs/52668350050)
+  passed before the version bump. The `v1.7.1` Release workflow builds the
+  published assets.
+
 # QiQiIME 1.7.0 五笔笔画标注工具
 
 数字版本：`1.7.0`；发行标签：`v1.7.0`。
