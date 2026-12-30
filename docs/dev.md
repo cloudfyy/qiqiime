@@ -818,6 +818,7 @@ In **Wubi root groups**, each row shows the root, its stroke count, and the
 matching color on the glyph. In editing mode, selecting a group outlines its
 assigned strokes on the canvas. An empty group has no strokes to highlight.
 Scroll if there are more than four groups. Select a group, then click a stroke or its number.
+The group list keeps its scroll position while strokes are marked or cleared.
 Click the stroke again in the same group to remove it. To move it, select
 another group and click the same stroke. The most recently assigned stroke
 has a thicker outline in the selected group and an asterisk on its number.

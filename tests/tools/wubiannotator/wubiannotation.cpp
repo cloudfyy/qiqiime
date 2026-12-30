@@ -365,6 +365,31 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(label(1) == L"左下竖折:N · 0 strokes");
 }
 
+void TestRootGroupScroll(HWND window, HWND query) {
+    constexpr int kRoots = 106;
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"丽"));
+    WaitForEnabled(window, kFirstStroke + 2);
+    const HWND groups = ::GetDlgItem(window, kRoots);
+    QIQI_TEST_CHECK(groups && ::SendMessageW(groups, LB_GETCOUNT, 0, 0) == 5);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_SETTOPINDEX, 1, 0) != LB_ERR);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
+    ClickCanvas(window, true);
+    QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kStepText)).contains(L"Just marked: stroke 3"));
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
+
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_SETCURSEL, 4, 0) == 4);
+    std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(kRoots, LBN_SELCHANGE),
+        reinterpret_cast<LPARAM>(groups));
+    ClickButton(window, kFirstStroke);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 4);
+    ClickButton(window, kClear);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 4);
+}
+
 void TestTwoRootReflow(HWND window, HWND query) {
     const HWND step = ::GetDlgItem(window, kStepText);
     const HWND clear = ::GetDlgItem(window, kClear);
@@ -424,6 +449,7 @@ void TestWindow(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"一.json", codec::AsByteSpan(kSingleStrokeOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"鼎.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"不.json", codec::AsByteSpan(kOutline)) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"丽.json", codec::AsByteSpan(kOutline)) == S_OK);
     const auto draft = root / L"data" / L"wubi-stroke-draft.json";
     Document seed;
     QIQI_TEST_CHECK(seed.OpenTable(private_table) && seed.SetGlyphFolder(cache));
@@ -475,6 +501,7 @@ void TestWindow(const std::filesystem::path& table) {
         ClickButton(window, kClear);
         QIQI_TEST_CHECK(test::ControlText(progress) == empty_progress);
         TestRootGroups(window, query);
+        TestRootGroupScroll(window, query);
         TestTwoRootReflow(window, query);
         // Destroy directly to avoid the unsaved draft prompt.
         QIQI_TEST_CHECK(::DestroyWindow(window));

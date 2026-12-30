@@ -734,6 +734,8 @@ private:
     }
 
     void RefreshRootGroups() {
+        const auto top = ::SendMessageW(roots_, LB_GETTOPINDEX, 0, 0);
+        const auto selection = ::SendMessageW(roots_, LB_GETCURSEL, 0, 0);
         ::SendMessageW(roots_, WM_SETREDRAW, FALSE, 0);
         const auto redraw = gsl::finally([this]() noexcept {
             ::SendMessageW(roots_, WM_SETREDRAW, TRUE, 0);
@@ -752,6 +754,15 @@ private:
                 ReportCallbackError(entry == LB_ERRSPACE ? E_OUTOFMEMORY : E_FAIL);
                 break;
             }
+        }
+        const auto count = ::SendMessageW(roots_, LB_GETCOUNT, 0, 0);
+        if (selection >= 0 && selection < count &&
+            ::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(selection), 0) == LB_ERR) {
+            ReportCallbackError(E_FAIL);
+        }
+        if (top >= 0 && top < count &&
+            ::SendMessageW(roots_, LB_SETTOPINDEX, gsl::narrow_cast<WPARAM>(top), 0) == LB_ERR) {
+            ReportCallbackError(E_FAIL);
         }
     }
 
