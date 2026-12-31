@@ -780,8 +780,22 @@ void TestDraft(const std::filesystem::path& table) {
 
     Document restored;
     QIQI_TEST_CHECK(restored.OpenTable(table));
+    restored.SetOnlineCache(folder / L"uncached");
+    std::vector<LoadProgress> progress;
+    std::stop_source stop_download;
+    const auto interrupted = restored.Import(draft_file, stop_download.get_token(), [&](LoadProgress update) {
+        progress.push_back(update);
+        // Stop at the cache miss before the test can make a network request.
+        if (update.downloading_outline) std::ignore = stop_download.request_stop();
+    });
+    QIQI_TEST_CHECK(!interrupted && interrupted.error().code == HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    QIQI_TEST_CHECK((progress == std::vector<LoadProgress>{{0, 2}, {0, 2, true}}));
+    QIQI_TEST_CHECK(restored.Worklist().empty());
+
     restored.SetOnlineCache(folder);
-    const auto selected = restored.Import(draft_file);
+    progress.clear();
+    const auto selected = restored.Import(draft_file, {}, [&](LoadProgress update) { progress.push_back(update); });
+    QIQI_TEST_CHECK((progress == std::vector<LoadProgress>{{0, 2}, {1, 2}, {2, 2}}));
     QIQI_TEST_CHECK(selected && *selected == L"在" && restored.Worklist() == document.Worklist());
     const auto imported_counts = restored.CountByStatus();
     QIQI_TEST_CHECK(imported_counts.partial == 2 && imported_counts.complete == 0 &&

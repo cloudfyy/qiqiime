@@ -9,6 +9,7 @@
 #include "tools/wubiannotator/window.h"
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <format>
 #include <future>
@@ -107,7 +108,8 @@ private:
     void SelectRow();
     template <typename Work>
     void StartLoad(std::wstring text, Work work, std::wstring draft_name = {});
-    void FinishLoad();
+    void PollLoad();
+    void RefreshLoadStatus();
 
     size_t StrokeCount() const noexcept;
     bool CanChooseRoot() const noexcept;
@@ -169,7 +171,9 @@ private:
         write_ = nullptr, edit_ = nullptr, clear_ = nullptr, step_ = nullptr, data_label_ = nullptr,
         raw_ = nullptr, progress_ = nullptr, status_ = nullptr;
     std::stop_source load_stop_;
-    // The async future joins before the document and other window members are destroyed.
+    std::atomic<LoadProgress> load_progress_{};
+    LoadProgress displayed_load_progress_{};
+    // The future joins before the document and progress storage are destroyed.
     std::future<LoadResult> pending_;
 };
 

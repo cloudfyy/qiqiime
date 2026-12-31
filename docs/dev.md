@@ -820,6 +820,10 @@ The one-line footer shows the current operation status and separate counts
 for **Unmarked**, **Partial**, **Complete**, and **Total**. The counts cover
 the whole GB2312 table, including characters not in the worklist. Adding
 characters to the worklist or changing filters does not change the counts.
+After reading a draft, the status shows how many of its entries have passed
+validation. It reports a download only when the current outline is missing
+from both the local files and the cache. Selecting a character also shows
+when its outline must be downloaded.
 
 Use **Partially marked** to find entries with missing root groups or
 unassigned strokes. The selected character's details name the empty groups

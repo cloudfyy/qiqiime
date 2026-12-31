@@ -256,7 +256,8 @@ std::vector<std::wstring> Document::AppendUnmarked(size_t limit) {
     return added;
 }
 
-Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view character, std::stop_token stop) {
+Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view character, std::stop_token stop,
+    const LoadProgressSink& report_progress, LoadProgress progress) {
     Expects(utf16::IsSingleUtf16Codepoint(character));
     if (stop.stop_requested()) {
         return Fail(HRESULT_FROM_WIN32(ERROR_CANCELLED), L"已取消笔画读取。", L"Stroke data loading was cancelled.");
@@ -276,6 +277,10 @@ Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view chara
     }
     const bool downloaded = GlyphMissing(hr) && !online_cache_.empty();
     if (downloaded) {
+        if (report_progress) {
+            progress.downloading_outline = true;
+            report_progress(progress);
+        }
         hr = download_.Read(character, stop, bytes);
         if (FAILED(hr)) return Fail(hr, L"无法下载笔画数据。", L"Could not download stroke data.", character);
     } else if (FAILED(hr)) {
@@ -293,10 +298,11 @@ Result<std::shared_ptr<const Glyph>> Document::ReadGlyph(std::wstring_view chara
     return glyph;
 }
 
-Result<Selection> Document::Select(std::wstring_view character, std::stop_token stop) {
+Result<Selection> Document::Select(std::wstring_view character, std::stop_token stop,
+    const LoadProgressSink& report_progress) {
     auto split = Describe(character);
     if (!split) return std::unexpected(std::move(split.error()));
-    auto glyph = ReadGlyph(character, stop);
+    auto glyph = ReadGlyph(character, stop, report_progress);
     if (!glyph) return std::unexpected(std::move(glyph.error()));
     const auto found = entries_.find(character);
     if (found != entries_.end() && found->second.outline_fingerprint != (*glyph)->fingerprint) {
@@ -308,7 +314,8 @@ Result<Selection> Document::Select(std::wstring_view character, std::stop_token 
     return Selection{std::move(name), std::move(*split), std::move(*glyph)};
 }
 
-Result<std::wstring> Document::Import(const std::filesystem::path& file, std::stop_token stop) {
+Result<std::wstring> Document::Import(const std::filesystem::path& file, std::stop_token stop,
+    const LoadProgressSink& report_progress) {
     std::string bytes;
     const HRESULT read = ReadFileToUtf8StringResult(file, bytes, kMaxDraftBytes);
     if (FAILED(read)) return Fail(read, L"无法打开标注草稿。", L"Could not open the annotation draft.");
@@ -336,6 +343,8 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
         imported_characters.push_back(std::move(value));
     }
     decltype(entries_) imported;
+    LoadProgress progress{.total_entries = records.size()};
+    if (report_progress && !records.empty()) report_progress(progress);
     for (const auto& record : records) {
         if (!record.is_object() || !record.contains("character") || !record.at("character").is_string() ||
             !record.contains("rootOrder") || !record.contains("positions") || !record.contains("outlineSha256") ||
@@ -355,7 +364,7 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
         if (record.at("rootStrokes").size() != split->roots.size()) {
             return Fail(kInvalid, L"草稿的笔画分组数与字根数不符。", L"Draft group count does not match root count.", value);
         }
-        auto glyph = ReadGlyph(value, stop);
+        auto glyph = ReadGlyph(value, stop, report_progress, progress);
         if (!glyph) return std::unexpected(std::move(glyph.error()));
         if (record.at("outlineSha256") != (*glyph)->fingerprint) {
             return Fail(kInvalid, L"草稿的笔画版本与本地字形不符。", L"Draft outlines differ from the local revision.", value);
@@ -376,6 +385,8 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
         }
         const auto coverage = AssessMarks(groups, *split, (*glyph)->paths.size());
         imported.emplace(std::move(value), Entry{(*glyph)->fingerprint, std::move(groups), coverage});
+        ++progress.checked_entries;
+        if (report_progress) report_progress(progress);
     }
     if (stop.stop_requested()) {
         return Fail(HRESULT_FROM_WIN32(ERROR_CANCELLED), L"已取消导入草稿。", L"Draft import was cancelled.");

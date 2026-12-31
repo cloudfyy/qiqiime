@@ -201,7 +201,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         if (wp == kLoadTimer) {
-            FinishLoad();
+            PollLoad();
             if (language_refresh_pending_ && !pending_.valid()) RefreshLanguage();
         } else if (wp == kPlaybackTimer) Tick();
         return 0;

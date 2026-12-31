@@ -9,6 +9,7 @@
 
 #include <bitset>
 #include <expected>
+#include <functional>
 #include <list>
 #include <map>
 #include <utility>
@@ -25,6 +26,14 @@ struct Problem {
 template <typename T>
 using Result = std::expected<T, Problem>;
 
+struct LoadProgress {
+    size_t checked_entries = 0;
+    size_t total_entries = 0;
+    bool downloading_outline = false;
+    bool operator==(const LoadProgress&) const = default;
+};
+
+using LoadProgressSink = std::function<void(LoadProgress)>;
 using Groups = std::vector<std::vector<unsigned>>;
 
 enum class AnnotationStatus { Unmarked, Partial, Complete };
@@ -81,8 +90,10 @@ public:
 
     Result<std::vector<std::wstring>> Filter(std::wstring_view text);
     std::vector<std::wstring> AppendUnmarked(size_t limit);
-    Result<Selection> Select(std::wstring_view character, std::stop_token stop = {});
-    Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {});
+    Result<Selection> Select(std::wstring_view character, std::stop_token stop = {},
+        const LoadProgressSink& report_progress = {});
+    Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {},
+        const LoadProgressSink& report_progress = {});
     Result<void> Export(const std::filesystem::path& file) const;
 
     const Groups& Marks(const Selection& selection) const;
@@ -99,7 +110,8 @@ private:
     };
 
     Result<Split> Describe(std::wstring_view character) const;
-    Result<std::shared_ptr<const Glyph>> ReadGlyph(std::wstring_view character, std::stop_token stop);
+    Result<std::shared_ptr<const Glyph>> ReadGlyph(std::wstring_view character, std::stop_token stop,
+        const LoadProgressSink& report_progress, LoadProgress progress = {});
 
     WubiDecompositionIndex index_;
     std::filesystem::path glyph_folder_;

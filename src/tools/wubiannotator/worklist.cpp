@@ -34,8 +34,13 @@ void Window::StartLoad(std::wstring text, Work work, std::wstring draft_name) {
         if (!pending_.valid()) std::ignore = ::KillTimer(window_, kLoadTimer);
     });
     load_stop_ = std::stop_source{};
-    pending_ = std::async(std::launch::async, [work = std::move(work), stop = load_stop_.get_token()]() mutable {
-        return work(stop);
+    load_progress_.store({}, std::memory_order_relaxed);
+    displayed_load_progress_ = {};
+    pending_ = std::async(std::launch::async, [this, work = std::move(work), stop = load_stop_.get_token()]() mutable {
+        const LoadProgressSink report = [this](LoadProgress progress) noexcept {
+            load_progress_.store(progress, std::memory_order_relaxed);
+        };
+        return work(stop, report);
     });
     loading_draft_name_ = std::move(draft_name);
     UpdateControls();
@@ -73,8 +78,8 @@ void Window::StartDraftImport(const std::filesystem::path& path, DraftImportMode
     auto name = path.filename().wstring();
     auto text = Format(L"正在读取标注草稿「{}」…", L"Loading annotation draft: {}", name);
     StartLoad(std::move(text),
-        [this, path, mode](std::stop_token stop) -> LoadResult {
-            return document_.Import(path, stop).transform([this, mode](std::wstring&& character) {
+        [this, path, mode](std::stop_token stop, const LoadProgressSink& report) -> LoadResult {
+            return document_.Import(path, stop, report).transform([this, mode](std::wstring&& character) {
                 if (mode == DraftImportMode::Manual) return DraftResume{std::move(character)};
                 const auto& worklist = document_.Worklist();
                 const auto partial = std::ranges::find_if(worklist, [this](std::wstring_view value) {
@@ -203,11 +208,34 @@ void Window::SelectRow() {
     }
     const auto character = gsl::at(visible_, gsl::narrow_cast<size_t>(position));
     StartLoad(Format(L"正在加载「{}」的笔画…", L"Loading strokes for {}...", character),
-        [this, character](std::stop_token stop) -> LoadResult { return document_.Select(character, stop); });
+        [this, character](std::stop_token stop, const LoadProgressSink& report) -> LoadResult {
+            return document_.Select(character, stop, report);
+        });
 }
 
-void Window::FinishLoad() {
-    if (!pending_.valid() || pending_.wait_for(std::chrono::milliseconds{0}) != std::future_status::ready) return;
+void Window::RefreshLoadStatus() {
+    const auto progress = load_progress_.load(std::memory_order_relaxed);
+    if (progress == displayed_load_progress_) return;
+    if (progress.total_entries == 0) {
+        if (progress.downloading_outline) {
+            Status(T(L"正在下载并缓存笔画数据…", L"Downloading and caching stroke data..."));
+        }
+    } else if (progress.downloading_outline) {
+        Status(Format(L"已校验 {}/{} 条，正在下载缺失笔画…", L"Checked {}/{} entries; downloading missing strokes...",
+            progress.checked_entries, progress.total_entries));
+    } else {
+        Status(Format(L"正在校验标注草稿：{}/{} 条…", L"Checking annotation draft: {}/{} entries...",
+            progress.checked_entries, progress.total_entries));
+    }
+    displayed_load_progress_ = progress;
+}
+
+void Window::PollLoad() {
+    if (!pending_.valid()) return;
+    if (pending_.wait_for(std::chrono::milliseconds{0}) != std::future_status::ready) {
+        if (!close_after_load_) RefreshLoadStatus();
+        return;
+    }
     if (!::KillTimer(window_, kLoadTimer)) std::ignore = Success(LastErrorToHResult(), "Wubi stroke data timer");
     if (close_after_load_) {
         std::ignore = ::DestroyWindow(window_);
