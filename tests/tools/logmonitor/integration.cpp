@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "test.h"
+#include "tools/logemitter.h"
 
 #include <format>
 #include <sstream>
@@ -37,27 +38,6 @@ void CheckSession(const std::wstring& name, ULONG expected) {
 void CheckMetricsCaptureState(const MonitorWindow& window, std::wstring_view expected) {
     QIQI_TEST_CHECK(ControlText(Child(window, MetricSummaryStatus)).starts_with(expected));
     QIQI_TEST_CHECK(ControlText(Child(window, Status)).starts_with(expected));
-}
-
-DWORD RunLogEmitter(const std::filesystem::path& executable, std::wstring_view arguments) {
-    auto command = std::format(L"\"{}\" {}", executable.native(), arguments);
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    QIQI_TEST_CHECK(::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process));
-    const ScopedKernelHandle child(process.hProcess);
-    const ScopedKernelHandle thread(process.hThread);
-    QIQI_TEST_CHECK(::WaitForSingleObject(child.Get(), 10'000) == WAIT_OBJECT_0);
-    DWORD exit = 1;
-    QIQI_TEST_CHECK(::GetExitCodeProcess(child.Get(), &exit) && exit == 0);
-    return process.dwProcessId;
-}
-
-DWORD RunAnnotatorLogEmitter(const std::filesystem::path& executable) {
-    const auto table = executable.parent_path().parent_path() / L"data" / L"wubisplit.tsv";
-    return RunLogEmitter(executable.parent_path() / L"qiqi_wubi_annotation_test.exe",
-        std::format(L"\"{}\" --emit-annotator-etw", table.native()));
 }
 
 void TestCaptureFailureUnwind(EventQueue& queue, Diagnostics& diagnostics) {
@@ -125,16 +105,9 @@ int Integration(const wchar_t* peer) try {
 
     const auto executable = GetModuleFilePath(nullptr);
     const auto emitter = peer ? std::filesystem::path(peer) : executable;
-    const DWORD emitter_pid = RunLogEmitter(emitter, L"--emit");
-    const DWORD launcher_pid = RunLogEmitter(executable.parent_path() / L"QiQiIMEBrokerLauncher.exe",
+    const DWORD emitter_pid = test::RunLogEmitter(emitter, L"--emit");
+    const DWORD launcher_pid = test::RunLogEmitter(executable.parent_path() / L"QiQiIMEBrokerLauncher.exe",
         std::format(L"--shutdown --store-subkey=Software\\QiQiIME_LauncherEtw_{}", ::GetCurrentProcessId()));
-    const DWORD annotator_pid = RunAnnotatorLogEmitter(executable);
-    const auto is_annotator_event = [annotator_pid](const Event& event) {
-        return event.pid == annotator_pid && event.name == L"QiQiLogInfo" && event.level == 4 &&
-            event.keyword == std::to_underlying(log::Keyword::Lifecycle) &&
-            event.process == L"qiqi_wubi_annotation_test.exe" &&
-            event.message.starts_with(L"Wubi annotator started (version=");
-    };
     const auto is_launcher_event = [launcher_pid](const Event& event) {
         return event.pid == launcher_pid && event.process == L"QiQiIMEBrokerLauncher.exe" &&
             event.message.contains(L"provider=QiQiIME.BrokerLauncher.TraceLogging") &&
@@ -157,8 +130,7 @@ int Integration(const wchar_t* peer) try {
             return event.pid == emitter_pid && event.message == L"child-debug-session-controlled" && event.level == 5;
         });
         if (own && own_verbose && remote && remote_verbose &&
-            std::ranges::any_of(received, is_launcher_event) &&
-            std::ranges::any_of(received, is_annotator_event)) break;
+            std::ranges::any_of(received, is_launcher_event)) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     collector.PollLoss();
@@ -170,7 +142,6 @@ int Integration(const wchar_t* peer) try {
     }
     QIQI_TEST_CHECK(!collector.Running() && collector.decode_errors == 0 && collector.events_lost == 0);
     QIQI_TEST_CHECK(std::ranges::any_of(received, is_launcher_event));
-    QIQI_TEST_CHECK(std::ranges::any_of(received, is_annotator_event));
     const auto own = std::find_if(received.begin(), received.end(), [&](const Event& event) {
         return event.message == Utf8ToWide(marker);
     });
@@ -286,7 +257,7 @@ int Integration(const wchar_t* peer) try {
         const auto restore_dropdown = gsl::finally([=]() noexcept {
             ::RemoveWindowSubclass(process_combo, SimulateOpenDropdown, 92);
         });
-        const DWORD second_pid = RunLogEmitter(emitter, L"--emit");
+        const DWORD second_pid = test::RunLogEmitter(emitter, L"--emit");
         // Drain captured child events while refresh is deferred; no new events are needed on close.
         for (int i = 0; i < 30; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));

@@ -42,6 +42,9 @@ add_test(NAME QiQiUwpInstallScriptTest
 )
 
 qiqi_validate_link_boundaries()
-qiqi_validate_test_dependencies(
+qiqi_validate_directory_dependencies(
     "${PROJECT_SOURCE_DIR}/src;${PROJECT_SOURCE_DIR}/installer"
-    "${CMAKE_CURRENT_SOURCE_DIR}")
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "Production target depends on a test target")
+qiqi_validate_peer_dependencies("${CMAKE_CURRENT_SOURCE_DIR}/tools" "${CMAKE_CURRENT_SOURCE_DIR}/tools")
+qiqi_validate_peer_dependencies("${CMAKE_CURRENT_SOURCE_DIR}/tools" "${PROJECT_SOURCE_DIR}/src/tools")

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 
 #include <filesystem>
 #include <string_view>

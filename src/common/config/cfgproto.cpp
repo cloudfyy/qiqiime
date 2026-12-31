@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 cloudfyy
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "common/config/cfgschema.h"
 #include "common/support/comobj.h"
 #include "common/support/dictcodec.h"

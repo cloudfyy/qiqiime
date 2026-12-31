@@ -3,7 +3,7 @@
 
 #include "writeprobe.h"
 #include "writefiles.h"
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "common/config/configrpc.h"
 #include "common/support/guids.h"
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "common/config/config.h"
 #include "common/ui/dialog.h"
 #include "common/config/configclient.h"

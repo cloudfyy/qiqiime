@@ -425,7 +425,8 @@ without waiting for input.
   the relevant store commits.
 
   [cfgnotify](../src/broker/cfgnotify.h) owns the local wake/pull transport;
-  [cfgproto](../src/broker/cfgproto.h) defines its wire protocol.
+  [cfgproto](../src/common/config/cfgproto.h) is the wire codec shared by the
+  client and both Broker endpoints.
   Wire version 3 replaces the unpublished single-field payload.
   It uses one little-endian message per request or receipt with a 32-byte common header:
   magic, version, operation code, payload byte count, and request GUID.

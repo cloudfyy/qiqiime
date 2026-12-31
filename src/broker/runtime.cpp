@@ -3,7 +3,7 @@
 
 #include "broker/runtime.h"
 #include "broker/cfgnotify.h"
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "common/config/cfgreg.h"
 
 #include "common/support/comobj.h"

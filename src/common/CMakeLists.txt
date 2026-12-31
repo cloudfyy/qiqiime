@@ -274,6 +274,16 @@ qiqi_forbid_link(
     qiqi_skinreg
     qiqi_ui)
 
+set(QIQI_CFGPROTO_SOURCES
+    config/cfgproto.cpp
+    config/cfgproto.h
+)
+add_library(qiqi_cfgproto STATIC ${QIQI_CFGPROTO_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${QIQI_CFGPROTO_SOURCES})
+target_link_libraries(qiqi_cfgproto
+    PUBLIC qiqi_datawire
+    PRIVATE qiqi_cfgmodel qiqi_win)
+
 set(QIQI_CFGCLIENT_SOURCES
     config/configclient.cpp
     config/configclient.h

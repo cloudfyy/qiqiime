@@ -57,13 +57,19 @@ paths and injected writers, but does not load global configuration or link its c
 static-library separation is not a pure-computation or nonblocking guarantee.
 Tests mirror production module boundaries. Build commands are in the
 [development guide](dev.md#build-and-test).
-The dependency remains one-way: common-layer targets do not include or link
-`ime` or tool targets. Archive contracts, pure dictionary text parsing and
-shared prompts belong to `qiqi_backup`/`qiqi_ui`; complete backup execution stays
+The dependency remains one-way: common-layer targets do not depend on the
+Broker server, Launcher, IME or standalone tools. The shared request/receipt
+codec lives in `common/config`; the desktop and Low Broker executables both
+use the Broker implementation without depending on each other. Archive
+contracts, pure dictionary text parsing and shared prompts belong to
+`qiqi_backup`/`qiqi_ui`; complete backup execution stays
 in the higher-level `qiqi_dictclient` target, where it owns `DictionaryRuntime`
 and validates custom primary dictionaries. Broker data storage links only the
 engine, never that client adapter. Configuration-time boundary checks inspect
-both direct and transitive links and report the full prohibited path.
+direct and transitive link and explicit build dependencies and report the full
+prohibited path. Standalone tools and their local test suites do not depend on
+peer tools or suites; cross-tool integration tests are defined above them in
+[tests/tools](../tests/tools).
 The IME also must not include or link a tool target. The common Settings bridge
 activates an existing standalone Settings process or launches the adjacent
 `QiQiIMESettings.exe`/registered URI. Quick-setting toasts and launch failure

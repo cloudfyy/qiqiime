@@ -63,7 +63,9 @@ backend; it links the model and log targets, never UI or Broker client code.
 registry or UI code; `qiqi_skinreg` owns builtin catalog construction plus
 registry read/write and snapshot lookup. `qiqi_cfgwire` owns the binary
 snapshot/request wire format
-and depends on the model, skin data and log targets; `qiqi_cfgclient` owns the
+and depends on the model, skin data and log targets. `qiqi_cfgproto` lives in
+`common/config` and owns the typed write request/receipt wire codec shared by
+the client and both Broker endpoints. `qiqi_cfgclient` owns the
 cache, route selection, synchronous/asynchronous COM calls, handoff and
 callbacks. It depends on wire/registry/skin backends, win and broker control,
 but not common or UI. Neither configuration transport target depends on the
@@ -89,10 +91,14 @@ Data request/result types and writer contracts stay in `datawire.h`; active
 client operations and test overrides are declared in `config/dataclient.h`.
 Log Monitor metrics and capture code stays below the window and elevation UI
 and does not include its headers.
-Link-boundary validation runs after all production targets exist and checks
-transitive paths, including static-library `LINK_ONLY` edges.
-`QiQiDependencyBoundaryTest` covers direct/indirect/private violations and valid
-consumer graphs without building compiler fixtures.
+Dependency validation checks transitive paths, including static-library
+`LINK_ONLY` edges and explicit build dependencies. The desktop and Low Broker
+are independent build targets; consumers that need both (such as the Broker
+probe) request both explicitly. Tool test suites may use their own production
+module or shared code, but not another tool's implementation or test suite.
+Cross-tool tests are declared in [tests/tools](../tests/tools), outside the
+per-tool subdirectories. `QiQiDependencyBoundaryTest` exercises these rules
+with configure-only fixtures, including valid integration consumers.
 Test-only filesystem/hash helpers live in `tests/common/testutil.*` and the
 `qiqi_test_support` target, with no Engine, UI or Broker-client dependency.
 Input benchmark implementation targets link the IME's common UI/client adapters,
@@ -866,7 +872,13 @@ selection, reassignment, removal, and reset to the first group when clearing all
 It also checks that switching to two
 root groups redraws the status text after layout without copying old pixels,
 that playback hides the asterisk, and that a refresh rewrites only the stroke
-numbers whose asterisk changes.
+numbers whose asterisk changes. The test also checks annotator log messages,
+export failure HRESULTs, and the absence of paths and user input. The separate
+`QiQiWubiAnnotatorEtwDecodeTest` feeds real annotator startup records from a
+private ETW session through the production Log Monitor decoder.
+`QiQiWubiAnnotatorEtwRealtimeTest` verifies that the Log Monitor subscribes to
+the annotator provider and receives startup logs from another process. Only
+the real-time test is skipped when global ETW permissions are unavailable.
 To additionally check all 6,763 outlines and time actual draft imports, run
 `.\build\x64\Release\qiqi_wubi_annotation_test.exe .\build\x64\data\wubisplit.tsv .\build\x64\data\hanzi-writer`
 followed by any draft paths to validate.

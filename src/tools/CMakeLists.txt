@@ -6,3 +6,5 @@ add_subdirectory(logmonitor)
 add_subdirectory(dictmgr)
 add_subdirectory(diag)
 add_subdirectory(wubiannotator)
+
+qiqi_validate_peer_dependencies("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")

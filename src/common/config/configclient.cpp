@@ -3,7 +3,7 @@
 
 #include "common/config/configclient.h"
 
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "common/platform/appcontainer.h"
 #include "common/config/dataclient.h"
 #include "common/config/cfgreg.h"

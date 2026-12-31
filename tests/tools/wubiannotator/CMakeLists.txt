@@ -9,7 +9,7 @@ add_executable(qiqi_wubi_annotation_test
 target_include_directories(qiqi_wubi_annotation_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_wubi_annotation_test PRIVATE
     qiqi_wubi_annotator_ui qiqi_wubi_annotator_logger qiqi_wubi_annotation
-    qiqi_log_monitor_metrics qiqi_ui comdlg32 nlohmann_json::nlohmann_json)
+    qiqi_ui comdlg32 nlohmann_json::nlohmann_json tdh)
 set_source_files_properties("${QIQI_ANNOTATOR_TEST_RESOURCE}" PROPERTIES
     OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/data/qiqiime-wubi-annotator.ico")
 add_test(NAME QiQiWubiAnnotationTest

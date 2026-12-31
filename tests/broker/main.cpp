@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lpactoken.h"
-#include "broker/cfgproto.h"
+#include "common/config/cfgproto.h"
 #include "broker/configstore.h"
 #include "broker/datastore.h"
 #include "broker/runtime.h"

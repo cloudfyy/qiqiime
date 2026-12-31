@@ -9,7 +9,6 @@
 #include "common/support/guids.h"
 #include "common/ui/dlgutil.h"
 #include "common/ui/uiutil.h"
-#include "tools/logmonitor/collector.h"
 #include "tools/wubiannotator/canvas.h"
 #include "tools/wubiannotator/window.h"
 
@@ -846,19 +845,6 @@ int wmain(int argc, wchar_t** argv) try {
     const std::span<wchar_t*> args(argv, gsl::narrow_cast<size_t>(argc));
     const std::filesystem::path table(gsl::at(args, 1));
     QIQI_TEST_CHECK(log::ProviderId() == kGuidWubiAnnotatorEtwProvider);
-    if (args.size() == 3 && std::wstring_view(gsl::at(args, 2)) == L"--emit-annotator-etw") {
-        const test::ConfigTestEnvironment environment;
-        const auto private_table = environment.AppDataDirectory() / L"wubisplit.tsv";
-        QIQI_TEST_CHECK(std::filesystem::copy_file(table, private_table));
-        const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
-            QIQI_TEST_CHECK(::KillTimer(nullptr, id));
-            const HWND window = test::FindThreadWindowByClass(L"QiQiIMEWubiAnnotator");
-            QIQI_TEST_CHECK(window && ::DestroyWindow(window));
-        });
-        QIQI_TEST_CHECK(timer != 0);
-        const auto cleanup = gsl::finally([timer]() noexcept { std::ignore = ::KillTimer(nullptr, timer); });
-        return RunAnnotator(::GetModuleHandleW(nullptr), SW_HIDE, private_table);
-    }
     const auto factory = MakeFactory();
     TestStrokeGeometry(*factory.Get());
     TestStrokeHitTesting();
@@ -868,12 +854,6 @@ int wmain(int argc, wchar_t** argv) try {
         test::SetLogCaptureFilter(session, TRACE_LEVEL_VERBOSE, log::Keyword::All);
         QIQI_TEST_CHECK(!log::MetricsEnabled());
         TestWindow(table);
-    }, [](EVENT_RECORD& record) -> ULONG {
-        monitor::Event event;
-        const ULONG error = monitor::DecodeEvent(record, event);
-        if (error != ERROR_SUCCESS) return error;
-        return event.process == L"qiqi_wubi_annotation_test.exe" && event.pid == ::GetCurrentProcessId() &&
-            !event.message.empty() ? ERROR_SUCCESS : ERROR_INVALID_DATA;
     });
     const auto recorded = [&](std::string_view prefix, log::Keyword keyword, UCHAR level) {
         return std::ranges::any_of(events, [&](const test::LogEvent& event) {

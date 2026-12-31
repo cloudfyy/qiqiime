@@ -135,11 +135,6 @@ qiqi_forbid_link(qiqi_data_broker_store qiqi_config)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_dictclient)
 qiqi_forbid_link(qiqi_data_broker_store qiqi_ui)
 
-add_library(qiqi_cfgproto STATIC cfgproto.cpp cfgproto.h)
-target_link_libraries(qiqi_cfgproto
-    PUBLIC qiqi_datawire
-    PRIVATE qiqi_cfgmodel qiqi_win)
-
 add_library(qiqi_broker_impl OBJECT
     registration.cpp
     registration.h
@@ -197,4 +192,5 @@ foreach(target IN ITEMS QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
     endforeach()
 endforeach()
 target_compile_definitions(QiQiIMEConfigBrokerLow PRIVATE QIQI_BROKER_LOW_READER)
-add_dependencies(QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
+qiqi_forbid_link(QiQiIMEConfigBroker QiQiIMEConfigBrokerLow)
+qiqi_forbid_link(QiQiIMEConfigBrokerLow QiQiIMEConfigBroker)

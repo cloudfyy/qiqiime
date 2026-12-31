@@ -7,6 +7,25 @@ add_subdirectory(dictmgr)
 add_subdirectory(diag)
 add_subdirectory(wubiannotator)
 
+set(QIQI_ANNOTATOR_ETW_RESOURCE "${CMAKE_BINARY_DIR}/generated/tools/wubiannotator/version.rc")
+add_executable(qiqi_annotator_etw_test
+    annotator_etw.cpp
+    logemitter.h
+    "${PROJECT_SOURCE_DIR}/tests/common/etw.cpp"
+    "${QIQI_ANNOTATOR_ETW_RESOURCE}")
+target_include_directories(qiqi_annotator_etw_test PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+target_link_libraries(qiqi_annotator_etw_test PRIVATE
+    qiqi_wubi_annotator_ui qiqi_wubi_annotator_logger qiqi_log_monitor_metrics)
+set_source_files_properties("${QIQI_ANNOTATOR_ETW_RESOURCE}" PROPERTIES
+    OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/data/qiqiime-wubi-annotator.ico")
+add_test(NAME QiQiWubiAnnotatorEtwDecodeTest
+    COMMAND qiqi_annotator_etw_test "${CMAKE_BINARY_DIR}/data/wubisplit.tsv")
+add_test(NAME QiQiWubiAnnotatorEtwRealtimeTest
+    COMMAND qiqi_annotator_etw_test "${CMAKE_BINARY_DIR}/data/wubisplit.tsv" --realtime)
+set_tests_properties(QiQiWubiAnnotatorEtwDecodeTest QiQiWubiAnnotatorEtwRealtimeTest
+    PROPERTIES RUN_SERIAL TRUE TIMEOUT 40)
+set_tests_properties(QiQiWubiAnnotatorEtwRealtimeTest PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(qiqi_tools_benchmark benchmark.cpp)
 target_include_directories(qiqi_tools_benchmark PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(qiqi_tools_benchmark PRIVATE
