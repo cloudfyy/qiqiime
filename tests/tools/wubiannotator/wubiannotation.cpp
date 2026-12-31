@@ -443,7 +443,7 @@ void TestRootGroupScroll(HWND window, HWND query) {
     const auto restore_cursor = gsl::finally([cursor = ::GetCursor()]() noexcept { ::SetCursor(cursor); });
     SetHighContrastOverrideForTest(false);
     const auto restore_contrast = gsl::finally([]() noexcept { SetHighContrastOverrideForTest(std::nullopt); });
-    const auto arrow = ::LoadCursorW(nullptr, IDC_ARROW);
+    const auto* const arrow = ::LoadCursorW(nullptr, IDC_ARROW);
     QIQI_TEST_CHECK(arrow);
     const auto canvas_cursor = [&] {
         std::ignore = ::SendMessageW(canvas, WM_SETCURSOR, reinterpret_cast<WPARAM>(canvas),
