@@ -413,6 +413,7 @@ int CaptureMetrics(MetricEventObserver observer, MetricCaptureAction action) {
 struct LogCapture {
     std::vector<LogEvent> events;
     ULONG error = ERROR_SUCCESS;
+    LogEventObserver observer = nullptr;
 };
 
 void WINAPI OnLogEvent(EVENT_RECORD* record) noexcept {
@@ -450,6 +451,7 @@ void WINAPI OnLogEvent(EVENT_RECORD* record) noexcept {
         capture->events.push_back({record->EventHeader.ProcessId,
             record->EventHeader.EventDescriptor.Level, record->EventHeader.EventDescriptor.Keyword,
             std::move(message)});
+        if (capture->observer) capture->error = capture->observer(*record);
     } catch (const std::bad_alloc&) {
         capture->error = ERROR_NOT_ENOUGH_MEMORY;
     }
@@ -485,9 +487,9 @@ void WithProductionLogCapture(TRACEHANDLE session, const std::function<void()>& 
     action();
 }
 
-std::vector<LogEvent> CaptureLogEvents(const std::function<void(TRACEHANDLE)>& action) {
+std::vector<LogEvent> CaptureLogEvents(const std::function<void(TRACEHANDLE)>& action, LogEventObserver observer) {
     Check(log::EnsureInitialized(), "Register log provider");
-    LogCapture capture;
+    LogCapture capture{.observer = observer};
     const int result = CaptureEtw([&](TRACEHANDLE session) {
         SetLogCaptureFilter(session, TRACE_LEVEL_VERBOSE);
         action(session);

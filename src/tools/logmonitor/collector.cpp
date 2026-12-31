@@ -54,6 +54,7 @@ constexpr std::array kLogProviders{
     LogProvider{kImeProvider, L"EnableTraceEx2(QiQiIME.TraceLogging)"},
     LogProvider{kBrokerProvider, L"EnableTraceEx2(QiQiIME.ConfigBroker.TraceLogging)"},
     LogProvider{kGuidBrokerLauncherEtwProvider, L"EnableTraceEx2(QiQiIME.BrokerLauncher.TraceLogging)"},
+    LogProvider{kGuidWubiAnnotatorEtwProvider, L"EnableTraceEx2(QiQiIME.WubiAnnotator.TraceLogging)"},
 };
 
 bool IsLogProvider(REFGUID provider) noexcept {
@@ -517,7 +518,8 @@ bool Collector::Start(bool collect_metrics) {
             L"Capture started: {}, "
             L"QiQiIME.TraceLogging + "
             L"QiQiIME.ConfigBroker.TraceLogging + "
-            L"QiQiIME.BrokerLauncher.TraceLogging, "
+            L"QiQiIME.BrokerLauncher.TraceLogging + "
+            L"QiQiIME.WubiAnnotator.TraceLogging, "
             L"all ETW levels",
             name_));
     started = true;

@@ -76,7 +76,7 @@ private:
 
     static bool Success(HRESULT hr, std::string_view operation) noexcept;
     void ReportCallbackError(HRESULT hr, std::string_view operation = "Wubi annotator window operation") noexcept;
-    void Report(const Problem& error, std::wstring_view filename = {});
+    void Report(const Problem& error, std::string_view operation, std::wstring_view filename = {});
     void Status(const std::wstring& text) const noexcept;
 
     HRESULT RelabelWindowTitle() const;

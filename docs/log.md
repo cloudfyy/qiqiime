@@ -78,6 +78,8 @@ event source's architecture.
 2. Reproduce the problem in the application hosting the IME. Capture needs no
    debugger, receives only events emitted while enabled, and does not replay
    earlier activity.
+   To diagnose stroke annotation, start capture before opening or using the
+   annotator, then filter the same view by `QiQiIMEWubiAnnotator.exe`.
 3. Filter by process name, exact PID, ETW level, category, trace/activity, or message.
    Name/PID lists describe buffered sources, not all running applications.
    Use **Filter by selected trace/activity** to show a save and its related
@@ -188,6 +190,8 @@ and stops only that session; a failed stop retains ownership for retry.
 | Broker provider GUID | `{8E7B9D31-5A42-4C81-9F11-202610290011}` |
 | Launcher provider | `QiQiIME.BrokerLauncher.TraceLogging` |
 | Launcher provider GUID | `{8E7B9D31-5A42-4C81-9F11-202610290012}` |
+| Stroke annotator provider | `QiQiIME.WubiAnnotator.TraceLogging` |
+| Stroke annotator provider GUID | `{EA046D79-3E67-4BE5-8300-6B09930E7F06}` |
 | Ordinary payload | `process`, `message`, `trace_id` |
 | Event metadata | Time, PID/TID, level, keyword, opcode, activity/related activity |
 | Ordinary keywords | `Logs = 0x00FF` |
@@ -216,6 +220,12 @@ SIDs, or command lines.
 `QiQiIMEBrokerLauncher.exe` uses its own provider and process name. Log Monitor
 subscribes to its ordinary diagnostic events in both capture modes; only the IME
 provider emits typed Metrics.
+
+`QiQiIMEWubiAnnotator.exe` has its own ordinary-log provider, also collected in
+both capture modes. It records startup, data readiness, draft import/export,
+outline loading and operation failures. Its diagnostics use operation names,
+counts, and actual HRESULTs, not character searches, annotated characters,
+draft contents, or paths. No log file is written automatically.
 
 ## Capture level and categories
 
@@ -348,6 +358,8 @@ use the printed full session name; do not stop another user's or tool's session.
 ETW level `5` means Verbose, not application Critical. Keyword `0x00FF` excludes
 metrics; zero/all-keyword masks can include them. Circular capture overwrites old
 events, so stop promptly.
+For annotator-only capture, use the annotator provider GUID above instead of
+the IME GUID. In WPA select `QiQiIME.WubiAnnotator.TraceLogging`.
 
 ### Reading ETL in WPA
 

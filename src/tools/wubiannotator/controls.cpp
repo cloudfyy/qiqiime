@@ -150,7 +150,8 @@ void Window::RefreshLanguage() {
     if (resolved == language_) return;
     language_ = resolved;
     const HRESULT labels = RelabelControls();
-    if (FAILED(labels)) Report({labels, L"无法更新界面文字。", L"Could not update the interface text.", {}});
+    if (FAILED(labels)) Report({labels, L"无法更新界面文字。", L"Could not update the interface text.", {}},
+        "Wubi annotator update UI language");
     else Status(T(L"界面语言已更新。", L"Interface language updated."));
     UpdateFont();
     RefreshRootGroups();

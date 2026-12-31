@@ -9,6 +9,7 @@
 #include "common/platform/runtimedata.h"
 #include "common/support/comobj.h"
 #include "common/ui/window.h"
+#include "common/version.h"
 
 #include <exception>
 #include <new>
@@ -44,9 +45,13 @@ int Window::Run(int show, std::filesystem::path table) {
     const auto data = (table.empty() ? data_file : table).parent_path();
     const auto folder = data / L"hanzi-writer";
     const DWORD attributes = ::GetFileAttributesW(folder.c_str());
+    bool local_outlines = false;
     if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
         if (auto set = document_.SetGlyphFolder(folder); !set) return Fatal(T(set.error().zh, set.error().en), set.error().code);
+        local_outlines = true;
     }
+    QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator data ready (bundled_table={}, rows={}, local_outlines={})",
+        table.empty(), document_.CharacterCount(), local_outlines);
     const ScopedModule rich_edit(::LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!rich_edit) return Fatal(T(L"无法加载笔画数据显示控件。", L"Could not load the stroke data control."), LastErrorToHResult());
     const HICON icon = ::LoadIconW(instance_, MAKEINTRESOURCEW(1));
@@ -84,7 +89,8 @@ bool Window::Success(HRESULT hr, std::string_view operation) noexcept {
 }
 
 int Window::Fatal(const wchar_t* text, HRESULT hr) const {
-    std::ignore = Success(hr, "Wubi annotator startup");
+    QIQI_LOG_CAT_ERROR(log::Keyword::Lifecycle, "Wubi annotator startup failed (hr=0x{:08x})",
+        gsl::narrow_cast<unsigned int>(hr));
     ::MessageBoxW(nullptr, FormatToolWindowFailureMessage(text, gsl::narrow_cast<ULONG>(hr), language_).c_str(),
         Title(), MB_OK | MB_ICONERROR);
     return 1;
@@ -138,12 +144,12 @@ void Window::ReportCallbackError(HRESULT hr, std::string_view operation) noexcep
     if (status_) ::SetWindowTextW(status_, T(L"窗口操作失败，详情见日志。", L"Window operation failed; see the log."));
 }
 
-void Window::Report(const Problem& error, std::wstring_view filename) {
-    std::ignore = Success(error.code, "Wubi annotator document operation");
-    std::wstring operation = T(error.zh, error.en);
-    if (!filename.empty()) operation.append(std::format(L" [{}]", filename));
-    if (!error.character.empty()) operation.append(std::format(L" [{}]", error.character));
-    Status(std::format(L"{} (0x{:08X})", operation, gsl::narrow_cast<ULONG>(error.code)));
+void Window::Report(const Problem& error, std::string_view operation, std::wstring_view filename) {
+    std::ignore = Success(error.code, operation);
+    std::wstring message = T(error.zh, error.en);
+    if (!filename.empty()) message.append(std::format(L" [{}]", filename));
+    if (!error.character.empty()) message.append(std::format(L" [{}]", error.character));
+    Status(std::format(L"{} (0x{:08X})", message, gsl::narrow_cast<ULONG>(error.code)));
 }
 
 void Window::Status(const std::wstring& text) const noexcept {
@@ -232,6 +238,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             case Clear:
                 if (selected_ && mode_ == Mode::Edit) {
                     document_.Clear(*selected_);
+                    QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator cleared current marks");
                     root_ = 0;
                     recent_stroke_.reset();
                     SetDirty(true);
@@ -281,11 +288,15 @@ int RunAnnotator(HINSTANCE instance, int show, std::filesystem::path table) {
     std::ignore = ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::ignore = log::EnsureInitialized();
     const auto cleanup_log = gsl::finally([]() noexcept { log::Shutdown(); });
+    QIQI_LOG_CAT_INFO(log::Keyword::Lifecycle, "Wubi annotator started (version={}, arch={})",
+        version::kFullVersion, version::kArch);
     const ScopedComInitialization com(COINIT_APARTMENTTHREADED);
     Window window(instance);
     if (FAILED(com.Result())) return window.Fatal(L"COM initialization failed.", com.Result());
     try {
-        return window.Run(show, std::move(table));
+        const int result = window.Run(show, std::move(table));
+        QIQI_LOG_CAT_INFO(log::Keyword::Lifecycle, "Wubi annotator exited (result={})", result);
+        return result;
     } catch (const std::bad_alloc&) {
         return window.Fatal(L"Wubi annotator failed to allocate memory.", E_OUTOFMEMORY);
     } catch (const std::exception&) {

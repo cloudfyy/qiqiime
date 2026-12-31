@@ -3,10 +3,13 @@
 
 #include "common/support.h"
 #include "common/configfixture.h"
+#include "common/etw.h"
 #include "common/appearance/contrast.h"
 #include "common/support/dictcodec.h"
+#include "common/support/guids.h"
 #include "common/ui/dlgutil.h"
 #include "common/ui/uiutil.h"
+#include "tools/logmonitor/collector.h"
 #include "tools/wubiannotator/canvas.h"
 #include "tools/wubiannotator/window.h"
 
@@ -821,17 +824,57 @@ void CheckLocalData(ID2D1Factory& factory, const std::filesystem::path& table,
 
 } // namespace
 
-int wmain(int argc, wchar_t** argv) {
+int wmain(int argc, wchar_t** argv) try {
     QIQI_TEST_CHECK(argc >= 2 && argv);
     const std::span<wchar_t*> args(argv, gsl::narrow_cast<size_t>(argc));
     const std::filesystem::path table(gsl::at(args, 1));
+    QIQI_TEST_CHECK(log::ProviderId() == kGuidWubiAnnotatorEtwProvider);
+    if (args.size() == 3 && std::wstring_view(gsl::at(args, 2)) == L"--emit-annotator-etw") {
+        const test::ConfigTestEnvironment environment;
+        const auto private_table = environment.AppDataDirectory() / L"wubisplit.tsv";
+        QIQI_TEST_CHECK(std::filesystem::copy_file(table, private_table));
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
+            QIQI_TEST_CHECK(::KillTimer(nullptr, id));
+            const HWND window = test::FindThreadWindowByClass(L"QiQiIMEWubiAnnotator");
+            QIQI_TEST_CHECK(window && ::DestroyWindow(window));
+        });
+        QIQI_TEST_CHECK(timer != 0);
+        const auto cleanup = gsl::finally([timer]() noexcept { std::ignore = ::KillTimer(nullptr, timer); });
+        return RunAnnotator(::GetModuleHandleW(nullptr), SW_HIDE, private_table);
+    }
     const auto factory = MakeFactory();
     TestStrokeGeometry(*factory.Get());
     TestStrokeHitTesting();
     TestCanvasDrawing();
     TestDraft(table);
-    TestWindow(table);
+    const auto events = test::CaptureLogEvents([&](TRACEHANDLE session) {
+        test::SetLogCaptureFilter(session, TRACE_LEVEL_VERBOSE, log::Keyword::All);
+        QIQI_TEST_CHECK(!log::MetricsEnabled());
+        TestWindow(table);
+    }, [](EVENT_RECORD& record) -> ULONG {
+        monitor::Event event;
+        const ULONG error = monitor::DecodeEvent(record, event);
+        if (error != ERROR_SUCCESS) return error;
+        return event.process == L"qiqi_wubi_annotation_test.exe" && event.pid == ::GetCurrentProcessId() &&
+            !event.message.empty() ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    });
+    const auto recorded = [&](std::string_view prefix, log::Keyword keyword, UCHAR level) {
+        return std::ranges::any_of(events, [&](const test::LogEvent& event) {
+            return event.level == level && event.keyword == std::to_underlying(keyword) && event.message.starts_with(prefix);
+        });
+    };
+    QIQI_TEST_CHECK(recorded("Wubi annotator started (version=", log::Keyword::Lifecycle, 4));
+    QIQI_TEST_CHECK(recorded("Wubi annotator imported draft (worklist=", log::Keyword::UI, 4));
+    QIQI_TEST_CHECK(recorded("Wubi annotator exported draft (worklist=", log::Keyword::UI, 4));
+    QIQI_TEST_CHECK(recorded("Wubi annotator export draft failed (hr=0x80070057)", log::Keyword::UI, 3));
+    QIQI_TEST_CHECK(std::ranges::none_of(events, [](const test::LogEvent& event) {
+        return event.message.contains("title-test.json") || event.message.contains("wubi-stroke-draft.json") ||
+            event.message.contains("local filter") || event.message.contains("三");
+    }));
     if (args.size() > 2) CheckLocalData(*factory.Get(), table, gsl::at(args, 2), args.subspan(3));
     std::cout << "[PASS] Native Wubi outline and draft tests.\n";
     return 0;
+} catch (const std::exception& error) {
+    std::cerr << "[FAIL] " << error.what() << '\n';
+    return 1;
 }

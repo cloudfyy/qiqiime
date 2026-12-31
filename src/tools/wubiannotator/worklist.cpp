@@ -3,6 +3,7 @@
 
 #include "tools/wubiannotator/internal.h"
 
+#include "common/log/logger.h"
 #include "common/platform/fileutil.h"
 #include "common/ui/dlgutil.h"
 #include "common/ui/window.h"
@@ -56,8 +57,9 @@ void Window::DraftDialog(bool save) {
     }
     const auto path = std::filesystem::path(name.data());
     if (save) {
-        if (auto exported = document_.Export(path); !exported) Report(exported.error());
+        if (auto exported = document_.Export(path); !exported) Report(exported.error(), "Wubi annotator export draft");
         else {
+            QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator exported draft (worklist={})", document_.Worklist().size());
             SetDirty(false);
             Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
             SetDraftName(path.filename().wstring());
@@ -94,7 +96,7 @@ bool Window::TryStartDefaultDraft(const std::filesystem::path& path) {
     const DWORD error = ::GetLastError();
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return false;
     Report({Win32ErrorToHResult(error), L"无法访问标注草稿。", L"Could not access the annotation draft.", {}},
-        kDefaultDraftName);
+        "Wubi annotator access default draft", kDefaultDraftName);
     return true;
 }
 
@@ -128,6 +130,7 @@ void Window::AddUnmarkedBatch() {
         return;
     }
     SetDirty(true);
+    QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator added unmarked batch (added={})", added.size());
     if (ResetWorklistFilters(WorklistFilter::Unmarked)) RefreshList(added.front());
 }
 
@@ -135,7 +138,7 @@ void Window::RefreshList(std::wstring_view preferred, bool keep_editing) {
     const auto query = ReadWindowTextString(query_);
     auto matches = document_.Filter(query);
     if (!matches) {
-        Report(matches.error());
+        Report(matches.error(), "Wubi annotator filter characters");
         return;
     }
     const auto filter_index = ::SendMessageW(filter_, CB_GETCURSEL, 0, 0);
@@ -228,11 +231,12 @@ void Window::FinishLoad() {
     const bool refilter = std::exchange(filter_pending_, false);
     if (auto* imported = std::get_if<Result<DraftResume>>(&result)) {
         if (!*imported) {
-            Report(imported->error(), draft_name);
+            Report(imported->error(), "Wubi annotator import draft", draft_name);
             return;
         }
         recent_stroke_.reset();
         SetDraftName(std::move(draft_name));
+        QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator imported draft (worklist={})", document_.Worklist().size());
         UpdateProgress();
         const auto& resume = **imported;
         if (!ResetWorklistFilters(resume.filter)) return;
@@ -246,7 +250,7 @@ void Window::FinishLoad() {
     }
     auto& selected = std::get<Result<Selection>>(result);
     if (!selected) {
-        Report(selected.error());
+        Report(selected.error(), "Wubi annotator load outline");
         if (refilter) RefreshList();
         return;
     }
@@ -255,6 +259,8 @@ void Window::FinishLoad() {
     Status(Format(L"已加载「{}」的笔画。", L"Loaded strokes for {}.", selected_->character));
     const HRESULT hr = canvas_.SetGlyph(selected_ ? selected_->glyph : nullptr);
     if (FAILED(hr)) ReportCallbackError(hr);
+    else QIQI_LOG_CAT_DEBUG(log::Keyword::UI, "Wubi annotator loaded outline (strokes={}, roots={})",
+        StrokeCount(), selected_->split.roots.size());
     UpdateNumbers();
     RefreshRootGroups();
     RefreshDisplay();

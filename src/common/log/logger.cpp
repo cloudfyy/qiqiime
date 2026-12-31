@@ -43,6 +43,11 @@ TRACELOGGING_DEFINE_PROVIDER(
     g_qiqi_etw_provider,
     "QiQiIME.CommonTest.TraceLogging",
     (0xb09049b2, 0xd3d6, 0x404b, 0x90, 0x4d, 0xc5, 0xe2, 0x20, 0x31, 0x13, 0x92));
+#elif defined(QIQI_WUBI_ANNOTATOR_LOGGER)
+TRACELOGGING_DEFINE_PROVIDER(
+    g_qiqi_etw_provider,
+    "QiQiIME.WubiAnnotator.TraceLogging",
+    (0xea046d79, 0x3e67, 0x4be5, 0x83, 0x00, 0x6b, 0x09, 0x93, 0x0e, 0x7f, 0x06));
 #else
 // Works inside UWP/AppContainer/Low-Integrity sandboxes without filesystem permissions, with low idle overhead.
 TRACELOGGING_DEFINE_PROVIDER(
@@ -56,8 +61,10 @@ namespace qiqi::log {
 
 namespace {
 
+#ifndef QIQI_WUBI_ANNOTATOR_LOGGER
 std::atomic<uint64_t> g_metrics_generation{0};
 std::atomic<bool> g_metric_metadata_pending{false};
+#endif
 std::atomic<ExternalLogWriter>
     g_external_log_writer{nullptr};
 ULONG RegisterProvider() noexcept;
@@ -66,6 +73,7 @@ constinit detail::EtwRegistration g_provider_registration{RegisterProvider, Unre
 
 #pragma warning(push)
 #pragma warning(disable : 26447 26477 26812)
+#ifndef QIQI_WUBI_ANNOTATOR_LOGGER
 void EmitMetricMetadata() noexcept {
     const auto identity = metrics::ModuleInstance();
     if (FAILED(identity.error)) {
@@ -108,14 +116,24 @@ void NTAPI OnProviderEnabled(LPCGUID, ULONG control, UCHAR, ULONGLONG, ULONGLONG
         FlushMetricMetadata();
     }
 }
+#endif
 #pragma warning(pop)
 
 ULONG RegisterProvider() noexcept {
+#ifdef QIQI_WUBI_ANNOTATOR_LOGGER
+    const HRESULT error = ::TraceLoggingRegister(g_qiqi_etw_provider);
+#else
     const HRESULT error = ::TraceLoggingRegisterEx(g_qiqi_etw_provider, OnProviderEnabled, nullptr);
+#endif
     if (FAILED(error)) {
         std::array<char, 128> message{};
         std::snprintf(message.data(), message.size(),
-                      "QiQiIME: TraceLoggingRegisterEx failed (hr=0x%08lX)\n", gsl::narrow_cast<unsigned long>(error));
+#ifdef QIQI_WUBI_ANNOTATOR_LOGGER
+                      "QiQiIME.WubiAnnotator: TraceLoggingRegister failed (hr=0x%08lX)\n",
+#else
+                      "QiQiIME: TraceLoggingRegisterEx failed (hr=0x%08lX)\n",
+#endif
+                      gsl::narrow_cast<unsigned long>(error));
         ::OutputDebugStringA(message.data());
     }
     return gsl::narrow_cast<ULONG>(error);
@@ -346,11 +364,21 @@ ULONG CreateActivityIdResult(GUID& id) noexcept {
 }
 
 bool MetricsEnabled() noexcept {
+#ifdef QIQI_WUBI_ANNOTATOR_LOGGER
+    return false;
+#else
     return g_provider_registration.IsRegistered() &&
         (::TraceLoggingProviderEnabled(g_qiqi_etw_provider, 0, std::to_underlying(Keyword::Metrics)) != FALSE);
+#endif
 }
 
-uint64_t MetricsCaptureGeneration() noexcept { return g_metrics_generation.load(); }
+uint64_t MetricsCaptureGeneration() noexcept {
+#ifdef QIQI_WUBI_ANNOTATOR_LOGGER
+    return 0;
+#else
+    return g_metrics_generation.load();
+#endif
+}
 
 #pragma warning(push)
 #pragma warning(disable : 26447 26477 26812)
@@ -359,6 +387,7 @@ void WriteMetric(const metrics::Event& event) noexcept {
         if (event.capture_generation != 0) metrics::RecordInterrupted();
         return;
     }
+#ifndef QIQI_WUBI_ANNOTATOR_LOGGER
     const ScopedLastErrorRestore preserve_error;
     if (metrics::Validate(event) != metrics::ValidationError::None ||
         event.instance_id != metrics::ModuleInstance().id) {
@@ -398,6 +427,7 @@ void WriteMetric(const metrics::Event& event) noexcept {
             TraceLoggingUInt64(*event.duration_ns, "duration_ns"));
     }
 #undef QIQI_METRIC_FIELDS
+#endif
 }
 #pragma warning(pop)
 
@@ -411,7 +441,9 @@ bool EnsureInitialized() noexcept {
         return true;
     }
     const ULONG error = g_provider_registration.EnsureRegistered();
+#ifndef QIQI_WUBI_ANNOTATOR_LOGGER
     if (error == ERROR_SUCCESS) FlushMetricMetadata();
+#endif
     return error == ERROR_SUCCESS;
 }
 

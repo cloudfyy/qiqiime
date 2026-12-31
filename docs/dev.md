@@ -764,6 +764,9 @@ point is in `main.cpp`; `window.cpp` handles startup and window messages,
 `controls.cpp` manages control layout and labels, `worklist.cpp` handles draft
 and character loading, and `strokes.cpp` handles annotation and playback.
 The tool and its native test link the same `qiqi_wubi_annotator_ui` target.
+The executable uses the shared logger with a separate
+[annotator ETW provider](log.md#provider-lifecycle); the native test captures
+its events privately and runs them through the Log Monitor decoder.
 To build only the tool:
 
 ```powershell

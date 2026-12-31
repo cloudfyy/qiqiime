@@ -54,6 +54,12 @@ DWORD RunLogEmitter(const std::filesystem::path& executable, std::wstring_view a
     return process.dwProcessId;
 }
 
+DWORD RunAnnotatorLogEmitter(const std::filesystem::path& executable) {
+    const auto table = executable.parent_path().parent_path() / L"data" / L"wubisplit.tsv";
+    return RunLogEmitter(executable.parent_path() / L"qiqi_wubi_annotation_test.exe",
+        std::format(L"\"{}\" --emit-annotator-etw", table.native()));
+}
+
 void TestCaptureFailureUnwind(EventQueue& queue, Diagnostics& diagnostics) {
     Collector independent(queue, diagnostics);
     QIQI_TEST_CHECK(independent.Start());
@@ -122,6 +128,13 @@ int Integration(const wchar_t* peer) try {
     const DWORD emitter_pid = RunLogEmitter(emitter, L"--emit");
     const DWORD launcher_pid = RunLogEmitter(executable.parent_path() / L"QiQiIMEBrokerLauncher.exe",
         std::format(L"--shutdown --store-subkey=Software\\QiQiIME_LauncherEtw_{}", ::GetCurrentProcessId()));
+    const DWORD annotator_pid = RunAnnotatorLogEmitter(executable);
+    const auto is_annotator_event = [annotator_pid](const Event& event) {
+        return event.pid == annotator_pid && event.name == L"QiQiLogInfo" && event.level == 4 &&
+            event.keyword == std::to_underlying(log::Keyword::Lifecycle) &&
+            event.process == L"qiqi_wubi_annotation_test.exe" &&
+            event.message.starts_with(L"Wubi annotator started (version=");
+    };
     const auto is_launcher_event = [launcher_pid](const Event& event) {
         return event.pid == launcher_pid && event.process == L"QiQiIMEBrokerLauncher.exe" &&
             event.message.contains(L"provider=QiQiIME.BrokerLauncher.TraceLogging") &&
@@ -144,7 +157,8 @@ int Integration(const wchar_t* peer) try {
             return event.pid == emitter_pid && event.message == L"child-debug-session-controlled" && event.level == 5;
         });
         if (own && own_verbose && remote && remote_verbose &&
-            std::ranges::any_of(received, is_launcher_event)) break;
+            std::ranges::any_of(received, is_launcher_event) &&
+            std::ranges::any_of(received, is_annotator_event)) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     collector.PollLoss();
@@ -156,6 +170,7 @@ int Integration(const wchar_t* peer) try {
     }
     QIQI_TEST_CHECK(!collector.Running() && collector.decode_errors == 0 && collector.events_lost == 0);
     QIQI_TEST_CHECK(std::ranges::any_of(received, is_launcher_event));
+    QIQI_TEST_CHECK(std::ranges::any_of(received, is_annotator_event));
     const auto own = std::find_if(received.begin(), received.end(), [&](const Event& event) {
         return event.message == Utf8ToWide(marker);
     });

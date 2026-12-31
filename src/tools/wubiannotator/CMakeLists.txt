@@ -17,6 +17,11 @@ add_library(qiqi_wubi_annotator_ui STATIC
 target_link_libraries(qiqi_wubi_annotator_ui PUBLIC qiqi_support)
 target_link_libraries(qiqi_wubi_annotator_ui PRIVATE qiqi_wubi_annotation qiqi_ui comdlg32)
 
+# Supply the same logger implementation with a different provider in these executables only.
+add_library(qiqi_wubi_annotator_logger OBJECT "${PROJECT_SOURCE_DIR}/src/common/log/logger.cpp")
+target_compile_definitions(qiqi_wubi_annotator_logger PRIVATE QIQI_WUBI_ANNOTATOR_LOGGER)
+target_link_libraries(qiqi_wubi_annotator_logger PRIVATE qiqi_log)
+
 set(QIQI_RESOURCE_FILE_TYPE VFT_APP)
 set(QIQI_RESOURCE_FILE_SUBTYPE 0x0L)
 set(QIQI_RESOURCE_FILENAME "QiQiIMEWubiAnnotator.exe")
@@ -29,6 +34,6 @@ configure_file("${PROJECT_SOURCE_DIR}/src/common/support/version.rc.in" "${QIQI_
 set_source_files_properties("${QIQI_ANNOTATOR_RESOURCE}" PROPERTIES OBJECT_DEPENDS "${QIQI_RESOURCE_ICON}")
 
 add_executable(QiQiIMEWubiAnnotator WIN32 main.cpp "${QIQI_ANNOTATOR_RESOURCE}")
-target_link_libraries(QiQiIMEWubiAnnotator PRIVATE qiqi_wubi_annotator_ui)
+target_link_libraries(QiQiIMEWubiAnnotator PRIVATE qiqi_wubi_annotator_ui qiqi_wubi_annotator_logger)
 target_link_options(QiQiIMEWubiAnnotator PRIVATE
     "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'")

@@ -399,7 +399,7 @@ void MonitorWindow::Impl::ExportSnapshot() {
         }
         return;
     }
-    const auto bytes = ExportEvents(snapshot, diagnostic_view ? L"QiQiIME.LogMonitor" : L"QiQiIME.TraceLogging");
+    const auto bytes = ExportEvents(snapshot, diagnostic_view ? L"QiQiIME.LogMonitor" : L"QiQiIME ETW logs");
     const ULONG error = WriteExport(path.data(), bytes);
     if (error) {
         Failure(Text(L"导出失败，目标文件可能不完整；内存日志仍保留", L"Export failed; target may be partial. Buffered events retained"), error);

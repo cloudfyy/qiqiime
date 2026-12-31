@@ -37,6 +37,8 @@ The desktop annotator uses local or cached outlines first. When an outline is
 missing, it requests the corresponding character from the same public source
 and caches the result locally. The character is in the request URL; draft files
 and annotations are not uploaded. Drafts are saved only by an explicit export.
+Diagnostic events stay in local Windows ETW and do not include search text,
+annotated characters, draft contents, or paths.
 
 ## Input, clipboard, and saved data
 
