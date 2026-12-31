@@ -210,7 +210,11 @@ function startPreview() {
     const rawInfo = byId("raw-info");
     const rawStroke = byId("raw-stroke");
     const rawJson = byId("raw-json");
-    const colors = ["#438be3", "#cb5c27", "#20896e", "#aa63c3", "#b78514", "#c45478"];
+    const colors = [
+        "#438be3", "#cb5c27", "#20896e", "#aa63c3", "#b78514", "#c45478",
+        "#087d8b", "#5f5dd4", "#5e7925", "#bd494b", "#956047",
+    ];
+    const rootColor = index => colors[index % colors.length];
     let table = new Map();
     const glyphs = new Map();
     const groups = new Map();
@@ -286,7 +290,7 @@ function startPreview() {
             const owner = owners.get(index + 1);
             const color = writing ? (index < writing.completed ? "var(--ink)" : "") :
                 owner !== undefined && (editing || owner === step?.root)
-                ? colors[owner % colors.length] : "";
+                ? rootColor(owner) : "";
             path.style.setProperty("--stroke", color);
         });
         rootChoices.forEach((choice, index) => {
@@ -450,7 +454,7 @@ function startPreview() {
                 activeRoot = index;
                 render();
             });
-            choice.style.setProperty("--root-color", colors[index % colors.length]);
+            choice.style.setProperty("--root-color", rootColor(index));
             return choice;
         }) : [];
         strokes.replaceChildren(...paths);

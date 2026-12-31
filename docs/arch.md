@@ -66,7 +66,8 @@ contracts, pure dictionary text parsing and shared prompts belong to
 in the higher-level `qiqi_dictclient` target, where it owns `DictionaryRuntime`
 and validates custom primary dictionaries. Broker data storage links only the
 engine, never that client adapter. Configuration-time boundary checks inspect
-direct and transitive link and explicit build dependencies and report the full
+direct and transitive link and explicit build dependencies, including
+single-target build-interface and Debug/optimized links, and report the full
 prohibited path. Standalone tools and their local test suites do not depend on
 peer tools or suites; cross-tool integration tests are defined above them in
 [tests/tools](../tests/tools).

@@ -99,6 +99,11 @@ check_links(indirect
 check_links(private
     "target_link_libraries(core INTERFACE bridge)\ntarget_link_libraries(bridge INTERFACE \"$<LINK_ONLY:ui>\")"
     "core -> bridge -> ui")
+check_links(debug_only
+    "target_link_libraries(core INTERFACE bridge)\ntarget_link_libraries(bridge INTERFACE debug ui)"
+    "core -> bridge -> ui")
+check_links(optimized_only "target_link_libraries(core INTERFACE optimized ui)" "core -> ui")
+check_links(build_interface "target_link_libraries(core INTERFACE \"$<BUILD_INTERFACE:ui>\")" "core -> ui")
 check_links(alias
     "add_library(ui_alias ALIAS ui)\ntarget_link_libraries(core INTERFACE ui_alias)"
     "core -> ui")
@@ -106,6 +111,7 @@ check_links(explicit_build "add_dependencies(core ui)" "core -> ui")
 check_links(allowed
     "target_link_libraries(ui INTERFACE core)\ntarget_link_libraries(core INTERFACE bridge model)\ntarget_link_libraries(bridge INTERFACE core model)"
     "")
+check_links(allowed_configured "target_link_libraries(core INTERFACE debug bridge optimized model)" "")
 check_directory_dependencies(production_test_link
     "target_link_libraries(core INTERFACE test_support)" "" "core -> test_support")
 check_directory_dependencies(production_test_indirect

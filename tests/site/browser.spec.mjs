@@ -169,6 +169,26 @@ test("Wubi page resumes unmarked characters and locates editable draft marks", a
   expect(requests).toEqual(["优.json", "优.json", "在.json"]);
 });
 
+test("Wubi renders distinct swatches for all eleven roots and uses them for strokes", async ({ page }) => {
+  await page.route("https://raw.githubusercontent.com/chanind/hanzi-writer-data/**", (route) =>
+    route.fulfill({
+      json: { strokes: ["M 135 620 H 840 V 660 H 135 Z"] },
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }));
+  await page.goto("wubi.html?lang=en");
+  await expect(page.locator("#status")).toContainText(/Loaded \d+ decomposition entries/);
+  await page.getByRole("searchbox", { name: "Filter characters" }).fill("藏");
+  await expect(page.locator("#status")).toHaveText("Loaded strokes for 藏.");
+  const groups = page.locator("#roots button");
+  await expect(groups).toHaveCount(11);
+  const swatches = await groups.evaluateAll(buttons =>
+    buttons.map(button => getComputedStyle(button, "::before").backgroundColor));
+  expect(new Set(swatches).size).toBe(11);
+  await groups.nth(6).click();
+  await page.locator("#stroke-buttons button").first().click();
+  await expect(page.locator("#strokes path")).toHaveCSS("fill", swatches[6]);
+});
+
 for (const language of ["zh-CN", "en"]) {
   const english = language === "en";
   test.describe(language, () => {
