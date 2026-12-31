@@ -398,13 +398,30 @@ void CheckRootCursorColor(HCURSOR cursor, size_t root) {
     info.bmiHeader.biHeight = -bitmap.bmHeight;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
-    std::vector<RGBQUAD> pixels(gsl::narrow_cast<size_t>(bitmap.bmWidth) * gsl::narrow_cast<size_t>(bitmap.bmHeight));
-    QIQI_TEST_CHECK(::GetDIBits(dc.Get(), color.Get(), 0, gsl::narrow_cast<UINT>(bitmap.bmHeight),
-        pixels.data(), &info, DIB_RGB_COLORS) == bitmap.bmHeight);
+    const auto width = gsl::narrow_cast<size_t>(bitmap.bmWidth);
+    const auto height = gsl::narrow_cast<size_t>(bitmap.bmHeight);
+    QIQI_TEST_CHECK(icon.xHotspot > 0 && icon.xHotspot < width && icon.yHotspot > 0 && icon.yHotspot < height);
+    std::vector<RGBQUAD> pixels(width * height);
+    const auto read = [&](HBITMAP image) {
+        QIQI_TEST_CHECK(::GetDIBits(dc.Get(), image, 0, gsl::narrow_cast<UINT>(height),
+            pixels.data(), &info, DIB_RGB_COLORS) == bitmap.bmHeight);
+    };
+    const auto at = [&](size_t x, size_t y) -> const RGBQUAD& { return gsl::at(pixels, y * width + x); };
+    const auto rgb = [](const RGBQUAD& pixel) noexcept { return RGB(pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue); };
     const auto expected = RootColor(root);
-    QIQI_TEST_CHECK(std::ranges::any_of(pixels, [expected](const RGBQUAD& pixel) {
-        return pixel.rgbReserved == 255 && RGB(pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue) == expected;
+    constexpr auto white = RGB(255, 255, 255);
+    const auto is_root = [expected, rgb](const RGBQUAD& pixel) noexcept {
+        return pixel.rgbReserved == 255 && rgb(pixel) == expected;
+    };
+    read(color.Get());
+    QIQI_TEST_CHECK(is_root(at(icon.xHotspot, icon.yHotspot)) &&
+        is_root(at(icon.xHotspot / 2, icon.yHotspot)) && is_root(at(icon.xHotspot, icon.yHotspot / 2)));
+    QIQI_TEST_CHECK(pixels.front().rgbReserved == 0);
+    QIQI_TEST_CHECK(std::ranges::all_of(pixels, [&](const RGBQUAD& pixel) {
+        return pixel.rgbReserved == 0 || is_root(pixel) || (pixel.rgbReserved == 255 && rgb(pixel) == white);
     }));
+    read(mask.Get());
+    QIQI_TEST_CHECK(rgb(pixels.front()) == white && rgb(at(icon.xHotspot, icon.yHotspot)) == RGB(0, 0, 0));
 }
 
 void TestRootGroupScroll(HWND window, HWND query) {

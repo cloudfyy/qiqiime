@@ -19,14 +19,6 @@ HRESULT CreateRootCursor(UINT dpi, size_t root, ScopedCursor& cursor) noexcept {
     constexpr int grid = 16;
     const int unit = std::max(1, std::min(width, height) / grid);
     const POINT hotspot{5 * unit, 5 * unit};
-    const ScopedGdiHandle<HBITMAP> mask(::CreateBitmap(width, height, 1, 1, nullptr));
-    if (!mask) return E_FAIL;
-    const ScopedMemoryDC dc(::CreateCompatibleDC(nullptr));
-    if (!dc) return LastErrorToHResult();
-    {
-        const ScopedSelectObject selected(dc.Get(), mask.Get());
-        if (!selected || !::PatBlt(dc.Get(), 0, 0, width, height, BLACKNESS)) return E_FAIL;
-    }
 
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -36,6 +28,7 @@ HRESULT CreateRootCursor(UINT dpi, size_t root, ScopedCursor& cursor) noexcept {
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
     void* bits = nullptr;
+    ::SetLastError(ERROR_SUCCESS);
     const ScopedGdiHandle<HBITMAP> bitmap(::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0));
     if (!bitmap || !bits) return LastErrorToHResult();
     const size_t pixel_count = gsl::narrow_cast<size_t>(width) * gsl::narrow_cast<size_t>(height);
@@ -51,20 +44,17 @@ HRESULT CreateRootCursor(UINT dpi, size_t root, ScopedCursor& cursor) noexcept {
             }
         }
     };
-    constexpr auto outline = RGB(24, 24, 24);
     constexpr auto white = RGB(255, 255, 255);
     const auto color = RootColor(root);
-    fill({0, hotspot.y - unit, 10 * unit, hotspot.y + unit + 1}, outline);
-    fill({hotspot.x - unit, 0, hotspot.x + unit + 1, 10 * unit}, outline);
-    fill({unit, hotspot.y, 9 * unit, hotspot.y + 1}, white);
-    fill({hotspot.x, unit, hotspot.x + 1, 9 * unit}, white);
+    const LONG half_line = unit / 2;
+    fill({0, hotspot.y - half_line, 10 * unit, hotspot.y + half_line + 1}, color);
+    fill({hotspot.x - half_line, 0, hotspot.x + half_line + 1, 10 * unit}, color);
 
     const size_t number = root + 1;
     const LONG left = number < 10 ? 9 * unit : 8 * unit;
     const LONG top = 9 * unit;
     const RECT badge{left, top, grid * unit, grid * unit};
-    fill(badge, outline);
-    fill({badge.left + unit, badge.top + unit, badge.right - unit, badge.bottom - unit}, color);
+    fill(badge, color);
     constexpr std::array<uint16_t, 10> digits{
         0b111'101'101'101'111, 0b010'110'010'010'111, 0b111'001'111'100'111, 0b111'001'111'001'111,
         0b101'101'111'001'001, 0b111'100'111'001'111, 0b111'100'111'101'111, 0b111'001'010'010'010,
@@ -83,6 +73,30 @@ HRESULT CreateRootCursor(UINT dpi, size_t root, ScopedCursor& cursor) noexcept {
     };
     if (number >= 10) draw_digit(number / 10, left + unit);
     draw_digit(number % 10, number < 10 ? left + 2 * unit : left + 4 * unit);
+
+    // The monochrome AND mask keeps the same transparent pixels when alpha is not used.
+    struct MaskInfo {
+        BITMAPINFOHEADER header;
+        std::array<RGBQUAD, 2> colors;
+    };
+    MaskInfo mask_info{info.bmiHeader, {RGBQUAD{}, RGBQUAD{255, 255, 255, 0}}};
+    mask_info.header.biBitCount = 1;
+    void* mask_bits = nullptr;
+    ::SetLastError(ERROR_SUCCESS);
+#pragma warning(suppress : 26490) // A 1-bpp BITMAPINFO has a two-entry color table.
+    const ScopedGdiHandle<HBITMAP> mask(::CreateDIBSection(nullptr, reinterpret_cast<const BITMAPINFO*>(&mask_info),
+        DIB_RGB_COLORS, &mask_bits, nullptr, 0));
+    if (!mask || !mask_bits) return LastErrorToHResult();
+    const auto row_width = gsl::narrow_cast<size_t>(width);
+    const size_t mask_stride = ((row_width + 31) / 32) * 4;
+#pragma warning(suppress : 26490) // CreateDIBSection returns the storage for this DWORD-aligned mask.
+    const std::span mask_pixels(static_cast<BYTE*>(mask_bits), mask_stride * gsl::narrow_cast<size_t>(height));
+    std::ranges::fill(mask_pixels, BYTE{0});
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        if (gsl::at(pixels, i).rgbReserved != 0) continue;
+        const size_t x = i % row_width;
+        gsl::at(mask_pixels, i / row_width * mask_stride + x / 8) |= gsl::narrow_cast<BYTE>(0x80u >> (x % 8));
+    }
 
     ::SetLastError(ERROR_SUCCESS);
     ICONINFO icon{FALSE, gsl::narrow_cast<DWORD>(hotspot.x), gsl::narrow_cast<DWORD>(hotspot.y), mask.Get(), bitmap.Get()};

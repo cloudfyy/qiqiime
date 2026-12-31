@@ -832,8 +832,9 @@ While editing on the canvas, right-click to select the next group and
 middle-click to select the previous group. The list scrolls to show the group.
 Navigation includes groups not used for coding and stops at the first or last
 group without changing any marks.
-The annotation cursor has a crosshair at the click point and a numbered badge
-in the active group's color. Playback and High Contrast use the system cursor.
+The annotation cursor has a borderless crosshair at the click point and a
+numbered badge, both in the active group's color. Playback and High Contrast
+use the system cursor.
 Marking or removing individual strokes keeps the group's selection and scroll position.
 **Clear marks for current character** selects the first group and scrolls back to it.
 Click the stroke again in the same group to remove it. To move it, select
