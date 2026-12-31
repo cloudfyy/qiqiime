@@ -798,6 +798,8 @@ does not change IME settings.
 
 The annotator follows the saved **Interface language** in QiQi Settings
 and refreshes when it changes, without reloading or modifying the draft.
+Click the title-bar icon or press **Alt+Space**, then choose **About...** from
+the Windows system menu. The About label follows the annotator language.
 The tool icon can be regenerated with
 `powershell -NoProfile -File .\scripts\generate_monitor_icon.ps1 -WubiAnnotatorOnly`.
 

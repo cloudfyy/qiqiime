@@ -27,12 +27,12 @@ inline constexpr std::wstring_view kCanvasClass = L"QiQiIMEWubiAnnotatorCanvas";
 inline constexpr UINT_PTR kPlaybackTimer = 1;
 inline constexpr UINT_PTR kLoadTimer = 2;
 inline constexpr int kRootRowHeight = 26;
+inline constexpr UINT kAboutSystemCommand = 0x1000u;
 
 enum class Control : int {
     Cancel = IDCANCEL,
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
     Play, Next, Write, Edit, Clear, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
-    About = 200,
     FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
@@ -82,8 +82,7 @@ private:
     void Status(const std::wstring& text) const noexcept;
 
     HRESULT RelabelWindowTitle() const;
-    bool CreateMenuBar() noexcept;
-    HRESULT RelabelMenu() const noexcept;
+    HRESULT UpdateAboutMenu() const noexcept;
     void SetDirty(bool dirty);
     void UpdateProgress();
     HRESULT RelabelDraftName() const;
@@ -164,7 +163,6 @@ private:
     bool filter_pending_ = false;
     bool language_refresh_pending_ = false;
     HWND window_ = nullptr, import_ = nullptr, export_ = nullptr, source_ = nullptr;
-    HMENU menu_ = nullptr, help_menu_ = nullptr;
     HWND query_label_ = nullptr, query_ = nullptr, add_unmarked_ = nullptr, filter_ = nullptr, list_ = nullptr,
         drawing_ = nullptr;
     HWND root_title_ = nullptr, roots_ = nullptr, codes_ = nullptr, play_ = nullptr, next_ = nullptr,

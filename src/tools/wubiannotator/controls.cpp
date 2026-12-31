@@ -25,47 +25,17 @@ HRESULT Window::RelabelWindowTitle() const {
     return ::SetWindowTextW(window_, title.c_str()) ? S_OK : LastErrorToHResult();
 }
 
-bool Window::CreateMenuBar() noexcept {
-    ScopedMenu menu(::CreateMenu());
-    if (!menu) {
-        ReportCallbackError(LastErrorToHResult());
-        return false;
+HRESULT Window::UpdateAboutMenu() const noexcept {
+    ::SetLastError(ERROR_SUCCESS);
+    const HMENU menu = ::GetSystemMenu(window_, FALSE);
+    if (!menu) return LastErrorToHResult();
+    const auto* text = T(L"关于...", L"&About...");
+    if (::GetMenuState(menu, kAboutSystemCommand, MF_BYCOMMAND) != UINT_MAX) {
+        return ::ModifyMenuW(menu, kAboutSystemCommand, MF_BYCOMMAND | MF_STRING, kAboutSystemCommand, text)
+            ? S_OK : LastErrorToHResult();
     }
-    ScopedMenu help(::CreatePopupMenu());
-    if (!help) {
-        ReportCallbackError(LastErrorToHResult());
-        return false;
-    }
-    const auto id = gsl::narrow_cast<UINT>(std::to_underlying(Control::About));
-    if (!::AppendMenuW(help.Get(), MF_STRING, id, T(L"关于...", L"&About...")) ||
-        !::AppendMenuW(menu.Get(), MF_POPUP, reinterpret_cast<UINT_PTR>(help.Get()),
-            T(L"帮助(&H)", L"&Help"))) {
-        ReportCallbackError(LastErrorToHResult());
-        return false;
-    }
-    const HMENU menu_handle = menu.Get();
-    const HMENU help_handle = help.Get();
-    std::ignore = help.Detach();
-    if (!::SetMenu(window_, menu_handle)) {
-        ReportCallbackError(LastErrorToHResult());
-        return false;
-    }
-    menu_ = menu_handle;
-    help_menu_ = help_handle;
-    std::ignore = menu.Detach();
-    if (!::DrawMenuBar(window_)) {
-        ReportCallbackError(LastErrorToHResult());
-        return false;
-    }
-    return true;
-}
-
-HRESULT Window::RelabelMenu() const noexcept {
-    const auto id = gsl::narrow_cast<UINT>(std::to_underlying(Control::About));
-    if (!::ModifyMenuW(menu_, 0, MF_BYPOSITION | MF_POPUP,
-            reinterpret_cast<UINT_PTR>(help_menu_), T(L"帮助(&H)", L"&Help")) ||
-        !::ModifyMenuW(help_menu_, id, MF_BYCOMMAND | MF_STRING, id, T(L"关于...", L"&About...")) ||
-        !::DrawMenuBar(window_)) return LastErrorToHResult();
+    if (!::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) ||
+        !::AppendMenuW(menu, MF_STRING, kAboutSystemCommand, text)) return LastErrorToHResult();
     return S_OK;
 }
 
@@ -156,7 +126,7 @@ bool Window::CreateControls() {
 
 HRESULT Window::RelabelControls() const {
     if (const HRESULT hr = RelabelWindowTitle(); FAILED(hr)) return hr;
-    if (const HRESULT hr = RelabelMenu(); FAILED(hr)) return hr;
+    if (const HRESULT hr = UpdateAboutMenu(); FAILED(hr)) return hr;
     const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
         {import_, T(L"导入草稿…", L"Import draft...")},
         {export_, T(L"导出草稿…", L"Export draft...")},

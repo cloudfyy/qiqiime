@@ -161,7 +161,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     switch (message) {
     case WM_CREATE:
         dpi_ = ::GetDpiForWindow(hwnd);
-        return CreateMenuBar() && CreateControls() ? 0 : -1;
+        return CreateControls() ? 0 : -1;
     case WM_SIZE: Layout(); return 0;
     case WM_MEASUREITEM:
         if (wp == gsl::narrow_cast<WPARAM>(std::to_underlying(Control::Roots))) {
@@ -205,16 +205,18 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (language_refresh_pending_ && !pending_.valid()) RefreshLanguage();
         } else if (wp == kPlaybackTimer) Tick();
         return 0;
-    case WM_COMMAND: {
-        using enum Control;
-        const auto id = Control{LOWORD(wp)};
-        const int event = HIWORD(wp);
-        if (id == Control::About && event == 0) {
+    case WM_SYSCOMMAND:
+        if ((wp & 0xfff0u) == kAboutSystemCommand) {
             if (!ShowAboutDialog(instance_, hwnd, language_, true)) {
                 ReportCallbackError(E_FAIL, "Wubi annotator about dialog");
             }
             return 0;
         }
+        break;
+    case WM_COMMAND: {
+        using enum Control;
+        const auto id = Control{LOWORD(wp)};
+        const int event = HIWORD(wp);
         if (pending_.valid()) {
             if (id == Query && event == EN_CHANGE && loading_draft_name_.empty()) filter_pending_ = true;
             return 0;
