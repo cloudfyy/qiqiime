@@ -1,3 +1,47 @@
+# QiQiIME 1.7.3 标注工作流与纵向表情面板
+
+数字版本：`1.7.3`；发行标签：`v1.7.3`。
+
+- **表情搜索**：候选布局设为纵向时，表情搜索使用单列，上下键逐个移动，
+  左右键不改变选择；横向仍使用六列网格。
+- **五笔笔画标注工具**：启动恢复默认草稿时优先定位到部分标注字，其次是未标注字。
+  在画布上右键切换到下一字根，中键返回上一字根；十字光标和组号使用当前组的颜色，
+  去掉黑边。清除当前字的标注后回到第一组，未成功导出的变更以标题栏 `*` 标记。
+- **标注数据**：修正「兆」「兖」「养」「兼」「凳」等字的拆字描述，编码不变。
+  源码草稿增至 561 条记录，原生工具将草稿字清单导出为单行，仍可导入旧草稿。
+- **日志与依赖**：日志监视器可收集标注工具的独立 ETW 日志，不记录输入文本或草稿内容。
+  配置请求和回执编解码器移入公共层，v3 协议不变；桌面 Broker 和 Low Broker 独立构建。
+- **验证与发布**：版本升级前，提交 `89550316` 的
+  [CI](https://github.com/cloudfyy/qiqiime/actions/runs/52890124151) 和双架构
+  [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/52890146016) 均通过。
+  正式附件由 `v1.7.3` 的 Release 工作流生成。
+
+## English
+
+Source version `1.7.3`; release tag `v1.7.3`.
+
+- **Emoji search:** The vertical candidate layout uses one column. Up and Down
+  move one item; Left and Right leave selection unchanged. The horizontal
+  layout keeps the six-column grid.
+- **Wubi Stroke Annotator:** On startup, the default draft opens at the first
+  partially marked character, then falls back to the first unmarked character.
+  On the canvas, right-click advances to the next root and middle-click goes
+  back. The crosshair and group badge use the active group's color without a
+  dark outline. Clearing marks returns to the first group; a title-bar `*`
+  marks changes that have not been exported successfully.
+- **Annotation data:** Corrected root descriptions for characters such as
+  兆, 兖, 养, 兼, and 凳 without changing their codes. The source draft now
+  contains 561 entries. The native tool exports the character list on one
+  line and still imports older drafts.
+- **Logging and dependencies:** Log Monitor captures the annotator's dedicated
+  ETW provider without recording input text or draft content. The request and
+  receipt codec moved into the shared layer without changing wire version 3;
+  the desktop and Low Broker now build independently.
+- **Release checks:** [CI](https://github.com/cloudfyy/qiqiime/actions/runs/52890124151)
+  and both [Nightly Lint jobs](https://github.com/cloudfyy/qiqiime/actions/runs/52890146016)
+  passed on `89550316` before the version bump. The `v1.7.3` Release workflow
+  builds the published assets.
+
 # QiQiIME 1.7.2 拆字与无障碍改进
 
 数字版本：`1.7.2`；发行标签：`v1.7.2`。
