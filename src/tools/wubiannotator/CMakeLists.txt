@@ -13,7 +13,7 @@ add_executable(qiqi_wubi_glyph_pack EXCLUDE_FROM_ALL glyphpack.cpp)
 target_link_libraries(qiqi_wubi_glyph_pack PRIVATE qiqi_wubi_annotation)
 
 add_library(qiqi_wubi_annotator_ui STATIC
-    window.h internal.h window.cpp controls.cpp worklist.cpp strokes.cpp)
+    window.h internal.h window.cpp controls.cpp worklist.cpp strokes.cpp cursor.cpp)
 target_link_libraries(qiqi_wubi_annotator_ui PUBLIC qiqi_support)
 target_link_libraries(qiqi_wubi_annotator_ui PRIVATE qiqi_wubi_annotation qiqi_ui comdlg32)
 

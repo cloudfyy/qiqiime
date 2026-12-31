@@ -3,6 +3,7 @@
 
 #include "common/support.h"
 #include "common/configfixture.h"
+#include "common/appearance/contrast.h"
 #include "common/support/dictcodec.h"
 #include "common/ui/dlgutil.h"
 #include "common/ui/uiutil.h"
@@ -377,8 +378,35 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(label(1) == L"左下竖折:N · 0 strokes");
 }
 
+void CheckRootCursorColor(HCURSOR cursor, size_t root) {
+    ICONINFO icon{};
+    QIQI_TEST_CHECK(cursor && ::GetIconInfo(cursor, &icon));
+    const ScopedGdiHandle<HBITMAP> color(icon.hbmColor);
+    const ScopedGdiHandle<HBITMAP> mask(icon.hbmMask);
+    QIQI_TEST_CHECK(!icon.fIcon && color && mask);
+    BITMAP bitmap{};
+    QIQI_TEST_CHECK(::GetObjectW(color.Get(), sizeof(bitmap), &bitmap) == sizeof(bitmap) &&
+        bitmap.bmWidth > 0 && bitmap.bmHeight > 0);
+    const ScopedMemoryDC dc(::CreateCompatibleDC(nullptr));
+    QIQI_TEST_CHECK(dc);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = bitmap.bmWidth;
+    info.bmiHeader.biHeight = -bitmap.bmHeight;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    std::vector<RGBQUAD> pixels(gsl::narrow_cast<size_t>(bitmap.bmWidth) * gsl::narrow_cast<size_t>(bitmap.bmHeight));
+    QIQI_TEST_CHECK(::GetDIBits(dc.Get(), color.Get(), 0, gsl::narrow_cast<UINT>(bitmap.bmHeight),
+        pixels.data(), &info, DIB_RGB_COLORS) == bitmap.bmHeight);
+    const auto expected = RootColor(root);
+    QIQI_TEST_CHECK(std::ranges::any_of(pixels, [expected](const RGBQUAD& pixel) {
+        return pixel.rgbReserved == 255 && RGB(pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue) == expected;
+    }));
+}
+
 void TestRootGroupScroll(HWND window, HWND query) {
     constexpr int kRoots = 106;
+    constexpr int kNext = 108;
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"丽"));
     WaitForEnabled(window, kFirstStroke + 2);
     const HWND groups = ::GetDlgItem(window, kRoots);
@@ -391,12 +419,50 @@ void TestRootGroupScroll(HWND window, HWND query) {
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
 
-    QIQI_TEST_CHECK(::SendMessageW(groups, LB_SETCURSEL, 4, 0) == 4);
-    std::ignore = ::SendMessageW(window, WM_COMMAND, MAKEWPARAM(kRoots, LBN_SELCHANGE),
-        reinterpret_cast<LPARAM>(groups));
+    const HWND canvas = ::FindWindowExW(window, nullptr, L"QiQiIMEWubiAnnotatorCanvas", nullptr);
+    QIQI_TEST_CHECK(canvas);
+    const auto restore_cursor = gsl::finally([cursor = ::GetCursor()]() noexcept { ::SetCursor(cursor); });
+    SetHighContrastOverrideForTest(false);
+    const auto restore_contrast = gsl::finally([]() noexcept { SetHighContrastOverrideForTest(std::nullopt); });
+    const auto arrow = ::LoadCursorW(nullptr, IDC_ARROW);
+    QIQI_TEST_CHECK(arrow);
+    const auto canvas_cursor = [&] {
+        std::ignore = ::SendMessageW(canvas, WM_SETCURSOR, reinterpret_cast<WPARAM>(canvas),
+            MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        return ::GetCursor();
+    };
+    CheckRootCursorColor(canvas_cursor(), 0);
+    const auto switch_group = [&](UINT message, LRESULT expected) {
+        std::ignore = ::SendMessageW(canvas, message, 0, 0);
+        QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == expected);
+    };
+    const HWND step = ::GetDlgItem(window, kStepText);
+    const auto marked = test::ControlText(step);
+    switch_group(WM_MBUTTONUP, 0);
+    for (const LRESULT group : {1L, 2L, 3L, 4L}) switch_group(WM_RBUTTONUP, group);
+    CheckRootCursorColor(canvas_cursor(), 4);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
+    switch_group(WM_RBUTTONUP, 4);
+    switch_group(WM_MBUTTONUP, 3);
+    CheckRootCursorColor(canvas_cursor(), 3);
+    QIQI_TEST_CHECK(test::ControlText(step) == marked);
+    ClickButton(window, kNext);
+    QIQI_TEST_CHECK(canvas_cursor() == arrow);
+    switch_group(WM_RBUTTONUP, 0);
+    QIQI_TEST_CHECK(!::IsWindowEnabled(groups));
+    ClickButton(window, kEdit);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 3);
+    SetHighContrastOverrideForTest(true);
+    QIQI_TEST_CHECK(canvas_cursor() == arrow);
+    SetHighContrastOverrideForTest(false);
+    CheckRootCursorColor(canvas_cursor(), 3);
+    switch_group(WM_RBUTTONUP, 4);
     ClickButton(window, kFirstStroke);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
-    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 4);
+    QIQI_TEST_CHECK(test::ControlText(step).starts_with(L"Partially marked: 2/4"));
+    for (const LRESULT group : {3L, 2L, 1L, 0L}) switch_group(WM_MBUTTONUP, group);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 0);
+    for (const LRESULT group : {1L, 2L, 3L, 4L}) switch_group(WM_RBUTTONUP, group);
     ClickButton(window, kClear);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCURSEL, 0, 0) == 0);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 0);

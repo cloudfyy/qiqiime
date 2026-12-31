@@ -24,6 +24,7 @@ LRESULT CALLBACK Window::CanvasProc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
     auto* self = Context(hwnd, message, lp);
     if (!self) return message == WM_NCCREATE ? FALSE : ::DefWindowProcW(hwnd, message, wp, lp);
     try {
+        if (message == WM_SETCURSOR && LOWORD(lp) == HTCLIENT && self->SetCanvasCursor()) return TRUE;
         if (message == WM_ERASEBKGND) return 1;
         if (message == WM_PAINT) {
             const ScopedPaintDC paint(hwnd);
@@ -41,6 +42,10 @@ LRESULT CALLBACK Window::CanvasProc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
                 ::FillRect(paint.Get(), &bounds, ::GetSysColorBrush(COLOR_WINDOW));
                 self->ReportCallbackError(hr);
             }
+            return 0;
+        }
+        if (message == WM_RBUTTONUP || message == WM_MBUTTONUP) {
+            self->MoveRootGroup(message == WM_RBUTTONUP);
             return 0;
         }
         if (message == WM_LBUTTONUP && self->selected_) {
@@ -70,6 +75,29 @@ LRESULT CALLBACK Window::CanvasProc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
 }
 
 size_t Window::StrokeCount() const noexcept { return selected_ ? selected_->glyph->paths.size() : 0; }
+
+bool Window::CanChooseRoot() const noexcept {
+    return !pending_.valid() && selected_ && mode_ == Mode::Edit && root_ < selected_->split.roots.size();
+}
+
+void Window::MoveRootGroup(bool next) {
+    if (!CanChooseRoot()) return;
+    if (next ? root_ + 1 >= selected_->split.roots.size() : root_ == 0) return;
+    const size_t index = next ? root_ + 1 : root_ - 1;
+    if (::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(index), 0) == LB_ERR) {
+        ReportCallbackError(E_FAIL, "Wubi annotator select root group");
+        return;
+    }
+    UpdateEditingRoot(index);
+}
+
+void Window::UpdateEditingRoot(size_t index) {
+    if (index >= selected_->split.roots.size() || index == root_) return;
+    root_ = index;
+    UpdateColors();
+    if (!::InvalidateRect(drawing_, nullptr, FALSE)) ReportCallbackError(E_FAIL);
+    RefreshCanvasCursor();
+}
 
 void Window::UpdateRecentStrokeCaption(std::optional<size_t> stroke) {
     if (displayed_recent_stroke_ == stroke) return;

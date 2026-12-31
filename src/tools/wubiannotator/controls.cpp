@@ -274,7 +274,7 @@ void Window::UpdateNumbers() {
     }
 }
 
-void Window::UpdateControls() const {
+void Window::UpdateControls() {
     const bool available = !pending_.valid();
     const bool ready = available && selected_.has_value();
     const bool editing = ready && mode_ == Mode::Edit;
@@ -286,6 +286,7 @@ void Window::UpdateControls() const {
     ::EnableWindow(clear_, editing && document_.HasMarks(selected_->character));
     ::EnableWindow(roots_, editing);
     for (HWND number : numbers_) ::EnableWindow(number, editing);
+    RefreshCanvasCursor();
 }
 
 } // namespace qiqi::wubi_annotation

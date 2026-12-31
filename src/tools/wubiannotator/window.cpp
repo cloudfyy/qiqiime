@@ -24,6 +24,7 @@ Window::Window(HINSTANCE instance) noexcept : instance_(instance) {}
 
 Window::~Window() {
     std::ignore = load_stop_.request_stop();
+    if (root_cursor_ && ::GetCursor() == root_cursor_.Get()) ::SetCursor(::LoadCursorW(nullptr, IDC_ARROW));
 }
 
 int Window::Run(int show, std::filesystem::path table) {
@@ -176,6 +177,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_SETTINGCHANGE:
         RefreshLanguage();
+        RefreshCanvasCursor();
         return 0;
     case WM_DPICHANGED: {
         dpi_ = HIWORD(wp);
@@ -187,6 +189,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         if (!::SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top,
                 SWP_NOZORDER | SWP_NOACTIVATE)) ReportCallbackError(LastErrorToHResult());
         Layout();
+        RefreshCanvasCursor();
         return 0;
     }
     case WM_TIMER:
@@ -208,14 +211,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         else if (id == Characters && event == LBN_SELCHANGE) SelectRow();
         else if (id == Roots && event == LBN_SELCHANGE && selected_ && mode_ == Mode::Edit) {
             const auto root = ::SendMessageW(roots_, LB_GETCURSEL, 0, 0);
-            if (root >= 0) {
-                const auto index = gsl::narrow_cast<size_t>(root);
-                if (index < selected_->split.roots.size() && index != root_) {
-                    root_ = index;
-                    UpdateColors();
-                    if (!::InvalidateRect(drawing_, nullptr, FALSE)) ReportCallbackError(E_FAIL);
-                }
-            }
+            if (root >= 0) UpdateEditingRoot(gsl::narrow_cast<size_t>(root));
         } else if (event == BN_CLICKED) {
             switch (id) {
             case Import: DraftDialog(false); break;

@@ -43,6 +43,7 @@ struct DraftResume {
 };
 
 using LoadResult = std::variant<Result<Selection>, Result<DraftResume>>;
+using ScopedCursor = ScopedHandle<NullHandleTraits<HCURSOR, &::DestroyCursor>>;
 
 class Window final {
 public:
@@ -91,7 +92,7 @@ private:
     int Scale(int value) const noexcept;
     void Layout() const noexcept;
     void UpdateNumbers();
-    void UpdateControls() const;
+    void UpdateControls();
 
     void DraftDialog(bool save);
     void StartDraftImport(const std::filesystem::path& path, DraftImportMode mode = DraftImportMode::Manual);
@@ -106,6 +107,11 @@ private:
     void FinishLoad();
 
     size_t StrokeCount() const noexcept;
+    bool CanChooseRoot() const noexcept;
+    bool SetCanvasCursor() noexcept;
+    void RefreshCanvasCursor() noexcept;
+    void MoveRootGroup(bool next);
+    void UpdateEditingRoot(size_t index);
     void UpdateRecentStrokeCaption(std::optional<size_t> stroke);
     void RefreshRootGroups(bool reset_to_first = false);
     void PaintRootGroup(const DRAWITEMSTRUCT& item);
@@ -136,6 +142,9 @@ private:
     std::vector<HWND> numbers_;
     std::array<COLORREF, kMaxStrokes> colors_{};
     std::bitset<kMaxStrokes> selected_strokes_;
+    ScopedCursor root_cursor_;
+    UINT root_cursor_dpi_ = 0;
+    size_t root_cursor_index_ = 0;
     ScopedGdiHandle<HFONT> font_;
     Mode mode_ = Mode::Edit;
     size_t step_index_ = 0;
