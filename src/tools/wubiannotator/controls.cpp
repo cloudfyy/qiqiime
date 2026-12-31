@@ -4,6 +4,7 @@
 #include "tools/wubiannotator/internal.h"
 
 #include "common/config/config.h"
+#include "common/support/RAII.h"
 #include "common/ui/uiutil.h"
 
 #include <commctrl.h>
@@ -22,6 +23,50 @@ HRESULT Window::RelabelWindowTitle() const {
     if (!dirty_) return ::SetWindowTextW(window_, Title()) ? S_OK : LastErrorToHResult();
     const auto title = std::wstring(Title()) + L" *";
     return ::SetWindowTextW(window_, title.c_str()) ? S_OK : LastErrorToHResult();
+}
+
+bool Window::CreateMenuBar() {
+    ScopedMenu menu(::CreateMenu());
+    if (!menu) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    ScopedMenu help(::CreatePopupMenu());
+    if (!help) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    const auto id = gsl::narrow_cast<UINT>(std::to_underlying(Control::About));
+    if (!::AppendMenuW(help.Get(), MF_STRING, id, T(L"关于...", L"&About...")) ||
+        !::AppendMenuW(menu.Get(), MF_POPUP, reinterpret_cast<UINT_PTR>(help.Get()),
+            T(L"帮助(&H)", L"&Help"))) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    const HMENU menu_handle = menu.Get();
+    const HMENU help_handle = help.Get();
+    std::ignore = help.Detach();
+    if (!::SetMenu(window_, menu_handle)) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    menu_ = menu_handle;
+    help_menu_ = help_handle;
+    std::ignore = menu.Detach();
+    if (!::DrawMenuBar(window_)) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    return true;
+}
+
+HRESULT Window::RelabelMenu() const {
+    const auto id = gsl::narrow_cast<UINT>(std::to_underlying(Control::About));
+    if (!::ModifyMenuW(menu_, 0, MF_BYPOSITION | MF_POPUP,
+            reinterpret_cast<UINT_PTR>(help_menu_), T(L"帮助(&H)", L"&Help")) ||
+        !::ModifyMenuW(help_menu_, id, MF_BYCOMMAND | MF_STRING, id, T(L"关于...", L"&About...")) ||
+        !::DrawMenuBar(window_)) return LastErrorToHResult();
+    return S_OK;
 }
 
 void Window::SetDirty(bool dirty) {
@@ -111,6 +156,7 @@ bool Window::CreateControls() {
 
 HRESULT Window::RelabelControls() const {
     if (const HRESULT hr = RelabelWindowTitle(); FAILED(hr)) return hr;
+    if (const HRESULT hr = RelabelMenu(); FAILED(hr)) return hr;
     const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
         {import_, T(L"导入草稿…", L"Import draft...")},
         {export_, T(L"导出草稿…", L"Export draft...")},

@@ -39,6 +39,7 @@ constexpr int kDraftName = 115;
 constexpr int kStatusText = 116;
 constexpr int kRootTitle = 117;
 constexpr int kStepText = 118;
+constexpr int kAbout = 200;
 constexpr int kFirstStroke = 1000;
 
 using Factory = Microsoft::WRL::ComPtr<ID2D1Factory>;
@@ -628,6 +629,21 @@ void TestStartupResume(const std::filesystem::path& table, const std::filesystem
     run(false, false, {L"标注完整", L'丁'});
 }
 
+void CheckAboutMenu(HWND window, std::wstring_view heading, std::wstring_view about) {
+    const HMENU menu = ::GetMenu(window);
+    QIQI_TEST_CHECK(menu && ::GetMenuItemCount(menu) == 1);
+    const HMENU help = ::GetSubMenu(menu, 0);
+    QIQI_TEST_CHECK(help && ::GetMenuItemCount(help) == 1 && ::GetMenuItemID(help, 0) == kAbout);
+    std::array<wchar_t, 64> text{};
+    int length = ::GetMenuStringW(menu, 0, text.data(), gsl::narrow_cast<int>(text.size()), MF_BYPOSITION);
+    QIQI_TEST_CHECK(length == gsl::narrow_cast<int>(heading.size()) &&
+        heading == std::wstring_view(text.data(), gsl::narrow_cast<size_t>(length)));
+    text.fill(L'\0');
+    length = ::GetMenuStringW(help, 0, text.data(), gsl::narrow_cast<int>(text.size()), MF_BYPOSITION);
+    QIQI_TEST_CHECK(length == gsl::narrow_cast<int>(about.size()) &&
+        about == std::wstring_view(text.data(), gsl::narrow_cast<size_t>(length)));
+}
+
 void TestWindow(const std::filesystem::path& table) {
     const test::ConfigTestEnvironment environment;
     QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride() &&
@@ -657,7 +673,8 @@ void TestWindow(const std::filesystem::path& table) {
     const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
         QIQI_TEST_CHECK(::KillTimer(nullptr, id));
         const HWND window = test::FindThreadWindowByClass(L"QiQiIMEWubiAnnotator");
-        QIQI_TEST_CHECK(window && ::GetMenu(window) == nullptr);
+        QIQI_TEST_CHECK(window);
+        CheckAboutMenu(window, L"帮助(&H)", L"关于...");
         WaitForEnabled(window, kClear);
         QIQI_TEST_CHECK(test::ControlText(window) == L"五笔拆字与笔顺");
         const HWND root_title = ::GetDlgItem(window, kRootTitle);
@@ -683,7 +700,8 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, 101)) == L"Import draft...");
         QIQI_TEST_CHECK(test::ControlText(add) == L"Add unmarked");
         QIQI_TEST_CHECK(test::ControlText(draft_name) == L"Draft: wubi-stroke-draft.json");
-        QIQI_TEST_CHECK(::GetMenu(window) == nullptr && test::ControlText(query) == L"local filter");
+        CheckAboutMenu(window, L"&Help", L"&About...");
+        QIQI_TEST_CHECK(test::ControlText(query) == L"local filter");
         QIQI_TEST_CHECK(QueryRegistryConfigSequence() == revision);
         constexpr std::wstring_view empty_progress = L"Unmarked 6763  ·  Partial 0  ·  Complete 0  ·  Total 6763";
         CheckProgress(window, empty_progress);

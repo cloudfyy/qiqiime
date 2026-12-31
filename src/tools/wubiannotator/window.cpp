@@ -8,6 +8,7 @@
 #include "common/platform/fileutil.h"
 #include "common/platform/runtimedata.h"
 #include "common/support/comobj.h"
+#include "common/ui/dialog.h"
 #include "common/ui/window.h"
 #include "common/version.h"
 
@@ -160,7 +161,7 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     switch (message) {
     case WM_CREATE:
         dpi_ = ::GetDpiForWindow(hwnd);
-        return CreateControls() ? 0 : -1;
+        return CreateMenuBar() && CreateControls() ? 0 : -1;
     case WM_SIZE: Layout(); return 0;
     case WM_MEASUREITEM:
         if (wp == gsl::narrow_cast<WPARAM>(std::to_underlying(Control::Roots))) {
@@ -208,6 +209,12 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         using enum Control;
         const auto id = Control{LOWORD(wp)};
         const int event = HIWORD(wp);
+        if (id == Control::About && event == 0) {
+            if (!ShowAboutDialog(instance_, hwnd, language_, true)) {
+                ReportCallbackError(E_FAIL, "Wubi annotator about dialog");
+            }
+            return 0;
+        }
         if (pending_.valid()) {
             if (id == Query && event == EN_CHANGE && loading_draft_name_.empty()) filter_pending_ = true;
             return 0;
