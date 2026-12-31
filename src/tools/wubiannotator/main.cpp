@@ -42,7 +42,14 @@ enum class Control : int {
 };
 enum class Mode { Edit, Take, Writing };
 enum class WorklistFilter : int { All, Unmarked, Marked, Partial, Complete };
-using LoadResult = std::variant<Result<Selection>, Result<std::wstring>>;
+enum class DraftImportMode { Manual, Startup };
+
+struct DraftResume {
+    std::wstring character;
+    WorklistFilter filter = WorklistFilter::All;
+};
+
+using LoadResult = std::variant<Result<Selection>, Result<DraftResume>>;
 
 bool Success(HRESULT hr, std::string_view operation) noexcept {
     return log::CheckHResult(hr, operation, log::Level::warn, {.keyword = log::Keyword::UI});
@@ -505,16 +512,28 @@ private:
         StartDraftImport(path);
     }
 
-    void StartDraftImport(const std::filesystem::path& path) {
+    void StartDraftImport(const std::filesystem::path& path, DraftImportMode mode = DraftImportMode::Manual) {
         auto name = path.filename().wstring();
         auto text = Format(L"正在读取标注草稿「{}」…", L"Loading annotation draft: {}", name);
         StartLoad(std::move(text),
-            [this, path](std::stop_token stop) -> LoadResult { return document_.Import(path, stop); }, std::move(name));
+            [this, path, mode](std::stop_token stop) -> LoadResult {
+                return document_.Import(path, stop).transform([this, mode](std::wstring&& character) {
+                    if (mode == DraftImportMode::Manual) return DraftResume{std::move(character)};
+                    const auto& worklist = document_.Worklist();
+                    const auto partial = std::ranges::find_if(worklist, [this](std::wstring_view value) {
+                        return document_.Coverage(value).status == AnnotationStatus::Partial;
+                    });
+                    if (partial != worklist.end()) return DraftResume{*partial, WorklistFilter::Partial};
+                    // Import already returns the first unmarked character, or the first character if all have marks.
+                    const auto filter = document_.HasMarks(character) ? WorklistFilter::Complete : WorklistFilter::Unmarked;
+                    return DraftResume{std::move(character), filter};
+                });
+            }, std::move(name));
     }
 
     bool TryStartDefaultDraft(const std::filesystem::path& path) {
         if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            StartDraftImport(path);
+            StartDraftImport(path, DraftImportMode::Startup);
             return true;
         }
         const DWORD error = ::GetLastError();
@@ -673,7 +692,7 @@ private:
         UpdateControls();
         auto& result = *loaded;
         const bool refilter = std::exchange(filter_pending_, false);
-        if (auto* imported = std::get_if<Result<std::wstring>>(&result)) {
+        if (auto* imported = std::get_if<Result<DraftResume>>(&result)) {
             if (!*imported) {
                 Report(imported->error(), draft_name);
                 return;
@@ -681,8 +700,9 @@ private:
             recent_stroke_.reset();
             SetDraftName(std::move(draft_name));
             UpdateProgress();
-            if (!ResetWorklistFilters(WorklistFilter::All)) return;
-            RefreshList(**imported);
+            const auto& resume = **imported;
+            if (!ResetWorklistFilters(resume.filter)) return;
+            RefreshList(resume.character);
             if (!pending_.valid()) {
                 Status(T(L"已导入标注草稿。", L"Annotation draft imported."));
                 RefreshRootGroups();

@@ -789,8 +789,10 @@ At startup, the normal x64 and x86 builds load the repository's
 `data\wubi-stroke-draft.json` if present. If it is absent, the tool checks
 for the same file next to its runtime `wubisplit.tsv`; with neither file it
 starts with an empty draft. A file that cannot be read or validated is
-reported, not replaced. The name of the last loaded or exported draft appears
-next to the draft buttons.
+reported, not replaced. In draft order, startup selects the first partially
+marked character, otherwise the first unmarked character, otherwise the first
+complete character. The status filter switches to match. The name of the last
+loaded or exported draft appears next to the draft buttons.
 
 Paste characters into **Find characters**, or click **Add unmarked** to append
 up to 20 characters from the GB2312 table in table order. Each click skips
@@ -833,8 +835,9 @@ Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
 The native tool exports the `characters` array on one line and keeps
 `entries` indented. It still imports drafts with a multiline character list.
-Import validates all entries before changing marks, resumes at the first
-unmarked character in the imported order, and preserves unrelated marks.
+Import validates all entries before changing marks and preserves unrelated marks.
+Manual import still uses **All** and selects the first unmarked character in
+the imported order, or the first imported character if all have marks.
 A `*` at the end of the window title indicates changes not yet exported.
 Only a successful export clears the marker; canceling or failing to export
 leaves it in place. The tool does not save annotations automatically.

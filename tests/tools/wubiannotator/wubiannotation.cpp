@@ -30,6 +30,7 @@ constexpr std::string_view kSingleStrokeOutline =
     R"({"strokes":["M100 500 H900 V600 H100 Z"],"medians":[[[100,550],[900,550]]]})";
 constexpr int kExport = 102;
 constexpr int kAnnotationFilter = 104;
+constexpr int kCharacters = 105;
 constexpr int kEdit = 110;
 constexpr int kClear = 111;
 constexpr int kAddUnmarked = 113;
@@ -238,7 +239,6 @@ void TestRecentStroke(HWND window, HWND query) {
 }
 
 void TestAddUnmarked(HWND window, HWND query) {
-    constexpr int kCharacters = 105;
     constexpr WPARAM kMarked = 2;
     const HWND filter = ::GetDlgItem(window, kAnnotationFilter);
     const HWND list = ::GetDlgItem(window, kCharacters);
@@ -282,7 +282,7 @@ void TestCoverageFilters(HWND window, HWND query) {
         QIQI_TEST_CHECK_CLEANUP(::SetWindowPos(window, nullptr, 0, 0, window_bounds.right - window_bounds.left,
             window_bounds.bottom - window_bounds.top, resize_flags));
     });
-    const HWND list = ::GetDlgItem(window, 105);
+    const HWND list = ::GetDlgItem(window, kCharacters);
     const HWND step = ::GetDlgItem(window, kStepText);
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"三"));
     WaitForEnabled(window, kFirstStroke);
@@ -491,6 +491,61 @@ void TestUnsavedDraftTitle(HWND window) {
     QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
 }
 
+struct StartupExpectation {
+    const wchar_t* filter;
+    wchar_t character;
+};
+
+thread_local const StartupExpectation* startup_expectation = nullptr;
+
+void TestStartupResume(const std::filesystem::path& table, const std::filesystem::path& cache,
+    const std::filesystem::path& draft) {
+    const auto instance = ::GetModuleHandleW(nullptr);
+    const auto run = [&](bool include_unmarked, bool include_partial, StartupExpectation expected) {
+        Document seed;
+        QIQI_TEST_CHECK(seed.OpenTable(table) && seed.SetGlyphFolder(cache));
+        const auto first = seed.Select(L"丁");
+        const auto last = seed.Select(L"一");
+        QIQI_TEST_CHECK(first && last && seed.Toggle(*first, 0, 1) && seed.Toggle(*last, 0, 1));
+        if (include_unmarked) {
+            const auto names = seed.Filter(L"不七");
+            QIQI_TEST_CHECK(names && names->size() == 2);
+        }
+        if (include_partial) {
+            const auto later = seed.Select(L"丽");
+            const auto another = seed.Select(L"上");
+            QIQI_TEST_CHECK(later && another && seed.Toggle(*later, 0, 1) && seed.Toggle(*another, 0, 1));
+        }
+        QIQI_TEST_CHECK(seed.Export(draft));
+        const auto reset_expectation = gsl::finally([previous = std::exchange(startup_expectation, &expected)]() noexcept {
+            startup_expectation = previous;
+        });
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
+            QIQI_TEST_CHECK(::KillTimer(nullptr, id));
+            const HWND window = test::FindThreadWindowByClass(L"QiQiIMEWubiAnnotator");
+            QIQI_TEST_CHECK(window && startup_expectation);
+            WaitForEnabled(window, kFirstStroke);
+            QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kAnnotationFilter)) == startup_expectation->filter);
+            const HWND list = ::GetDlgItem(window, kCharacters);
+            const auto row = ::SendMessageW(list, LB_GETCURSEL, 0, 0);
+            QIQI_TEST_CHECK(row == 0 && ::SendMessageW(list, LB_GETCOUNT, 0, 0) == 2);
+            std::array<wchar_t, 2> selected{};
+            QIQI_TEST_CHECK(::SendMessageW(list, LB_GETTEXTLEN, 0, 0) == 1 &&
+                ::SendMessageW(list, LB_GETTEXT, 0, reinterpret_cast<LPARAM>(selected.data())) == 1 &&
+                selected.front() == startup_expectation->character);
+            QIQI_TEST_CHECK(::DestroyWindow(window));
+        });
+        QIQI_TEST_CHECK(timer != 0);
+        const auto cleanup = gsl::finally([timer]() noexcept { std::ignore = ::KillTimer(nullptr, timer); });
+        QIQI_TEST_CHECK(RunAnnotator(instance, SW_HIDE, table) == 0);
+        QIQI_TEST_CHECK(::UnregisterClassW(L"QiQiIMEWubiAnnotatorCanvas", instance));
+        QIQI_TEST_CHECK(::UnregisterClassW(L"QiQiIMEWubiAnnotator", instance));
+    };
+    run(true, true, {L"部分标注", L'丽'});
+    run(true, false, {L"未标注", L'不'});
+    run(false, false, {L"标注完整", L'丁'});
+}
+
 void TestWindow(const std::filesystem::path& table) {
     const test::ConfigTestEnvironment environment;
     QIQI_TEST_CHECK(HasConfigRegistrySubKeyOverride() &&
@@ -505,14 +560,18 @@ void TestWindow(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"鼎.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"不.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"丽.json", codec::AsByteSpan(kOutline)) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"上.json", codec::AsByteSpan(kOutline)) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"丁.json", codec::AsByteSpan(kSingleStrokeOutline)) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"七.json", codec::AsByteSpan(kSingleStrokeOutline)) == S_OK);
     const auto draft = root / L"data" / L"wubi-stroke-draft.json";
+    QiQiConfig config;
+    config.ui_language = UiLanguage::ZhCn;
+    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
+    TestStartupResume(private_table, cache, draft);
     Document seed;
     QIQI_TEST_CHECK(seed.OpenTable(private_table) && seed.SetGlyphFolder(cache));
     const auto san = seed.Select(L"三");
     QIQI_TEST_CHECK(san && seed.Toggle(*san, 0, 3) && seed.Export(draft));
-    QiQiConfig config;
-    config.ui_language = UiLanguage::ZhCn;
-    QIQI_TEST_CHECK(SaveConfigToRegistry(config));
     const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
         QIQI_TEST_CHECK(::KillTimer(nullptr, id));
         const HWND window = test::FindThreadWindowByClass(L"QiQiIMEWubiAnnotator");
@@ -530,6 +589,7 @@ void TestWindow(const std::filesystem::path& table) {
         ClickButton(window, kClear);
         QIQI_TEST_CHECK(test::ControlText(window) == L"五笔拆字与笔顺 *");
         const HWND query = ::GetDlgItem(window, 103);
+        SelectAnnotationFilter(window, 0);
         QIQI_TEST_CHECK(::SetWindowTextW(query, L"local filter"));
         QiQiConfig english;
         english.ui_language = UiLanguage::EnUs;
