@@ -611,6 +611,12 @@ void TestDraft(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(names.size() == 43 && std::ranges::equal(names | std::views::take(3), *matches));
     QIQI_TEST_CHECK(std::set(names.begin(), names.end()).size() == names.size());
     QIQI_TEST_CHECK(document.Export(draft_file));
+    std::string bytes;
+    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(draft_file, bytes) == S_OK);
+    const auto characters = bytes.find("\n  \"characters\": [\"优\", \"三\", \"在\", ");
+    const auto entries = bytes.find("\n  \"entries\": [\n    {");
+    QIQI_TEST_CHECK(characters != std::string::npos && entries != std::string::npos &&
+        bytes.find('\n', characters + 1) == entries);
 
     Document restored;
     QIQI_TEST_CHECK(restored.OpenTable(table));
@@ -630,8 +636,6 @@ void TestDraft(const std::filesystem::path& table) {
     std::ignore = stopped.request_stop();
     const auto cancelled = restored.Select(L"在", stopped.get_token());
     QIQI_TEST_CHECK(!cancelled && cancelled.error().code == HRESULT_FROM_WIN32(ERROR_CANCELLED));
-    std::string bytes;
-    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(draft_file, bytes) == S_OK);
     auto invalid = nlohmann::json::parse(bytes);
     invalid["entries"].at(0)["rootStrokes"] = nlohmann::json::array();
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(bad_file, codec::AsByteSpan(invalid.dump())) == S_OK);

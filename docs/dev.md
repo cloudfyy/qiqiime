@@ -831,6 +831,8 @@ click the canvas to resume editing the same character and root group. These
 actions do not assign a stroke.
 Import and export use the website's version 1 draft
 format with the same outline SHA-256, 1-based indices and root/take order.
+The native tool exports the `characters` array on one line and keeps
+`entries` indented. It still imports drafts with a multiline character list.
 Import validates all entries before changing marks, resumes at the first
 unmarked character in the imported order, and preserves unrelated marks.
 A `*` at the end of the window title indicates changes not yet exported.

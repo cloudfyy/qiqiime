@@ -393,20 +393,29 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
 }
 
 Result<void> Document::Export(const std::filesystem::path& file) const {
-    auto names = Json::array();
+    auto output = "{\n  \"format\": " + Json(kDraftFormat).dump() + ",\n  \"version\": 1,\n  \"characters\": [";
+    std::string_view separator;
     auto records = Json::array();
     for (const auto& value : worklist_) {
-        names.push_back(WideToUtf8(value));
+        const auto name = WideToUtf8(value);
+        output.append(separator).append(Json(name).dump());
+        separator = ", ";
         if (const auto found = entries_.find(value); found != entries_.end()) {
             auto split = Describe(value);
             if (!split) return std::unexpected(std::move(split.error()));
-            records.push_back({{"character", WideToUtf8(value)}, {"outlineSha256", found->second.outline_fingerprint},
+            records.push_back({{"character", name}, {"outlineSha256", found->second.outline_fingerprint},
                 {"rootOrder", WideToUtf8(split->text.roots)}, {"positions", WideToUtf8(split->text.taken_positions)},
                 {"rootStrokes", found->second.groups}});
         }
     }
-    const Json draft{{"format", kDraftFormat}, {"version", 1}, {"characters", std::move(names)}, {"entries", std::move(records)}};
-    const auto output = draft.dump(2) + '\n';
+    output.append("],\n  \"entries\": ");
+    const auto entries = records.dump(2);
+    separator = {};
+    for (const auto line : std::views::split(std::string_view(entries), '\n')) {
+        output.append(separator).append(std::string_view(line));
+        separator = "\n  ";
+    }
+    output.append("\n}\n");
     const HRESULT hr = WriteFileAtomicallyResult(file, codec::AsByteSpan(output));
     if (FAILED(hr)) return Fail(hr, L"无法保存标注草稿。", L"Could not save the annotation draft.");
     return {};
