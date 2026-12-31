@@ -759,7 +759,12 @@ outline source's license before redistributing graphics. Run
 
 #### Native stroke annotator
 
-The normal build includes the Win32/Direct2D annotator. To build only the tool:
+The normal build includes the Win32/Direct2D annotator. Its executable entry
+point is in `main.cpp`; `window.cpp` handles startup and window messages,
+`controls.cpp` manages control layout and labels, `worklist.cpp` handles draft
+and character loading, and `strokes.cpp` handles annotation and playback.
+The tool and its native test link the same `qiqi_wubi_annotator_ui` target.
+To build only the tool:
 
 ```powershell
 cmake --build --preset x64-release --target QiQiIMEWubiAnnotator

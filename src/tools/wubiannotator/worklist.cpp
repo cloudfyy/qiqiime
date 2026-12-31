@@ -1,0 +1,265 @@
+// SPDX-FileCopyrightText: 2026 cloudfyy
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "tools/wubiannotator/internal.h"
+
+#include "common/platform/fileutil.h"
+#include "common/ui/dlgutil.h"
+#include "common/ui/window.h"
+
+#include <algorithm>
+#include <chrono>
+#include <new>
+#include <system_error>
+
+namespace qiqi::wubi_annotation {
+namespace {
+
+constexpr std::wstring_view kDefaultDraftName = L"wubi-stroke-draft.json";
+constexpr size_t kUnmarkedBatchSize = 20;
+
+} // namespace
+
+template <typename Work>
+void Window::StartLoad(std::wstring text, Work work, std::wstring draft_name) {
+    Expects(!pending_.valid());
+    StopPlayback();
+    RefreshDisplay();
+    if (!::SetTimer(window_, kLoadTimer, 20, nullptr)) {
+        ReportCallbackError(LastErrorToHResult());
+        return;
+    }
+    const auto reset_on_failure = gsl::finally([this]() noexcept {
+        if (!pending_.valid()) std::ignore = ::KillTimer(window_, kLoadTimer);
+    });
+    load_stop_ = std::stop_source{};
+    pending_ = std::async(std::launch::async, [work = std::move(work), stop = load_stop_.get_token()]() mutable {
+        return work(stop);
+    });
+    loading_draft_name_ = std::move(draft_name);
+    UpdateControls();
+    Status(text);
+}
+
+void Window::DraftDialog(bool save) {
+    static_assert(kDefaultDraftName.size() < kWin32PathBufferChars);
+    std::array<wchar_t, kWin32PathBufferChars> name{};
+    if (save) std::ranges::copy(kDefaultDraftName, name.begin());
+    const auto result = dialog_detail::PromptForFile(window_,
+        save ? T(L"导出标注草稿", L"Export annotation draft") : T(L"导入标注草稿", L"Import annotation draft"),
+        T(L"标注草稿 (*.json)\0*.json\0", L"Annotation draft (*.json)\0*.json\0"), name,
+        save ? dialog_detail::FileDialogMode::Save : dialog_detail::FileDialogMode::Open, L"json");
+    if (result.status == dialog_detail::FileDialogStatus::Cancelled) return;
+    if (!result) {
+        Status(FormatToolWindowFailureMessage(T(L"文件选择失败。", L"File selection failed."), result.error, language_));
+        return;
+    }
+    const auto path = std::filesystem::path(name.data());
+    if (save) {
+        if (auto exported = document_.Export(path); !exported) Report(exported.error());
+        else {
+            SetDirty(false);
+            Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
+            SetDraftName(path.filename().wstring());
+        }
+        return;
+    }
+    StartDraftImport(path);
+}
+
+void Window::StartDraftImport(const std::filesystem::path& path, DraftImportMode mode) {
+    auto name = path.filename().wstring();
+    auto text = Format(L"正在读取标注草稿「{}」…", L"Loading annotation draft: {}", name);
+    StartLoad(std::move(text),
+        [this, path, mode](std::stop_token stop) -> LoadResult {
+            return document_.Import(path, stop).transform([this, mode](std::wstring&& character) {
+                if (mode == DraftImportMode::Manual) return DraftResume{std::move(character)};
+                const auto& worklist = document_.Worklist();
+                const auto partial = std::ranges::find_if(worklist, [this](std::wstring_view value) {
+                    return document_.Coverage(value).status == AnnotationStatus::Partial;
+                });
+                if (partial != worklist.end()) return DraftResume{*partial, WorklistFilter::Partial};
+                // Import already returns the first unmarked character, or the first character if all have marks.
+                const auto filter = document_.HasMarks(character) ? WorklistFilter::Complete : WorklistFilter::Unmarked;
+                return DraftResume{std::move(character), filter};
+            });
+        }, std::move(name));
+}
+
+bool Window::TryStartDefaultDraft(const std::filesystem::path& path) {
+    if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        StartDraftImport(path, DraftImportMode::Startup);
+        return true;
+    }
+    const DWORD error = ::GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return false;
+    Report({Win32ErrorToHResult(error), L"无法访问标注草稿。", L"Could not access the annotation draft.", {}},
+        kDefaultDraftName);
+    return true;
+}
+
+void Window::LoadDefaultDraft(const std::filesystem::path& data) {
+    // The standard build/<arch>/data layout shares one editable draft in the repository.
+    const auto build = data.parent_path().parent_path();
+    if (build.filename() == L"build" &&
+        TryStartDefaultDraft(build.parent_path() / L"data" / kDefaultDraftName)) return;
+    std::ignore = TryStartDefaultDraft(data / kDefaultDraftName);
+}
+
+bool Window::ResetWorklistFilters(WorklistFilter filter) noexcept {
+    ignore_query_ = true;
+    const BOOL cleared = ::SetWindowTextW(query_, L"");
+    ignore_query_ = false;
+    if (!cleared) {
+        ReportCallbackError(LastErrorToHResult());
+        return false;
+    }
+    if (::SendMessageW(filter_, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(std::to_underlying(filter)), 0) == CB_ERR) {
+        ReportCallbackError(E_FAIL);
+        return false;
+    }
+    return true;
+}
+
+void Window::AddUnmarkedBatch() {
+    const auto added = document_.AppendUnmarked(kUnmarkedBatchSize);
+    if (added.empty()) {
+        Status(T(L"已没有可添加的未标注字。", L"No more unmarked characters to add."));
+        return;
+    }
+    SetDirty(true);
+    if (ResetWorklistFilters(WorklistFilter::Unmarked)) RefreshList(added.front());
+}
+
+void Window::RefreshList(std::wstring_view preferred, bool keep_editing) {
+    const auto query = ReadWindowTextString(query_);
+    auto matches = document_.Filter(query);
+    if (!matches) {
+        Report(matches.error());
+        return;
+    }
+    const auto filter_index = ::SendMessageW(filter_, CB_GETCURSEL, 0, 0);
+    if (filter_index < 0 || filter_index > std::to_underlying(WorklistFilter::Complete)) {
+        ReportCallbackError(E_FAIL);
+        return;
+    }
+    const auto filter = WorklistFilter{gsl::narrow_cast<int>(filter_index)};
+    const std::wstring keep(preferred.empty() && selected_ ? std::wstring_view(selected_->character) : preferred);
+    const auto matches_filter = [&](std::wstring_view value) {
+        if (filter == WorklistFilter::All) return true;
+        const auto state = document_.Coverage(value).status;
+        return (filter == WorklistFilter::Unmarked && state == AnnotationStatus::Unmarked) ||
+            (filter == WorklistFilter::Marked && state != AnnotationStatus::Unmarked) ||
+            (filter == WorklistFilter::Partial && state == AnnotationStatus::Partial) ||
+            (filter == WorklistFilter::Complete && state == AnnotationStatus::Complete);
+    };
+    visible_.clear();
+    for (const auto& value : *matches) {
+        if ((keep_editing && value == keep) || matches_filter(value)) {
+            visible_.push_back(value);
+        }
+    }
+    ::SendMessageW(list_, WM_SETREDRAW, FALSE, 0);
+    ::SendMessageW(list_, LB_RESETCONTENT, 0, 0);
+    int selection = 0;
+    for (size_t i = 0; i < visible_.size(); ++i) {
+        const auto& value = gsl::at(visible_, i);
+        if (::SendMessageW(list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(value.c_str())) < 0) {
+            ::SendMessageW(list_, LB_RESETCONTENT, 0, 0);
+            visible_.clear();
+            ReportCallbackError(E_OUTOFMEMORY);
+            break;
+        }
+        if (value == keep) selection = gsl::narrow_cast<int>(i);
+    }
+    if (!visible_.empty()) ::SendMessageW(list_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(selection), 0);
+    ::SendMessageW(list_, WM_SETREDRAW, TRUE, 0);
+    ::InvalidateRect(list_, nullptr, TRUE);
+    ::EnableWindow(filter_, !document_.Worklist().empty());
+    ::EnableWindow(export_, !document_.Worklist().empty());
+    if (visible_.empty() || !selected_ || gsl::at(visible_, gsl::narrow_cast<size_t>(selection)) != selected_->character) {
+        SelectRow();
+    }
+}
+
+void Window::SelectRow() {
+    StopPlayback();
+    selected_.reset();
+    root_ = 0;
+    recent_stroke_.reset();
+    ::SendMessageW(roots_, LB_RESETCONTENT, 0, 0);
+    ::SetWindowTextW(raw_, L"");
+    std::ignore = canvas_.SetGlyph(nullptr);
+    UpdateNumbers();
+    RefreshDisplay();
+    Layout();
+    const auto position = ::SendMessageW(list_, LB_GETCURSEL, 0, 0);
+    if (position < 0 || gsl::narrow_cast<size_t>(position) >= visible_.size()) {
+        Status(T(L"没有符合当前条件的字。", L"No characters match the current filters."));
+        return;
+    }
+    const auto character = gsl::at(visible_, gsl::narrow_cast<size_t>(position));
+    StartLoad(Format(L"正在加载「{}」的笔画…", L"Loading strokes for {}...", character),
+        [this, character](std::stop_token stop) -> LoadResult { return document_.Select(character, stop); });
+}
+
+void Window::FinishLoad() {
+    if (!pending_.valid() || pending_.wait_for(std::chrono::milliseconds{0}) != std::future_status::ready) return;
+    if (!::KillTimer(window_, kLoadTimer)) std::ignore = Success(LastErrorToHResult(), "Wubi stroke data timer");
+    if (close_after_load_) {
+        std::ignore = ::DestroyWindow(window_);
+        return;
+    }
+    auto draft_name = std::exchange(loading_draft_name_, std::wstring{});
+    std::optional<LoadResult> loaded;
+    try {
+        loaded.emplace(pending_.get());
+    } catch (const std::bad_alloc&) {
+        UpdateControls();
+        ReportCallbackError(E_OUTOFMEMORY);
+        return;
+    } catch (const std::system_error& error) {
+        UpdateControls();
+        ReportCallbackError(SystemErrorToHResult(error));
+        return;
+    }
+    UpdateControls();
+    auto& result = *loaded;
+    const bool refilter = std::exchange(filter_pending_, false);
+    if (auto* imported = std::get_if<Result<DraftResume>>(&result)) {
+        if (!*imported) {
+            Report(imported->error(), draft_name);
+            return;
+        }
+        recent_stroke_.reset();
+        SetDraftName(std::move(draft_name));
+        UpdateProgress();
+        const auto& resume = **imported;
+        if (!ResetWorklistFilters(resume.filter)) return;
+        RefreshList(resume.character);
+        if (!pending_.valid()) {
+            Status(T(L"已导入标注草稿。", L"Annotation draft imported."));
+            RefreshRootGroups();
+            RefreshDisplay();
+        }
+        return;
+    }
+    auto& selected = std::get<Result<Selection>>(result);
+    if (!selected) {
+        Report(selected.error());
+        if (refilter) RefreshList();
+        return;
+    }
+    selected_.emplace(std::move(*selected));
+    ::SetWindowTextW(raw_, selected_->glyph->raw_text.c_str());
+    Status(Format(L"已加载「{}」的笔画。", L"Loaded strokes for {}.", selected_->character));
+    const HRESULT hr = canvas_.SetGlyph(selected_ ? selected_->glyph : nullptr);
+    if (FAILED(hr)) ReportCallbackError(hr);
+    UpdateNumbers();
+    RefreshRootGroups();
+    RefreshDisplay();
+    Layout();
+    if (refilter) RefreshList();
+}
+
+} // namespace qiqi::wubi_annotation

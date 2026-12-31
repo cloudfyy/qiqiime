@@ -7,6 +7,7 @@
 #include "common/ui/dlgutil.h"
 #include "common/ui/uiutil.h"
 #include "tools/wubiannotator/canvas.h"
+#include "tools/wubiannotator/window.h"
 
 #include <commctrl.h>
 
@@ -14,10 +15,6 @@
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <set>
-
-namespace qiqi::wubi_annotation {
-int RunAnnotator(HINSTANCE instance, int show, std::filesystem::path table);
-}
 
 namespace {
 
