@@ -835,8 +835,10 @@ group. The annotator and glyph exporter use the same check. Completeness is
 not a review of the split, and incomplete drafts can still be saved.
 
 In **Wubi root groups**, each row shows the root, its stroke count, and the
-matching color on the glyph. In editing mode, selecting a group outlines its
-assigned strokes on the canvas. An empty group has no strokes to highlight.
+matching color on the glyph. The shared palette gives distinct colors to all
+groups in the bundled table, including characters with eleven groups.
+In editing mode, selecting a group outlines its assigned strokes on the canvas.
+An empty group has no strokes to highlight.
 Scroll if there are more than four groups. Select a group, then click a stroke or its number.
 While editing on the canvas, right-click to select the next group and
 middle-click to select the previous group. The list scrolls to show the group.

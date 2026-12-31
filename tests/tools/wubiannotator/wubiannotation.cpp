@@ -31,6 +31,7 @@ constexpr std::string_view kSingleStrokeOutline =
 constexpr int kExport = 102;
 constexpr int kAnnotationFilter = 104;
 constexpr int kCharacters = 105;
+constexpr int kRoots = 106;
 constexpr int kEdit = 110;
 constexpr int kClear = 111;
 constexpr int kAddUnmarked = 113;
@@ -308,19 +309,15 @@ void TestCoverageFilters(HWND window, HWND query) {
     WaitForEnabled(window, kFirstStroke);
 }
 
-void TestRootGroups(HWND window, HWND query) {
-    constexpr int kRoots = 106;
-    constexpr int kNext = 108;
-    QIQI_TEST_CHECK(::SetWindowTextW(query, L"鼎"));
+void TestRootGroupColors(HWND window, HWND query) {
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"藏"));
     WaitForEnabled(window, kFirstStroke);
     const HWND groups = ::GetDlgItem(window, kRoots);
-    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCOUNT, 0, 0) == 4);
-    RECT title_bounds{}, group_bounds{};
-    QIQI_TEST_CHECK(::GetWindowRect(::GetDlgItem(window, kRootTitle), &title_bounds) &&
-        ::GetWindowRect(groups, &group_bounds) && group_bounds.top == title_bounds.bottom);
+    const LRESULT count = ::SendMessageW(groups, LB_GETCOUNT, 0, 0);
+    QIQI_TEST_CHECK(groups && count == 11);
     RECT bounds{};
     const auto row_height = gsl::narrow_cast<int>(::SendMessageW(groups, LB_GETITEMHEIGHT, 0, 0));
-    QIQI_TEST_CHECK(row_height > 0 && ::GetClientRect(groups, &bounds) && bounds.bottom >= 4 * row_height);
+    QIQI_TEST_CHECK(row_height > 0 && ::GetClientRect(groups, &bounds));
 
     const ScopedWindowDC screen(groups);
     QIQI_TEST_CHECK(screen);
@@ -329,17 +326,29 @@ void TestRootGroups(HWND window, HWND query) {
     QIQI_TEST_CHECK(dc && bitmap);
     const ScopedSelectObject selected(dc.Get(), bitmap.Get());
     QIQI_TEST_CHECK(selected);
-    const auto swatch = [&](UINT index) {
+    const COLORREF background = ::GetSysColor(COLOR_WINDOW);
+    const int swatch_x = ScalePxByDpi(14, ::GetDpiForWindow(window));
+    std::set<COLORREF> colors;
+    for (UINT index = 0; index < gsl::narrow_cast<UINT>(count); ++index) {
         const DRAWITEMSTRUCT draw{ODT_LISTBOX, kRoots, index, ODA_DRAWENTIRE, 0, groups, dc.Get(),
             {0, 0, bounds.right, row_height}, 0};
         QIQI_TEST_CHECK(::SendMessageW(window, WM_DRAWITEM, kRoots, reinterpret_cast<LPARAM>(&draw)) == TRUE);
-        return ::GetPixel(dc.Get(), ScalePxByDpi(14, ::GetDpiForWindow(window)), row_height / 2);
-    };
-    const COLORREF first_color = swatch(0), second_color = swatch(1);
-    const COLORREF background = ::GetSysColor(COLOR_WINDOW);
-    QIQI_TEST_CHECK(first_color != CLR_INVALID && second_color != CLR_INVALID &&
-        first_color != background && second_color != background && first_color != second_color);
+        const COLORREF color = ::GetPixel(dc.Get(), swatch_x, row_height / 2);
+        QIQI_TEST_CHECK(color != CLR_INVALID && color != background && colors.insert(color).second);
+    }
+}
 
+void TestRootGroups(HWND window, HWND query) {
+    constexpr int kNext = 108;
+    QIQI_TEST_CHECK(::SetWindowTextW(query, L"鼎"));
+    WaitForEnabled(window, kFirstStroke);
+    const HWND groups = ::GetDlgItem(window, kRoots);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETCOUNT, 0, 0) == 4);
+    RECT title_bounds{}, group_bounds{}, bounds{};
+    QIQI_TEST_CHECK(::GetWindowRect(::GetDlgItem(window, kRootTitle), &title_bounds) &&
+        ::GetWindowRect(groups, &group_bounds) && group_bounds.top == title_bounds.bottom);
+    const auto row_height = gsl::narrow_cast<int>(::SendMessageW(groups, LB_GETITEMHEIGHT, 0, 0));
+    QIQI_TEST_CHECK(row_height > 0 && ::GetClientRect(groups, &bounds) && bounds.bottom >= 4 * row_height);
     const auto label = [groups](WPARAM index) {
         std::array<wchar_t, 64> text{};
         const auto length = ::SendMessageW(groups, LB_GETTEXTLEN, index, 0);
@@ -425,7 +434,6 @@ void CheckRootCursorColor(HCURSOR cursor, size_t root) {
 }
 
 void TestRootGroupScroll(HWND window, HWND query) {
-    constexpr int kRoots = 106;
     constexpr int kNext = 108;
     QIQI_TEST_CHECK(::SetWindowTextW(query, L"丽"));
     WaitForEnabled(window, kFirstStroke + 2);
@@ -656,6 +664,7 @@ void TestWindow(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"三.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"一.json", codec::AsByteSpan(kSingleStrokeOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"鼎.json", codec::AsByteSpan(kOutline)) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"藏.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"不.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"丽.json", codec::AsByteSpan(kOutline)) == S_OK);
     QIQI_TEST_CHECK(WriteFileAtomicallyResult(cache / L"上.json", codec::AsByteSpan(kOutline)) == S_OK);
@@ -718,6 +727,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(test::ControlText(progress) == empty_progress);
         TestRootGroups(window, query);
         TestRootGroupScroll(window, query);
+        TestRootGroupColors(window, query);
         TestTwoRootReflow(window, query);
         TestUnsavedDraftTitle(window);
         // Destroy directly to avoid the unsaved draft prompt.

@@ -21,7 +21,8 @@ D2D1_MATRIX_3X2_F GlyphTransform(float width, float height, float inset) noexcep
 
 COLORREF RootColor(size_t index) noexcept {
     constexpr auto colors = std::array{RGB(43, 111, 199), RGB(187, 69, 34), RGB(31, 134, 101),
-        RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115)};
+        RGB(150, 73, 170), RGB(156, 108, 16), RGB(174, 62, 115), RGB(8, 125, 139),
+        RGB(95, 93, 212), RGB(94, 121, 37), RGB(189, 73, 75), RGB(149, 96, 71)};
     return gsl::at(colors, index % colors.size());
 }
 
