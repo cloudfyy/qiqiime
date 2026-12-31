@@ -25,7 +25,7 @@ HRESULT Window::RelabelWindowTitle() const {
     return ::SetWindowTextW(window_, title.c_str()) ? S_OK : LastErrorToHResult();
 }
 
-bool Window::CreateMenuBar() {
+bool Window::CreateMenuBar() noexcept {
     ScopedMenu menu(::CreateMenu());
     if (!menu) {
         ReportCallbackError(LastErrorToHResult());
@@ -60,7 +60,7 @@ bool Window::CreateMenuBar() {
     return true;
 }
 
-HRESULT Window::RelabelMenu() const {
+HRESULT Window::RelabelMenu() const noexcept {
     const auto id = gsl::narrow_cast<UINT>(std::to_underlying(Control::About));
     if (!::ModifyMenuW(menu_, 0, MF_BYPOSITION | MF_POPUP,
             reinterpret_cast<UINT_PTR>(help_menu_), T(L"帮助(&H)", L"&Help")) ||

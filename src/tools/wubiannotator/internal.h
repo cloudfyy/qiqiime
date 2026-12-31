@@ -82,8 +82,8 @@ private:
     void Status(const std::wstring& text) const noexcept;
 
     HRESULT RelabelWindowTitle() const;
-    bool CreateMenuBar();
-    HRESULT RelabelMenu() const;
+    bool CreateMenuBar() noexcept;
+    HRESULT RelabelMenu() const noexcept;
     void SetDirty(bool dirty);
     void UpdateProgress();
     HRESULT RelabelDraftName() const;
