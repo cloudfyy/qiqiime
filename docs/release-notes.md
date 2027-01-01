@@ -1,3 +1,45 @@
+# QiQiIME 1.7.5 输入切换、词库和草稿恢复修复
+
+数字版本：`1.7.5`；发行标签：`v1.7.5`。
+
+- **输入切换**：停用输入法时，词库写入留在后台处理；宿主不再等待未完成的
+  Broker 写入。按键和编辑会话以 HRESULT 报告异常，嵌套按键保留外层计时关联。
+- **词库与设置**：排队的词库操作只写入提交时选中的词库；切换后拒绝旧操作。
+  完整备份用同一份配置选择词库并生成归档，迟到的配置响应不再误报刷新失败。
+- **标注**：原生工具与网页可另存恢复副本，保留兼容标注和字清单，不覆盖原草稿。
+  网页每次最多并发获取四个字形。修正「帐」「幞」及同类字的拆分，编码不变；
+  源码草稿的 2,121 条标注均通过离线字形导出。
+- **构建与验证**：vcpkg 按锁定清单检查依赖；日志监视器不重绘没有变化的列表。
+  程序与标注提交通过 [CI](https://github.com/cloudfyy/qiqiime/actions/runs/53140640083)
+  和[网站检查](https://github.com/cloudfyy/qiqiime/actions/runs/53140640152)。
+  后续修正云端诊断后，主分支 `3231e5cc` 的
+  [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/53146059411)
+  在 x64 和 x86 上均通过。发行附件由 `v1.7.5` 的 Release 工作流生成。
+
+## English
+
+Source version `1.7.5`; release tag `v1.7.5`.
+
+- **Input switching:** Deactivation leaves queued dictionary writes on the
+  worker instead of making the host wait for the Broker. Key and edit-session
+  callbacks report HRESULTs, and nested keys keep the outer timing context.
+- **Dictionaries and settings:** Queued edits are bound to the dictionary
+  selected when they were made. Complete backups use one configuration to
+  select files and write the archive. Late config replies no longer report
+  spurious refresh failures.
+- **Annotation:** The native tool and website can save a separate recovery
+  copy with the compatible marks and original worklist. The website loads up
+  to four outlines at a time. Corrected 帐, 幞, and related splits without
+  changing their codes. All 2,121 draft entries passed offline glyph export.
+- **Build and verification:** vcpkg checks installed dependencies against
+  the pinned manifest. Log Monitor skips unchanged list updates.
+  [CI](https://github.com/cloudfyy/qiqiime/actions/runs/53140640083) and the
+  [website checks](https://github.com/cloudfyy/qiqiime/actions/runs/53140640152)
+  passed for the program and annotation changes. After addressing the cloud
+  diagnostics, commit `3231e5cc` on `main` passed
+  [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/53146059411)
+  on x64 and x86. The `v1.7.5` Release workflow produces the release assets.
+
 # QiQiIME 1.7.4 字根标注与图形拆字改进
 
 数字版本：`1.7.4`；发行标签：`v1.7.4`。
