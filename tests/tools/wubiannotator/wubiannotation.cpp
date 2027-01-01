@@ -471,10 +471,10 @@ void TestRootGroupScroll(HWND window, HWND query) {
     for (const LRESULT group : {1L, 2L}) switch_group(WM_RBUTTONUP, group);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 0);
     switch_group(WM_RBUTTONUP, 3);
-    RECT viewport{}, following{};
-    QIQI_TEST_CHECK(::GetClientRect(groups, &viewport) &&
-        ::SendMessageW(groups, LB_GETITEMRECT, 4, reinterpret_cast<LPARAM>(&following)) != LB_ERR &&
-        following.top >= viewport.top && following.bottom == viewport.bottom);
+    RECT viewport{};
+    const LRESULT row_height = ::SendMessageW(groups, LB_GETITEMHEIGHT, 0, 0);
+    QIQI_TEST_CHECK(::GetClientRect(groups, &viewport) && row_height > 0 && viewport.bottom == 4 * row_height);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
     switch_group(WM_RBUTTONUP, 4);
     CheckRootCursorColor(canvas_cursor(), 4);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);

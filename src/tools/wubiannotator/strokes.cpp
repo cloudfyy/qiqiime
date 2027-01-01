@@ -108,7 +108,7 @@ HRESULT Window::RevealFollowingRootGroup(LRESULT index) const noexcept {
     if (!::GetClientRect(roots_, &bounds)) return LastErrorToHResult();
     const LRESULT row_height = ::SendMessageW(roots_, LB_GETITEMHEIGHT, 0, 0);
     if (row_height <= 0) return E_FAIL;
-    const LRESULT visible_rows = (bounds.bottom - bounds.top) / row_height;
+    const LRESULT visible_rows = bounds.bottom / row_height;
     if (visible_rows < 2) return S_OK;
     const LRESULT top = ::SendMessageW(roots_, LB_GETTOPINDEX, 0, 0);
     const LRESULT required_top = index - visible_rows + 2;
