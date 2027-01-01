@@ -1,3 +1,45 @@
+# QiQiIME 1.7.4 字根标注与图形拆字改进
+
+数字版本：`1.7.4`；发行标签：`v1.7.4`。
+
+- **字根标注工具**：窗口标题改为「字根标注工具」／`glyph annotator`，
+  「关于…」移入标题栏系统菜单（`Alt+Space`）。导入草稿时显示已校验条数，
+  并在缺少本地笔画数据时提示正在下载。列表自动定位时会尽量让下一组也可见。
+- **图形拆字**：候选窗在「末笔识别码」旁直接显示实际键，例如「末笔识别码：K」，
+  右侧键框保留原有高亮，空间不足时回退到文字提示。原生工具和网页均为最多 11 组
+  字根提供不同颜色。
+- **拆字与标注数据**：补齐「噗」「夔」「孽」「寓」等字的分组，统一「塞」「鬲」
+  和「禺」相关字的拆法，全码和简码不变。源码草稿的 1421 条记录均通过离线字形导出。
+- **构建与验证**：构建边界检查覆盖 Debug/optimized 与 build-interface 的单目标依赖。
+  代码提交 `9b83d468` 已通过双架构
+  [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/53095716126) 和
+  [CI](https://github.com/cloudfyy/qiqiime/actions/runs/53095708201)；随后仅更新数据，
+  已核对 Excel、TSV 与草稿。发行附件由 `v1.7.4` 的 Release 工作流构建、测试并打包。
+
+## English
+
+Source version `1.7.4`; release tag `v1.7.4`.
+
+- **Glyph annotator:** The window is titled `glyph annotator` in English.
+  About is in the Windows system menu (`Alt+Space`). Draft import reports the
+  number of validated entries and indicates when an outline must be downloaded.
+  Automatic root navigation keeps the following row visible when possible.
+- **Graphical Wubi breakdown:** The last-stroke identifier label now includes
+  its key (for example, **Last-stroke identifier: K**). The boxed key retains
+  its highlighting, and narrow windows fall back to the text hint. The native
+  annotator and web preview use distinct colors for up to eleven roots.
+- **Decomposition and annotation data:** Completed the root groups for 噗,
+  夔, 孽, 寓, and other characters, and made related splits consistent for
+  the 塞, 鬲, and 禺 families without changing their full or short codes.
+  All 1,421 draft entries passed offline glyph export.
+- **Build and verification:** Module boundary checks catch single-target
+  Debug/optimized and build-interface dependencies. The code revision
+  `9b83d468` passed [Nightly Lint](https://github.com/cloudfyy/qiqiime/actions/runs/53095716126)
+  and [CI](https://github.com/cloudfyy/qiqiime/actions/runs/53095708201).
+  The subsequent changes were data-only and the workbook, TSV, and draft
+  were validated together. The `v1.7.4` Release workflow builds, tests, and
+  packages the release assets.
+
 # QiQiIME 1.7.3 标注工作流与纵向表情面板
 
 数字版本：`1.7.3`；发行标签：`v1.7.3`。
