@@ -37,19 +37,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QIQIIME_VERSION_RAW LIMIT_COUNT 1)
 string(STRIP "${QIQIIME_VERSION_RAW}" QIQIIME_VERSION_STRING)
 
-# Skip redundant vcpkg manifest install on incremental CMake re-runs when packages are already installed
-if(EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows-static/share/Microsoft.GSL"
-   AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows-static/share/nlohmann_json"
-   AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows-static/share/miniz"
-   AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-windows-static/share/ftxui")
-    set(VCPKG_MANIFEST_INSTALL OFF)
-elseif(EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows-static/share/Microsoft.GSL"
-       AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows-static/share/nlohmann_json"
-       AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows-static/share/miniz"
-       AND EXISTS "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows-static/share/ftxui")
-    set(VCPKG_MANIFEST_INSTALL OFF)
-endif()
-
 project(QiQiIME VERSION ${QIQIIME_VERSION_STRING} LANGUAGES CXX)
 option(QIQI_METRICS_BENCHMARK_BASELINE "Build inert metric scopes for same-source benchmarks only" OFF)
 option(

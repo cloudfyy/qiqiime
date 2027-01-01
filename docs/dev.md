@@ -475,7 +475,8 @@ Input-time persistence regressions pause the module thread-pool worker and
 verify that phrase learning, pin, and delete/block make no Broker call before
 Flush while candidate memory changes immediately. They also cover multi-item
 batching, retained failures/retry, module destruction, committed-version adoption,
-and destructor/deactivate flush. Full-restore tests use `PublishSnapshot` to
+stale dictionary selection, and a drain that outlives destructor/deactivate
+without blocking the host. Full-restore tests use `PublishSnapshot` to
 force a ChangeSync baseline rotation instead of relying on an unbounded delta.
 Settings and Dictionary Manager fixtures set the data-client override to verify
 that production-path imports/restores send semantic requests without modifying
@@ -759,15 +760,24 @@ and scroll to the outline entry. This does not change the JSON or the
 annotation workflow.
 Import and export only the annotation draft JSON. Use **导入标注草稿**
 (Import annotation draft) to open the native file picker in the system's language.
-Import fetches any missing outlines needed to validate existing entries.
-Drafts also retain the ordered
-list of characters matched in the tool, including those not yet opened. Import
+Import checks the draft structure before fetching missing outlines (up to four
+at a time) and only applies marks after all entries pass validation.
+Drafts retain the ordered list of characters matched in the tool, including
+those not yet opened. Import
 opens the first unmarked character in the draft; older drafts use their entry
 order. Use **标注状态** (Annotation status) with the text filter and character
 picker to find and edit previous marks. A character is marked once at least
 one stroke is assigned, and changing its status does not move you away mid-edit.
 Draft annotations use 1-based stroke indices and bind to the ordered outline
-hash and root/take order. Export before leaving or switching language. Exporting
+hash and root/take order. A mismatch rejects normal import. To salvage compatible
+marks, choose **恢复草稿副本…** (Recover draft copy…) and select the original JSON.
+The website lists the stale characters and downloads `wubi-stroke-draft-recovered.json`.
+The copy preserves the whole worklist in order and leaves stale characters
+unmarked; it does not modify the input file or the current annotations. Import
+the copy to continue editing. Malformed records, duplicate records or stroke
+indices, and missing outlines still block recovery.
+
+Export before leaving or switching language. Exporting
 neither updates the TSV nor marks a mapping as reviewed. Follow the
 outline source's license before redistributing graphics. Run
 `node --test tests/site/wubi.test.mjs` for the data-model checks.
@@ -878,6 +888,12 @@ The native tool exports the `characters` array on one line and keeps
 Import validates all entries before changing marks and preserves unrelated marks.
 Manual import still uses **All** and selects the first unmarked character in
 the imported order, or the first imported character if all have marks.
+If root/take order or the outline hash has changed, use **Recover draft copy...**
+instead of **Import draft...**. Choose **Show stale characters** to see which
+entries will be omitted, then **Save recovered copy...** to a new filename.
+The copy preserves the ordered worklist and all compatible marks, and does not
+change the original draft or the current work. As on the website, invalid data
+or missing outlines still stop recovery. Import the copy to resume annotation.
 A `*` at the end of the window title indicates changes not yet exported.
 Only a successful export clears the marker; canceling or failing to export
 leaves it in place. The tool does not save annotations automatically.
@@ -886,8 +902,8 @@ Export to the default path to resume from the new draft on the next launch.
 `QiQiWubiAnnotationTest` verifies native geometry, including overlapping stroke
 hit tests, discarding old hit regions on glyph changes, and whole-stroke
 playback when a centerline is missing. It covers startup draft loading,
-draft round trips, batch addition, the one-line progress display, and root
-selection, reassignment, removal, and reset to the first group when clearing all marks.
+draft round trips and recovery, batch addition, the one-line progress display,
+and root selection, reassignment, removal, and reset to the first group when clearing all marks.
 It also checks that switching to two
 root groups redraws the status text after layout without copying old pixels,
 that playback hides the asterisk, and that a refresh rewrites only the stroke

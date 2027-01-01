@@ -187,7 +187,9 @@ The table chooses operation/consumption policy, not a predetermined next state.
 Runtime handlers return `TransitionOutcome { next_state, result }`. The common
 execution entry applies the final state once, after actual lookup/configuration
 decisions. Handlers do not assign lifecycle state or predict outcomes by performing
-extra lookups. Exceptions reset composition data, diagnose failure, and propagate.
+extra lookups. Failed transitions reset composition data; key and edit-session
+COM callbacks report the corresponding HRESULT instead of throwing into the host.
+Nested key callbacks restore the previous metrics parent and activity on return.
 
 Focus/context removal/deactivation are external lifecycle events, not added key
 categories. Reset and prediction share
@@ -301,8 +303,11 @@ Configuration/dictionary updates do not promise immediate cross-process visibili
 Phrase ordering uses checksummed `QPF1` storage, with legacy text reading retained.
 Normal desktop and `lpacCom` processes submit semantic mutations to the Broker;
 input paths update candidate memory immediately and queue persistence on the
-module-aware Windows thread pool. AppContainer processes remain read-only and
-consume the Broker-published snapshot/journal. Large restore operations rotate
+module-aware Windows thread pool. TSF deactivation and destruction schedule any
+remaining work without waiting or writing on the host thread. Each user-dictionary
+edit retains its original configured dictionary selection; the Broker rejects a
+stale selection and does not let that edit block newer work in the queue.
+AppContainer processes consume the Broker-published snapshot/journal. Large restore operations rotate
 the ChangeSync baseline instead of publishing an unbounded delta journal.
 Apply dictionary/ordering updates at safe focus/new-input boundaries, not in the
 middle of composition.
@@ -384,7 +389,8 @@ entry are validated before restore;
 per-resource writes report partial success/failure and actual HRESULTs rather than
 promising global rollback.
 Settings and Dictionary Manager use the same archive/engine APIs. Creating a
-backup exports saved state; restoring chooses Merge or Replace, validates the
+backup uses one saved configuration to resolve dictionary paths and fill the
+archive; it does not reread settings between those steps. Restoring chooses Merge or Replace, validates the
 entire bundle before mutation, then applies configuration immediately.
 User dictionaries, including legacy archives without import metadata, are
 restored through one batch mutation rather than per-token persistence or Broker

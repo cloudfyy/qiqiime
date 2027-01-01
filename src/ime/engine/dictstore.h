@@ -45,6 +45,10 @@ public:
     using DirectoryPublisher = HRESULT (*)(const std::filesystem::path&);
 
     void SetUserDictPath(std::filesystem::path path) noexcept;
+    void SetConfiguredUserDictPath(std::filesystem::path path, std::wstring selection) noexcept {
+        SetUserDictPath(std::move(path));
+        user_dictionary_selection_ = std::move(selection);
+    }
     const std::filesystem::path& UserDictPath() const noexcept { return user_dict_path_; }
     HRESULT InitializeUserDictionarySharing(
         std::filesystem::path shared_directory = {},
@@ -138,6 +142,7 @@ public:
     bool SavePhraseFrequencies(const std::filesystem::path& file_path) const;
     HRESULT SetDictionaryFailureObserver(
         std::shared_ptr<DictionaryFailureObserver> observer) noexcept;
+    HRESULT ScheduleDataPersistenceDrain() const noexcept;
     HRESULT FlushDataPersistence(
         DWORD timeout_ms = INFINITE) const noexcept;
     size_t PendingDataMutations() const noexcept;
@@ -288,6 +293,7 @@ protected:
 
     DictionaryState dictionary_state_;
     std::filesystem::path user_dict_path_;
+    std::wstring user_dictionary_selection_;
     std::filesystem::path shared_user_dict_directory_;
     bool user_dict_sharing_ = false;
     bool shared_user_dict_rebind_pending_ = false;

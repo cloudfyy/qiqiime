@@ -255,8 +255,7 @@ int main(
             data_result;
         QIQI_TEST_CHECK(
             qiqi::data::Apply(
-                std::span(
-                    &mutation, 1),
+                qiqi::data::Request{.mutations = {mutation}, .user_dictionary_selection = changed.user_dict_path},
                 data_result,
                 trace::CreateContext()) ==
             S_OK);

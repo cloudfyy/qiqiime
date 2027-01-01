@@ -177,6 +177,7 @@ void ApplyTraceResult(
 
 HRESULT DecodeAndCommit(
     HRESULT call_result,
+    std::optional<uint64_t> read_revision,
     ULONG size,
     byte* raw,
     const trace::Context& context,
@@ -184,6 +185,7 @@ HRESULT DecodeAndCommit(
     Snapshot& output) noexcept {
     const ScopedCoTaskMem memory(raw);
     if (call_result == S_FALSE) {
+        if (!read_revision) return E_UNEXPECTED;
         const HRESULT cached =
             CopyCachedSnapshot(output);
         if (cached != S_OK) {
@@ -191,19 +193,10 @@ HRESULT DecodeAndCommit(
                 ? cached
                 : E_UNEXPECTED;
         }
-        if (trace_result.revision !=
-                0 &&
-            trace_result.revision !=
-                output.revision) {
-            return E_UNEXPECTED;
-        }
-        ApplyTraceResult(
-            trace_result,
-            output);
+        const HRESULT reconciled = detail::ReconcileUnchangedRead(*read_revision, trace_result, output);
+        if (reconciled != S_FALSE) return reconciled;
         Snapshot confirmed =
             std::move(output);
-        confirmed.loaded_from_registry =
-            false;
         const HRESULT commit_result =
             CommitSnapshot(
                 std::move(confirmed),
@@ -215,7 +208,7 @@ HRESULT DecodeAndCommit(
         LogSnapshotCorrelation(
             context,
             output);
-        return S_FALSE;
+        return output.revision == *read_revision ? S_FALSE : S_OK;
     }
     if (FAILED(call_result)) {
         return call_result;
@@ -716,6 +709,7 @@ HRESULT ExecuteAsync(
         }
         result = DecodeAndCommit(
             result,
+            request.operation == Operation::Read ? std::optional{request.known_revision} : std::nullopt,
             raw_size,
             raw,
             operation.GetContext(),
@@ -906,6 +900,7 @@ HRESULT ExecuteSync(
             operation.GetResult());
         result = DecodeAndCommit(
             result,
+            operation_kind == Operation::Read ? std::optional{revision} : std::nullopt,
             raw_size,
             raw,
             operation.GetContext(),
@@ -1185,6 +1180,17 @@ HRESULT ReadSnapshotFromRegistry(
         return SystemErrorToHResult(
             error);
     }
+}
+
+HRESULT detail::ReconcileUnchangedRead(uint64_t requested_revision,
+    const trace::Result& response, Snapshot& cached) noexcept {
+    if (response.revision != requested_revision || cached.revision < requested_revision) {
+        return E_UNEXPECTED;
+    }
+    if (cached.revision > requested_revision) return S_OK;
+    ApplyTraceResult(response, cached);
+    cached.loaded_from_registry = false;
+    return S_FALSE;
 }
 
 HRESULT ReadSnapshot(

@@ -7,11 +7,14 @@
 #include "common/storage/dictimports.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace qiqi::data {
+
+inline constexpr HRESULT kUserDictionarySelectionChanged = HRESULT_FROM_WIN32(ERROR_FILE_INVALID);
 
 inline constexpr size_t
     kMaxBrokerDataRequestBytes =
@@ -61,6 +64,8 @@ struct Mutation {
 
 struct Request {
     std::vector<Mutation> mutations;
+    // An empty selection means the default user dictionary; absence does not authorize a write.
+    std::optional<std::wstring> user_dictionary_selection;
 };
 
 struct Result {
@@ -86,6 +91,6 @@ HRESULT DecodeResult(
     Result& result) noexcept;
 
 using MutationWriter = HRESULT (*)(
-    std::span<const Mutation>, Result&, const trace::Context&) noexcept;
+    const Request&, Result&, const trace::Context&) noexcept;
 
 } // namespace qiqi::data

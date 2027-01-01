@@ -4,12 +4,26 @@
 const header = "字符\t规则\t字根序\t取根位置\t末笔\t字型\t识别键\t笔画键序\t全码\t简码\t提示";
 const versionLine = "# QiQi Wubi 86 Decomposition 1";
 const draftFormat = "qiqi-wubi-stroke-draft";
+const draftOutlineConcurrency = 4;
+const maxDraftStrokeIndex = 64; // The portable draft limit used by the native annotator.
 const svgNamespace = "http://www.w3.org/2000/svg";
 const outlineSource = "https://raw.githubusercontent.com/chanind/hanzi-writer-data/68d10a4b21150cae5e1ebbd223eed289cf32d90c/data/";
 const t = (zh, en) => globalThis.document?.documentElement?.lang === "en" ? en : zh;
 
 function singleCharacter(value) {
     return typeof value === "string" && /^\p{Unified_Ideograph}$/u.test(value);
+}
+
+function parseRoots(rootOrder, positions) {
+    if (typeof rootOrder !== "string" || typeof positions !== "string") return null;
+    const roots = rootOrder.split("|");
+    if (roots.some(root => !/^[^:\t\r\n\0]+:[A-Y]$/.test(root))) return null;
+    const taken = positions === "-" && roots.length === 1
+        ? [0]
+        : positions.split(",").map(value => value === "末" ? roots.length - 1 :
+            /^[1-9]\d*$/.test(value) ? Number(value) - 1 : -1);
+    if (taken.some((root, i) => root < 0 || root >= roots.length || (i > 0 && root <= taken[i - 1]))) return null;
+    return { roots, taken };
 }
 
 function parseTable(text) {
@@ -28,16 +42,9 @@ function parseTable(text) {
             rows.has(character) || !/^[A-Y]{1,4}$/.test(full) || !/^(-|[A-Y])$/.test(identifier)) {
             throw invalid();
         }
-        const roots = rootOrder.split("|");
-        if (roots.some(root => !/^[^:]+:[A-Y]$/.test(root))) throw invalid();
-        const taken = positions === "-" && roots.length === 1
-            ? [0]
-            : positions.split(",").map(value => value === "末" ? roots.length - 1 :
-                /^[1-9]\d*$/.test(value) ? Number(value) - 1 : -1);
-        if (taken.some((root, i) => root < 0 || root >= roots.length || (i > 0 && root <= taken[i - 1]))) {
-            throw invalid();
-        }
-        rows.set(character, { character, rule, roots, rootOrder, positions, taken, identifier, full, short, note });
+        const split = parseRoots(rootOrder, positions);
+        if (!split) throw invalid();
+        rows.set(character, { character, rule, ...split, rootOrder, positions, identifier, full, short, note });
     }
     if (rows.size === 0) throw new Error(t("拆字表没有数据行。", "The decomposition table is empty."));
     return rows;
@@ -135,7 +142,7 @@ function makeDraft(rows, glyphs, groups, characters) {
     };
 }
 
-async function parseDraft(text, rows, getGlyph) {
+async function validateDraft(text, rows, getGlyph, recover) {
     const draft = JSON.parse(text);
     if (draft?.format !== draftFormat || draft.version !== 1 || !Array.isArray(draft.entries)) {
         throw new Error(t("不是受支持的五笔笔画标注草稿。", "Unsupported Wubi annotation draft."));
@@ -149,45 +156,108 @@ async function parseDraft(text, rows, getGlyph) {
         throw new Error(t("草稿字清单含有重复或拆字表未收录的字。",
             "The draft character list contains duplicates or characters outside the decomposition table."));
     }
-    const result = new Map();
-    for (const entry of draft.entries) {
-        const { character, rootStrokes } = entry ?? {};
+    const seen = new Set();
+    const entries = draft.entries.map(entry => {
+        const { character, rootOrder, positions, outlineSha256, rootStrokes } = entry ?? {};
         if (!listed.has(character)) {
             throw new Error(t("草稿中有标注记录不在字清单内。", "The draft contains an annotation outside its character list."));
         }
-        const row = rows.get(character);
-        if (entry.rootOrder !== row.rootOrder || entry.positions !== row.positions) {
-            throw new Error(t(`「${character}」的字根或取码顺序已变化，不能使用此草稿。`,
-                `The roots or take order for ${character} have changed.`));
+        if (seen.has(character)) {
+            throw new Error(t(`草稿有重复的「${character}」记录。`, `The draft contains duplicate entries for ${character}.`));
         }
+        seen.add(character);
+        const split = parseRoots(rootOrder, positions);
+        if (!split || typeof outlineSha256 !== "string" || !/^[0-9a-f]{64}$/.test(outlineSha256)) {
+            throw new Error(t(`「${character}」的字根、取码位置或笔画哈希无效。`,
+                `Invalid roots, take positions, or outline hash in the draft for ${character}.`));
+        }
+        const row = rows.get(character);
         const assigned = new Set();
-        const invalid = () => new Error(t(`「${character}」的草稿有重复或越界的笔画分组。`,
-            `The draft for ${character} contains duplicate or out-of-range strokes.`));
-        if (result.has(character) || !Array.isArray(rootStrokes) || rootStrokes.length !== row.roots.length ||
+        let lastStroke = 0;
+        if (!Array.isArray(rootStrokes) || rootStrokes.length !== split.roots.length ||
             rootStrokes.some(group => !Array.isArray(group) || group.some(stroke => {
-                if (!Number.isInteger(stroke) || stroke < 1 || assigned.has(stroke)) {
+                if (!Number.isInteger(stroke) || stroke < 1 || stroke > maxDraftStrokeIndex || assigned.has(stroke)) {
                     return true;
                 }
                 assigned.add(stroke);
+                lastStroke = Math.max(lastStroke, stroke);
                 return false;
             }))) {
-            throw invalid();
+            throw invalidDraftStrokes(character);
         }
-        const glyph = await getGlyph(character);
-        if (entry.outlineSha256 !== glyph.sha) {
-            throw new Error(t(`「${character}」的笔画版本已变化，不能使用此草稿。`,
-                `The stroke data for ${character} does not match this draft.`));
-        }
-        if ([...assigned].some(stroke => stroke > glyph.strokes.length)) throw invalid();
-        result.set(character, rootStrokes.map(group => [...group].sort((a, b) => a - b)));
+        return {
+            record: { character, outlineSha256, rootOrder, positions, rootStrokes }, lastStroke,
+            rootsChanged: rootOrder !== row.rootOrder || positions !== row.positions,
+        };
+    });
+    const changedRoots = !recover && entries.find(({ rootsChanged }) => rootsChanged);
+    if (changedRoots) {
+        const { character } = changedRoots.record;
+        throw new Error(t(`「${character}」的字根或取码顺序已变化，不能使用此草稿。`,
+            `The roots or take order for ${character} have changed.`));
     }
-    return { characters, assignments: result };
+
+    let next = 0;
+    let failure;
+    async function worker() {
+        while (!failure && next < entries.length) {
+            const index = next++;
+            const entry = entries[index];
+            const { character, outlineSha256 } = entry.record;
+            try {
+                const glyph = await getGlyph(character);
+                if (!glyph) {
+                    throw new Error(t(`缺少「${character}」的笔画。`, `The outline for ${character} is missing.`));
+                }
+                const outlineChanged = outlineSha256 !== glyph.sha;
+                if (outlineChanged && !recover) {
+                    throw new Error(t(`「${character}」的笔画版本已变化，不能使用此草稿。`,
+                        `The stroke data for ${character} does not match this draft.`));
+                }
+                // A changed outline cannot supply the old stroke count.
+                if (!outlineChanged && entry.lastStroke > glyph.strokes.length) throw invalidDraftStrokes(character);
+                entry.stale = entry.rootsChanged || outlineChanged;
+            } catch (error) {
+                if (!failure || index < failure.index) failure = { index, error };
+            }
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(entries.length, draftOutlineConcurrency) }, worker));
+    if (failure) throw failure.error;
+    return { characters, entries };
+}
+
+function invalidDraftStrokes(character) {
+    return new Error(t(`「${character}」的草稿有重复或越界的笔画分组。`,
+        `The draft for ${character} contains duplicate or out-of-range strokes.`));
+}
+
+async function parseDraft(text, rows, getGlyph) {
+    const { characters, entries } = await validateDraft(text, rows, getGlyph, false);
+    const assignments = new Map(entries.map(({ record }) => [
+        record.character, record.rootStrokes.map(group => [...group].sort((a, b) => a - b)),
+    ]));
+    return { characters, assignments };
+}
+
+async function recoverDraft(text, rows, getGlyph) {
+    const { characters, entries } = await validateDraft(text, rows, getGlyph, true);
+    const stale = new Set(entries.filter(entry => entry.stale).map(({ record }) => record.character));
+    return {
+        draft: {
+            format: draftFormat, version: 1, characters,
+            entries: entries.filter(entry => !entry.stale).map(({ record }) => record),
+        },
+        staleCharacters: characters.filter(character => stale.has(character)),
+    };
 }
 
 function startPreview() {
     const byId = id => document.getElementById(id);
     const importButton = byId("import-draft");
     const draftFile = byId("draft-file");
+    const recoverButton = byId("recover-draft");
+    const recoveryFile = byId("recovery-file");
     const filter = byId("filter");
     const annotationFilter = byId("annotation-filter");
     filter.placeholder = t("输入或粘贴文字，如：在优器", "Type or paste characters, e.g. 在优器");
@@ -490,7 +560,8 @@ function startPreview() {
     }
 
     function syncInputs() {
-        filter.disabled = importButton.disabled = draftFile.disabled = importing || table.size === 0;
+        filter.disabled = importButton.disabled = draftFile.disabled = recoverButton.disabled =
+            recoveryFile.disabled = importing || table.size === 0;
         annotationFilter.disabled = exportButton.disabled = importing || worklist.size === 0;
         character.disabled = importing || character.options.length < 2;
     }
@@ -580,31 +651,44 @@ function startPreview() {
         }
     }
 
-    importButton.addEventListener("click", () => draftFile.click());
-    draftFile.addEventListener("change", async () => {
-        const [file] = draftFile.files;
+    async function readDraftFile(input, recover) {
+        const [file] = input.files;
         if (!file) return;
         importing = true;
         if (cancelOutline()) character.value = "";
         syncInputs();
         draw();
-        report(t("正在导入草稿和所需字形。", "Importing the draft and required outlines…"));
+        report(recover ? t("正在检查可恢复的标注。", "Checking which marks can be recovered…")
+            : t("正在导入草稿和所需字形。", "Importing the draft and required outlines…"));
         try {
             const loaded = new Map();
-            const { characters, assignments } = await parseDraft(await readUtf8(file), table, async value => {
+            const loadOutline = async value => {
                 if (glyphs.has(value)) return glyphs.get(value);
                 try {
                     const glyph = await fetchGlyph(value);
-                    loaded.set(value, glyph);
+                    if (!recover) loaded.set(value, glyph);
                     return glyph;
                 } catch (error) {
                     throw new Error(t(`无法获取「${value}」的笔画：${error.message}`,
                         `Could not load strokes for ${value}: ${error.message}`), { cause: error });
                 }
-            });
+            };
+            const text = await readUtf8(file);
+            if (recover) {
+                const { draft, staleCharacters } = await recoverDraft(text, table, loadOutline);
+                downloadDraft(draft, "wubi-stroke-draft-recovered.json");
+                report(staleCharacters.length ? t(
+                    `已导出恢复副本。以下过时字保留在字清单中，未保留标注：${staleCharacters.join("、")}。`,
+                    `Exported a recovered copy. Stale characters kept without marks: ${staleCharacters.join(", ")}.`)
+                    : t("已导出恢复副本，没有过时标注。", "Exported a recovered copy. No stale entries."));
+                return;
+            }
+            const { characters, assignments } = await parseDraft(text, table, loadOutline);
             for (const value of characters) worklist.add(value);
-            for (const glyph of loaded.values()) rememberGlyph(glyph);
-            for (const [value, assignment] of assignments) groups.set(value, assignment);
+            for (const [value, assignment] of assignments) {
+                if (loaded.has(value)) rememberGlyph(loaded.get(value));
+                groups.set(value, assignment);
+            }
             const selected = characters.find(value => !hasMarks(groups.get(value))) ?? characters[0];
             filter.value = "";
             annotationFilter.value = "all";
@@ -618,12 +702,16 @@ function startPreview() {
         } catch (error) {
             report(`${file.name}: ${error.message}`, true);
         } finally {
-            draftFile.value = "";
+            input.value = "";
             importing = false;
             syncInputs();
             render();
         }
-    });
+    }
+    importButton.addEventListener("click", () => draftFile.click());
+    draftFile.addEventListener("change", () => void readDraftFile(draftFile, false));
+    recoverButton.addEventListener("click", () => recoveryFile.click());
+    recoveryFile.addEventListener("change", () => void readDraftFile(recoveryFile, true));
 
     function filterChanged() {
         const selected = character.value;
@@ -665,15 +753,17 @@ function startPreview() {
         advance();
     });
     write.addEventListener("click", playWriting);
-    exportButton.addEventListener("click", () => {
-        const json = JSON.stringify(makeDraft(table, glyphs, groups, worklist), null, 2);
+    function downloadDraft(draft, filename) {
+        const json = JSON.stringify(draft, null, 2);
         const url = URL.createObjectURL(new Blob([`${json}\n`], { type: "application/json" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = "wubi-stroke-draft.json";
+        link.download = filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 0);
-    });
+    }
+    exportButton.addEventListener("click", () =>
+        downloadDraft(makeDraft(table, glyphs, groups, worklist), "wubi-stroke-draft.json"));
     refreshCharacters("");
     draw();
     void loadTable();
@@ -681,7 +771,7 @@ function startPreview() {
 
 export {
     parseTable, filterCharacters, parseGlyph, medianPath, sourceJsonParts,
-    toggleStroke, previewSteps, makeDraft, parseDraft,
+    toggleStroke, previewSteps, makeDraft, parseDraft, recoverDraft,
 };
 if (typeof document !== "undefined") {
     await import("./site.js");

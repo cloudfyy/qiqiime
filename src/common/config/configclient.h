@@ -98,6 +98,11 @@ HRESULT CopyCachedSnapshot(
 HRESULT ReadSnapshotFromRegistry(
     Snapshot& output) noexcept;
 
+namespace detail {
+HRESULT ReconcileUnchangedRead(uint64_t requested_revision,
+    const trace::Result& response, Snapshot& cached) noexcept;
+}
+
 HRESULT ReadSnapshot(
     Snapshot& output) noexcept;
 HRESULT ReadSnapshot(

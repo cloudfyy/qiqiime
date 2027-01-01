@@ -76,6 +76,16 @@ struct Selection {
     std::shared_ptr<const Glyph> glyph;
 };
 
+struct RecoveredDraft {
+    std::vector<std::wstring> stale_characters;
+    Result<void> Save(const std::filesystem::path& file) const;
+
+private:
+    friend class Document;
+    RecoveredDraft() = default;
+    std::string bytes_;
+};
+
 Result<Glyph> ParseGlyph(std::string_view input, std::wstring_view character);
 
 class Document final {
@@ -94,6 +104,8 @@ public:
         const LoadProgressSink& report_progress = {});
     Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {},
         const LoadProgressSink& report_progress = {});
+    Result<RecoveredDraft> Recover(const std::filesystem::path& file, std::stop_token stop = {},
+        const LoadProgressSink& report_progress = {});
     Result<void> Export(const std::filesystem::path& file) const;
 
     const Groups& Marks(const Selection& selection) const;
@@ -108,17 +120,24 @@ private:
         Groups groups;
         AnnotationCoverage coverage{};
     };
+    using Entries = std::map<std::wstring, Entry, std::less<>>;
+    struct ValidatedDraft {
+        std::vector<std::wstring> characters;
+        Entries entries;
+    };
 
     Result<Split> Describe(std::wstring_view character) const;
     Result<std::shared_ptr<const Glyph>> ReadGlyph(std::wstring_view character, std::stop_token stop,
         const LoadProgressSink& report_progress, LoadProgress progress = {});
+    Result<ValidatedDraft> ReadDraft(const std::filesystem::path& file, std::stop_token stop,
+        const LoadProgressSink& report_progress, RecoveredDraft* recovery = nullptr);
 
     WubiDecompositionIndex index_;
     std::filesystem::path glyph_folder_;
     std::filesystem::path online_cache_;
     OutlineDownload download_;
     std::vector<std::wstring> worklist_;
-    std::map<std::wstring, Entry, std::less<>> entries_;
+    Entries entries_;
     std::list<std::pair<std::wstring, std::shared_ptr<const Glyph>>> cache_;
 };
 

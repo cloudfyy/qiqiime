@@ -346,6 +346,13 @@ void ExerciseInputMetrics() {
             service.As(&keys)));
     const auto context =
         MakeComObject<MockTfContext>();
+    bool nested_key_seen = false;
+    context->query_interface_observer_ = [&](REFIID iid) {
+        if (iid == IID_ITfCompartmentMgr && !std::exchange(nested_key_seen, true)) {
+            BOOL nested_eaten = TRUE;
+            QIQI_TEST_CHECK(keys->OnKeyDown(nullptr, VK_F24, 0, &nested_eaten) == S_OK && !nested_eaten);
+        }
+    };
     BOOL eaten = FALSE;
     QIQI_TEST_CHECK(
         keys->OnKeyDown(
@@ -353,7 +360,7 @@ void ExerciseInputMetrics() {
             'A',
             0,
             &eaten) == S_OK &&
-        eaten);
+        eaten && nested_key_seen);
     QIQI_TEST_CHECK(
         keys->OnKeyDown(
             context.Get(),

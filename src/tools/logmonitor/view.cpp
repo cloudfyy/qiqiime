@@ -238,9 +238,13 @@ void MonitorWindow::Impl::RebuildRows() {
 void MonitorWindow::Impl::AppendRows(
     std::span<const uint64_t> added_ids) {
     if (!Current().Events().empty()) {
-        std::vector<uint64_t> next = rows;
         const uint64_t oldest =
             Current().Events().front().id;
+        if (added_ids.empty() &&
+            (rows.empty() || rows.front() >= oldest)) {
+            return;
+        }
+        std::vector<uint64_t> next = rows;
         const auto expired =
             std::ranges::lower_bound(
                 next,

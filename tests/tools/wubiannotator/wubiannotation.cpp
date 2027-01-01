@@ -41,6 +41,7 @@ constexpr int kDraftName = 115;
 constexpr int kStatusText = 116;
 constexpr int kRootTitle = 117;
 constexpr int kStepText = 118;
+constexpr int kRecover = 119;
 constexpr int kFirstStroke = 1000;
 
 using Factory = Microsoft::WRL::ComPtr<ID2D1Factory>;
@@ -737,6 +738,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator *");
         QIQI_TEST_CHECK(test::ControlText(root_title) == L"Wubi root groups");
         QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, 101)) == L"Import draft...");
+        QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kRecover)) == L"Recover draft copy...");
         QIQI_TEST_CHECK(test::ControlText(add) == L"Add unmarked");
         QIQI_TEST_CHECK(test::ControlText(draft_name) == L"Draft: wubi-stroke-draft.json");
         const auto english_menu = CheckAboutSystemMenu(window, L"&About...");
@@ -770,6 +772,72 @@ void TestWindow(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(RunAnnotator(::GetModuleHandleW(nullptr), SW_HIDE, private_table) == 0);
 }
 
+void TestDraftRecovery(const std::filesystem::path& table, const std::filesystem::path& folder,
+    const std::filesystem::path& source, const std::filesystem::path& copy, std::string_view fixture) {
+    using Json = nlohmann::json;
+    Document live;
+    QIQI_TEST_CHECK(live.OpenTable(table) && live.SetGlyphFolder(folder));
+    const auto ding = live.Select(L"鼎");
+    const auto you = live.Select(L"优");
+    QIQI_TEST_CHECK(ding && you && live.Toggle(*ding, 1, 3) && live.Toggle(*you, 2, 2));
+    const auto original_worklist = live.Worklist();
+
+    auto draft = Json::parse(fixture);
+    draft["characters"] = {"三", "在", "鼎", "优"};
+    auto old_roots = draft.at("entries").at(0);
+    old_roots["rootOrder"] = "一:G";
+    old_roots["positions"] = "-";
+    old_roots["rootStrokes"] = Groups{{1}};
+    auto old_outline = draft.at("entries").at(1);
+    old_outline["outlineSha256"] = std::string(64, '0');
+    old_outline["rootStrokes"].at(0) = {4};
+    Groups marks(ding->split.roots.size());
+    marks.front() = {5, 1};
+    const Json compatible{{"character", "鼎"}, {"outlineSha256", ding->glyph->fingerprint},
+        {"rootOrder", WideToUtf8(ding->split.text.roots)}, {"positions", WideToUtf8(ding->split.text.taken_positions)},
+        {"rootStrokes", marks}};
+    draft["entries"] = Json::array({old_roots, compatible, old_outline});
+    const auto original = draft.dump();
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(source, codec::AsByteSpan(original)) == S_OK);
+    QIQI_TEST_CHECK(!live.Import(source));
+    const auto recovered = live.Recover(source);
+    QIQI_TEST_CHECK(recovered && recovered->stale_characters == (std::vector<std::wstring>{L"三", L"优"}));
+    QIQI_TEST_CHECK(live.Worklist() == original_worklist && live.Marks(*you) == (Groups{{}, {}, {2}}) &&
+        live.Marks(*ding) == (Groups{{}, {3}, {}, {}}));
+    QIQI_TEST_CHECK(!recovered->Save(source) && recovered->Save(copy) && !recovered->Save(copy));
+    std::string saved;
+    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(source, saved) == S_OK && saved == original);
+    QIQI_TEST_CHECK(ReadFileToUtf8StringResult(copy, saved) == S_OK);
+    auto expected = draft;
+    expected["entries"] = Json::array({compatible});
+    QIQI_TEST_CHECK(Json::parse(saved) == expected);
+    Document reopened;
+    QIQI_TEST_CHECK(reopened.OpenTable(table) && reopened.SetGlyphFolder(folder));
+    const auto next = reopened.Import(copy);
+    QIQI_TEST_CHECK(next && *next == L"三" && reopened.Worklist() == (std::vector<std::wstring>{L"三", L"在", L"鼎", L"优"}));
+    QIQI_TEST_CHECK(reopened.HasMarks(L"鼎") && !reopened.HasMarks(L"三") && !reopened.HasMarks(L"优"));
+
+    const auto recover_entries = [&](const Json& entries) {
+        draft["entries"] = entries;
+        const auto text = draft.dump();
+        QIQI_TEST_CHECK(WriteFileAtomicallyResult(source, codec::AsByteSpan(text)) == S_OK);
+        return live.Recover(source);
+    };
+    auto invalid = old_roots;
+    invalid["rootStrokes"] = Groups{{1, 1}};
+    QIQI_TEST_CHECK(!recover_entries(Json::array({compatible, invalid})));
+    invalid["rootStrokes"] = Groups{{4}};
+    QIQI_TEST_CHECK(!recover_entries(Json::array({compatible, invalid})));
+    invalid["rootStrokes"] = Groups{{1}};
+    invalid["outlineSha256"] = "invalid";
+    QIQI_TEST_CHECK(!recover_entries(Json::array({compatible, invalid})));
+    QIQI_TEST_CHECK(!recover_entries(Json::array({compatible, old_roots, old_roots})));
+    old_roots["character"] = "在";
+    const auto missing = recover_entries(Json::array({compatible, old_roots}));
+    QIQI_TEST_CHECK(!missing && missing.error().character == L"在" &&
+        missing.error().code == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+}
+
 void TestDraft(const std::filesystem::path& table) {
     const auto folder = std::filesystem::temp_directory_path() /
         std::format(L"qiqi-wubi-annotator-{}-{}", ::GetCurrentProcessId(), ::GetTickCount64());
@@ -779,9 +847,10 @@ void TestDraft(const std::filesystem::path& table) {
     const auto ding_file = folder / L"鼎.json";
     const auto draft_file = folder / L"roundtrip.json";
     const auto bad_file = folder / L"bad.json";
+    const auto recovered_file = folder / L"recovered.json";
     const auto cleanup = gsl::finally([&]() noexcept {
         std::error_code error;
-        for (const auto& file : {you_file, san_file, ding_file, draft_file, bad_file, folder}) {
+        for (const auto& file : {you_file, san_file, ding_file, draft_file, bad_file, recovered_file, folder}) {
             std::ignore = std::filesystem::remove(file, error);
             QIQI_TEST_CHECK_CLEANUP(!error);
         }
@@ -819,6 +888,7 @@ void TestDraft(const std::filesystem::path& table) {
     const auto entries = bytes.find("\n  \"entries\": [\n    {");
     QIQI_TEST_CHECK(characters != std::string::npos && entries != std::string::npos &&
         bytes.find('\n', characters + 1) == entries);
+    TestDraftRecovery(table, folder, bad_file, recovered_file, bytes);
 
     Document restored;
     QIQI_TEST_CHECK(restored.OpenTable(table));

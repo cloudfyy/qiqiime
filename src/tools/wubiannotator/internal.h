@@ -33,10 +33,12 @@ enum class Control : int {
     Cancel = IDCANCEL,
     Import = 101, Export, Query, AnnotationFilter, Characters, Roots,
     Play, Next, Write, Edit, Clear, Data, AddUnmarked, Progress, DraftName, StatusText, RootTitle, StepText,
+    Recover,
     FirstStroke = 1000
 };
 enum class Mode { Edit, Take, Writing };
 enum class WorklistFilter : int { All, Unmarked, Marked, Partial, Complete };
+enum class DraftAction { Import, Export, Recover };
 enum class DraftImportMode { Manual, Startup };
 
 struct DraftResume {
@@ -44,7 +46,7 @@ struct DraftResume {
     WorklistFilter filter = WorklistFilter::All;
 };
 
-using LoadResult = std::variant<Result<Selection>, Result<DraftResume>>;
+using LoadResult = std::variant<Result<Selection>, Result<DraftResume>, Result<RecoveredDraft>>;
 using ScopedCursor = ScopedHandle<NullHandleTraits<HCURSOR, &::DestroyCursor>>;
 
 class Window final {
@@ -97,7 +99,9 @@ private:
     void UpdateNumbers();
     void UpdateControls();
 
-    void DraftDialog(bool save);
+    std::optional<std::filesystem::path> PromptDraftPath(const wchar_t* title, std::wstring_view suggested_name = {});
+    void DraftDialog(DraftAction action);
+    void OfferRecoveredDraft(const RecoveredDraft& draft);
     void StartDraftImport(const std::filesystem::path& path, DraftImportMode mode = DraftImportMode::Manual);
     bool TryStartDefaultDraft(const std::filesystem::path& path);
     void LoadDefaultDraft(const std::filesystem::path& data);
@@ -164,7 +168,7 @@ private:
     bool close_after_load_ = false;
     bool filter_pending_ = false;
     bool language_refresh_pending_ = false;
-    HWND window_ = nullptr, import_ = nullptr, export_ = nullptr, source_ = nullptr;
+    HWND window_ = nullptr, import_ = nullptr, export_ = nullptr, recover_ = nullptr, source_ = nullptr;
     HWND query_label_ = nullptr, query_ = nullptr, add_unmarked_ = nullptr, filter_ = nullptr, list_ = nullptr,
         drawing_ = nullptr;
     HWND root_title_ = nullptr, roots_ = nullptr, codes_ = nullptr, play_ = nullptr, next_ = nullptr,

@@ -6,10 +6,32 @@
 #include <msctf.h>
 #include <cstdint>
 #include <functional>
+#include <new>
+#include <stdexcept>
+#include <system_error>
 
+#include "common/log/logger.h"
 #include "common/support/comobj.h"
 
 namespace qiqi {
+
+template <typename Callback>
+HRESULT InvokeTsfCallback(std::string_view operation, Callback&& callback) noexcept {
+    HRESULT failure = E_UNEXPECTED;
+    try {
+        return callback();
+    } catch (const std::bad_alloc&) {
+        failure = E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        failure = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    } catch (const std::system_error& error) {
+        failure = SystemErrorToHResult(error);
+    } catch (...) {
+        failure = E_UNEXPECTED;
+    }
+    std::ignore = log::CheckHResult(failure, operation);
+    return failure;
+}
 
 struct EditSessionEpoch {
     uint64_t activation = 0;
@@ -37,8 +59,10 @@ public:
     ~LambdaEditSession() noexcept = default;
 
     // ITfEditSession
-    STDMETHODIMP DoEditSession(TfEditCookie ec) override {
-        return callback_ ? callback_(ec) : E_FAIL;
+    STDMETHODIMP DoEditSession(TfEditCookie ec) noexcept override {
+        return InvokeTsfCallback("LambdaEditSession::DoEditSession", [&] {
+            return callback_ ? callback_(ec) : E_FAIL;
+        });
     }
 
 private:

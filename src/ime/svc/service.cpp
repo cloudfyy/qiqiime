@@ -449,12 +449,10 @@ STDMETHODIMP QiQiTextService::Deactivate() {
         status_bar_->Show(false);
     }
     const bool windows_destroyed = DestroyUIWindows();
-    const HRESULT persistence_flushed =
-        engine_.FlushDataPersistence();
     std::ignore =
         log::CheckHResult(
-            persistence_flushed,
-            "QiQiTextService::Deactivate::FlushDataPersistence");
+            engine_.ScheduleDataPersistenceDrain(),
+            "QiQiTextService::Deactivate::ScheduleDataPersistenceDrain");
 
     UninitCompartmentSinks();
     UninitLangBarItem();
@@ -479,7 +477,7 @@ STDMETHODIMP QiQiTextService::Deactivate() {
     if (!windows_destroyed) {
         return E_FAIL;
     }
-    return persistence_flushed;
+    return S_OK;
 }
 
 bool QiQiTextService::InitThreadMgrEventSink() noexcept {

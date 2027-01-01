@@ -22,6 +22,7 @@ std::atomic<bool> captured_pin{false};
 std::atomic<bool> captured_remove{false};
 std::atomic<HRESULT> captured_data_result{S_OK};
 std::atomic<HRESULT> next_data_failure{S_OK};
+std::atomic<size_t> captured_original_selections{0};
 
 class DictionaryFailureRecorder final : public DictionaryFailureObserver {
 public:
@@ -42,6 +43,10 @@ HRESULT CaptureDataApply(
     ++captured_data_requests;
     captured_data_mutations +=
         request.mutations.size();
+    if (request.user_dictionary_selection &&
+        *request.user_dictionary_selection == L"original-user-dictionary.txt") {
+        ++captured_original_selections;
+    }
     for (const auto& mutation :
          request.mutations) {
         if (mutation.kind ==
@@ -89,6 +94,7 @@ void ResetCapturedDataApply() noexcept {
     captured_remove = false;
     captured_data_result = S_OK;
     next_data_failure = S_OK;
+    captured_original_selections = 0;
 }
 
 } // namespace
@@ -800,8 +806,12 @@ void TestPhraseFrequencySaveFailures() {
     const auto destructor_path =
         directory /
         L"destructor-frequency.qfreq";
+    std::weak_ptr<DictionaryFailureRecorder> destructor_worker;
     {
         WubiEngine exiting;
+        auto observer = std::make_shared<DictionaryFailureRecorder>();
+        destructor_worker = observer;
+        QIQI_TEST_CHECK(exiting.SetDictionaryFailureObserver(std::move(observer)) == S_OK);
         exiting.AddEntry(
             L"abcd", L"退出一");
         exiting.AddEntry(
@@ -830,9 +840,12 @@ void TestPhraseFrequencySaveFailures() {
                     .PendingDataMutations() ==
             1);
     }
-    QIQI_TEST_CHECK(
-        std::filesystem::exists(
-            destructor_path));
+    const auto destructor_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!destructor_worker.expired() &&
+           std::chrono::steady_clock::now() < destructor_deadline) {
+        std::this_thread::yield();
+    }
+    QIQI_TEST_CHECK(destructor_worker.expired() && std::filesystem::exists(destructor_path));
 
     WubiEngine broker_input;
     broker_input.AddEntry(
@@ -845,6 +858,8 @@ void TestPhraseFrequencySaveFailures() {
         directory /
         L"broker-input.qfreq");
     broker_input.SetDataBrokerWriter(&data::Apply);
+    broker_input.SetConfiguredUserDictPath(
+        directory / L"original-user-dictionary.txt", L"original-user-dictionary.txt");
     QIQI_TEST_CHECK(
         SUCCEEDED(
             broker_input
@@ -899,6 +914,8 @@ void TestPhraseFrequencySaveFailures() {
         broker_input
                 .PendingDataMutations() ==
             3);
+    broker_input.SetConfiguredUserDictPath(
+        directory / L"replacement-user-dictionary.txt", L"replacement-user-dictionary.txt");
     broker_input.SetDataBrokerWriter(nullptr);
     QIQI_TEST_CHECK(
         SUCCEEDED(
@@ -918,6 +935,7 @@ void TestPhraseFrequencySaveFailures() {
         captured_phrase &&
         captured_pin &&
         captured_remove &&
+        captured_original_selections == 2 &&
         broker_input
                 .PhraseFreqSyncVersion()
                 .sequence ==
@@ -951,6 +969,20 @@ void TestPhraseFrequencySaveFailures() {
         edit_observer->result.load() == E_ACCESSDENIED);
     captured_data_result = S_OK;
     QIQI_TEST_CHECK(failed_edit.FlushDataPersistence(5'000) == S_OK);
+
+    DictionaryRuntime dictionary_switch;
+    dictionary_switch.SetDataBrokerWriter(&data::Apply);
+    QIQI_TEST_CHECK(dictionary_switch.SetDataPersistencePausedForTest(true) == S_OK);
+    ResetCapturedDataApply();
+    const data::Mutation edit{.kind = data::Kind::UserDictionary, .operation = data::Operation::Add,
+        .packed_code = PackWubiCode(L"abcd"), .word = L"^pending"};
+    QIQI_TEST_CHECK(dictionary_switch.QueueDataMutationForBroker(edit, trace::CreateContext()) == S_OK);
+    dictionary_switch.SetConfiguredUserDictPath(
+        directory / L"replacement-user-dictionary.txt", L"replacement-user-dictionary.txt");
+    QIQI_TEST_CHECK(dictionary_switch.QueueDataMutationForBroker(edit, trace::CreateContext()) == S_OK);
+    next_data_failure = data::kUserDictionarySelectionChanged;
+    QIQI_TEST_CHECK(dictionary_switch.FlushDataPersistence(5'000) == data::kUserDictionarySelectionChanged &&
+        dictionary_switch.PendingDataMutations() == 0 && captured_data_requests == 2);
 
     DictionaryRuntime relay;
     relay.SetDataBrokerWriter(&data::Apply, DictionaryStore::DataWritePolicy::SingleAttempt);

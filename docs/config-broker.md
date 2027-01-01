@@ -166,7 +166,9 @@ cache. Consumers copy values from that cache:
 - settings previews and dialogs.
 
 The cache is invalidated only by the global configuration compartment or a
-successful local save.
+successful local save. An unchanged reply is checked against the revision in
+its request, not the current cache. If a newer snapshot already arrived, the
+client uses it without copying older trace fields onto it.
 
 ## IPC and notification flow
 
@@ -254,9 +256,13 @@ Broker calls are limited to:
 Phrase learning and input-time pin/delete/block update the in-memory
 `DictionaryState` immediately, then enqueue one deferred persistence request.
 The worker uses the Windows module-aware system thread pool, serializes queue
-consumption, combines phrase changes into one ChangeSync publication, retains
-failed batches, and flushes on normal service/store teardown. Tool mutations
-are synchronous because their UI is already reporting completion. Input
+consumption, and combines phrase changes into one ChangeSync publication.
+TSF teardown schedules a drain without waiting for the Broker. A user-dictionary
+request carries its configured selection, including an explicit empty value
+for the default. The writer checks it under the same lock as the mutation.
+Unbound or stale requests fail before any file write; a stale asynchronous
+edit is reported and is not replayed. Tool mutations are synchronous because
+their UI is already reporting completion. Input
 Metrics continue to measure KeyCallback, EditSession, CandidateQuery/Update,
 Commit, and Cleanup; no candidate text, code, or path is added to Metrics.
 Data calls retain the originating trace activity and use the existing

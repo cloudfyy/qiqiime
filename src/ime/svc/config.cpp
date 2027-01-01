@@ -184,7 +184,7 @@ QiQiTextService::ReloadResult QiQiTextService::LoadExternalDictionaryNextToDll()
     const std::filesystem::path user_path = has_custom_user_path
         ? ResolveConfiguredDictionaryPath(dll_dir, config_.user_dict_path)
         : GetDefaultUserDictPath();
-    engine_.SetUserDictPath(user_path);
+    engine_.SetConfiguredUserDictPath(user_path, config_.user_dict_path);
     if (!IsProcessAppContainer()) {
         std::error_code ec;
         const bool exists = std::filesystem::exists(user_path, ec);

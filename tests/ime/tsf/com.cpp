@@ -170,6 +170,10 @@ void TestLambdaEditSession() {
 
     // Empty callback returns E_FAIL
     auto empty_session = MakeComObject<LambdaEditSession>(LambdaEditSession::Callback{});
+    const auto exhausted = MakeComObject<LambdaEditSession>([](TfEditCookie) -> HRESULT {
+        throw std::bad_alloc{};
+    });
+    QIQI_TEST_CHECK(exhausted->DoEditSession(1) == E_OUTOFMEMORY);
     QIQI_TEST_CHECK(empty_session->DoEditSession(1) == E_FAIL);
     QIQI_TEST_CHECK(empty_session.Detach()->Release() == 0);
 }

@@ -8,6 +8,8 @@
 #include "common/ui/dlgutil.h"
 #include "common/ui/window.h"
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <chrono>
 #include <new>
@@ -17,6 +19,7 @@ namespace qiqi::wubi_annotation {
 namespace {
 
 constexpr std::wstring_view kDefaultDraftName = L"wubi-stroke-draft.json";
+constexpr std::wstring_view kRecoveredDraftName = L"wubi-stroke-draft-recovered.json";
 constexpr size_t kUnmarkedBatchSize = 20;
 
 } // namespace
@@ -47,31 +50,91 @@ void Window::StartLoad(std::wstring text, Work work, std::wstring draft_name) {
     Status(text);
 }
 
-void Window::DraftDialog(bool save) {
-    static_assert(kDefaultDraftName.size() < kWin32PathBufferChars);
+std::optional<std::filesystem::path> Window::PromptDraftPath(const wchar_t* title, std::wstring_view suggested_name) {
+    Expects(suggested_name.size() < kWin32PathBufferChars);
     std::array<wchar_t, kWin32PathBufferChars> name{};
-    if (save) std::ranges::copy(kDefaultDraftName, name.begin());
-    const auto result = dialog_detail::PromptForFile(window_,
-        save ? T(L"导出标注草稿", L"Export annotation draft") : T(L"导入标注草稿", L"Import annotation draft"),
+    std::ranges::copy(suggested_name, name.begin());
+    const auto result = dialog_detail::PromptForFile(window_, title,
         T(L"标注草稿 (*.json)\0*.json\0", L"Annotation draft (*.json)\0*.json\0"), name,
-        save ? dialog_detail::FileDialogMode::Save : dialog_detail::FileDialogMode::Open, L"json");
-    if (result.status == dialog_detail::FileDialogStatus::Cancelled) return;
+        suggested_name.empty() ? dialog_detail::FileDialogMode::Open : dialog_detail::FileDialogMode::Save, L"json");
+    if (result.status == dialog_detail::FileDialogStatus::Cancelled) return std::nullopt;
     if (!result) {
         Status(FormatToolWindowFailureMessage(T(L"文件选择失败。", L"File selection failed."), result.error, language_));
-        return;
+        return std::nullopt;
     }
-    const auto path = std::filesystem::path(name.data());
-    if (save) {
-        if (auto exported = document_.Export(path); !exported) Report(exported.error(), "Wubi annotator export draft");
+    return std::filesystem::path(name.data());
+}
+
+void Window::DraftDialog(DraftAction action) {
+    if (action == DraftAction::Export) {
+        const auto path = PromptDraftPath(T(L"导出标注草稿", L"Export annotation draft"), kDefaultDraftName);
+        if (!path) return;
+        if (auto exported = document_.Export(*path); !exported) Report(exported.error(), "Wubi annotator export draft");
         else {
             QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator exported draft (worklist={})", document_.Worklist().size());
             SetDirty(false);
             Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
-            SetDraftName(path.filename().wstring());
+            SetDraftName(path->filename().wstring());
         }
         return;
     }
-    StartDraftImport(path);
+    const auto path = PromptDraftPath(action == DraftAction::Import
+        ? T(L"导入标注草稿", L"Import annotation draft") : T(L"选择要恢复的草稿", L"Select a draft to recover"));
+    if (!path) return;
+    if (action == DraftAction::Import) {
+        StartDraftImport(*path);
+        return;
+    }
+    StartLoad(T(L"正在检查可恢复的标注…", L"Checking which marks can be recovered..."),
+        [this, path = *path](std::stop_token stop, const LoadProgressSink& report) -> LoadResult {
+            return document_.Recover(path, stop, report);
+        }, path->filename().wstring());
+}
+
+void Window::OfferRecoveredDraft(const RecoveredDraft& draft) {
+    const auto count = draft.stale_characters.size();
+    const auto summary = count == 0 ? T(L"没有过时标注。", L"No stale entries.")
+        : Format(L"{} 个过时字将保留在字清单中，但不保留标注。",
+            L"{} stale characters will stay in the worklist without marks.", count);
+    const auto content = summary + T(L"\n原草稿与当前标注不会更改。", L"\nThe original draft and current marks will not change.");
+    std::wstring stale;
+    for (const auto& value : draft.stale_characters) {
+        if (!stale.empty()) stale.append(T(L"、", L", "));
+        stale.append(value);
+    }
+    const TASKDIALOG_BUTTON save{IDYES, T(L"另存恢复副本…", L"Save recovered copy...")};
+#pragma warning(suppress : 26476) // Win32 requires this union-backed descriptor.
+    TASKDIALOGCONFIG dialog{};
+    dialog.cbSize = sizeof(dialog);
+    dialog.hwndParent = window_;
+    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    dialog.pszWindowTitle = Title();
+    dialog.pszMainInstruction = T(L"恢复草稿副本", L"Recover draft copy");
+    dialog.pszContent = content.c_str();
+    if (!stale.empty()) {
+        dialog.pszExpandedInformation = stale.c_str();
+        dialog.pszExpandedControlText = T(L"隐藏过时字", L"Hide stale characters");
+        dialog.pszCollapsedControlText = T(L"显示过时字", L"Show stale characters");
+    }
+    dialog.cButtons = 1;
+    dialog.pButtons = &save;
+    dialog.nDefaultButton = IDCANCEL;
+    int choice = IDCANCEL;
+    const HRESULT prompted = ::TaskDialogIndirect(&dialog, &choice, nullptr, nullptr);
+    if (FAILED(prompted)) {
+        ReportCallbackError(prompted, "Wubi annotator recovery dialog");
+        return;
+    }
+    Status(T(L"未保存恢复副本。", L"Recovered draft copy was not saved."));
+    if (choice != IDYES) return;
+    const auto path = PromptDraftPath(T(L"保存恢复副本", L"Save recovered draft copy"), kRecoveredDraftName);
+    if (!path) return;
+    if (const auto saved = draft.Save(*path); !saved) {
+        Report(saved.error(), "Wubi annotator save recovered draft", path->filename().wstring());
+    } else {
+        Status(T(L"已保存恢复副本。请导入副本继续标注。", L"Recovered copy saved. Import the copy to continue annotating."));
+    }
 }
 
 void Window::StartDraftImport(const std::filesystem::path& path, DraftImportMode mode) {
@@ -257,6 +320,11 @@ void Window::PollLoad() {
     UpdateControls();
     auto& result = *loaded;
     const bool refilter = std::exchange(filter_pending_, false);
+    if (auto* recovered = std::get_if<Result<RecoveredDraft>>(&result)) {
+        if (!*recovered) Report(recovered->error(), "Wubi annotator recover draft", draft_name);
+        else OfferRecoveredDraft(**recovered);
+        return;
+    }
     if (auto* imported = std::get_if<Result<DraftResume>>(&result)) {
         if (!*imported) {
             Report(imported->error(), "Wubi annotator import draft", draft_name);

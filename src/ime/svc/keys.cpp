@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ime/svc/service.h"
+#include "ime/tsf/editsession.h"
 #include "common/log/logger.h"
 #include "common/log/metric.h"
 
@@ -55,8 +56,9 @@ STDMETHODIMP QiQiTextService::OnTestKeyDown(
 }
 
 STDMETHODIMP QiQiTextService::OnKeyDown(
-    ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
+    ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) noexcept {
     if (!pfEaten) return E_INVALIDARG;
+    *pfEaten = FALSE;
     metrics::Scope metric(
         metrics::Metric::KeyCallback,
         service_log_id_,
@@ -67,28 +69,36 @@ STDMETHODIMP QiQiTextService::OnKeyDown(
         metrics::Source::KeyEvent);
     metric.SetActivity(
         current_lifecycle_activity_);
+    const auto previous_operation = engine_.MetricOperationId();
+    const auto previous_activity = engine_.MetricActivityId();
     engine_.SetMetricOperation(
         metric.OperationId(),
         current_lifecycle_activity_);
     const auto restore_metric_operation =
-        gsl::finally([this]() noexcept {
-            engine_.SetMetricOperation(
-                0, GUID_NULL);
+        gsl::finally([this, previous_operation, previous_activity]() noexcept {
+            engine_.SetMetricOperation(previous_operation, previous_activity);
         });
-    if (const auto page_key = ReadTouchKeyboardPageKey(wParam)) {
-        shift_tap_.Reset();
-        *pfEaten = TRUE;
-        const bool next = *page_key == VK_NEXT;
-        const bool handled = TurnCandidatePage(pic, next);
-        QIQI_LOG_CAT_DEBUG(log::Keyword::Input,
-            "TouchKeyboardPaging(service={}, direction={}, handled={})",
-            service_log_id_, next ? "next" : "previous", handled);
-        metric.SetOutcome(metrics::Outcome::Success);
+    const HRESULT result = InvokeTsfCallback("QiQiTextService::OnKeyDown", [&] {
+        if (const auto page_key = ReadTouchKeyboardPageKey(wParam)) {
+            shift_tap_.Reset();
+            *pfEaten = TRUE;
+            const bool next = *page_key == VK_NEXT;
+            const bool handled = TurnCandidatePage(pic, next);
+            QIQI_LOG_CAT_DEBUG(log::Keyword::Input,
+                "TouchKeyboardPaging(service={}, direction={}, handled={})",
+                service_log_id_, next ? "next" : "previous", handled);
+        } else {
+            // Capture before host calls can dispatch a newer keyboard message.
+            const KeyEvent key = ReadKeyEvent(wParam, lParam);
+            HandleKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
+        }
         return S_OK;
+    });
+    if (FAILED(result)) {
+        metric.SetOutcome(metrics::Outcome::Failure, metrics::ErrorDomain::HResult,
+            gsl::narrow_cast<uint32_t>(result));
+        return result;
     }
-    // Capture before host calls can dispatch a newer keyboard message.
-    const KeyEvent key = ReadKeyEvent(wParam, lParam);
-    HandleKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
     metric.SetOutcome(
         *pfEaten != FALSE
             ? metrics::Outcome::Success

@@ -651,19 +651,9 @@ HRESULT Runtime::ApplyDataMutations(
                 if (FAILED(result)) {
                     return result;
                 }
-                std::vector<uint8_t>
-                    ignored;
-                result =
-                    PublishSnapshot(
-                        updated,
-                        updated.revision !=
-                            snapshot.revision,
-                        trace,
-                        ignored,
-                        trace_result);
-                if (FAILED(result)) {
-                    return result;
-                }
+                PrepareSnapshotResponse(
+                    updated, updated.revision != snapshot.revision,
+                    trace, trace_result);
             }
             Touch();
             return S_OK;

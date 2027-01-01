@@ -113,6 +113,7 @@ struct PendingDataMutation {
     trace::Context
         persistence_trace;
     DictionaryStore::DataWritePolicy policy = DictionaryStore::DataWritePolicy::Batch;
+    std::optional<std::wstring> user_dictionary_selection;
 
     DictionaryFailureKind FailureKind() const noexcept {
         return data_mutation && data_mutation->kind == data::Kind::UserDictionary
@@ -465,7 +466,8 @@ public:
         data::Mutation mutation,
         data::MutationWriter writer,
         const trace::Context& persistence_trace,
-        DataWritePolicy policy)
+        DataWritePolicy policy,
+        std::optional<std::wstring> user_dictionary_selection)
         noexcept {
         try {
             {
@@ -480,6 +482,7 @@ public:
                     std::move(mutation),
                     persistence_trace,
                     policy,
+                    std::move(user_dictionary_selection),
                 });
             }
             return Start(false, false);
@@ -550,6 +553,10 @@ public:
         return (
             std::numeric_limits<
                 size_t>::max)();
+    }
+
+    HRESULT ScheduleDrain() noexcept {
+        return Start(true, false);
     }
 
     HRESULT Flush(DWORD timeout_ms) noexcept {
@@ -766,9 +773,9 @@ private:
                     S_OK;
                 if (batch.front()
                         .writer) {
-                    std::vector<
-                        data::Mutation>
-                        mutations;
+                    data::Request request;
+                    request.user_dictionary_selection = batch.front().user_dictionary_selection;
+                    auto& mutations = request.mutations;
                     mutations.reserve(
                         batch.size());
                     for (const auto&
@@ -800,7 +807,7 @@ private:
                         data_result;
                     persisted =
                         batch.front().writer(
-                            mutations,
+                            request,
                             data_result,
                             trace::
                                 NormalizeContext(
@@ -834,11 +841,13 @@ private:
                 if (FAILED(persisted)) {
                     std::ignore = log::CheckHResult(
                         persisted, "DataPersistenceWorker::Persist");
-                    if (batch.front().policy != DataWritePolicy::SingleAttempt) {
+                    const bool wrong_dictionary = persisted == data::kUserDictionarySelectionChanged &&
+                        batch.front().FailureKind() == DictionaryFailureKind::UserDictionaryEdit;
+                    if (!wrong_dictionary && batch.front().policy != DataWritePolicy::SingleAttempt) {
                         FailWorker(persisted);
                         return;
                     }
-                    // A lost receipt cannot establish that the failed request is safe to replay.
+                    // Do not replay an edit for a different dictionary or a request with an uncertain receipt.
                     if (first_failure == S_OK) first_failure = persisted;
                 }
                 std::shared_ptr<DictionaryFailureObserver> observer;
@@ -915,9 +924,12 @@ private:
 DictionaryStore::~DictionaryStore() noexcept {
     std::ignore =
         log::CheckHResult(
-            FlushDataPersistence(
-                INFINITE),
-            "DictionaryStore::FlushDataPersistence");
+            ScheduleDataPersistenceDrain(),
+            "DictionaryStore::ScheduleDataPersistenceDrain");
+}
+
+HRESULT DictionaryStore::ScheduleDataPersistenceDrain() const noexcept {
+    return data_persistence_ ? data_persistence_->ScheduleDrain() : S_OK;
 }
 
 HRESULT DictionaryStore::SetDictionaryFailureObserver(
@@ -981,6 +993,8 @@ HRESULT DictionaryStore::
         return E_ACCESSDENIED;
     }
     try {
+        auto selection = mutation.kind == data::Kind::UserDictionary
+            ? std::optional{user_dictionary_selection_} : std::nullopt;
         if (!data_persistence_) {
             data_persistence_ =
                 std::make_shared<
@@ -991,7 +1005,8 @@ HRESULT DictionaryStore::
                 std::move(mutation),
                 data_writer_,
                 persistence_trace,
-                data_write_policy_);
+                data_write_policy_,
+                std::move(selection));
     } catch (const std::bad_alloc&) {
         ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
         return E_OUTOFMEMORY;
@@ -1009,7 +1024,21 @@ HRESULT DictionaryStore::ApplyDataMutations(
         std::ignore = log::CheckHResult(E_ACCESSDENIED, "DictionaryStore::MissingDataWriter");
         return E_ACCESSDENIED;
     }
-    return data_writer_(mutations, result, trace);
+    try {
+        data::Request request;
+        request.mutations.assign(mutations.begin(), mutations.end());
+        if (!mutations.empty() && mutations.front().kind == data::Kind::UserDictionary) {
+            request.user_dictionary_selection = user_dictionary_selection_;
+        }
+        return data_writer_(request, result, trace);
+    } catch (const std::bad_alloc&) {
+        std::ignore = log::CheckHResult(E_OUTOFMEMORY, "DictionaryStore::ApplyDataMutations");
+        return E_OUTOFMEMORY;
+    } catch (const std::length_error&) {
+        const HRESULT failure = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        std::ignore = log::CheckHResult(failure, "DictionaryStore::ApplyDataMutations");
+        return failure;
+    }
 }
 
 HRESULT DictionaryStore::

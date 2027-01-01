@@ -241,6 +241,14 @@ HRESULT DataStore::Apply(
         }
         const std::scoped_lock
             lock(mutex_);
+        const auto kind = request.mutations.front().kind;
+        if (kind == data::Kind::UserDictionary &&
+            (!request.user_dictionary_selection ||
+             *request.user_dictionary_selection != snapshot.value.user_dict_path)) {
+            std::ignore = log::CheckHResult(data::kUserDictionarySelectionChanged,
+                "DataStore::CheckUserDictionarySelection");
+            return data::kUserDictionarySelectionChanged;
+        }
         const auto module_directory =
             GetModuleFilePath(nullptr)
                 .parent_path();
@@ -254,9 +262,7 @@ HRESULT DataStore::Apply(
             const HRESULT resolved = GetDefaultPhraseFreqPathResult(phrase_path);
             if (FAILED(resolved)) return resolved;
         }
-        if (request.mutations.front().kind ==
-            data::Kind::
-                UserDictionary) {
+        if (kind == data::Kind::UserDictionary) {
             user_directory =
                 GetSyncChannelDirectoryForFile(
                     user_path);

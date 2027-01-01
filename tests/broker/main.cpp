@@ -1722,6 +1722,7 @@ void CheckDataStore() {
         qiqi::data::Request request;
         request.mutations = {{.kind = qiqi::data::Kind::UserDictionary,
             .operation = qiqi::data::Operation::Add, .packed_code = qiqi::PackWubiCode(L"abcd"), .word = L"test"}};
+        request.user_dictionary_selection.emplace();
         qiqi::data::Result result;
         std::optional<std::filesystem::path> user_directory, primary_directory;
         QIQI_TEST_CHECK(store.Apply(snapshot, request, result, user_directory, primary_directory) ==
@@ -1779,6 +1780,9 @@ void CheckDataStore() {
             request.mutations = {
                 mutation,
             };
+            if (mutation.kind == qiqi::data::Kind::UserDictionary) {
+                request.user_dictionary_selection = snapshot.value.user_dict_path;
+            }
             return store.Apply(
                 snapshot,
                 request,
@@ -1822,6 +1826,7 @@ void CheckDataStore() {
             user_path));
 
     qiqi::data::Request user_replace;
+    user_replace.user_dictionary_selection = snapshot.value.user_dict_path;
     user_replace.mutations = {
         {
             .kind =
@@ -1839,6 +1844,12 @@ void CheckDataStore() {
                 true,
         },
     };
+    const auto next_user_path = root / L"other-dictionary.txt";
+    snapshot.value.user_dict_path = next_user_path.wstring();
+    QIQI_TEST_CHECK(store.Apply(snapshot, user_replace, data_result, user_directory, primary_directory) ==
+        qiqi::data::kUserDictionarySelectionChanged);
+    QIQI_TEST_CHECK(!user_directory && !primary_directory && !std::filesystem::exists(next_user_path));
+    snapshot.value.user_dict_path = user_path.wstring();
     QIQI_TEST_CHECK(
         store.Apply(
             snapshot,

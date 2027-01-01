@@ -35,5 +35,5 @@ set_source_files_properties("${QIQI_ANNOTATOR_RESOURCE}" PROPERTIES OBJECT_DEPEN
 
 add_executable(QiQiIMEWubiAnnotator WIN32 main.cpp "${QIQI_ANNOTATOR_RESOURCE}")
 target_link_libraries(QiQiIMEWubiAnnotator PRIVATE qiqi_wubi_annotator_ui qiqi_wubi_annotator_logger)
-target_link_options(QiQiIMEWubiAnnotator PRIVATE
+target_link_options(qiqi_wubi_annotator_ui INTERFACE
     "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'")

@@ -22,6 +22,8 @@ constexpr uint32_t kMagic =
     0x41544151u; // QATA
 constexpr uint32_t kVersion = 2;
 constexpr size_t kHeaderBytes = 16;
+constexpr uint32_t kHasUserDictionarySelection = 1;
+constexpr size_t kMaxUserDictionarySelectionChars = 32'767;
 constexpr size_t kResultMinimumPayloadBytes =
     8 + 32 + 2 + 16 + 8 + 4;
 constexpr uint32_t kResultMagic =
@@ -370,7 +372,10 @@ HRESULT CheckAndEncode(
         bytes,
         gsl::narrow_cast<uint32_t>(
             request.mutations.size()));
-    codec::AppendLe32(bytes, 0);
+    codec::AppendLe32(bytes, request.user_dictionary_selection ? kHasUserDictionarySelection : 0u);
+    if (request.user_dictionary_selection) {
+        codec::AppendWString(bytes, *request.user_dictionary_selection);
+    }
     for (const auto& mutation :
          request.mutations) {
         bytes.push_back(
@@ -450,6 +455,12 @@ HRESULT ValidateRequest(
             }
             const Kind kind =
                 request.mutations.front().kind;
+            if (request.user_dictionary_selection &&
+                (kind != Kind::UserDictionary ||
+                 request.user_dictionary_selection->size() > kMaxUserDictionarySelectionChars ||
+                 request.user_dictionary_selection->find(L'\0') != std::wstring::npos)) {
+                return E_INVALIDARG;
+            }
             if (std::ranges::any_of(
                     request.mutations,
                     [kind](
@@ -525,7 +536,8 @@ HRESULT DecodeRequest(
             }
             const uint32_t count =
                 reader.ReadLe32();
-            if (reader.ReadLe32() != 0 ||
+            const uint32_t request_flags = reader.ReadLe32();
+            if ((request_flags & ~kHasUserDictionarySelection) != 0 ||
                 count == 0 ||
                 count >
                     kMaxBrokerDataMutations) {
@@ -533,6 +545,10 @@ HRESULT DecodeRequest(
                     ERROR_INVALID_DATA);
             }
             Request decoded;
+            if ((request_flags & kHasUserDictionarySelection) != 0) {
+                decoded.user_dictionary_selection = reader.ReadWString(kMaxUserDictionarySelectionChars);
+                if (!reader.Valid()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            }
             decoded.mutations.reserve(
                 count);
             for (uint32_t index = 0;

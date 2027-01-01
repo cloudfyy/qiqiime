@@ -9,6 +9,7 @@ namespace qiqi::monitor::tests {
 namespace {
 struct TextUpdateCounter {
     unsigned int count = 0;
+    UINT message = WM_SETTEXT;
 };
 
 LRESULT CALLBACK CountSetText(
@@ -18,8 +19,9 @@ LRESULT CALLBACK CountSetText(
     LPARAM lparam,
     UINT_PTR,
     DWORD_PTR context) noexcept {
-    if (message == WM_SETTEXT) {
-        ++reinterpret_cast<TextUpdateCounter*>(context)->count;
+    auto& counter = *reinterpret_cast<TextUpdateCounter*>(context);
+    if (message == counter.message) {
+        ++counter.count;
     }
     return ::DefSubclassProc(control, message, wparam, lparam);
 }
@@ -338,6 +340,18 @@ void TestDesktopIntegration() {
     ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Level), CBN_SELCHANGE), 0);
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1);
     ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    {
+        TextUpdateCounter updates{.message = LVM_SETITEMCOUNT};
+        QIQI_TEST_CHECK(::SetWindowSubclass(list, CountSetText, 94, reinterpret_cast<DWORD_PTR>(&updates)));
+        const auto remove_subclass = gsl::finally([list]() noexcept {
+            ::RemoveWindowSubclass(list, CountSetText, 94);
+        });
+        const HWND pid = Child(window, Pid);
+        ::SendMessageW(pid, CB_SETCURSEL, gsl::narrow_cast<WPARAM>(-1), 0);
+        ::SendMessageW(window.Handle(), WM_COMMAND, MAKEWPARAM(std::to_underlying(Pid), CBN_SELCHANGE), 0);
+        ::SendMessageW(window.Handle(), WM_TIMER, kMonitorRefreshTimerId, 0);
+        QIQI_TEST_CHECK(updates.count == 0 && ListView_GetSelectedCount(list) == 1);
+    }
     TestDisplayPreferences(window);
     if (clipboard_available) {
         Click(window, Copy);

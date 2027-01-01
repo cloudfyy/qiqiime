@@ -56,11 +56,12 @@ data::Request LearnPhrase(std::wstring_view code, std::wstring_view phrase) {
 }
 
 data::Request EditDictionary(data::Operation operation, std::wstring word) {
-    return {{data::Mutation{
+    return {.mutations = {data::Mutation{
         .kind = data::Kind::UserDictionary,
         .operation = operation,
         .packed_code = PackWubiCode(kUwpProbeCode),
-        .word = std::move(word)}}};
+        .word = std::move(word)}},
+        .user_dictionary_selection = std::wstring{}};
 }
 
 data::Request StageDictionaryEdit(std::wstring_view action) {

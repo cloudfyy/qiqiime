@@ -45,8 +45,9 @@ std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
     return output;
 }
 
-HRESULT ValidateLegacyBrokerBatch(const dict_import::WordMap& entries) {
+HRESULT ValidateLegacyBrokerBatch(const dict_import::WordMap& entries, const std::wstring& selection) {
     data::Request request;
+    request.user_dictionary_selection = selection;
     request.mutations.push_back({
         .kind = data::Kind::UserDictionary,
         .operation = data::Operation::Restore,
@@ -63,23 +64,20 @@ CompleteBackup::CompleteBackup(
     const std::filesystem::path& user_dict_path,
     const std::filesystem::path& phrase_freq_path,
     bool use_data_broker)
-    : module_dir_(module_dir) {
-    const QiQiConfig config = LoadConfig();
-    publish_user_dict_directory_ =
-        use_data_broker ||
-        user_dict_path.empty();
-    user_dict_path_ = !user_dict_path.empty()
-        ? user_dict_path
-        : (config.user_dict_path.empty()
+    : module_dir_(module_dir),
+      user_dict_path_(user_dict_path),
+      phrase_freq_path_(!phrase_freq_path.empty() ? phrase_freq_path : GetDefaultPhraseFreqPath()),
+      publish_user_dict_directory_(use_data_broker || user_dict_path.empty()) {}
+
+void CompleteBackup::ResolveUserDictionary(const QiQiConfig& config) {
+    if (publish_user_dict_directory_) {
+        user_dict_path_ = config.user_dict_path.empty()
             ? GetDefaultUserDictPath()
-            : ResolveConfiguredDictionaryPath(
-                module_dir_, config.user_dict_path));
-    phrase_freq_path_ = !phrase_freq_path.empty()
-        ? phrase_freq_path
-        : GetDefaultPhraseFreqPath();
+            : ResolveConfiguredDictionaryPath(module_dir_, config.user_dict_path);
+    }
 }
 
-HRESULT CompleteBackup::ReloadStateResult() {
+HRESULT CompleteBackup::ReloadStateResult(const QiQiConfig& config) {
     runtime_ = DictionaryRuntime{};
     dictionary_publish::ConfigureDataBroker(runtime_,
         publish_user_dict_directory_ &&
@@ -99,13 +97,7 @@ HRESULT CompleteBackup::ReloadStateResult() {
         }
         return present && !error;
     };
-    QiQiConfig config = LoadConfig();
-    if (publish_user_dict_directory_) {
-        user_dict_path_ = config.user_dict_path.empty()
-            ? GetDefaultUserDictPath()
-            : ResolveConfiguredDictionaryPath(
-                module_dir_, config.user_dict_path);
-    }
+    ResolveUserDictionary(config);
     runtime_.SetDynamicPhraseFreq(true);
     const PrimaryDictLoadSummary primary =
         runtime_.LoadConfiguredPrimaryDictionaries(
@@ -118,7 +110,7 @@ HRESULT CompleteBackup::ReloadStateResult() {
         : std::filesystem::path{};
     check(primary.hr);
 
-    runtime_.SetUserDictPath(user_dict_path_);
+    runtime_.SetConfiguredUserDictPath(user_dict_path_, config.user_dict_path);
     if (!user_dict_path_.empty()) {
         std::string raw;
         const bool present = exists(user_dict_path_);
@@ -166,10 +158,10 @@ HRESULT CompleteBackup::CreateFileResult(
     const std::filesystem::path& path) {
     try {
         if (path.empty()) return E_INVALIDARG;
-        const HRESULT reload = ReloadStateResult();
-        if (FAILED(reload)) return reload;
         BackupArchivePayload payload;
         payload.config = LoadConfig();
+        const HRESULT reload = ReloadStateResult(payload.config);
+        if (FAILED(reload)) return reload;
         dict_import::WordMap dictionary_entries;
         dict_import::State import_sources;
         const HRESULT metadata = dictdetail::ReadUserDictionaryDocumentResult(
@@ -252,6 +244,8 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         result.error = E_INVALIDARG;
         return result;
     }
+    const auto current = LoadConfig();
+    ResolveUserDictionary(current);
     if (user_dict_path_.empty() || phrase_freq_path_.empty() ||
         user_dict_path_ == phrase_freq_path_) {
         result.stage = BackupRestoreStage::Prepare;
@@ -265,7 +259,6 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     BackupArchivePlan plan;
     BackupArchiveReadStage read_stage =
         BackupArchiveReadStage::Read;
-    const auto current = LoadConfig();
     const HRESULT read_result = ReadBackupArchiveFileResult(
         path, current, custom_primary_path, plan, read_stage);
     if (FAILED(read_result)) {
@@ -368,7 +361,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         ShouldUseDataBrokerForAuthoritativeWrites());
     dictionary_publish::ConfigurePublishers(runtime_);
     runtime_.SetDynamicPhraseFreq(true);
-    runtime_.SetUserDictPath(user_dict_path_);
+    runtime_.SetConfiguredUserDictPath(user_dict_path_, current.user_dict_path);
     runtime_.SetPhraseFreqPath(phrase_freq_path_);
     result.operations_failed = 0;
     result.error = S_OK;
@@ -381,7 +374,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         ++result.operations_failed;
     };
     const auto refresh = [this, &result, &fail] {
-        const HRESULT error = ReloadStateResult();
+        const HRESULT error = ReloadStateResult(LoadConfig());
         if (FAILED(error)) {
             if (SUCCEEDED(result.refresh_error)) {
                 result.refresh_error = error;
@@ -467,7 +460,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     HRESULT batch_validation = S_OK;
     if (runtime_.DataBrokerEnabled() && mode == BackupConflictMode::Merge &&
         !plan.import_sources.present && !plan.user_entries.empty()) {
-        batch_validation = ValidateLegacyBrokerBatch(plan.user_entries);
+        batch_validation = ValidateLegacyBrokerBatch(plan.user_entries, current.user_dict_path);
     }
     const bool compatibility_writes = batch_validation == E_INVALIDARG ||
         batch_validation == HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);

@@ -84,6 +84,7 @@ bool Window::CreateControls() {
     using enum Control;
     import_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Import);
     export_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Export);
+    recover_ = Child(WC_BUTTONW, L"", WS_TABSTOP, Recover);
     source_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, DraftName);
     query_label_ = Child(WC_STATICW, L"", SS_CENTERIMAGE);
     query_ = Child(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, Query, WS_EX_CLIENTEDGE);
@@ -107,7 +108,7 @@ bool Window::CreateControls() {
         ES_AUTOVSCROLL | ES_NOHIDESEL, Data, WS_EX_CLIENTEDGE);
     progress_ = Child(WC_STATICW, L"", SS_RIGHT | SS_CENTERIMAGE, Progress);
     status_ = Child(WC_STATICW, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX, StatusText);
-    if (!import_ || !export_ || !source_ || !query_label_ || !query_ || !add_unmarked_ || !filter_ || !list_ ||
+    if (!import_ || !export_ || !recover_ || !source_ || !query_label_ || !query_ || !add_unmarked_ || !filter_ || !list_ ||
         !drawing_ || !root_title_ || !roots_ || !codes_ || !play_ || !next_ || !write_ || !edit_ || !clear_ || !step_ ||
         !data_label_ || !raw_ || !progress_ || !status_) return false;
     ::SendMessageW(query_, EM_SETLIMITTEXT, 32768, 0);
@@ -127,9 +128,10 @@ bool Window::CreateControls() {
 HRESULT Window::RelabelControls() const {
     if (const HRESULT hr = RelabelWindowTitle(); FAILED(hr)) return hr;
     if (const HRESULT hr = UpdateAboutMenu(); FAILED(hr)) return hr;
-    const std::array<std::pair<HWND, const wchar_t*>, 11> labels{{
+    const std::array<std::pair<HWND, const wchar_t*>, 12> labels{{
         {import_, T(L"导入草稿…", L"Import draft...")},
         {export_, T(L"导出草稿…", L"Export draft...")},
+        {recover_, T(L"恢复草稿副本…", L"Recover draft copy...")},
         {query_label_, T(L"筛选单字", L"Find characters")},
         {add_unmarked_, T(L"添加未标注字", L"Add unmarked")},
         {root_title_, T(L"字根分组", L"Wubi root groups")},
@@ -208,7 +210,8 @@ void Window::Layout() const noexcept {
     const int button = Scale(138);
     move(import_, margin, margin, button, row);
     move(export_, margin + button + gap, margin, button, row);
-    move(source_, margin + (button + gap) * 2, margin, width - margin * 2 - (button + gap) * 2, row);
+    move(recover_, margin + (button + gap) * 2, margin, button, row);
+    move(source_, margin + (button + gap) * 3, margin, width - margin * 2 - (button + gap) * 3, row);
     const int second = margin + row + gap;
     const int label = Scale(110);
     const int filter_left = width - margin - button;
@@ -296,7 +299,7 @@ void Window::UpdateControls() {
     const bool ready = available && selected_.has_value();
     const bool editing = ready && mode_ == Mode::Edit;
     ::EnableWindow(query_, available || loading_draft_name_.empty());
-    for (HWND control : {list_, import_, add_unmarked_}) ::EnableWindow(control, available);
+    for (HWND control : {list_, import_, recover_, add_unmarked_}) ::EnableWindow(control, available);
     for (HWND control : {filter_, export_}) ::EnableWindow(control, available && !document_.Worklist().empty());
     for (HWND button : {play_, next_, write_}) ::EnableWindow(button, ready);
     ::EnableWindow(edit_, ready && !editing);

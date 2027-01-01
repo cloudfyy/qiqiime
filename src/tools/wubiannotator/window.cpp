@@ -229,8 +229,9 @@ LRESULT Window::OnMessage(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (root >= 0) UpdateEditingRoot(gsl::narrow_cast<size_t>(root));
         } else if (event == BN_CLICKED) {
             switch (id) {
-            case Import: DraftDialog(false); break;
-            case Export: DraftDialog(true); break;
+            case Import: DraftDialog(DraftAction::Import); break;
+            case Export: DraftDialog(DraftAction::Export); break;
+            case Recover: DraftDialog(DraftAction::Recover); break;
             case AddUnmarked: AddUnmarkedBatch(); break;
             case Play: PlayMode(Mode::Take); break;
             case Write: PlayMode(Mode::Writing); break;

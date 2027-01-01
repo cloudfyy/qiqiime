@@ -24,6 +24,8 @@ std::atomic<size_t>
     unexpected_data_apply_calls{0};
 std::atomic<HRESULT> notification_data_apply_result{S_OK};
 std::atomic<HANDLE> notification_data_apply_gate{nullptr};
+std::atomic<HANDLE> notification_data_apply_started{nullptr};
+std::atomic<HANDLE> notification_data_apply_finished{nullptr};
 thread_local ComPtr<QiQiTextService>* release_during_native_toast = nullptr;
 thread_local bool retained_during_native_toast = false;
 thread_local HRESULT release_during_native_toast_result = S_OK;
@@ -42,6 +44,13 @@ NativeToastResult ReleaseServiceDuringNativeToast(std::wstring_view) noexcept {
 HRESULT ApplyDataForNotificationTest(
     const data::Request&, data::Result&) noexcept {
     if (const HANDLE gate = notification_data_apply_gate.load(std::memory_order_acquire)) {
+        const HANDLE finished = notification_data_apply_finished.load(std::memory_order_acquire);
+        const auto signal_finished = gsl::finally([finished]() noexcept {
+            if (finished) QIQI_TEST_CHECK_CLEANUP(::SetEvent(finished));
+        });
+        if (const HANDLE started = notification_data_apply_started.load(std::memory_order_acquire)) {
+            QIQI_TEST_CHECK(::SetEvent(started));
+        }
         const DWORD waited = ::WaitForSingleObject(gate, 5'000);
         if (waited == WAIT_TIMEOUT) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         if (waited == WAIT_FAILED) return LastErrorToHResult();
@@ -610,7 +619,52 @@ TestAsyncPrimaryDictionaryPublishAfterConfigChange() {
         service->Deactivate() == S_OK);
 }
 
+void TestDeactivateDoesNotWaitForDictionaryWrite() {
+    const qiqi::test::TsfTestCaseTrace trace(__func__);
+    const ServiceFlowTestFixture fixture;
+    auto config = LoadConfig();
+    const auto user = fixture.AppDataDirectory() / L"deactivate-user.txt";
+    QIQI_TEST_CHECK(WriteFileAtomically(user, codec::AsByteSpan("abcd first-word second-word\n")));
+    config.user_dict_path = user.wstring();
+    config.dynamic_phrase_freq = true;
+    QIQI_TEST_CHECK(SaveConfig(config));
+    const ScopedKernelHandle blocked(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    const ScopedKernelHandle started(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    const ScopedKernelHandle finished(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    QIQI_TEST_CHECK(blocked && started && finished);
+    notification_data_apply_result = S_OK;
+    notification_data_apply_gate = blocked.Get();
+    notification_data_apply_started = started.Get();
+    notification_data_apply_finished = finished.Get();
+    data::SetApplyOverrideForTest(&ApplyDataForNotificationTest);
+    const auto restore = gsl::finally([&]() noexcept {
+        QIQI_TEST_CHECK_CLEANUP(::SetEvent(blocked.Get()));
+        notification_data_apply_gate = nullptr;
+        notification_data_apply_started = nullptr;
+        notification_data_apply_finished = nullptr;
+        data::SetApplyOverrideForTest(nullptr);
+    });
+    auto keyboard = fixture.CleanKeyboardState();
+    QIQI_TEST_CHECK(::SetKeyboardState(keyboard.data()));
+    auto service = MakeComObject<QiQiTextService>(g_dll_instance);
+    const auto manager = MakeComObject<MockTfThreadMgr>();
+    const auto context = MakeComObject<MockTfContext>();
+    QIQI_TEST_CHECK(service->Activate(manager.Get(), 1) == S_OK);
+    BOOL eaten = FALSE;
+    for (const UINT key : {'A', 'B', 'C', 'D'}) {
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+    }
+    QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten) == S_OK && eaten);
+    QIQI_TEST_CHECK(::WaitForSingleObject(started.Get(), 5'000) == WAIT_OBJECT_0);
+    QIQI_TEST_CHECK(service->Deactivate() == S_OK);
+    service.Reset();
+    QIQI_TEST_CHECK(::WaitForSingleObject(finished.Get(), 0) == WAIT_TIMEOUT);
+    QIQI_TEST_CHECK(::SetEvent(blocked.Get()));
+    QIQI_TEST_CHECK(::WaitForSingleObject(finished.Get(), 5'000) == WAIT_OBJECT_0);
+}
+
 void TestQiQiTextServiceLifecycleAndKeyFlow() {
+    TestDeactivateDoesNotWaitForDictionaryWrite();
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     const ServiceFlowTestFixture fixture;
     const auto& temp_appdata = fixture.AppDataDirectory();

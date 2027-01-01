@@ -122,6 +122,9 @@ public:
     void SetUserDictPath(std::filesystem::path path) noexcept {
         dictionary_.SetUserDictPath(std::move(path));
     }
+    void SetConfiguredUserDictPath(std::filesystem::path path, std::wstring selection) noexcept {
+        dictionary_.SetConfiguredUserDictPath(std::move(path), std::move(selection));
+    }
     const std::filesystem::path& UserDictPath() const noexcept { return dictionary_.UserDictPath(); }
     HRESULT InitializeUserDictionarySharing(std::filesystem::path directory, HRESULT status = S_OK);
     const std::filesystem::path& SharedUserDictionaryDirectory() const noexcept {
@@ -221,6 +224,9 @@ public:
     HRESULT SetDictionaryFailureObserver(
         std::shared_ptr<DictionaryFailureObserver> observer) noexcept {
         return dictionary_.SetDictionaryFailureObserver(std::move(observer));
+    }
+    HRESULT ScheduleDataPersistenceDrain() const noexcept {
+        return dictionary_.ScheduleDataPersistenceDrain();
     }
     HRESULT FlushDataPersistence(
         DWORD timeout_ms = INFINITE) const noexcept {

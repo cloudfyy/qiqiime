@@ -122,7 +122,7 @@ HRESULT DictManagerModel::ReloadAllResult() {
         : std::filesystem::path{};
     check(primary_summary.hr);
 
-    runtime_.SetUserDictPath(user_dict_path_);
+    runtime_.SetConfiguredUserDictPath(user_dict_path_, std::move(cfg.user_dict_path));
     if (!user_dict_path_.empty()) {
         std::string raw_utf8;
         const bool user_file_exists = exists(user_dict_path_);

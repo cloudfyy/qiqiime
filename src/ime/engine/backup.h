@@ -21,7 +21,8 @@ public:
         const std::filesystem::path& path, BackupConflictMode mode);
 
 private:
-    HRESULT ReloadStateResult();
+    void ResolveUserDictionary(const QiQiConfig& config);
+    HRESULT ReloadStateResult(const QiQiConfig& config);
 
     DictionaryRuntime runtime_;
     std::filesystem::path module_dir_;

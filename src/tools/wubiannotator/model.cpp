@@ -3,6 +3,7 @@
 
 #include "tools/wubiannotator/model.h"
 
+#include "common/platform/fileutil.h"
 #include "common/storage/dictimports.h"
 #include "common/support/dictcodec.h"
 #include "common/support/utf16.h"
@@ -27,6 +28,41 @@ constexpr HRESULT kInvalid = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 
 auto Fail(HRESULT hr, const wchar_t* zh, const wchar_t* en, std::wstring_view character = {}) {
     return std::unexpected(Problem{hr, zh, en, std::wstring(character)});
+}
+
+size_t DraftRootCount(std::wstring_view roots) noexcept {
+    size_t count = 0;
+    for (const auto field : std::views::split(roots, L'|')) {
+        const std::wstring_view root(field);
+        const auto colon = root.find(L':');
+        if (colon == std::wstring_view::npos || colon == 0 || root.size() - colon != 2 ||
+            root.back() < L'A' || root.back() > L'Y' ||
+            root.find_first_of(L"\t\r\n") != std::wstring_view::npos || root.contains(L'\0')) return 0;
+        ++count;
+    }
+    return count;
+}
+
+std::optional<std::vector<size_t>> ParseTakeOrder(std::wstring_view positions, size_t roots) {
+    if (positions == L"-" && roots == 1) return std::vector<size_t>{0};
+    std::vector<size_t> order;
+    for (const auto field : std::views::split(positions, L',')) {
+        const std::wstring_view token(field);
+        size_t position = 0;
+        if (token == L"末") {
+            position = roots;
+        } else {
+            if (token.empty() || token.front() == L'0') return std::nullopt;
+            for (const wchar_t digit : token) {
+                if (digit < L'0' || digit > L'9' || position > roots) return std::nullopt;
+                position = position * 10 + gsl::narrow_cast<size_t>(digit - L'0');
+            }
+        }
+        if (position == 0 || position > roots || (!order.empty() && order.back() >= position - 1)) return std::nullopt;
+        order.push_back(position - 1);
+    }
+    if (order.empty()) return std::nullopt;
+    return order;
 }
 
 AnnotationCoverage AssessMarks(const Groups& groups, const Split& split, size_t stroke_count) noexcept {
@@ -79,6 +115,31 @@ void AppendCharacters(std::vector<std::wstring>& target, const std::vector<std::
     for (const auto& value : values) {
         if (seen.insert(value).second) target.push_back(value);
     }
+}
+
+Json DraftRecord(std::wstring_view character, std::string_view fingerprint,
+    const WubiDecomposition& split, const Groups& groups) {
+    return {{"character", WideToUtf8(character)}, {"outlineSha256", fingerprint},
+        {"rootOrder", WideToUtf8(split.roots)}, {"positions", WideToUtf8(split.taken_positions)},
+        {"rootStrokes", groups}};
+}
+
+std::string SerializeDraft(const std::vector<std::wstring>& characters, const Json& records) {
+    auto output = "{\n  \"format\": " + Json(kDraftFormat).dump() + ",\n  \"version\": 1,\n  \"characters\": [";
+    std::string_view separator;
+    for (const auto& name : characters) {
+        output.append(separator).append(Json(WideToUtf8(name)).dump());
+        separator = ", ";
+    }
+    output.append("],\n  \"entries\": ");
+    const auto entries = records.dump(2);
+    separator = {};
+    for (const auto line : std::views::split(std::string_view(entries), '\n')) {
+        output.append(separator).append(std::string_view(line));
+        separator = "\n  ";
+    }
+    output.append("\n}\n");
+    return output;
 }
 
 HRESULT AppendJson(std::wstring& text, const Json& value) {
@@ -201,29 +262,9 @@ Result<Split> Document::Describe(std::wstring_view character) const {
     for (const auto field : std::views::split(std::wstring_view(split.text.roots), L'|')) {
         split.roots.emplace_back(std::wstring_view(field));
     }
-    if (split.text.taken_positions == L"-") {
-        split.take_order.push_back(0);
-    } else {
-        for (const auto field : std::views::split(std::wstring_view(split.text.taken_positions), L',')) {
-            const std::wstring_view token(field);
-            size_t position = 0;
-            if (token == L"末") {
-                position = split.roots.size();
-            } else {
-                for (const wchar_t digit : token) {
-                    if (digit < L'0' || digit > L'9' || position > split.roots.size()) {
-                        return Fail(kInvalid, L"拆字表的取根位置无效。", L"Invalid root take position.", character);
-                    }
-                    position = position * 10 + gsl::narrow_cast<size_t>(digit - L'0');
-                }
-            }
-            if (position == 0 || position > split.roots.size() ||
-                (!split.take_order.empty() && split.take_order.back() >= position - 1)) {
-                return Fail(kInvalid, L"拆字表的取根位置无效。", L"Invalid root take position.", character);
-            }
-            split.take_order.push_back(position - 1);
-        }
-    }
+    auto order = ParseTakeOrder(split.text.taken_positions, split.roots.size());
+    if (!order) return Fail(kInvalid, L"拆字表的取根位置无效。", L"Invalid root take position.", character);
+    split.take_order = std::move(*order);
     return split;
 }
 
@@ -314,8 +355,8 @@ Result<Selection> Document::Select(std::wstring_view character, std::stop_token 
     return Selection{std::move(name), std::move(*split), std::move(*glyph)};
 }
 
-Result<std::wstring> Document::Import(const std::filesystem::path& file, std::stop_token stop,
-    const LoadProgressSink& report_progress) {
+Result<Document::ValidatedDraft> Document::ReadDraft(const std::filesystem::path& file, std::stop_token stop,
+    const LoadProgressSink& report_progress, RecoveredDraft* recovery) {
     std::string bytes;
     const HRESULT read = ReadFileToUtf8StringResult(file, bytes, kMaxDraftBytes);
     if (FAILED(read)) return Fail(read, L"无法打开标注草稿。", L"Could not open the annotation draft.");
@@ -331,7 +372,7 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
     if (!names.is_array() || names.empty() || names.size() > 6763 || records.size() > names.size()) {
         return Fail(kInvalid, L"草稿字清单无效。", L"Invalid draft character list.");
     }
-    std::vector<std::wstring> imported_characters;
+    ValidatedDraft validated;
     std::set<std::wstring, std::less<>> listed;
     for (const auto& item : names) {
         const Json* name = has_characters ? &item : (item.is_object() && item.contains("character") ? &item.at("character") : nullptr);
@@ -340,93 +381,170 @@ Result<std::wstring> Document::Import(const std::filesystem::path& file, std::st
         auto split = Describe(value);
         if (!split) return std::unexpected(std::move(split.error()));
         if (!listed.insert(value).second) return Fail(kInvalid, L"草稿字清单有重复字。", L"Duplicate character in draft list.", value);
-        imported_characters.push_back(std::move(value));
+        validated.characters.push_back(std::move(value));
     }
-    decltype(entries_) imported;
-    LoadProgress progress{.total_entries = records.size()};
-    if (report_progress && !records.empty()) report_progress(progress);
+    struct PendingEntry {
+        std::wstring character;
+        Split split;
+        std::string_view fingerprint;
+        Groups groups;
+        unsigned last_stroke;
+        bool roots_changed;
+    };
+    std::vector<PendingEntry> pending;
+    std::set<std::wstring, std::less<>> seen;
+    pending.reserve(records.size());
     for (const auto& record : records) {
         if (!record.is_object() || !record.contains("character") || !record.at("character").is_string() ||
-            !record.contains("rootOrder") || !record.contains("positions") || !record.contains("outlineSha256") ||
+            !record.contains("rootOrder") || !record.at("rootOrder").is_string() ||
+            !record.contains("positions") || !record.at("positions").is_string() ||
+            !record.contains("outlineSha256") || !record.at("outlineSha256").is_string() ||
             !record.contains("rootStrokes") || !record.at("rootStrokes").is_array()) {
             return Fail(kInvalid, L"草稿记录缺少必要字段。", L"A draft entry is missing required fields.");
         }
         auto value = Utf8ToWide(record.at("character").get_ref<const std::string&>());
-        if (!listed.contains(value) || imported.contains(value)) {
+        if (!listed.contains(value) || !seen.insert(value).second) {
             return Fail(kInvalid, L"草稿字不在清单中或记录重复。", L"Unlisted or duplicate draft entry.", value);
         }
         auto split = Describe(value);
         if (!split) return std::unexpected(std::move(split.error()));
-        if (record.at("rootOrder") != WideToUtf8(split->text.roots) ||
-            record.at("positions") != WideToUtf8(split->text.taken_positions)) {
-            return Fail(kInvalid, L"草稿的字根或取码顺序已变化。", L"Draft roots or take order changed.", value);
+        const auto root_order = Utf8ToWide(record.at("rootOrder").get_ref<const std::string&>());
+        const auto positions = Utf8ToWide(record.at("positions").get_ref<const std::string&>());
+        const auto& fingerprint = record.at("outlineSha256").get_ref<const std::string&>();
+        const auto root_count = DraftRootCount(root_order);
+        if (root_count == 0 || !ParseTakeOrder(positions, root_count) || !dict_import::IsFingerprint(fingerprint)) {
+            return Fail(kInvalid, L"草稿的字根、取码位置或笔画哈希无效。",
+                L"Invalid draft roots, take positions, or outline hash.", value);
         }
-        if (record.at("rootStrokes").size() != split->roots.size()) {
+        if (record.at("rootStrokes").size() != root_count) {
             return Fail(kInvalid, L"草稿的笔画分组数与字根数不符。", L"Draft group count does not match root count.", value);
         }
-        auto glyph = ReadGlyph(value, stop, report_progress, progress);
-        if (!glyph) return std::unexpected(std::move(glyph.error()));
-        if (record.at("outlineSha256") != (*glyph)->fingerprint) {
-            return Fail(kInvalid, L"草稿的笔画版本与本地字形不符。", L"Draft outlines differ from the local revision.", value);
-        }
         Groups groups;
-        std::set<unsigned> assigned;
+        std::bitset<kMaxStrokes> assigned;
+        unsigned last_stroke = 0;
         for (const auto& group : record.at("rootStrokes")) {
             if (!group.is_array()) return Fail(kInvalid, L"草稿的笔画分组不是数组。", L"The draft stroke group is not an array.", value);
             auto& target = groups.emplace_back();
             for (const auto& item : group) {
-                const auto stroke = NumberIndex(item, gsl::narrow_cast<unsigned>((*glyph)->paths.size()), 1);
-                if (!stroke || !assigned.insert(*stroke).second) {
+                const auto stroke = NumberIndex(item, gsl::narrow_cast<unsigned>(kMaxStrokes), 1);
+                if (!stroke || assigned.test(*stroke - 1)) {
                     return Fail(kInvalid, L"草稿的笔画编号重复或越界。", L"Duplicate or out-of-range stroke index.", value);
                 }
+                assigned.set(*stroke - 1);
+                last_stroke = std::max(last_stroke, *stroke);
                 target.push_back(*stroke);
             }
-            std::ranges::sort(target);
         }
-        const auto coverage = AssessMarks(groups, *split, (*glyph)->paths.size());
-        imported.emplace(std::move(value), Entry{(*glyph)->fingerprint, std::move(groups), coverage});
+        const bool roots_changed = root_order != split->text.roots || positions != split->text.taken_positions;
+        pending.push_back({std::move(value), std::move(*split), fingerprint, std::move(groups), last_stroke, roots_changed});
+    }
+    if (!recovery) {
+        const auto changed = std::ranges::find(pending, true, &PendingEntry::roots_changed);
+        if (changed != pending.end()) {
+            return Fail(kInvalid, L"草稿的字根或取码顺序已变化。", L"Draft roots or take order changed.", changed->character);
+        }
+    }
+
+    std::set<std::wstring, std::less<>> stale;
+    auto compatible = Json::array();
+    LoadProgress progress{.total_entries = records.size()};
+    if (report_progress && !records.empty()) report_progress(progress);
+    for (auto& entry : pending) {
+        const auto& value = entry.character;
+        auto glyph = ReadGlyph(value, stop, report_progress, progress);
+        if (!glyph) return std::unexpected(std::move(glyph.error()));
+        const bool outline_changed = entry.fingerprint != (*glyph)->fingerprint;
+        if (outline_changed && !recovery) {
+            return Fail(kInvalid, L"草稿的笔画版本与本地字形不符。", L"Draft outlines differ from the local revision.", value);
+        }
+        // Only a matching outline can establish the original range of stroke indices.
+        if (!outline_changed && entry.last_stroke > (*glyph)->paths.size()) {
+            return Fail(kInvalid, L"草稿的笔画编号重复或越界。", L"Duplicate or out-of-range stroke index.", value);
+        }
+        if (recovery) {
+            if (entry.roots_changed || outline_changed) stale.insert(value);
+            else compatible.push_back(DraftRecord(value, entry.fingerprint, entry.split.text, entry.groups));
+        } else {
+            for (auto& group : entry.groups) std::ranges::sort(group);
+            const auto coverage = AssessMarks(entry.groups, entry.split, (*glyph)->paths.size());
+            validated.entries.emplace(std::move(entry.character), Entry{(*glyph)->fingerprint, std::move(entry.groups), coverage});
+        }
         ++progress.checked_entries;
         if (report_progress) report_progress(progress);
     }
     if (stop.stop_requested()) {
         return Fail(HRESULT_FROM_WIN32(ERROR_CANCELLED), L"已取消导入草稿。", L"Draft import was cancelled.");
     }
+    if (recovery) {
+        recovery->bytes_ = SerializeDraft(validated.characters, compatible);
+        for (const auto& value : validated.characters) {
+            if (stale.contains(value)) recovery->stale_characters.push_back(value);
+        }
+    }
+    return validated;
+}
+
+Result<std::wstring> Document::Import(const std::filesystem::path& file, std::stop_token stop,
+    const LoadProgressSink& report_progress) {
+    auto imported = ReadDraft(file, stop, report_progress);
+    if (!imported) return std::unexpected(std::move(imported.error()));
     auto combined_worklist = worklist_;
-    AppendCharacters(combined_worklist, imported_characters);
-    while (!imported.empty()) {
-        auto node = imported.extract(imported.begin());
+    AppendCharacters(combined_worklist, imported->characters);
+    while (!imported->entries.empty()) {
+        auto node = imported->entries.extract(imported->entries.begin());
         entries_.erase(node.key());
         entries_.insert(std::move(node));
     }
     worklist_.swap(combined_worklist);
-    const auto first_pending = std::ranges::find_if(imported_characters, [&](const auto& value) { return !HasMarks(value); });
-    return first_pending == imported_characters.end() ? imported_characters.front() : *first_pending;
+    const auto first_pending = std::ranges::find_if(imported->characters, [&](const auto& value) { return !HasMarks(value); });
+    return std::move(first_pending == imported->characters.end() ? imported->characters.front() : *first_pending);
+}
+
+Result<RecoveredDraft> Document::Recover(const std::filesystem::path& file, std::stop_token stop,
+    const LoadProgressSink& report_progress) {
+    RecoveredDraft recovery;
+    if (auto validated = ReadDraft(file, stop, report_progress, &recovery); !validated) {
+        return std::unexpected(std::move(validated.error()));
+    }
+    return recovery;
+}
+
+Result<void> RecoveredDraft::Save(const std::filesystem::path& file) const {
+    const auto save_error = [](HRESULT hr) {
+        return Fail(hr, L"无法保存恢复的草稿副本。", L"Could not save the recovered draft copy.");
+    };
+    if (bytes_.size() > kMaxDraftBytes) return save_error(HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE));
+    const ScopedFileHandle output(::CreateFileW(file.c_str(), GENERIC_WRITE | DELETE, 0, nullptr,
+        CREATE_NEW, FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr));
+    if (!output) {
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS) {
+            return Fail(Win32ErrorToHResult(error), L"请选择一个新的草稿文件名。", L"Choose a new filename for the recovered draft.");
+        }
+        return save_error(Win32ErrorToHResult(error));
+    }
+    const auto size = gsl::narrow_cast<DWORD>(bytes_.size());
+    DWORD written = 0;
+    const BOOL saved = ::WriteFile(output.Get(), bytes_.data(), size, &written, nullptr);
+    if (!saved || size != written) {
+        const auto error = saved ? E_FAIL : LastErrorToHResult();
+        FILE_DISPOSITION_INFO remove{TRUE};
+        std::ignore = ::SetFileInformationByHandle(output.Get(), FileDispositionInfo, &remove, sizeof(remove));
+        return save_error(error);
+    }
+    return {};
 }
 
 Result<void> Document::Export(const std::filesystem::path& file) const {
-    auto output = "{\n  \"format\": " + Json(kDraftFormat).dump() + ",\n  \"version\": 1,\n  \"characters\": [";
-    std::string_view separator;
     auto records = Json::array();
     for (const auto& value : worklist_) {
-        const auto name = WideToUtf8(value);
-        output.append(separator).append(Json(name).dump());
-        separator = ", ";
         if (const auto found = entries_.find(value); found != entries_.end()) {
             auto split = Describe(value);
             if (!split) return std::unexpected(std::move(split.error()));
-            records.push_back({{"character", name}, {"outlineSha256", found->second.outline_fingerprint},
-                {"rootOrder", WideToUtf8(split->text.roots)}, {"positions", WideToUtf8(split->text.taken_positions)},
-                {"rootStrokes", found->second.groups}});
+            records.push_back(DraftRecord(value, found->second.outline_fingerprint, split->text, found->second.groups));
         }
     }
-    output.append("],\n  \"entries\": ");
-    const auto entries = records.dump(2);
-    separator = {};
-    for (const auto line : std::views::split(std::string_view(entries), '\n')) {
-        output.append(separator).append(std::string_view(line));
-        separator = "\n  ";
-    }
-    output.append("\n}\n");
+    const auto output = SerializeDraft(worklist_, records);
     const HRESULT hr = WriteFileAtomicallyResult(file, codec::AsByteSpan(output));
     if (FAILED(hr)) return Fail(hr, L"无法保存标注草稿。", L"Could not save the annotation draft.");
     return {};

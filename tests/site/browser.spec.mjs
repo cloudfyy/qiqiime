@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { test as base, expect } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createReleaseData } from "../../scripts/site_release.mjs";
+import { makeDraft, parseTable } from "../../site/assets/wubi.js";
 import { releaseFixture } from "./fixtures.mjs";
 
 const release = createReleaseData(releaseFixture());
@@ -187,6 +188,43 @@ test("Wubi renders distinct swatches for all eleven roots and uses them for stro
   await groups.nth(6).click();
   await page.locator("#stroke-buttons button").first().click();
   await expect(page.locator("#strokes path")).toHaveCSS("fill", swatches[6]);
+});
+
+test("Wubi recovery downloads a separate draft without importing it", async ({ page }) => {
+  const strokes = ["M 135 620 H 840 V 660 H 135 Z"];
+  await page.route("https://raw.githubusercontent.com/chanind/hanzi-writer-data/**", (route) =>
+    route.fulfill({ json: { strokes }, headers: { "Access-Control-Allow-Origin": "*" } }));
+  const table = parseTable(await readFile(new URL("../../data/wubisplit.tsv", import.meta.url), "utf8"));
+  const sha = createHash("sha256").update(JSON.stringify(strokes)).digest("hex");
+  const draft = makeDraft(table, new Map([["在", { sha }], ["优", { sha: "0".repeat(64) }]]),
+    new Map([["在", [[1], [], []]], ["优", [[1], [], []]]]), ["优", "石", "在"]);
+  const upload = { name: "original.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(draft)) };
+  const status = page.locator("#status");
+  const character = page.locator("#character");
+  const filter = page.getByRole("searchbox", { name: "Filter characters" });
+  await page.goto("wubi.html?lang=en");
+  await filter.fill("木");
+  await expect(status).toHaveText("Loaded strokes for 木.");
+  await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
+  await expect(page.getByRole("button", { name: "Clear marks for current character" })).toBeEnabled();
+
+  const [importPicker] = await Promise.all([page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Import annotation draft" }).click()]);
+  await importPicker.setFiles(upload);
+  await expect(status).toContainText("The stroke data for 优 does not match this draft.");
+  await filter.fill("");
+  await expect(character.locator("option")).toHaveText(["Select a character", "木"]);
+
+  const [recoverPicker] = await Promise.all([page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Recover draft copy…" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), recoverPicker.setFiles(upload)]);
+  expect(download.suggestedFilename()).toBe("wubi-stroke-draft-recovered.json");
+  await expect(status).toContainText("Stale characters kept without marks: 优.");
+  expect(JSON.parse(await readFile(await download.path(), "utf8")))
+    .toEqual({ ...draft, entries: [draft.entries[0]] });
+  await expect(character).toHaveValue("木");
+  await expect(character.locator("option")).toHaveText(["Select a character", "木"]);
+  await expect(page.getByRole("button", { name: "Clear marks for current character" })).toBeEnabled();
 });
 
 for (const language of ["zh-CN", "en"]) {

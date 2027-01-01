@@ -54,6 +54,20 @@ void TestConfigEqualityCompleteness() {
 }
 
 void TestConfigTransport() {
+    config::Snapshot cached;
+    cached.revision = 11;
+    cached.commit_revision = 11;
+    cached.loaded_from_registry = true;
+    trace::Result unchanged_reply;
+    unchanged_reply.revision = 10;
+    unchanged_reply.commit_revision = 10;
+    QIQI_TEST_CHECK(config::detail::ReconcileUnchangedRead(10, unchanged_reply, cached) == S_OK &&
+        cached.revision == 11 && cached.commit_revision == 11 && cached.loaded_from_registry);
+    QIQI_TEST_CHECK(config::detail::ReconcileUnchangedRead(11, unchanged_reply, cached) == E_UNEXPECTED);
+    cached.revision = 10;
+    QIQI_TEST_CHECK(config::detail::ReconcileUnchangedRead(10, unchanged_reply, cached) == S_FALSE &&
+        cached.commit_revision == 10 && !cached.loaded_from_registry);
+
     struct RouteCase {
         bool app_container;
         bool has_lpac_com;
@@ -603,6 +617,16 @@ void TestDataTransport() {
         data::DecodeRequest(
             bytes, decoded) ==
         S_OK);
+    const data::Request user_edit{
+        .mutations = {{.kind = data::Kind::UserDictionary, .operation = data::Operation::Add,
+            .packed_code = PackWubiCode(L"abcd"), .word = L"sample"}},
+        .user_dictionary_selection = L"C:\\Dictionaries\\selected.txt",
+    };
+    std::vector<uint8_t> bound_bytes;
+    data::Request bound;
+    QIQI_TEST_CHECK(data::EncodeRequest(user_edit, bound_bytes) == S_OK);
+    QIQI_TEST_CHECK(data::DecodeRequest(bound_bytes, bound) == S_OK &&
+        bound.user_dictionary_selection == user_edit.user_dictionary_selection);
     QIQI_TEST_CHECK(
         decoded.mutations.size() ==
             2 &&
