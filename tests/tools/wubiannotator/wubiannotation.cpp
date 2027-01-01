@@ -566,20 +566,20 @@ void TestUnsavedDraftTitle(HWND window) {
     });
     draft_export_path.clear();
     ClickButton(window, kExport);
-    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+    QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator *");
 
     draft_export_path = root.wstring();
     ClickButton(window, kExport);
     QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, kStatusText)).starts_with(L"Could not save the annotation draft."));
-    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+    QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator *");
 
     const auto saved = root / L"title-test.json";
     draft_export_path = saved.wstring();
     ClickButton(window, kExport);
     QIQI_TEST_CHECK(std::filesystem::is_regular_file(saved));
-    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order");
+    QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator");
     ClickButton(window, kFirstStroke);
-    QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+    QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator *");
 }
 
 struct StartupExpectation {
@@ -707,7 +707,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(window);
         const auto chinese_menu = CheckAboutSystemMenu(window, L"关于...");
         WaitForEnabled(window, kClear);
-        QIQI_TEST_CHECK(test::ControlText(window) == L"五笔拆字与笔顺");
+        QIQI_TEST_CHECK(test::ControlText(window) == L"字根标注工具");
         const HWND root_title = ::GetDlgItem(window, kRootTitle);
         QIQI_TEST_CHECK(test::ControlText(root_title) == L"字根分组");
         const HWND draft_name = ::GetDlgItem(window, kDraftName);
@@ -717,7 +717,7 @@ void TestWindow(const std::filesystem::path& table) {
         const HWND progress = ::GetDlgItem(window, kProgress);
         CheckProgress(window, L"未标注 6762  ·  部分标注 1  ·  标注完整 0  ·  总计 6763");
         ClickButton(window, kClear);
-        QIQI_TEST_CHECK(test::ControlText(window) == L"五笔拆字与笔顺 *");
+        QIQI_TEST_CHECK(test::ControlText(window) == L"字根标注工具 *");
         const HWND query = ::GetDlgItem(window, 103);
         SelectAnnotationFilter(window, 0);
         QIQI_TEST_CHECK(::SetWindowTextW(query, L"local filter"));
@@ -726,7 +726,7 @@ void TestWindow(const std::filesystem::path& table) {
         QIQI_TEST_CHECK(SaveConfigToRegistry(english));
         const auto revision = QueryRegistryConfigSequence();
         std::ignore = ::SendMessageW(window, WM_SETTINGCHANGE, 0, 0);
-        QIQI_TEST_CHECK(test::ControlText(window) == L"Wubi breakdown and stroke order *");
+        QIQI_TEST_CHECK(test::ControlText(window) == L"glyph annotator *");
         QIQI_TEST_CHECK(test::ControlText(root_title) == L"Wubi root groups");
         QIQI_TEST_CHECK(test::ControlText(::GetDlgItem(window, 101)) == L"Import draft...");
         QIQI_TEST_CHECK(test::ControlText(add) == L"Add unmarked");

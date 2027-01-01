@@ -796,8 +796,9 @@ the **QiQi** Start menu folder. Matching x64 and x86 PDBs are in the separate
 symbols ZIP. Local drafts and cached outlines are not packaged. The annotator
 does not change IME settings.
 
-The annotator follows the saved **Interface language** in QiQi Settings
-and refreshes when it changes, without reloading or modifying the draft.
+The window is titled **字根标注工具** in Chinese and **glyph annotator** in English.
+It follows the saved **Interface language** in QiQi Settings and refreshes
+when it changes, without reloading or modifying the draft.
 Click the title-bar icon or press **Alt+Space**, then choose **About...** from
 the Windows system menu. The About label follows the annotator language.
 The tool icon can be regenerated with

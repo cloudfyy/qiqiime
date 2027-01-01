@@ -98,7 +98,7 @@ int Window::Fatal(const wchar_t* text, HRESULT hr) const {
 }
 
 const wchar_t* Window::Title() const noexcept {
-    return T(L"五笔拆字与笔顺", L"Wubi breakdown and stroke order");
+    return T(L"字根标注工具", L"glyph annotator");
 }
 
 bool Window::Register(const wchar_t* name, WNDPROC proc, HICON icon, HICON small_icon) const noexcept {
