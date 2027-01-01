@@ -84,11 +84,37 @@ void Window::MoveRootGroup(bool next) {
     if (!CanChooseRoot()) return;
     if (next ? root_ + 1 >= selected_->split.roots.size() : root_ == 0) return;
     const size_t index = next ? root_ + 1 : root_ - 1;
-    if (::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(index), 0) == LB_ERR) {
+    if (SelectRootGroup(gsl::narrow_cast<LRESULT>(index))) UpdateEditingRoot(index);
+}
+
+bool Window::SelectRootGroup(LRESULT index) noexcept {
+    const LRESULT selection = ::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(index), 0);
+    if (index == LB_ERR) return true; // Clearing the selection also returns LB_ERR.
+    if (selection == LB_ERR) {
         ReportCallbackError(E_FAIL, "Wubi annotator select root group");
-        return;
+        return false;
     }
-    UpdateEditingRoot(index);
+    if (const HRESULT hr = RevealFollowingRootGroup(selection); FAILED(hr)) {
+        ReportCallbackError(hr, "Wubi annotator scroll root groups");
+    }
+    return true;
+}
+
+HRESULT Window::RevealFollowingRootGroup(LRESULT index) const noexcept {
+    const LRESULT count = ::SendMessageW(roots_, LB_GETCOUNT, 0, 0);
+    if (count == LB_ERR) return E_FAIL;
+    if (index + 1 >= count) return S_OK;
+    RECT bounds{};
+    if (!::GetClientRect(roots_, &bounds)) return LastErrorToHResult();
+    const LRESULT row_height = ::SendMessageW(roots_, LB_GETITEMHEIGHT, 0, 0);
+    if (row_height <= 0) return E_FAIL;
+    const LRESULT visible_rows = (bounds.bottom - bounds.top) / row_height;
+    if (visible_rows < 2) return S_OK;
+    const LRESULT top = ::SendMessageW(roots_, LB_GETTOPINDEX, 0, 0);
+    const LRESULT required_top = index - visible_rows + 2;
+    if (top == LB_ERR || (required_top > top &&
+        ::SendMessageW(roots_, LB_SETTOPINDEX, gsl::narrow_cast<WPARAM>(required_top), 0) == LB_ERR)) return E_FAIL;
+    return S_OK;
 }
 
 void Window::UpdateEditingRoot(size_t index) {
@@ -249,8 +275,7 @@ void Window::RefreshDisplay() {
                 gsl::at(split.take_order, step_index_) : split.roots.size());
         const LRESULT root_selection = focus < split.roots.size() ? gsl::narrow_cast<LRESULT>(focus) : LB_ERR;
         if (::SendMessageW(roots_, LB_GETCURSEL, 0, 0) != root_selection) {
-            const auto changed = ::SendMessageW(roots_, LB_SETCURSEL, gsl::narrow_cast<WPARAM>(root_selection), 0);
-            if (root_selection != LB_ERR && changed == LB_ERR) ReportCallbackError(E_FAIL);
+            std::ignore = SelectRootGroup(root_selection);
         }
         std::wstring details;
         if (editing) details = EditingDetails(*selected_);

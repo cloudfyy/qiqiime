@@ -467,7 +467,15 @@ void TestRootGroupScroll(HWND window, HWND query) {
     const HWND step = ::GetDlgItem(window, kStepText);
     const auto marked = test::ControlText(step);
     switch_group(WM_MBUTTONUP, 0);
-    for (const LRESULT group : {1L, 2L, 3L, 4L}) switch_group(WM_RBUTTONUP, group);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_SETTOPINDEX, 0, 0) != LB_ERR);
+    for (const LRESULT group : {1L, 2L}) switch_group(WM_RBUTTONUP, group);
+    QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 0);
+    switch_group(WM_RBUTTONUP, 3);
+    RECT viewport{}, following{};
+    QIQI_TEST_CHECK(::GetClientRect(groups, &viewport) &&
+        ::SendMessageW(groups, LB_GETITEMRECT, 4, reinterpret_cast<LPARAM>(&following)) != LB_ERR &&
+        following.top >= viewport.top && following.bottom == viewport.bottom);
+    switch_group(WM_RBUTTONUP, 4);
     CheckRootCursorColor(canvas_cursor(), 4);
     QIQI_TEST_CHECK(::SendMessageW(groups, LB_GETTOPINDEX, 0, 0) == 1);
     switch_group(WM_RBUTTONUP, 4);
@@ -642,7 +650,7 @@ struct AboutMenuItem {
     UINT command;
 };
 
-AboutMenuItem CheckAboutSystemMenu(HWND window, std::wstring_view expected) noexcept {
+AboutMenuItem CheckAboutSystemMenu(HWND window, std::wstring_view expected) {
     QIQI_TEST_CHECK(::GetMenu(window) == nullptr);
     const HMENU menu = ::GetSystemMenu(window, FALSE);
     const int count = ::GetMenuItemCount(menu);
@@ -660,7 +668,7 @@ AboutMenuItem CheckAboutSystemMenu(HWND window, std::wstring_view expected) noex
     return {count, command};
 }
 
-void TestAboutSystemCommand(HWND window, UINT command) noexcept {
+void TestAboutSystemCommand(HWND window, UINT command) {
     const UINT_PTR timer = ::SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR id, DWORD) noexcept {
         QIQI_TEST_CHECK(::KillTimer(nullptr, id));
         const HWND dialog = test::FindThreadWindowByClass(kInfoWndClass);

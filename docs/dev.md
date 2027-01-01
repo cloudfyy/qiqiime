@@ -846,7 +846,8 @@ In editing mode, selecting a group outlines its assigned strokes on the canvas.
 An empty group has no strokes to highlight.
 Scroll if there are more than four groups. Select a group, then click a stroke or its number.
 While editing on the canvas, right-click to select the next group and
-middle-click to select the previous group. The list scrolls to show the group.
+middle-click to select the previous group. The list scrolls to show the group
+and keeps the following row visible when there is one.
 Navigation includes groups not used for coding and stops at the first or last
 group without changing any marks.
 The annotation cursor has a borderless crosshair at the click point and a

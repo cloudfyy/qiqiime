@@ -115,6 +115,8 @@ private:
     bool SetCanvasCursor() noexcept;
     void RefreshCanvasCursor() noexcept;
     void MoveRootGroup(bool next);
+    bool SelectRootGroup(LRESULT index) noexcept;
+    HRESULT RevealFollowingRootGroup(LRESULT index) const noexcept;
     void UpdateEditingRoot(size_t index);
     void UpdateRecentStrokeCaption(std::optional<size_t> stroke);
     void RefreshRootGroups(bool reset_to_first = false);
