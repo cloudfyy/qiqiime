@@ -526,6 +526,15 @@ void TestWubiGlyphPreview() {
     };
     check_keys(L"c", {true, false, false});
     check_keys(L"cc", {true, true, false});
+    const auto check_identifier_label = [&](std::wstring_view expected) {
+        QIQI_TEST_CHECK(std::ranges::any_of(ui->PaintItemsForTest(), [&](const CandidatePaintItem& item) {
+            return !item.centered && item.text == expected;
+        }));
+    };
+    check_identifier_label(L"Last-stroke identifier: Y");
+    ui->SetUiLanguage(UiLanguage::ZhCn);
+    check_identifier_label(L"末笔识别码：Y");
+    ui->SetUiLanguage(UiLanguage::EnUs);
     check_keys(L"ccy", {true, true, true});
     check_keys(L"c", {true, false, false});
     check_keys(L"cz", {false, false, false});
@@ -560,6 +569,15 @@ void TestWubiGlyphPreview() {
         const auto items = ui->PaintItemsForTest();
         QIQI_TEST_CHECK(std::ranges::any_of(items, [](const auto& item) { return item.text.starts_with(L"Wubi 86 split"); }));
     };
+    SetHighContrastOverrideForTest(false);
+    SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 270, 800}, 96});
+    ui->SetDisplayPreferences(UiTheme::Light, UiTextScale::Percent100, true);
+    ui->SetCandidates(L"cc", {L"双"}, 1, 0, 0);
+    check_text_fallback();
+    SetMonitorMetricsOverrideForTest(MonitorMetrics{RECT{0, 0, 1000, 800}, 96});
+    ui->SetDisplayPreferences(UiTheme::Light, UiTextScale::Percent100, false);
+    check_keys(L"cc", {true, true, false});
+
     ui->SetCandidates(L"k", {L"口"}, 1, 0, 0);
     check_text_fallback();
     ui->SetShowWubiDecomposition(true, false);

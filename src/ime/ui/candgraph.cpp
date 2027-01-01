@@ -84,6 +84,12 @@ COLORREF CandidateUI::WubiRootInk(uint8_t root) const noexcept {
     return ink;
 }
 
+std::wstring CandidateUI::FormatWubiIdentifierLabel(wchar_t key) const {
+    return ResolveUiLanguage(ui_language_) == UiLanguage::ZhCn
+        ? std::format(L"末笔识别码：{}", key)
+        : std::format(L"Last-stroke identifier: {}", key);
+}
+
 void CandidateUI::AppendWubiGlyphItems(std::vector<PaintItem>& items) const {
     const RECT panel = ViewportRect(wubi_hint_rect_);
     const RECT glyph = ViewportRect(wubi_glyph_rect_);
@@ -123,8 +129,7 @@ void CandidateUI::AppendWubiGlyphItems(std::vector<PaintItem>& items) const {
                     step.key, gsl::at(wubi_glyph_.owners, step.index), i < matched);
                 break;
             case KeyTarget::Identifier:
-                row(LocalizedUiText(ui_language_, L"末笔识别码", L"Last-stroke identifier"),
-                    step.key, kUnassignedStroke, i < matched);
+                row(FormatWubiIdentifierLabel(step.key), step.key, kUnassignedStroke, i < matched);
                 break;
             }
         }

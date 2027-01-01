@@ -930,8 +930,9 @@ window settings. Both default to off. Disabling the parent disables the
 child without clearing its saved choice.
 
 - If the pack includes `双`, highlight it with `cc`, then type `y`. The two
-  `C` steps highlight the two roots in order; `Y` highlights only the
-  identifier keycap. A `z` pinyin lookup shows the same glyph without
+  `C` steps highlight the two roots in order. The identifier row includes its
+  key in the label (for example, **末笔识别码：Y**); typing `Y` highlights only
+  the identifier keycap. A `z` pinyin lookup shows the same glyph without
   key-by-key highlighting. Candidate lookup and commits are unchanged.
 - Try light, dark, and high-contrast modes, then a different skin. A missing
   pack or glyph, insufficient room, or GDI rendering falls back to the text

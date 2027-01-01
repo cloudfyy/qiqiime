@@ -295,6 +295,7 @@ private:
     void UpdateWubiDecompositionHint();
     void LoadWubiGlyphPack() noexcept;
     void UpdateWubiGlyph(std::wstring_view character) noexcept;
+    std::wstring FormatWubiIdentifierLabel(wchar_t key) const;
     void AppendWubiGlyphItems(std::vector<PaintItem>& items) const;
     void PaintWubiGlyph(ID2D1SolidColorBrush& brush) const noexcept;
     COLORREF WubiRootInk(uint8_t root) const noexcept;

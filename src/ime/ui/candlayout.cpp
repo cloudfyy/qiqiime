@@ -250,6 +250,16 @@ void CandidateUI::RecalculatePopupLayout() {
         natural_width = std::max(ScaleByDpi(kPopupWidth), natural_width);
     }
     popup_width_ = std::clamp(natural_width, 1, available_width_);
+    const int glyph_size = ScaleByDpi(72);
+    int min_wubi_footer_width = ScaleText(245);
+    if (const auto identifier = std::ranges::find(wubi_glyph_.keys, wubi_annotation::KeyTarget::Identifier,
+            &wubi_annotation::GlyphKey::target);
+        identifier != wubi_glyph_.keys.end()) {
+        // Reserve the glyph, keycap, panel gutters and both label text insets.
+        const int reserved_width = glyph_size + line_height_ + padding * 6;
+        min_wubi_footer_width = std::max(min_wubi_footer_width,
+            reserved_width + MeasureTextWidth(screen_dc.Get(), FormatWubiIdentifierLabel(identifier->key)));
+    }
 
     // A second pass reserves the native scrollbar before wrapping, not after sizing.
     for (const int pass : {0, 1}) {
@@ -281,9 +291,8 @@ void CandidateUI::RecalculatePopupLayout() {
         const int header_height = emoji_search_
             ? std::max(row_height, header_text_height + vertical_padding * 2)
             : header_text_height;
-        const int glyph_size = ScaleByDpi(72);
         const bool try_wubi_footer = !emoji_search_ && !wubi_decomposition_hint_.empty() && wubi_glyph_pack_ &&
-            d2d_dc_target_ && inner_width >= ScaleText(245);
+            d2d_dc_target_ && inner_width >= min_wubi_footer_width;
         header_rect_ = {margin_x, nav_top, margin_x + header_available, nav_top + header_height};
         int row_top = std::max(ScaleByDpi(kCandidateRowTop), nav_top + header_height + vertical_padding);
         if (navigation_width) {
