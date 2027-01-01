@@ -1035,7 +1035,7 @@ HRESULT DictionaryStore::ApplyDataMutations(
         std::ignore = log::CheckHResult(E_OUTOFMEMORY, "DictionaryStore::ApplyDataMutations");
         return E_OUTOFMEMORY;
     } catch (const std::length_error&) {
-        const HRESULT failure = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        constexpr HRESULT failure = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
         std::ignore = log::CheckHResult(failure, "DictionaryStore::ApplyDataMutations");
         return failure;
     }

@@ -341,6 +341,7 @@ void TestDesktopIntegration() {
     QIQI_TEST_CHECK(ListView_GetItemCount(list) == 1);
     ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     {
+#pragma warning(suppress : 26496) // Mutated by the Win32 subclass callback through dwRefData.
         TextUpdateCounter updates{.message = LVM_SETITEMCOUNT};
         QIQI_TEST_CHECK(::SetWindowSubclass(list, CountSetText, 94, reinterpret_cast<DWORD_PTR>(&updates)));
         const auto remove_subclass = gsl::finally([list]() noexcept {

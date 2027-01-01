@@ -1180,7 +1180,7 @@ HRESULT QiQiTextService::HandleCandidateUiAction(
 }
 
 HRESULT QiQiTextService::HandleIntegratedCandidateKeyDown(
-    WPARAM wparam, LPARAM lparam, BOOL* eaten) {
+    WPARAM wparam, LPARAM lparam, BOOL* eaten) noexcept {
     if (!eaten) return E_INVALIDARG;
     *eaten = FALSE;
     const ComPtr<ITfContext> context = composition_lifecycle_.Context();

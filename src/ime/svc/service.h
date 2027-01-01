@@ -344,7 +344,7 @@ private:
     HRESULT HandleCandidateUiAction(
         CandidateUiAction action, size_t index);
     HRESULT HandleIntegratedCandidateKeyDown(
-        WPARAM wparam, LPARAM lparam, BOOL* eaten);
+        WPARAM wparam, LPARAM lparam, BOOL* eaten) noexcept;
 
     const uint64_t service_log_id_;
     ComPtr<ITfThreadMgr> thread_mgr_;

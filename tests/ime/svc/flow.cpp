@@ -48,8 +48,9 @@ HRESULT ApplyDataForNotificationTest(
         const auto signal_finished = gsl::finally([finished]() noexcept {
             if (finished) QIQI_TEST_CHECK_CLEANUP(::SetEvent(finished));
         });
-        if (const HANDLE started = notification_data_apply_started.load(std::memory_order_acquire)) {
-            QIQI_TEST_CHECK(::SetEvent(started));
+        if (const HANDLE started = notification_data_apply_started.load(std::memory_order_acquire);
+            started && !::SetEvent(started)) {
+            return LastErrorToHResult();
         }
         const DWORD waited = ::WaitForSingleObject(gate, 5'000);
         if (waited == WAIT_TIMEOUT) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
