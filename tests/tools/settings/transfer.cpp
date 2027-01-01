@@ -176,7 +176,7 @@ void TestSettingsZipBackupFlow() {
         SUCCEEDED(phrase_result));
 
     CompleteBackup complete(module);
-    QIQI_TEST_CHECK(SUCCEEDED(complete.CreateFileResult(backup)));
+    QIQI_TEST_CHECK(SUCCEEDED(complete.CreateFileResult(backup, LoadConfig())));
     std::vector<ZipArchiveEntry> entries;
     QIQI_TEST_CHECK(SUCCEEDED(ReadZipArchiveFileResult(backup, entries)));
     QIQI_TEST_CHECK(entries.size() == 5);

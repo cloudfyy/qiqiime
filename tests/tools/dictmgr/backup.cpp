@@ -18,6 +18,7 @@ void RunBackupRestoreResults() {
     backup::TestZipCompression();
     backup::BackupFixture fixture;
     backup::TestBackupConfig(fixture);
+    backup::TestBackupUsesCapturedConfiguration(fixture);
     backup::TestBrokerRoutedRestore(
         fixture);
     backup::TestInvalidConfig(fixture);

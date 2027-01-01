@@ -227,6 +227,47 @@ test("Wubi recovery downloads a separate draft without importing it", async ({ p
   await expect(page.getByRole("button", { name: "Clear marks for current character" })).toBeEnabled();
 });
 
+test("Wubi failed outline download leaves existing marks intact and permits retry", async ({ page }) => {
+  const strokes = ["M 135 620 H 840 V 660 H 135 Z"];
+  const table = parseTable(await readFile(new URL("../../data/wubisplit.tsv", import.meta.url), "utf8"));
+  const sha = createHash("sha256").update(JSON.stringify(strokes)).digest("hex");
+  const draft = makeDraft(table, new Map([["在", { sha }], ["优", { sha }]]),
+    new Map([["在", [[1], [], []]], ["优", [[1], [], []]]]), ["在", "优"]);
+  const upload = { name: "retry.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(draft)) };
+  let unavailable = true;
+  const headers = { "Access-Control-Allow-Origin": "*" };
+  await page.route("https://raw.githubusercontent.com/chanind/hanzi-writer-data/**", (route) => {
+    const value = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1));
+    return value === "优.json" && unavailable
+      ? route.fulfill({ status: 503, headers })
+      : route.fulfill({ json: { strokes }, headers });
+  });
+
+  const status = page.locator("#status");
+  const character = page.locator("#character");
+  const filter = page.getByRole("searchbox", { name: "Filter characters" });
+  const importButton = page.getByRole("button", { name: "Import annotation draft" });
+  const importDraft = async () => {
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), importButton.click()]);
+    await picker.setFiles(upload);
+  };
+  await page.goto("wubi.html?lang=en");
+  await filter.fill("木");
+  await expect(status).toHaveText("Loaded strokes for 木.");
+  await page.getByRole("button", { name: "Stroke 1, unassigned" }).click();
+  await importDraft();
+  await expect(status).toContainText("Could not load strokes for 优: HTTP 503");
+  await expect(importButton).toBeEnabled();
+  await filter.fill("");
+  await expect(character.locator("option")).toHaveText(["Select a character", "木"]);
+  await expect(page.getByRole("button", { name: "Clear marks for current character" })).toBeEnabled();
+
+  unavailable = false;
+  await importDraft();
+  await expect(status).toHaveText("Imported a draft for 2 characters.");
+  await expect(character.locator("option")).toHaveText(["Select a character", "木", "在", "优"]);
+});
+
 for (const language of ["zh-CN", "en"]) {
   const english = language === "en";
   test.describe(language, () => {

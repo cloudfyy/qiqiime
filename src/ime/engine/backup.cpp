@@ -155,11 +155,11 @@ HRESULT CompleteBackup::ReloadStateResult(const QiQiConfig& config) {
 }
 
 HRESULT CompleteBackup::CreateFileResult(
-    const std::filesystem::path& path) {
+    const std::filesystem::path& path, const QiQiConfig& saved_config) {
     try {
         if (path.empty()) return E_INVALIDARG;
         BackupArchivePayload payload;
-        payload.config = LoadConfig();
+        payload.config = saved_config;
         const HRESULT reload = ReloadStateResult(payload.config);
         if (FAILED(reload)) return reload;
         dict_import::WordMap dictionary_entries;

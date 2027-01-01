@@ -11,6 +11,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <tuple>
 
 namespace qiqi::test {
@@ -94,6 +95,21 @@ void TestAdditionalContextLifecycleCoverage(gsl::not_null<QiQiTextService*> serv
     const qiqi::test::TsfTestCaseTrace test_case_trace(__func__);
     TestPushedContextResolution(service);
     const auto objects_before = g_com_object_count.load();
+    {
+        const qiqi::test::TsfTestCaseTrace case_trace("input-target.allocation-failure");
+        const auto document = MakeComObject<MockTfDocumentMgr>();
+        const auto context = document->CreateTestContext();
+        QIQI_TEST_CHECK(document->Push(context.Get()) == S_OK);
+        context->get_document_callback_ = [] { throw std::bad_alloc{}; };
+        BOOL eaten = TRUE;
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == E_OUTOFMEMORY && !eaten);
+        QIQI_TEST_CHECK(context->get_document_calls_ != 0 && context->start_composition_calls_ == 0 &&
+            !context->layout_sink_ && context->range_->text_.empty());
+        context->get_document_callback_ = {};
+        QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'B', 0, &eaten) == S_OK && eaten);
+        QIQI_TEST_CHECK(context->range_->text_ == L"b" && context->layout_sink_);
+        QIQI_TEST_CHECK(service->OnSetFocus(FALSE) == S_OK);
+    }
     enum class AccessChange { Disabled, ReadOnly, QueryError };
     for (const auto change : {AccessChange::Disabled, AccessChange::ReadOnly, AccessChange::QueryError}) {
         const qiqi::test::TsfTestCaseTrace case_trace(

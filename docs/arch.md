@@ -388,10 +388,11 @@ than requiring the former STORE writer's exact layout. ZIP structure and every
 entry are validated before restore;
 per-resource writes report partial success/failure and actual HRESULTs rather than
 promising global rollback.
-Settings and Dictionary Manager use the same archive/engine APIs. Creating a
-backup uses one saved configuration to resolve dictionary paths and fill the
-archive; it does not reread settings between those steps. Restoring chooses Merge or Replace, validates the
-entire bundle before mutation, then applies configuration immediately.
+Settings and Dictionary Manager use the same archive/engine APIs. For export,
+each caller passes one saved configuration to the backup writer. That snapshot
+is used to resolve dictionary paths and fill the archive, even if the saved
+selection changes while the writer runs. Restoring chooses Merge or Replace,
+validates the entire bundle before mutation, then applies configuration immediately.
 User dictionaries, including legacy archives without import metadata, are
 restored through one batch mutation rather than per-token persistence or Broker
 requests when the existing protocol envelope permits it. Legacy Merge pre-encodes

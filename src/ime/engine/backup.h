@@ -16,7 +16,7 @@ public:
         const std::filesystem::path& phrase_freq_path = {},
         bool use_data_broker = false);
 
-    HRESULT CreateFileResult(const std::filesystem::path& path);
+    HRESULT CreateFileResult(const std::filesystem::path& path, const QiQiConfig& saved_config);
     BackupRestoreResult RestoreFile(
         const std::filesystem::path& path, BackupConflictMode mode);
 

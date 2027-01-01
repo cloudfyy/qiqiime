@@ -57,6 +57,30 @@ function Test-DualArchBuildOrder([string]$FixtureRoot) {
         "A failed x86 build must not run tests with stale binaries."
 }
 
+function Test-RuntimePackRejectsEmptySection([string]$FixtureRoot) {
+    $source = Join-Path $FixtureRoot "runtime-source"
+    $output = Join-Path $FixtureRoot "runtime-validation.dat"
+    New-Item -ItemType Directory -Path $source | Out-Null
+    $sections = "full.idx", "pinyin.idx", "conv.idx", "charset.idx", "emoji.tsv", "symbols.tsv", "wubisplit.tsv"
+    foreach ($name in $sections) {
+        [IO.File]::WriteAllText((Join-Path $source $name), $name)
+    }
+    $generator = Join-Path $PSScriptRoot "..\..\scripts\generate_runtime_data.ps1"
+    & $generator -SourceDirectory $source -OutputPath $output
+    $savedHash = (Get-FileHash -LiteralPath $output).Hash
+    [IO.File]::WriteAllText((Join-Path $source "wubisplit.tsv"), "")
+    $rejected = $false
+    try {
+        & $generator -SourceDirectory $source -OutputPath $output
+    } catch {
+        if ($_.Exception.Message -ne "Invalid size for runtime data section: wubisplit.tsv") { throw }
+        $rejected = $true
+    }
+    Assert-True $rejected "An empty required section must fail generation."
+    Assert-True ((Get-FileHash -LiteralPath $output).Hash -eq $savedHash) `
+        "A failed generation must leave the last valid runtime pack unchanged."
+}
+
 $fixture = Join-Path ([System.IO.Path]::GetTempPath()) ("qiqi-runtime-" + [guid]::NewGuid().ToString("N"))
 try {
     $x86Dir = Join-Path $fixture "x86"
@@ -132,6 +156,7 @@ try {
     }
     Assert-True $rejected "x64 registration must be rejected on 32-bit Windows."
     Test-DualArchBuildOrder $fixture
+    Test-RuntimePackRejectsEmptySection $fixture
     Write-Host "Native x86 / WOW64 runtime validation, regsvr32 selection, and dual-arch build order passed."
 } finally {
     if (Test-Path -LiteralPath $fixture) {

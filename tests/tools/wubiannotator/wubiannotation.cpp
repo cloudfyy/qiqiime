@@ -817,6 +817,13 @@ void TestDraftRecovery(const std::filesystem::path& table, const std::filesystem
     QIQI_TEST_CHECK(next && *next == L"三" && reopened.Worklist() == (std::vector<std::wstring>{L"三", L"在", L"鼎", L"优"}));
     QIQI_TEST_CHECK(reopened.HasMarks(L"鼎") && !reopened.HasMarks(L"三") && !reopened.HasMarks(L"优"));
 
+    std::stop_source stop_before_commit;
+    const auto cancelled = live.Import(copy, stop_before_commit.get_token(), [&](LoadProgress update) {
+        if (update.checked_entries == update.total_entries) std::ignore = stop_before_commit.request_stop();
+    });
+    QIQI_TEST_CHECK(!cancelled && cancelled.error().code == HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    QIQI_TEST_CHECK(live.Worklist() == original_worklist && live.Marks(*ding) == (Groups{{}, {3}, {}, {}}));
+
     const auto recover_entries = [&](const Json& entries) {
         draft["entries"] = entries;
         const auto text = draft.dump();

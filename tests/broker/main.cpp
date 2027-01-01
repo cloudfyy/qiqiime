@@ -19,6 +19,7 @@
 #include "common/log/logger.h"
 #include "common/support/RAII.h"
 #include "common/support.h"
+#include "common/configfixture.h"
 #include "common/support/i18n.h"
 #include "common/storage/datawire.h"
 #include "common/support/dictcodec.h"
@@ -2186,6 +2187,55 @@ void CheckDataStore() {
                      L"wxyz")));
 }
 
+void CheckDictionaryWriteReceipt(const std::wstring& subkey) {
+    const qiqi::test::ConfigTestEnvironment environment;
+    const auto user = environment.AppDataDirectory() / L"broker-user.txt";
+    qiqi::broker::Runtime writer(subkey);
+    qiqi::broker::ConfigStore store(subkey);
+    QIQI_TEST_CHECK(writer.InitializeConfiguration() == S_OK);
+    qiqi::config::Snapshot initial;
+    QIQI_TEST_CHECK(store.Read(initial) == S_OK);
+    initial.value.user_dict_path = user.wstring();
+    qiqi::config::Snapshot configured;
+    QIQI_TEST_CHECK(store.Save(initial.revision, initial.value, configured) == S_OK);
+
+    static std::atomic<unsigned int> notification_calls{0};
+    notification_calls.store(0, std::memory_order_relaxed);
+    const auto previous_notification = qiqi::SetStandaloneCompartmentIncrementOverrideForTest(
+        [](REFGUID compartment) noexcept {
+            if (compartment != qiqi::kGuidCompartmentConfigVersion) return E_UNEXPECTED;
+            notification_calls.fetch_add(1, std::memory_order_relaxed);
+            return E_ACCESSDENIED;
+        });
+    const auto reset_notification = gsl::finally([previous_notification]() noexcept {
+        qiqi::SetStandaloneCompartmentIncrementOverrideForTest(previous_notification);
+    });
+    const auto request_trace = trace::CreateContext();
+    const GUID activity = trace::CreateContext().caller_activity_id;
+    trace::Result receipt{.broker_activity_id = activity};
+    qiqi::data::Result result;
+    qiqi::data::Request request{.mutations = {{.kind = qiqi::data::Kind::UserDictionary,
+        .operation = qiqi::data::Operation::Add, .packed_code = qiqi::PackWubiCode(L"abcd"),
+        .word = L"fixture"}}};
+    QIQI_TEST_CHECK(writer.ApplyDataMutations(request, request_trace, result, receipt) ==
+        qiqi::data::kUserDictionarySelectionChanged);
+    QIQI_TEST_CHECK(!std::filesystem::exists(user) && notification_calls.load(std::memory_order_relaxed) == 0);
+    request.user_dictionary_selection = configured.value.user_dict_path;
+    QIQI_TEST_CHECK(writer.ApplyDataMutations(request, request_trace, result, receipt) == S_OK);
+
+    qiqi::config::Snapshot published;
+    QIQI_TEST_CHECK(store.Read(published) == S_OK);
+    QIQI_TEST_CHECK(published.revision > configured.revision &&
+        published.user_dict_sync_directory == qiqi::GetSyncChannelDirectoryForFile(user));
+    QIQI_TEST_CHECK(receipt.revision == published.revision && receipt.commit_revision == published.revision &&
+        receipt.commit_trace_id == request_trace.trace_id && receipt.commit_activity_id == activity);
+    QIQI_TEST_CHECK(notification_calls.load(std::memory_order_relaxed) == 1);
+    qiqi::dict_import::WordMap entries;
+    qiqi::dict_import::State imports;
+    QIQI_TEST_CHECK(qiqi::dictdetail::ReadUserDictionaryDocumentResult(user, entries, imports) == S_OK);
+    QIQI_TEST_CHECK(entries.at(qiqi::PackWubiCode(L"abcd")) == std::vector<std::wstring>{L"fixture"});
+}
+
 } // namespace
 
 namespace qiqi::test {
@@ -2319,18 +2369,20 @@ int wmain(int argc, wchar_t** argv) {
         std::to_wstring(
             ::GetCurrentProcessId());
     const std::wstring opt_in_subkey = subkey + L"_OptIn";
+    const std::wstring receipt_subkey = subkey + L"_Receipt";
     CheckBrokerWriteWakeStartupGrace(
         subkey);
     CheckBrokerHandoffReleasesMutex(subkey);
     const auto cleanup =
         gsl::finally(
             [&]() noexcept {
-                for (const auto* path : {subkey.c_str(), opt_in_subkey.c_str()}) {
+                for (const auto* path : {subkey.c_str(), opt_in_subkey.c_str(), receipt_subkey.c_str()}) {
                     const LSTATUS status = ::RegDeleteTreeW(HKEY_CURRENT_USER, path);
                     QIQI_TEST_CHECK(status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND);
                 }
             });
 
+    CheckDictionaryWriteReceipt(receipt_subkey);
     CheckLauncherTaskRequests();
     CheckLauncherTaskLookupPolicy();
     CheckLauncherTaskSuspension();

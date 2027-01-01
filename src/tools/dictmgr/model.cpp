@@ -724,7 +724,7 @@ HRESULT DictManagerModel::CreateBackupBundleResult(
             user_dict_path_,
             phrase_freq_path_,
             publish_user_dict_directory_);
-        return backup.CreateFileResult(backup_path);
+        return backup.CreateFileResult(backup_path, LoadConfig());
     } catch (const std::bad_alloc&) {
         QIQI_LOG_ERROR("CreateBackupBundleResult ran out of memory");
         return E_OUTOFMEMORY;

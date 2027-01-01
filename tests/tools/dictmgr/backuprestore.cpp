@@ -119,6 +119,38 @@ void TestBackupConfig(BackupFixture& fixture) {
     }
 }
 
+void TestBackupUsesCapturedConfiguration(BackupFixture& fixture) {
+    fixture.Reset();
+    auto first = LoadConfig();
+    first.primary_dict = PrimaryDict::Custom;
+    first.primary_dict_path = (fixture.directory / L"first-primary.txt").wstring();
+    first.user_dict_path = fixture.user.wstring();
+    first.page_size = 3;
+    constexpr std::string_view first_primary = "abcd first-primary\n";
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(first.primary_dict_path, codec::AsByteSpan(first_primary)) == S_OK);
+    QIQI_TEST_CHECK(SaveConfig(first));
+    const auto captured = LoadConfig();
+
+    auto next = first;
+    next.primary_dict_path = (fixture.directory / L"next-primary.txt").wstring();
+    next.user_dict_path = (fixture.directory / L"next-user.txt").wstring();
+    next.page_size = 7;
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(next.primary_dict_path, codec::AsByteSpan("abcd next-primary\n")) == S_OK);
+    QIQI_TEST_CHECK(WriteFileAtomicallyResult(next.user_dict_path, codec::AsByteSpan("zzzz next-user\n")) == S_OK);
+    QIQI_TEST_CHECK(SaveConfig(next));
+
+    CompleteBackup backup(fixture.directory, {}, fixture.frequency);
+    CheckArchiveFixtureWrite(fixture.backup, backup.CreateFileResult(fixture.backup, captured));
+    BackupArchivePlan plan;
+    BackupArchiveReadStage stage{};
+    QIQI_TEST_CHECK(ReadBackupArchiveFileResult(fixture.backup, next,
+        fixture.directory / L"restored-primary.txt", plan, stage) == S_OK);
+    QIQI_TEST_CHECK(plan.config.page_size == captured.page_size &&
+        plan.custom_primary_dictionary && plan.custom_primary_dictionary->data == first_primary);
+    QIQI_TEST_CHECK(plan.user_entries.at(PackWubiCode(L"zzzz")) == std::vector<std::wstring>{L"原有词条"});
+    QIQI_TEST_CHECK(LoadConfig().primary_dict_path == next.primary_dict_path);
+}
+
 void TestBrokerRoutedRestore(
     BackupFixture& fixture) {
     fixture.Reset();

@@ -193,7 +193,7 @@ HRESULT SubmitBackupTransfer(
                                 BackupExport) {
                             completion.result =
                                 backup.CreateFileResult(
-                                    input->path);
+                                    input->path, LoadConfig());
                         } else if (
                             input->kind ==
                                 SettingsAsyncOperationKind::
