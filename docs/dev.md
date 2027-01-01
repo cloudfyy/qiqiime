@@ -669,6 +669,13 @@ preserve the normal root sequence and positions but encode the last key as
 `L`, checked against the code table. The explanation identifies the suffix
 rather than claiming a physical `L` root.
 
+In `帐`, `丨:H` is the central vertical of `巾` (stroke 3). The horizontal
+and vertical-lift strokes of `长` stay in one `长字横竖提形:A` group, even
+when the code skips that group, as in `MHTY` and `IXTY`.
+In `噗` and `幞`, keep `丷:U` and `羊下三横一撇形:D` as separate untaken
+groups. The final `Y` highlights only `末捺`, not the whole `夫`-shaped
+remainder.
+
 Inventory rows without a draft leave the split fields blank. To find drafts
 ready for review, filter `复核状态` to `待人工复核` and `规则` to nonblank. Filter
 `标注来源` to find a specific generated batch. That label records provenance,
