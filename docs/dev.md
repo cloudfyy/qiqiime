@@ -731,7 +731,9 @@ reused. The page footer credits the outline projects, their license, and the
 decomposition table contributors. No third-party outlines are bundled.
 
 Select a root, then click the strokes in the original character or their
-numbered buttons. A group can contain nonconsecutive strokes.
+numbered buttons. The swatch and its strokes use the same color, with distinct
+colors for all eleven groups in the longest bundled splits. A group can
+contain nonconsecutive strokes.
 **清除当前字标注** (Clear marks for current character) empties only the selected
 character's stroke groups; it leaves the outline, other characters and
 previously exported files unchanged. Play or step
@@ -796,6 +798,8 @@ does not change IME settings.
 
 The annotator follows the saved **Interface language** in QiQi Settings
 and refreshes when it changes, without reloading or modifying the draft.
+Click the title-bar icon or press **Alt+Space**, then choose **About...** from
+the Windows system menu. The About label follows the annotator language.
 The tool icon can be regenerated with
 `powershell -NoProfile -File .\scripts\generate_monitor_icon.ps1 -WubiAnnotatorOnly`.
 
