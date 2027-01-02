@@ -268,6 +268,33 @@ test("Wubi failed outline download leaves existing marks intact and permits retr
   await expect(character.locator("option")).toHaveText(["Select a character", "木", "在", "优"]);
 });
 
+test("Wubi asks before importing over one changed character", async ({ page }) => {
+  const outline = { strokes: ["M 2 2 H 50 V 10 H 2 Z"], medians: [[[2, 6], [50, 6]]] };
+  await page.route("https://raw.githubusercontent.com/chanind/hanzi-writer-data/**", route =>
+    route.fulfill({ json: outline, headers: { "Access-Control-Allow-Origin": "*" } }));
+  const table = parseTable(await readFile(new URL("../../data/wubisplit.tsv", import.meta.url), "utf8"));
+  const sha = createHash("sha256").update(JSON.stringify(outline.strokes)).digest("hex");
+  const older = makeDraft(table, new Map([["一", { sha }]]), new Map([["一", [[]]]]), ["一"]);
+  const upload = { name: "older.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(older)) };
+  await page.goto("wubi.html?lang=en");
+  const importButton = page.getByRole("button", { name: "Import annotation draft" });
+  await expect(importButton).toBeEnabled();
+  await page.locator("#filter").fill("一");
+  await page.locator("#stroke-buttons button").first().click();
+  await expect(page.locator("#step")).toContainText("1/1");
+  for (const overwrite of [false, true]) {
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), importButton.click()]);
+    const confirmation = page.waitForEvent("dialog").then(async dialog => {
+      expect(dialog.message()).toContain("unexported marks for 一");
+      if (overwrite) await dialog.accept();
+      else await dialog.dismiss();
+    });
+    await Promise.all([picker.setFiles(upload), confirmation]);
+    await expect(importButton).toBeEnabled();
+    await expect(page.locator("#step")).toContainText(overwrite ? "0/1" : "1/1");
+  }
+});
+
 for (const language of ["zh-CN", "en"]) {
   const english = language === "en";
   test.describe(language, () => {

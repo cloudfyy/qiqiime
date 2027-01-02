@@ -6,6 +6,7 @@
 #include "ime/engine/builtindict.h"
 #include "ime/engine/fullcode.h"
 #include "common/log/logger.h"
+#include "common/platform/appcontainer.h"
 
 #include <algorithm>
 #include <utility>
@@ -164,6 +165,21 @@ bool DictionaryRuntime::AddUserPhrase(std::wstring_view phrase, const std::files
     }
     QIQI_LOG_CAT_INFO(log::Keyword::Dictionary, "Added user phrase (length={})", SplitUtf16Codepoints(phrase).size());
     return true;
+}
+
+HRESULT DictionaryRuntime::QueueUserPhrase(std::wstring_view phrase, const trace::Context& persistence_trace) {
+    if (data_write_policy_ == DataWritePolicy::DisabledByPreference) return kRestrictedAppPersistenceDisabled;
+    // The restricted relay accepts ordering edits, not clipboard word creation.
+    if (IsProcessAppContainer()) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (!DataBrokerEnabled() && user_dict_path_.empty()) return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+    const auto packed = PackWubiCode(EncodePhraseWubi86(phrase));
+    if (packed == 0) return E_INVALIDARG;
+    return QueueUserDictionaryMutation({
+        .kind = data::Kind::UserDictionary,
+        .operation = data::Operation::Add,
+        .packed_code = packed,
+        .word = std::wstring(phrase),
+    }, persistence_trace, true);
 }
 
 } // namespace qiqi

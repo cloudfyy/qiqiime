@@ -2221,6 +2221,11 @@ void CheckDictionaryWriteReceipt(const std::wstring& subkey) {
         qiqi::data::kUserDictionarySelectionChanged);
     QIQI_TEST_CHECK(!std::filesystem::exists(user) && notification_calls.load(std::memory_order_relaxed) == 0);
     request.user_dictionary_selection = configured.value.user_dict_path;
+    request.expected_config_revision = initial.revision;
+    QIQI_TEST_CHECK(writer.ApplyDataMutations(request, request_trace, result, receipt) ==
+        HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(!std::filesystem::exists(user));
+    request.expected_config_revision = configured.revision;
     QIQI_TEST_CHECK(writer.ApplyDataMutations(request, request_trace, result, receipt) == S_OK);
 
     qiqi::config::Snapshot published;

@@ -485,13 +485,22 @@ Result<Document::ValidatedDraft> Document::ReadDraft(const std::filesystem::path
 }
 
 Result<std::wstring> Document::Import(const std::filesystem::path& file, std::stop_token stop,
-    const LoadProgressSink& report_progress) {
+    const LoadProgressSink& report_progress, DraftImportConflicts conflicts) {
     auto imported = ReadDraft(file, stop, report_progress);
     if (!imported) return std::unexpected(std::move(imported.error()));
+    if (conflicts == DraftImportConflicts::Reject) {
+        for (const auto& [character, entry] : imported->entries) {
+            if (unsaved_marks_.contains(character) && entries_.at(character).groups != entry.groups) {
+                return Fail(kDraftImportConflict, L"导入会覆盖尚未导出的标注。",
+                    L"Importing would overwrite unexported annotations.", character);
+            }
+        }
+    }
     auto combined_worklist = worklist_;
     AppendCharacters(combined_worklist, imported->characters);
     while (!imported->entries.empty()) {
         auto node = imported->entries.extract(imported->entries.begin());
+        unsaved_marks_.erase(node.key());
         entries_.erase(node.key());
         entries_.insert(std::move(node));
     }
@@ -581,6 +590,7 @@ bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) 
     auto& groups = entry.groups;
     auto& target = gsl::at(groups, root);
     Expects(stroke > 0 && stroke <= selection.glyph->paths.size());
+    unsaved_marks_.insert(selection.character);
     const bool remove = std::ranges::find(target, stroke) != target.end();
     if (!remove) {
         target.insert(std::ranges::lower_bound(target, stroke), stroke);
@@ -594,6 +604,8 @@ bool Document::Toggle(const Selection& selection, size_t root, unsigned stroke) 
 
 void Document::Clear(const Selection& selection) {
     auto& entry = entries_.at(selection.character);
+    if (entry.coverage.status == AnnotationStatus::Unmarked) return;
+    unsaved_marks_.insert(selection.character);
     for (auto& group : entry.groups) group.clear();
     entry.coverage = {};
 }

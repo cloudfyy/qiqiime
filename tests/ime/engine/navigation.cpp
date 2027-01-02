@@ -240,6 +240,7 @@ void TestNavigationSelectionAndReturnCommit() {
     restored_freq_engine.AddEntry(L"qrst", L"字");
     restored_freq_engine.SetDynamicPhraseFreq(true);
     QIQI_TEST_CHECK(restored_freq_engine.LoadPhraseFrequencies(temp_freq_path));
+    QIQI_TEST_CHECK(engine.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput) == S_OK);
     QIQI_TEST_CHECK(engine.PhraseFreqSyncVersion().sequence > 0 &&
                     restored_freq_engine.PhraseFreqSyncVersion() == engine.PhraseFreqSyncVersion());
     auto restored_cands = restored_freq_engine.LookupExact(L"qrst");

@@ -762,6 +762,9 @@ Import and export only the annotation draft JSON. Use **导入标注草稿**
 (Import annotation draft) to open the native file picker in the system's language.
 Import checks the draft structure before fetching missing outlines (up to four
 at a time) and only applies marks after all entries pass validation.
+The website and native tool ask before replacing a character's changed,
+unexported stroke groups. Cancel to keep the current marks and export them first.
+Unchanged groups and edits to other characters do not interrupt import.
 Drafts retain the ordered list of characters matched in the tool, including
 those not yet opened. Import
 opens the first unmarked character in the draft; older drafts use their entry
@@ -940,6 +943,9 @@ glyphs. `QWGP` v2 embeds a dated Arphic modification notice before the
 sorted scalar index. The pack still carries the split table fingerprint and
 the records with shapes, root ownership, and verified key steps. The IME
 also accepts older v1 development packs.
+Native CI runs that same exporter when the repository draft or decomposition
+table changes. It caches the pinned upstream outlines by revision and builds
+the glyph pack only, not an MSI.
 
 The MSI and runtime ZIP carry one `data\wubiglyphs.dat` for both architectures,
 beside `qiqiime-data.dat`, and the unaltered `licenses\ARPHICPL.TXT`.

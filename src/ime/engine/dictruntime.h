@@ -48,6 +48,7 @@ public:
     bool AddUserPhrase(
         std::wstring_view phrase,
         const std::filesystem::path& user_dict_path = {});
+    HRESULT QueueUserPhrase(std::wstring_view phrase, const trace::Context& persistence_trace);
 
     HRESULT PublishPrimaryDictionarySnapshotResult();
     HRESULT SynchronizePrimaryDictionary(sync::InputBoundary boundary);

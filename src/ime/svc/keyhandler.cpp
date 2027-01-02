@@ -447,13 +447,8 @@ void QiQiTextService::HandlePreservedKey(
                 return;
             }
         }
-        if (length >= 2 && engine_.AddUserPhrase({phrase.data(), length}, GetDefaultUserDictPath())) {
-            config_registry_sequence_ = HasConfigRegistrySubKeyOverride()
-                ? QueryRegistryConfigSequence() : config::CachedRevision();
-            PlayImeSound(SoundEffectKind::KeyClick);
-            NotifyGlobalConfigChanged();
-        } else {
-            QIQI_LOG_DEBUG("Clipboard phrase skipped (length={} below 2 or encoding failed)", length);
+        const HRESULT queued = length >= 2 ? engine_.QueueUserPhrase({phrase.data(), length}) : E_INVALIDARG;
+        if (!log::CheckHResult(queued, "OnPreservedKey(AddUserWord)::QueueUserPhrase")) {
             ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
         }
         return;

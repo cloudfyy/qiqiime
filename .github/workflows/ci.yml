@@ -57,3 +57,49 @@ jobs:
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\build_all.ps1
+
+      - name: Determine whether Wubi glyph data changed
+        id: glyph-data
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $watch = @('data/wubi-stroke-draft.json', 'data/wubisplit.tsv',
+              'src/tools/wubiannotator', 'scripts/build_wubi_glyph_pack.ps1', '.github/workflows/ci.yml')
+          $check = $true
+          if ($env:BASE_SHA -match '^[0-9a-f]{40}$' -and $env:BASE_SHA -notmatch '^0+$') {
+              $commits = @($env:BASE_SHA)
+              if ($env:PR_HEAD_SHA) { $commits += $env:PR_HEAD_SHA }
+              git fetch --no-tags --depth=1 origin @commits
+              if ($LASTEXITCODE -eq 0) {
+                  $headSha = if ($env:PR_HEAD_SHA) { $env:PR_HEAD_SHA } else { $env:GITHUB_SHA }
+                  $changed = @(git --no-pager diff --name-only $env:BASE_SHA $headSha -- @watch)
+                  if ($LASTEXITCODE -eq 0) { $check = $changed.Count -ne 0 }
+              }
+              if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not determine the changed glyph inputs; validating them.' }
+          }
+          "check=$($check.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Read the pinned outline version
+        id: glyph-outlines
+        if: steps.glyph-data.outputs.check == 'true'
+        shell: pwsh
+        run: |
+          $revision = & .\build\x64\Release\qiqi_wubi_glyph_pack.exe --outline-revision
+          if ($LASTEXITCODE -ne 0 -or $revision -isnot [string] -or $revision -cnotmatch '\A[0-9a-f]{40}\z') {
+              throw 'Could not determine the pinned Hanzi Writer Data revision.'
+          }
+          "revision=$revision" >> $env:GITHUB_OUTPUT
+
+      - name: Cache pinned glyph outlines
+        if: steps.glyph-data.outputs.check == 'true'
+        uses: actions/cache@v4
+        with:
+          path: build/x64/data/hanzi-writer
+          key: wubi-outlines-${{ steps.glyph-outlines.outputs.revision }}
+
+      - name: Validate the repository draft with the offline glyph exporter
+        if: steps.glyph-data.outputs.check == 'true'
+        shell: pwsh
+        run: .\scripts\build_wubi_glyph_pack.ps1 -BuildDirectory .\build\x64

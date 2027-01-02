@@ -139,6 +139,9 @@ public:
 
     // Controlled user dictionary mutations (publish entry-level deltas and coordinate cross-process writes).
     bool AddUserPhrase(std::wstring_view phrase, const std::filesystem::path& user_dict_path = {});
+    HRESULT QueueUserPhrase(std::wstring_view phrase) {
+        return dictionary_.QueueUserPhrase(phrase, DataPersistenceTrace());
+    }
     bool AddUserEntry(
         std::wstring_view code,
         std::wstring_view word,

@@ -12,6 +12,7 @@
 #include "common/support/guids.h"
 #include "common/log/logger.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -43,24 +44,6 @@ void DictionaryStore::SetPhraseFreqPath(std::filesystem::path path) noexcept {
 }
 
 namespace {
-
-std::optional<sync::Version>
-PhraseFrequencyVersionFromResult(
-    const data::Result& result) noexcept {
-    if (result
-                .phrase_frequency_baseline ==
-            GUID_NULL ||
-        result
-                .phrase_frequency_sequence ==
-            0) {
-        return std::nullopt;
-    }
-    return sync::Version{
-        result
-            .phrase_frequency_baseline,
-        result
-            .phrase_frequency_sequence};
-}
 
 void RestorePhraseFrequenciesInMap(
     dict_import::WordMap& target,
@@ -114,12 +97,40 @@ struct PendingDataMutation {
         persistence_trace;
     DictionaryStore::DataWritePolicy policy = DictionaryStore::DataWritePolicy::Batch;
     std::optional<std::wstring> user_dictionary_selection;
+    DictionaryStore::DirectoryPublisher directory_publisher = nullptr;
+    bool report_phrase_completion = false;
+
+    bool IsUserEdit() const noexcept {
+        return data_mutation && data_mutation->kind == data::Kind::UserDictionary;
+    }
+
+    bool SameTarget(const PendingDataMutation& other) const noexcept {
+        return IsUserEdit() == other.IsUserEdit() && path == other.path &&
+            (!IsUserEdit() || user_dictionary_selection == other.user_dictionary_selection);
+    }
 
     DictionaryFailureKind FailureKind() const noexcept {
-        return data_mutation && data_mutation->kind == data::Kind::UserDictionary
+        return IsUserEdit()
             ? DictionaryFailureKind::UserDictionaryEdit : DictionaryFailureKind::Persistence;
     }
 };
+
+constexpr bool RetryableDataWrite(HRESULT error) noexcept {
+    return error == HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION) ||
+        error == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH) ||
+        error == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) ||
+        error == HRESULT_FROM_WIN32(ERROR_RETRY);
+}
+
+HRESULT DecodePhraseFrequencyFile(std::string_view raw, dict_import::WordMap& entries) {
+    if (raw.starts_with("QPF1")) {
+        return DecodePhraseFreqSnapshot(codec::AsByteSpan(raw), entries)
+            ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+    }
+    WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw)), entries);
+    FilterMultiCharacterPhrasesOnly(entries);
+    return entries.empty() && !raw.empty() ? HRESULT_FROM_WIN32(ERROR_INVALID_DATA) : S_OK;
+}
 
 HRESULT LoadPhraseFrequencySnapshot(
     const std::filesystem::path& path,
@@ -151,28 +162,7 @@ HRESULT LoadPhraseFrequencySnapshot(
     if (FAILED(read)) {
         return read;
     }
-    entries.clear();
-    if (!DecodePhraseFreqSnapshot(
-            codec::AsByteSpan(raw),
-            entries)) {
-        if (raw.starts_with("QPF1")) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-        WubiMappedDict::
-            ParseTextDictEntries(
-                Utf8ToWide(
-                    StripUtf8Bom(raw)),
-                entries);
-        FilterMultiCharacterPhrasesOnly(
-            entries);
-        if (!raw.empty() &&
-            entries.empty()) {
-            return HRESULT_FROM_WIN32(
-                ERROR_INVALID_DATA);
-        }
-    }
-    return S_OK;
+    return DecodePhraseFrequencyFile(raw, entries);
 }
 
 template <typename Mutate>
@@ -183,7 +173,8 @@ HRESULT PublishPhraseFrequencyUpdate(
         const sync::Publication>
         publications,
     Mutate mutate,
-    sync::Version* committed_output)
+    sync::Version* committed_output,
+    dict_import::WordMap* committed_entries = nullptr)
     noexcept {
     try {
         if (path.empty()) {
@@ -285,6 +276,7 @@ HRESULT PublishPhraseFrequencyUpdate(
                     *committed_output =
                         committed;
                 }
+                if (committed_entries) committed_entries->swap(staged);
                 return S_OK;
             }
             last_error = published;
@@ -313,7 +305,8 @@ HRESULT PersistPhraseFrequencyBatch(
     std::span<const
               PendingDataMutation>
         batch,
-    sync::Version* committed_output) noexcept {
+    sync::Version* committed_output,
+    dict_import::WordMap* committed_entries = nullptr) noexcept {
     if (batch.empty()) {
         return S_OK;
     }
@@ -386,7 +379,7 @@ HRESULT PersistPhraseFrequencyBatch(
                 }
                 return S_OK;
             },
-            committed_output);
+            committed_output, committed_entries);
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     } catch (...) {
@@ -399,7 +392,8 @@ HRESULT RestorePhraseFrequencySnapshot(
     const dict_import::WordMap& incoming,
     bool replace_existing,
     sync::Version&
-        committed_output) noexcept {
+        committed_output,
+    dict_import::WordMap& committed_entries) noexcept {
     return PublishPhraseFrequencyUpdate(
         path,
         !replace_existing,
@@ -412,7 +406,7 @@ HRESULT RestorePhraseFrequencySnapshot(
                 replace_existing);
             return S_OK;
         },
-        &committed_output);
+        &committed_output, &committed_entries);
 }
 
 } // namespace
@@ -454,7 +448,7 @@ public:
                     policy,
                 });
             }
-            return Start(false, false);
+            return Start(false);
         } catch (const std::bad_alloc&) {
             return E_OUTOFMEMORY;
         } catch (...) {
@@ -464,16 +458,19 @@ public:
 
     HRESULT Enqueue(
         data::Mutation mutation,
+        const std::filesystem::path& path,
         data::MutationWriter writer,
         const trace::Context& persistence_trace,
         DataWritePolicy policy,
-        std::optional<std::wstring> user_dictionary_selection)
+        std::optional<std::wstring> user_dictionary_selection,
+        DictionaryStore::DirectoryPublisher directory_publisher,
+        bool report_phrase_completion)
         noexcept {
         try {
             {
                 std::lock_guard lock(mutex_);
                 pending_.push_back({
-                    {},
+                    path,
                     0,
                     {},
                     sync::Operation::
@@ -483,15 +480,17 @@ public:
                     persistence_trace,
                     policy,
                     std::move(user_dictionary_selection),
+                    directory_publisher,
+                    report_phrase_completion,
                 });
             }
-            return Start(false, false);
+            return Start(false);
         } catch (const std::bad_alloc&) {
-            NotifyEditFailure(E_OUTOFMEMORY);
+            if (!report_phrase_completion) NotifyEditFailure(E_OUTOFMEMORY);
             return E_OUTOFMEMORY;
         } catch (const std::system_error& error) {
             const HRESULT result = SystemErrorToHResult(error);
-            NotifyEditFailure(result);
+            if (!report_phrase_completion) NotifyEditFailure(result);
             return result;
         }
     }
@@ -504,7 +503,7 @@ public:
             }
             return paused
                 ? S_OK
-                : Start(true, false);
+                : Start(true);
         } catch (
             const std::system_error&
                 error) {
@@ -556,16 +555,13 @@ public:
     }
 
     HRESULT ScheduleDrain() noexcept {
-        return Start(true, false);
+        return Start(true);
     }
 
     HRESULT Flush(DWORD timeout_ms) noexcept {
         try {
-            const HRESULT started =
-                Start(true, true);
-            if (FAILED(started)) {
-                Run();
-            }
+            const HRESULT started = Start(true);
+            if (FAILED(started)) return started;
 
             std::unique_lock lock(mutex_);
             const auto complete = [&]() {
@@ -583,13 +579,7 @@ public:
                 return HRESULT_FROM_WIN32(
                     ERROR_TIMEOUT);
             }
-            if (!running_) {
-                return last_error_;
-            }
-            return last_error_ != S_OK
-                ? last_error_
-                : HRESULT_FROM_WIN32(
-                      ERROR_RETRY);
+            return last_error_;
         } catch (
             const std::system_error&
                 error) {
@@ -617,13 +607,12 @@ public:
         }
     }
 
-    std::optional<sync::Version>
-    TakeCommittedVersion() noexcept {
+    bool HasPendingPhraseWrites(const std::filesystem::path& path) const noexcept {
         try {
             std::lock_guard lock(mutex_);
-            return std::exchange(
-                committed_version_,
-                std::nullopt);
+            return std::ranges::any_of(pending_, [&path](const PendingDataMutation& write) {
+                return !write.IsUserEdit() && write.path == path;
+            });
         } catch (
             const std::system_error&
                 error) {
@@ -631,14 +620,14 @@ public:
                 log::CheckHResult(
                     SystemErrorToHResult(
                         error),
-                    "DataPersistenceWorker::TakeCommittedVersion");
+                    "DataPersistenceWorker::HasPendingPhraseWrites");
         } catch (...) {
             std::ignore =
                 log::CheckHResult(
                     E_UNEXPECTED,
-                    "DataPersistenceWorker::TakeCommittedVersion");
+                    "DataPersistenceWorker::HasPendingPhraseWrites");
         }
-        return std::nullopt;
+        return true;
     }
 
 private:
@@ -657,12 +646,8 @@ private:
         }
     }
 
-    HRESULT Start(
-        bool ignore_pause,
-        bool keep_running_on_submit_failure)
-        noexcept {
+    HRESULT Start(bool ignore_pause) noexcept {
         try {
-            bool submit = false;
             {
                 std::lock_guard lock(mutex_);
                 if (running_ ||
@@ -672,9 +657,8 @@ private:
                     return S_OK;
                 }
                 running_ = true;
-                submit = true;
+                last_error_ = S_OK;
             }
-            Expects(submit);
             const HRESULT submitted =
                 SubmitModuleCallback(
                     [self =
@@ -683,12 +667,7 @@ private:
                         self->Run();
                     });
             if (FAILED(submitted)) {
-                if (keep_running_on_submit_failure) {
-                    std::lock_guard lock(mutex_);
-                    last_error_ = submitted;
-                } else {
-                    FailWorker(submitted);
-                }
+                FailWorker(submitted);
             }
             std::ignore =
                 log::CheckHResult(
@@ -717,64 +696,42 @@ private:
 
     void Run() noexcept {
         HRESULT first_failure = S_OK;
+        std::vector<PendingDataMutation> deferred_targets;
         try {
             for (;;) {
-                std::vector<
-                    PendingDataMutation>
-                    batch;
+                std::vector<PendingDataMutation> batch;
+                size_t offset = 0;
                 {
-                    std::lock_guard
-                        lock(mutex_);
-                    if (pending_.empty()) {
+                    const std::lock_guard lock(mutex_);
+                    const auto first = std::ranges::find_if(pending_, [&](const PendingDataMutation& write) {
+                        return std::ranges::none_of(deferred_targets, [&](const PendingDataMutation& target) {
+                            return write.SameTarget(target);
+                        });
+                    });
+                    if (first == pending_.end()) {
                         last_error_ = first_failure;
                         running_ = false;
                         completed_.notify_all();
                         return;
                     }
-                    const auto& first = pending_.front();
-                    const size_t limit = first.policy == DataWritePolicy::SingleAttempt ? 1 : sync::Channel::kMaxRecords;
-                    batch.reserve(
-                        std::min(
-                            pending_.size(),
-                            limit));
-                    auto promotion =
-                        pending_.begin();
-                    const bool batch_phrase = !first.data_mutation || first.data_mutation->kind == data::Kind::PhraseFrequency;
-                    while (promotion !=
-                               pending_.end() &&
-                           batch.size() < limit &&
-                           promotion->path ==
-                               first.path) {
-                        if (promotion->writer != first.writer || promotion->policy != first.policy) {
+                    offset = gsl::narrow_cast<size_t>(first - pending_.begin());
+                    const size_t limit = first->policy == DataWritePolicy::SingleAttempt || first->IsUserEdit()
+                        ? 1 : sync::Channel::kMaxRecords;
+                    batch.reserve(std::min(pending_.size() - offset, limit));
+                    for (auto item = first; item != pending_.end() && batch.size() < limit; ++item) {
+                        if (!item->SameTarget(*first) || item->writer != first->writer ||
+                            item->policy != first->policy) {
                             break;
                         }
-                        if (!batch_phrase &&
-                            !batch.empty()) {
-                            break;
-                        }
-                        const bool current_phrase =
-                            !promotion
-                                 ->data_mutation ||
-                            promotion
-                                    ->data_mutation
-                                    ->kind ==
-                                data::Kind::
-                                    PhraseFrequency;
-                        if (batch_phrase !=
-                            current_phrase) {
-                            break;
-                        }
-                        batch.push_back(
-                            *promotion++);
+                        batch.push_back(*item);
                     }
                 }
 
-                HRESULT persisted =
-                    S_OK;
-                if (batch.front()
-                        .writer) {
+                const auto& first = batch.front();
+                HRESULT persisted;
+                if (first.writer) {
                     data::Request request;
-                    request.user_dictionary_selection = batch.front().user_dictionary_selection;
+                    request.user_dictionary_selection = first.user_dictionary_selection;
                     auto& mutations = request.mutations;
                     mutations.reserve(
                         batch.size());
@@ -803,66 +760,51 @@ private:
                                               .word,
                                   });
                     }
-                    data::Result
-                        data_result;
-                    persisted =
-                        batch.front().writer(
-                            request,
-                            data_result,
-                            trace::
-                                NormalizeContext(
-                                    batch.front()
-                                        .persistence_trace));
-                    if (persisted == S_OK) {
-                        if (const auto version =
-                                PhraseFrequencyVersionFromResult(
-                                    data_result)) {
-                            std::lock_guard
-                                lock(mutex_);
-                            committed_version_ =
-                                *version;
-                        }
+                    data::Result data_result;
+                    persisted = first.writer(request, data_result, trace::NormalizeContext(first.persistence_trace));
+                } else if (first.IsUserEdit()) {
+                    DictionaryRuntime dictionary;
+                    dictionary.SetConfiguredUserDictPath(first.path, first.user_dictionary_selection.value_or(L""));
+                    HRESULT initialized = S_OK;
+                    if (first.directory_publisher) {
+                        dictionary.SetUserDirectoryPublisher(first.directory_publisher);
+                        initialized = dictionary.InitializeUserDictionarySharing();
                     }
+                    persisted = FAILED(initialized) ? initialized : dictionary.AddUserEntryResult(
+                        UnpackWubiCode(first.data_mutation->packed_code), first.data_mutation->word, first.path);
                 } else {
-                    sync::Version
-                        committed;
-                    persisted =
-                        PersistPhraseFrequencyBatch(
-                            batch,
-                            &committed);
-                    if (persisted ==
-                        S_OK) {
-                        std::lock_guard
-                            lock(mutex_);
-                        committed_version_ =
-                            committed;
-                    }
+                    persisted = PersistPhraseFrequencyBatch(batch, nullptr);
                 }
-                if (FAILED(persisted)) {
-                    std::ignore = log::CheckHResult(
-                        persisted, "DataPersistenceWorker::Persist");
-                    const bool wrong_dictionary = persisted == data::kUserDictionarySelectionChanged &&
-                        batch.front().FailureKind() == DictionaryFailureKind::UserDictionaryEdit;
-                    if (!wrong_dictionary && batch.front().policy != DataWritePolicy::SingleAttempt) {
-                        FailWorker(persisted);
-                        return;
-                    }
-                    // Do not replay an edit for a different dictionary or a request with an uncertain receipt.
-                    if (first_failure == S_OK) first_failure = persisted;
-                }
+                if (persisted != S_OK && SUCCEEDED(persisted)) persisted = E_UNEXPECTED;
+                const bool retry = first.policy == DataWritePolicy::Batch &&
+                    RetryableDataWrite(persisted) &&
+                    (!first.IsUserEdit() || persisted != HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+                if (retry) deferred_targets.push_back(first);
                 std::shared_ptr<DictionaryFailureObserver> observer;
                 {
                     const std::lock_guard lock(mutex_);
-                    for (size_t index = 0;
-                         index <
-                         batch.size();
-                         ++index) {
-                        pending_.pop_front();
+                    auto begin = pending_.begin() + gsl::narrow_cast<std::ptrdiff_t>(offset);
+                    const auto end = begin + gsl::narrow_cast<std::ptrdiff_t>(batch.size());
+                    if (!retry) {
+                        pending_.erase(begin, end);
                     }
-                    if (FAILED(persisted)) observer = failure_observer_;
+                    if (FAILED(persisted) || first.report_phrase_completion) observer = failure_observer_;
                 }
-                if (observer) {
-                    observer->OnDictionaryFailure({batch.front().FailureKind(), persisted});
+                if (FAILED(persisted)) {
+                    std::ignore = log::CheckHResult(persisted, "DataPersistenceWorker::Persist");
+                    if (first_failure == S_OK) first_failure = persisted;
+                }
+                if (observer && first.report_phrase_completion) {
+                    if (!retry) {
+                        observer->OnUserPhraseWriteCompleted({
+                            .result = persisted,
+                            .packed_code = first.data_mutation ? first.data_mutation->packed_code : 0u,
+                            .word = first.data_mutation ? first.data_mutation->word : std::wstring{},
+                            .notify_config = !first.writer,
+                        });
+                    }
+                } else if (observer && FAILED(persisted)) {
+                    observer->OnDictionaryFailure({first.FailureKind(), persisted});
                 }
             }
         } catch (const std::bad_alloc&) {
@@ -876,13 +818,17 @@ private:
 
     void FailWorker(HRESULT error) noexcept {
         std::shared_ptr<DictionaryFailureObserver> observer;
-        DictionaryFailureKind kind = DictionaryFailureKind::Persistence;
+        std::optional<DictionaryFailureKind> failure_kind;
+        bool phrase_completion = false;
         try {
             std::lock_guard lock(mutex_);
             last_error_ = error;
             running_ = false;
             observer = failure_observer_;
-            if (!pending_.empty()) kind = pending_.front().FailureKind();
+            for (const auto& write : pending_) {
+                if (write.report_phrase_completion) phrase_completion = true;
+                else if (!failure_kind) failure_kind = write.FailureKind();
+            }
             completed_.notify_all();
         } catch (
             const std::system_error&
@@ -903,7 +849,8 @@ private:
                 error,
                 "DataPersistenceWorker::Worker");
         if (observer) {
-            observer->OnDictionaryFailure({kind, error});
+            if (phrase_completion) observer->OnUserPhraseWriteCompleted({.result = error});
+            if (failure_kind) observer->OnDictionaryFailure({*failure_kind, error});
         }
     }
 
@@ -916,8 +863,6 @@ private:
     HRESULT last_error_ = S_OK;
     bool running_ = false;
     bool paused_ = false;
-    std::optional<sync::Version>
-        committed_version_;
     std::shared_ptr<DictionaryFailureObserver> failure_observer_;
 };
 
@@ -992,6 +937,11 @@ HRESULT DictionaryStore::
     if (!DataBrokerEnabled()) {
         return E_ACCESSDENIED;
     }
+    return QueueUserDictionaryMutation(std::move(mutation), persistence_trace, false);
+}
+
+HRESULT DictionaryStore::QueueUserDictionaryMutation(
+    data::Mutation mutation, const trace::Context& persistence_trace, bool report_phrase_completion) noexcept {
     try {
         auto selection = mutation.kind == data::Kind::UserDictionary
             ? std::optional{user_dictionary_selection_} : std::nullopt;
@@ -1003,23 +953,26 @@ HRESULT DictionaryStore::
         return data_persistence_
             ->Enqueue(
                 std::move(mutation),
+                user_dict_path_,
                 data_writer_,
                 persistence_trace,
                 data_write_policy_,
-                std::move(selection));
+                std::move(selection),
+                user_directory_publisher_,
+                report_phrase_completion);
     } catch (const std::bad_alloc&) {
-        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
+        if (!report_phrase_completion) ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, E_OUTOFMEMORY);
         return E_OUTOFMEMORY;
     } catch (const std::system_error& error) {
         const HRESULT result = SystemErrorToHResult(error);
-        ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, result);
+        if (!report_phrase_completion) ReportDictionaryFailure(DictionaryFailureKind::UserDictionaryEdit, result);
         return result;
     }
 }
 
 HRESULT DictionaryStore::ApplyDataMutations(
     std::span<const data::Mutation> mutations, data::Result& result,
-    const trace::Context& trace) const noexcept {
+    const trace::Context& trace) noexcept {
     if (!data_writer_) {
         std::ignore = log::CheckHResult(E_ACCESSDENIED, "DictionaryStore::MissingDataWriter");
         return E_ACCESSDENIED;
@@ -1030,7 +983,18 @@ HRESULT DictionaryStore::ApplyDataMutations(
         if (!mutations.empty() && mutations.front().kind == data::Kind::UserDictionary) {
             request.user_dictionary_selection = user_dictionary_selection_;
         }
-        return data_writer_(request, result, trace);
+        request.expected_config_revision = data_config_revision_;
+        const HRESULT applied = data_writer_(request, result, trace);
+        if (applied == S_OK && data_config_revision_) {
+            const auto expected = *data_config_revision_;
+            if (result.config_revision < expected || result.config_revision - expected > 1) {
+                constexpr HRESULT invalid = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+                std::ignore = log::CheckHResult(invalid, "DictionaryStore::DataConfigRevision");
+                return invalid;
+            }
+            data_config_revision_ = result.config_revision;
+        }
+        return applied;
     } catch (const std::bad_alloc&) {
         std::ignore = log::CheckHResult(E_OUTOFMEMORY, "DictionaryStore::ApplyDataMutations");
         return E_OUTOFMEMORY;
@@ -1050,27 +1014,16 @@ HRESULT DictionaryStore::
     if (target_path.empty()) {
         return E_INVALIDARG;
     }
-    data::Result data_result;
     const HRESULT applied =
         ApplyDataMutations(
             std::span(
                 &mutation, 1),
-            data_result,
             trace::CreateContext());
     if (FAILED(applied)) {
         return applied;
     }
     SetPhraseFreqPath(
         target_path);
-    if (const auto version =
-            PhraseFrequencyVersionFromResult(
-                data_result)) {
-        phrase_freq_sync_version_ =
-            *version;
-    } else {
-        phrase_freq_sync_version_ =
-            {};
-    }
     return S_OK;
 }
 
@@ -1080,16 +1033,7 @@ HRESULT DictionaryStore::
     if (!data_persistence_) {
         return S_OK;
     }
-    const HRESULT flushed =
-        data_persistence_
-            ->Flush(timeout_ms);
-    if (const auto committed =
-            data_persistence_
-                ->TakeCommittedVersion()) {
-        phrase_freq_sync_version_ =
-            *committed;
-    }
-    return flushed;
+    return data_persistence_->Flush(timeout_ms);
 }
 
 size_t DictionaryStore::
@@ -1186,31 +1130,13 @@ HRESULT DictionaryStore::
         const HRESULT persisted =
             PersistPhraseFrequencyBatch(
                 batch,
-                &committed);
+                &committed, &dictionary_state_.PromotedPhrases());
         if (FAILED(persisted)) {
             return persisted;
         }
         SetPhraseFreqPath(file_path);
         phrase_freq_sync_version_ =
             committed;
-        for (const auto& mutation :
-             mutations) {
-            if (mutation.operation ==
-                data::Operation::Remove) {
-                std::ignore =
-                    EraseWordFromCodeMap(
-                        dictionary_state_
-                            .PromotedPhrases(),
-                        mutation.packed_code,
-                        mutation.word);
-            } else {
-                PromotePhraseInMap(
-                    dictionary_state_
-                        .PromotedPhrases(),
-                    mutation.packed_code,
-                    mutation.word);
-            }
-        }
         return S_OK;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
@@ -1433,25 +1359,12 @@ HRESULT DictionaryStore::ClearPhraseFrequenciesResult(const std::filesystem::pat
         return E_ACCESSDENIED;
     }
 
-    const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(target_path);
-    ScopedFileHandle folder;
-    const HRESULT opened = OpenDataItemNoReparse(channel_dir, true, 0, folder);
-    if (!log::CheckHResult(opened, "ClearPhraseFrequencies::OpenChannel")) return opened;
-    if (opened == S_OK) {
-        const HRESULT removed = RemoveFileNoReparse(channel_dir / L"journal.bin");
-        if (!log::CheckHResult(removed, "ClearPhraseFrequencies::RemoveJournal")) return removed;
-    }
-
-    const HRESULT saved = WritePhraseFreqSnapshot(target_path, {});
+    sync::Version committed;
+    const HRESULT saved = RestorePhraseFrequencySnapshot(target_path, {}, true,
+        committed, dictionary_state_.PromotedPhrases());
     if (FAILED(saved)) return saved;
     SetPhraseFreqPath(target_path);
-    dictionary_state_.PromotedPhrases().clear();
-    phrase_freq_sync_version_ = {};
-    const sync::Channel channel(channel_dir, {sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency});
-    sync::Batch batch;
-    if (SUCCEEDED(channel.Read({}, batch))) {
-        phrase_freq_sync_version_ = batch.version;
-    }
+    phrase_freq_sync_version_ = committed;
     return S_OK;
 }
 
@@ -1528,16 +1441,11 @@ HRESULT DictionaryStore::
             target_path,
             entries,
             replace_existing,
-            committed);
+            committed, dictionary_state_.PromotedPhrases());
     if (FAILED(restored)) {
         return restored;
     }
     SetPhraseFreqPath(target_path);
-    RestorePhraseFrequenciesInMap(
-        dictionary_state_
-            .PromotedPhrases(),
-        entries,
-        replace_existing);
     phrase_freq_sync_version_ =
         committed;
     return S_OK;
@@ -1552,34 +1460,32 @@ HRESULT DictionaryStore::LoadPhraseFrequenciesResult(
     const HRESULT flushed = FlushDataPersistence();
     if (FAILED(flushed)) return flushed;
     if (file_path.empty()) return E_INVALIDARG;
-    SetPhraseFreqPath(file_path);
     const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(file_path);
-    const std::filesystem::path snapshot_path = channel_dir / L"snapshot.qfreq";
-
-    std::string raw_bytes;
-    HRESULT read = ReadFileToUtf8StringResult(file_path, raw_bytes);
-    if (FAILED(read) && IsProcessAppContainer()) {
-        read = ReadFileToUtf8StringResult(snapshot_path, raw_bytes);
-    }
-    if (FAILED(read)) return read;
-
-    const std::span<const uint8_t> byte_span = codec::AsByteSpan(raw_bytes);
-    std::map<uint32_t, std::vector<std::wstring>> parsed;
-    if (!DecodePhraseFreqSnapshot(byte_span, parsed)) {
-        // Backward-compatible fallback for legacy UTF-8 text format (code word1 word2 ...)
-        WubiMappedDict::ParseTextDictEntries(Utf8ToWide(StripUtf8Bom(raw_bytes)), parsed);
-        FilterMultiCharacterPhrasesOnly(parsed);
-    }
-    dictionary_state_.PromotedPhrases() = std::move(parsed);
-
-    std::error_code ec;
-    if (std::filesystem::exists(channel_dir / L"journal.bin", ec)) {
-        const sync::Channel channel(channel_dir, {sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency});
-        sync::Batch batch;
-        if (SUCCEEDED(channel.Read({}, batch))) {
-            phrase_freq_sync_version_ = batch.version;
+    dict_import::WordMap parsed;
+    const auto read_snapshot = [&]() -> HRESULT {
+        std::string raw;
+        HRESULT read = ReadFileToUtf8StringResult(file_path, raw);
+        if (FAILED(read) && IsProcessAppContainer()) {
+            read = ReadFileToUtf8StringResult(channel_dir / L"snapshot.qfreq", raw);
         }
+        return FAILED(read) ? read : DecodePhraseFrequencyFile(raw, parsed);
+    };
+    sync::Version loaded;
+    std::error_code ec;
+    const bool has_journal = std::filesystem::exists(channel_dir / L"journal.bin", ec);
+    if (ec) return Win32ErrorToHResult(gsl::narrow_cast<DWORD>(ec.value()));
+    HRESULT result;
+    if (has_journal) {
+        const sync::Channel channel(channel_dir, {sync::DataType::PhraseFrequency, kGuidSyncSourcePhraseFrequency});
+        result = channel.Synchronize(loaded, sync::InputBoundary::NewInput, read_snapshot,
+            [](std::span<const sync::Change>) { return E_UNEXPECTED; });
+    } else {
+        result = read_snapshot();
     }
+    if (!log::CheckHResult(result, "LoadPhraseFrequencies")) return result;
+    SetPhraseFreqPath(file_path);
+    dictionary_state_.PromotedPhrases().swap(parsed);
+    phrase_freq_sync_version_ = loaded;
     return S_OK;
 }
 
@@ -1613,22 +1519,11 @@ HRESULT DictionaryStore::SynchronizePhraseFrequencies(sync::InputBoundary bounda
     if (boundary == sync::InputBoundary::Composing) {
         return S_FALSE;
     }
-    if (PendingDataMutations() >
-        0) {
-        return S_FALSE;
-    }
     const std::filesystem::path freq_path = phrase_freq_path_;
     if (freq_path.empty()) {
         return S_OK;
     }
-    if (data_persistence_) {
-        if (const auto committed =
-                data_persistence_
-                    ->TakeCommittedVersion()) {
-            phrase_freq_sync_version_ =
-                *committed;
-        }
-    }
+    if (data_persistence_ && data_persistence_->HasPendingPhraseWrites(freq_path)) return S_FALSE;
     const std::filesystem::path channel_dir = GetSyncChannelDirectoryForFile(freq_path);
     std::error_code ec;
     if (!IsProcessAppContainer()) {
@@ -1669,14 +1564,14 @@ HRESULT DictionaryStore::SynchronizePhraseFrequencies(sync::InputBoundary bounda
         [&]() -> HRESULT {
             const std::filesystem::path snapshot_path = channel_dir / L"snapshot.qfreq";
             std::string raw;
-            if (!ReadFileToUtf8String(snapshot_path, raw) && !ReadFileToUtf8String(freq_path, raw)) {
-                return E_FAIL;
+            HRESULT read = ReadFileToUtf8StringResult(snapshot_path, raw);
+            if (read == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || read == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) {
+                read = ReadFileToUtf8StringResult(freq_path, raw);
             }
-            const std::span<const uint8_t> bytes = codec::AsByteSpan(raw);
-            std::map<uint32_t, std::vector<std::wstring>> loaded;
-            if (!DecodePhraseFreqSnapshot(bytes, loaded)) {
-                return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-            }
+            if (FAILED(read)) return read;
+            dict_import::WordMap loaded;
+            const HRESULT decoded = DecodePhraseFrequencyFile(raw, loaded);
+            if (FAILED(decoded)) return decoded;
             dictionary_state_.PromotedPhrases().swap(loaded);
             ++phrase_freq_snapshot_syncs_;
             return S_OK;

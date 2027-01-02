@@ -346,7 +346,7 @@ HRESULT ConfigStore::SaveLocked(
                 ? &trace->trace_id
                 : nullptr,
             broker_activity_id,
-            manage_logon ? &logon : nullptr);
+            manage_logon ? &logon : nullptr, expected_revision);
     if (FAILED(result)) {
         if (manage_logon) {
             const HRESULT rollback = sync_launcher_task(was_enabled);

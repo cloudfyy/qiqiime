@@ -243,7 +243,14 @@ try {
                 if ($relay.ExitCode -ne 0) { throw "No receipt for the staged request ($action): $($relay.ExitCode)." }
             } finally { $relay.Dispose() }
             & $ProbePath $check $subkey $localState
-            if ($LASTEXITCODE -ne 0) { throw "The packaged probe file verifier failed ($action $check): $LASTEXITCODE." }
+            if ($LASTEXITCODE -ne 0) {
+                $tail = if (Test-Path -LiteralPath $diagnostics) {
+                    Read-QiQiBrokerLogTail -Path $diagnostics
+                } else {
+                    'No Broker diagnostic log was written.'
+                }
+                throw "The packaged probe file verifier failed ($action $check): $LASTEXITCODE.`n$tail"
+            }
         }
     }
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'QiQiIME\user_dict.txt')) {

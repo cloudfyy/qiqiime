@@ -723,7 +723,8 @@ HRESULT SaveConfigToRegistryResult(
     const wchar_t* subkey,
     const GUID* commit_trace_id,
     const GUID* commit_activity_id,
-    const LauncherLogonRegistration* logon_registration) noexcept {
+    const LauncherLogonRegistration* logon_registration,
+    std::optional<uint64_t> expected_revision) noexcept {
     try {
         const detail::
             ScopedConfigRegistryWrite
@@ -753,6 +754,12 @@ HRESULT SaveConfigToRegistryResult(
                 open_error);
             return HRESULT_FROM_WIN32(
                 open_error);
+        }
+        if (expected_revision) {
+            uint64_t current = 0;
+            const HRESULT read = ReadConfigSequence(key.Get(), current);
+            if (FAILED(read)) return read;
+            if (current != *expected_revision) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         }
         HRESULT result = S_OK;
         ForEachConfigField(

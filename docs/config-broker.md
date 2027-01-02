@@ -74,6 +74,13 @@ Data operations use one `IQiQiDataBroker::Apply` envelope for:
 | `PhraseFrequency` | reorder, remove, clear, merge/replace restore |
 | `PrimaryDictionary` | publish the configured shared snapshot or restore a validated managed custom dictionary |
 
+The data envelope can carry the configuration revision captured by a complete
+backup restore. When present, the Broker compares it before the first file write.
+It returns the revision after each directory publication in the trace receipt.
+The restore client advances to that returned revision for the next data item and
+uses it for the final configuration CAS. A stale plan does not replace settings
+that another window saved after restore preparation.
+
 Ordinary primary-dictionary publication is pathless: the Broker resolves and
 reads the configured custom source, validates/compiles it, and publishes the
 managed snapshot. Settings/backup may independently read that source for
@@ -257,6 +264,11 @@ Phrase learning and input-time pin/delete/block update the in-memory
 `DictionaryState` immediately, then enqueue one deferred persistence request.
 The worker uses the Windows module-aware system thread pool, serializes queue
 consumption, and combines phrase changes into one ChangeSync publication.
+A retryable failure remains queued for only that target; other dictionary or
+phrase destinations continue in the same run. The worker never treats a write
+receipt as proof that local state has consumed the peer journal. The explicit
+clipboard add-word action uses the same worker and returns its confirmation
+after the authoritative write.
 TSF teardown schedules a drain without waiting for the Broker. A user-dictionary
 request carries its configured selection, including an explicit empty value
 for the default. The writer checks it under the same lock as the mutation.

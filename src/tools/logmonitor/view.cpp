@@ -222,17 +222,14 @@ void MonitorWindow::Impl::SelectAllRows() {
     SyncSelectionFromList();
 }
 
-void MonitorWindow::Impl::RebuildRows() {
+void MonitorWindow::Impl::RebuildRows(bool reset_follow_watermark) {
     std::vector<uint64_t> next;
     next.reserve(Current().Events().size());
     for (const auto& event : Current().Events()) {
         if (filter.Matches(event)) next.push_back(event.id);
     }
     ApplyRows(std::move(next));
-    follow_watermark =
-        rows.empty()
-        ? 0
-        : rows.back();
+    if (reset_follow_watermark) follow_watermark = rows.empty() ? 0 : rows.back();
 }
 
 void MonitorWindow::Impl::AppendRows(
@@ -511,13 +508,6 @@ void MonitorWindow::Impl::Tick() {
     if (refresh_choices) {
         collector.PollLoss();
     }
-    if (!diagnostic_view &&
-        log_buffer_changed) {
-        AppendRows(added_log_rows);
-    } else if (diagnostic_view &&
-        diagnostic_buffer_changed) {
-        AppendRows(added_diagnostic_rows);
-    }
     const bool current_view_changed =
         diagnostic_view
         ? diagnostic_buffer_changed
@@ -525,12 +515,18 @@ void MonitorWindow::Impl::Tick() {
     const bool focused_process_refresh =
         current_view_changed &&
         !filter.process.empty();
+    const auto previous_pid = filter.pid;
     if ((refresh_choices &&
          (log_buffer_changed ||
           diagnostic_buffer_changed)) ||
         focused_process_refresh ||
         process_choices_pending) {
         RefreshProcessChoices();
+    }
+    if (filter.pid != previous_pid) {
+        RebuildRows(false);
+    } else if (current_view_changed) {
+        AppendRows(diagnostic_view ? added_diagnostic_rows : added_log_rows);
     }
     if (metrics_view && (::GetTickCount64() - metric_display_tick_ms >= kMetricDisplayRefreshIntervalMs ||
             metrics.Status().capture_generation != metric_display_generation ||

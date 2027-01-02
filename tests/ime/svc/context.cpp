@@ -105,6 +105,9 @@ void TestAdditionalContextLifecycleCoverage(gsl::not_null<QiQiTextService*> serv
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'A', 0, &eaten) == E_OUTOFMEMORY && !eaten);
         QIQI_TEST_CHECK(context->get_document_calls_ != 0 && context->start_composition_calls_ == 0 &&
             !context->layout_sink_ && context->range_->text_.empty());
+        GUID unknown{};
+        QIQI_TEST_CHECK(::CoCreateGuid(&unknown) == S_OK);
+        QIQI_TEST_CHECK(service->OnPreservedKey(context.Get(), unknown, &eaten) == S_OK && !eaten);
         context->get_document_callback_ = {};
         QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), 'B', 0, &eaten) == S_OK && eaten);
         QIQI_TEST_CHECK(context->range_->text_ == L"b" && context->layout_sink_);

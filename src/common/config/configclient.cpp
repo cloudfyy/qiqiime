@@ -1626,6 +1626,9 @@ HRESULT ApplyDataMutations(
                         data::DecodeResult(
                             result_bytes,
                             output);
+                    if (SUCCEEDED(result) && request.expected_config_revision) {
+                        output.config_revision = operation.GetResult().revision;
+                    }
                 }
             }
         }

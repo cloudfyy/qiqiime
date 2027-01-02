@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -138,7 +139,8 @@ HRESULT SaveConfigToRegistryResult(
     const GUID* commit_trace_id = nullptr,
     const GUID* commit_activity_id =
         nullptr,
-    const LauncherLogonRegistration* logon_registration = nullptr) noexcept;
+    const LauncherLogonRegistration* logon_registration = nullptr,
+    std::optional<uint64_t> expected_revision = std::nullopt) noexcept;
 bool SaveConfigToRegistry(
     const QiQiConfig& config,
     const wchar_t* subkey =

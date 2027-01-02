@@ -621,12 +621,17 @@ void TestDataTransport() {
         .mutations = {{.kind = data::Kind::UserDictionary, .operation = data::Operation::Add,
             .packed_code = PackWubiCode(L"abcd"), .word = L"sample"}},
         .user_dictionary_selection = L"C:\\Dictionaries\\selected.txt",
+        .expected_config_revision = 42,
     };
     std::vector<uint8_t> bound_bytes;
     data::Request bound;
     QIQI_TEST_CHECK(data::EncodeRequest(user_edit, bound_bytes) == S_OK);
     QIQI_TEST_CHECK(data::DecodeRequest(bound_bytes, bound) == S_OK &&
-        bound.user_dictionary_selection == user_edit.user_dictionary_selection);
+        bound.user_dictionary_selection == user_edit.user_dictionary_selection &&
+        bound.expected_config_revision == user_edit.expected_config_revision);
+    auto invalid_revision = user_edit;
+    invalid_revision.expected_config_revision = 0;
+    QIQI_TEST_CHECK(data::ValidateRequest(invalid_revision) == E_INVALIDARG);
     QIQI_TEST_CHECK(
         decoded.mutations.size() ==
             2 &&

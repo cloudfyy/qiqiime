@@ -11,6 +11,7 @@
 #include <expected>
 #include <functional>
 #include <list>
+#include <set>
 #include <map>
 #include <utility>
 
@@ -86,6 +87,9 @@ private:
     std::string bytes_;
 };
 
+enum class DraftImportConflicts { Reject, Overwrite };
+inline constexpr HRESULT kDraftImportConflict = HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+
 Result<Glyph> ParseGlyph(std::string_view input, std::wstring_view character);
 
 class Document final {
@@ -103,10 +107,12 @@ public:
     Result<Selection> Select(std::wstring_view character, std::stop_token stop = {},
         const LoadProgressSink& report_progress = {});
     Result<std::wstring> Import(const std::filesystem::path& file, std::stop_token stop = {},
-        const LoadProgressSink& report_progress = {});
+        const LoadProgressSink& report_progress = {},
+        DraftImportConflicts conflicts = DraftImportConflicts::Reject);
     Result<RecoveredDraft> Recover(const std::filesystem::path& file, std::stop_token stop = {},
         const LoadProgressSink& report_progress = {});
     Result<void> Export(const std::filesystem::path& file) const;
+    void MarkExported() noexcept { unsaved_marks_.clear(); }
 
     const Groups& Marks(const Selection& selection) const;
     AnnotationCoverage Coverage(std::wstring_view character) const;
@@ -138,6 +144,7 @@ private:
     OutlineDownload download_;
     std::vector<std::wstring> worklist_;
     Entries entries_;
+    std::set<std::wstring, std::less<>> unsaved_marks_;
     std::list<std::pair<std::wstring, std::shared_ptr<const Glyph>>> cache_;
 };
 

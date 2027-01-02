@@ -54,6 +54,23 @@ void SelectFilter(HWND window, ControlId id, int index) noexcept {
 }
 
 struct MonitorWindowTestAccess {
+    static void ExerciseAutomaticPidChange(const MonitorWindow& window) {
+        auto& ui = *window.impl_;
+        ui.events.Clear();
+        ui.filter = {};
+        ::SetWindowTextW(ui.Child(Process), L"Code.exe");
+        ui.Refilter();
+        ui.pending.Push(tests::MakeEvent(L"first process"));
+        ui.Tick();
+        QIQI_TEST_CHECK(ui.rows.size() == 1 && ui.filter.pid == 42 && ui.automatic_pid);
+        auto second = tests::MakeEvent(L"second process");
+        second.pid = 43;
+        ui.pending.Push(std::move(second));
+        ui.Tick();
+        QIQI_TEST_CHECK(ui.rows.size() == 2 && !ui.filter.pid && !ui.automatic_pid &&
+            ListView_GetItemCount(ui.Child(List)) == 2);
+    }
+
     static void ExerciseLogFollowing(
         const MonitorWindow& window) {
         auto& ui = *window.impl_;
@@ -589,6 +606,7 @@ void RunMetricsViewTests() {
         QIQI_TEST_CHECK(::MessageBoxW(window.Handle(), L"Outer automatic dismissal", L"Test", MB_OK) == IDOK);
     });
     MonitorWindowTestAccess::Exercise(window);
+    MonitorWindowTestAccess::ExerciseAutomaticPidChange(window);
     MonitorWindowTestAccess::ExerciseLogFollowing(
         window);
 }

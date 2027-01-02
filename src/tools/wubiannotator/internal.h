@@ -39,7 +39,7 @@ enum class Control : int {
 enum class Mode { Edit, Take, Writing };
 enum class WorklistFilter : int { All, Unmarked, Marked, Partial, Complete };
 enum class DraftAction { Import, Export, Recover };
-enum class DraftImportMode { Manual, Startup };
+enum class DraftImportMode { Manual, Startup, OverwriteConflicts };
 
 struct DraftResume {
     std::wstring character;
@@ -147,6 +147,7 @@ private:
     std::optional<Selection> selected_;
     std::wstring draft_name_;
     std::wstring loading_draft_name_;
+    std::filesystem::path loading_import_path_;
     std::wstring progress_text_;
     std::vector<std::wstring> visible_;
     std::vector<HWND> numbers_;

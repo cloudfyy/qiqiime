@@ -261,8 +261,7 @@ HRESULT WriteUpdatedUserDictFiles(
     }
     SourceMeta meta{};
     if (QueryFileSizeAndMtime(dict_path, meta.size, meta.mtime)) {
-        const auto dictionary_text = SerializeDictEntriesToUtf8(entries);
-        meta.hash = codec::ComputeFnv1a64(codec::AsByteSpan(dictionary_text));
+        meta.hash = codec::ComputeFnv1a64(bytes);
         std::ignore = WriteSourceMeta(channel_dir / L"source.meta", meta);
     }
     return S_OK;

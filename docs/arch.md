@@ -301,12 +301,18 @@ must not publish partially applied candidate state or advance a successful versi
 Configuration/dictionary updates do not promise immediate cross-process visibility.
 
 Phrase ordering uses checksummed `QPF1` storage, with legacy text reading retained.
+A damaged `QPF1` is not treated as legacy text; reads preserve the last applied state.
 Normal desktop and `lpacCom` processes submit semantic mutations to the Broker;
 input paths update candidate memory immediately and queue persistence on the
-module-aware Windows thread pool. TSF deactivation and destruction schedule any
+module-aware Windows thread pool. A write receipt does not advance the locally applied
+version; the next safe input boundary still reads peer changes from the journal or
+snapshot. The clipboard add-word shortcut also queues its write and confirms it only
+after completion. TSF deactivation and destruction schedule any
 remaining work without waiting or writing on the host thread. Each user-dictionary
 edit retains its original configured dictionary selection; the Broker rejects a
-stale selection and does not let that edit block newer work in the queue.
+stale selection. A transient failure delays retries for that destination without
+blocking other destinations. The worker limits retries and does not replay a request
+with an uncertain receipt.
 AppContainer processes consume the Broker-published snapshot/journal. Large restore operations rotate
 the ChangeSync baseline instead of publishing an unbounded delta journal.
 Apply dictionary/ordering updates at safe focus/new-input boundaries, not in the
@@ -338,6 +344,10 @@ dictionary-change journals.
 Settings failures retain edits and report the real error. Notification failure
 reports "saved but not propagated" rather than rolling back a completed save.
 Open settings merge external field changes without discarding local unsaved edits.
+ZIP restore also binds the configuration it parsed to its starting revision. On the
+desktop, each restore write checks that revision and returns the revision observed
+by the Broker after its own write. Restore never takes a newer cached revision to
+authorize an older plan; a conflict after a completed write is reported as partial.
 The standalone Settings window owns its single-instance mutex; EXE callers do not
 pre-create it. The IME does not create a Settings window in the host process;
 it activates or launches the standalone process and then relies on the existing

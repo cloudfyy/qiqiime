@@ -37,22 +37,27 @@ std::optional<uint32_t> QiQiTextService::ReadTouchKeyboardPageKey(WPARAM key) co
 }
 
 STDMETHODIMP QiQiTextService::OnSetFocus(BOOL fForeground) {
-    HandleFocusChanged(fForeground != FALSE, FocusNotificationSource::KeyEvent);
-    if (fForeground && !password_context_)  ObserveFocusedPasswordContext();
-    return S_OK;
+    return InvokeTsfCallback("QiQiTextService::OnSetFocus", [&] {
+        HandleFocusChanged(fForeground != FALSE, FocusNotificationSource::KeyEvent);
+        if (fForeground && !password_context_) ObserveFocusedPasswordContext();
+        return S_OK;
+    });
 }
 
 STDMETHODIMP QiQiTextService::OnTestKeyDown(
     ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten) noexcept {
     if (!pfEaten) return E_INVALIDARG;
-    if (ReadTouchKeyboardPageKey(wParam)) {
-        shift_tap_.Reset();
-        *pfEaten = TRUE;
+    *pfEaten = FALSE;
+    return InvokeTsfCallback("QiQiTextService::OnTestKeyDown", [&] {
+        if (ReadTouchKeyboardPageKey(wParam)) {
+            shift_tap_.Reset();
+            *pfEaten = TRUE;
+            return S_OK;
+        }
+        const KeyEvent key = ReadKeyEvent(wParam, lParam);
+        HandleTestKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
         return S_OK;
-    }
-    const KeyEvent key = ReadKeyEvent(wParam, lParam);
-    HandleTestKeyDown(pic, key, gsl::not_null<BOOL*>(pfEaten));
-    return S_OK;
+    });
 }
 
 STDMETHODIMP QiQiTextService::OnKeyDown(
@@ -113,8 +118,11 @@ STDMETHODIMP QiQiTextService::OnTestKeyUp(
         *pfEaten = TRUE;
         return S_OK;
     }
-    HandleTestKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), gsl::not_null<BOOL*>(pfEaten));
-    return S_OK;
+    *pfEaten = FALSE;
+    return InvokeTsfCallback("QiQiTextService::OnTestKeyUp", [&] {
+        HandleTestKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), gsl::not_null<BOOL*>(pfEaten));
+        return S_OK;
+    });
 }
 
 STDMETHODIMP QiQiTextService::OnKeyUp(
@@ -124,14 +132,20 @@ STDMETHODIMP QiQiTextService::OnKeyUp(
         *pfEaten = TRUE;
         return S_OK;
     }
-    HandleKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), lParam, gsl::not_null<BOOL*>(pfEaten));
-    return S_OK;
+    *pfEaten = FALSE;
+    return InvokeTsfCallback("QiQiTextService::OnKeyUp", [&] {
+        HandleKeyUp(pic, gsl::narrow_cast<uint32_t>(wParam), lParam, gsl::not_null<BOOL*>(pfEaten));
+        return S_OK;
+    });
 }
 
 STDMETHODIMP QiQiTextService::OnPreservedKey(ITfContext* pic, REFGUID rguid, BOOL* pfEaten) {
     if (!pfEaten) return E_INVALIDARG;
-    HandlePreservedKey(pic, rguid, gsl::not_null<BOOL*>(pfEaten));
-    return S_OK;
+    *pfEaten = FALSE;
+    return InvokeTsfCallback("QiQiTextService::OnPreservedKey", [&] {
+        HandlePreservedKey(pic, rguid, gsl::not_null<BOOL*>(pfEaten));
+        return S_OK;
+    });
 }
 
 } // namespace qiqi

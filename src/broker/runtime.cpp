@@ -609,6 +609,10 @@ HRESULT Runtime::ApplyDataMutations(
             if (FAILED(result)) {
                 return result;
             }
+            if (request.expected_config_revision &&
+                *request.expected_config_revision != snapshot.revision) {
+                return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+            }
             std::optional<
                 std::filesystem::path>
                 primary_directory;
@@ -654,6 +658,8 @@ HRESULT Runtime::ApplyDataMutations(
                 PrepareSnapshotResponse(
                     updated, updated.revision != snapshot.revision,
                     trace, trace_result);
+            } else if (request.expected_config_revision) {
+                trace_result.revision = snapshot.revision;
             }
             Touch();
             return S_OK;

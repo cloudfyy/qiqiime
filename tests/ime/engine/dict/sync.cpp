@@ -32,9 +32,18 @@ public:
         count.fetch_add(1, std::memory_order_release);
     }
 
+    void OnUserPhraseWriteCompleted(UserPhraseWriteCompletion completion) noexcept override {
+        phrase_result.store(completion.result, std::memory_order_relaxed);
+        phrase_code.store(completion.packed_code, std::memory_order_relaxed);
+        phrase_count.fetch_add(1, std::memory_order_release);
+    }
+
     std::atomic<size_t> count{0};
     std::atomic<HRESULT> result{S_OK};
     std::atomic<DictionaryFailureKind> kind{DictionaryFailureKind::Persistence};
+    std::atomic<size_t> phrase_count{0};
+    std::atomic<HRESULT> phrase_result{E_UNEXPECTED};
+    std::atomic<uint32_t> phrase_code{0};
 };
 
 HRESULT CaptureDataApply(
@@ -692,13 +701,10 @@ void TestPhraseFrequencySaveFailures() {
         SUCCEEDED(
             batched
                 .FlushDataPersistence()) &&
-        batched
-                .PendingDataMutations() ==
-            0 &&
-        batched
-                .PhraseFreqSyncVersion()
-                .sequence >=
-            2);
+        batched.PendingDataMutations() == 0 &&
+        batched.PhraseFreqSyncVersion().sequence == 0);
+    QIQI_TEST_CHECK(batched.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput) == S_OK);
+    QIQI_TEST_CHECK(batched.PhraseFreqSyncVersion().sequence == 2);
     sync::Channel batch_channel(
         GetSyncChannelDirectoryForFile(
             batch_path),
@@ -717,6 +723,26 @@ void TestPhraseFrequencySaveFailures() {
             2);
     QIQI_TEST_CHECK(successful_observer->count.load(std::memory_order_acquire) == 0);
 
+    DictionaryRuntime concurrent;
+    QIQI_TEST_CHECK(concurrent.LoadPhraseFrequenciesResult(batch_path) == S_OK);
+    concurrent.SetDynamicPhraseFreq(true);
+    const auto applied = concurrent.PhraseFreqSyncVersion();
+    QIQI_TEST_CHECK(batched.PromoteUserPhraseFrequencyResult(L"efgh", L"external", batch_path) == S_OK);
+    concurrent.PromotePhraseForCode(L"abcd", L"local");
+    QIQI_TEST_CHECK(concurrent.FlushDataPersistence(5'000) == S_OK);
+    QIQI_TEST_CHECK(concurrent.PhraseFreqSyncVersion() == applied);
+    QIQI_TEST_CHECK(concurrent.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput) == S_OK);
+    const auto synchronized = concurrent.PhraseFreqSyncVersion();
+    QIQI_TEST_CHECK(synchronized.sequence == applied.sequence + 2 &&
+        concurrent.PromotedPhrases().at(PackWubiCode(L"efgh")).front() == L"external");
+
+    std::string damaged;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(batch_path, damaged) && damaged.starts_with("QPF1"));
+    damaged.back() ^= 1;
+    QIQI_TEST_CHECK(WriteFileAtomically(batch_path, codec::AsByteSpan(damaged)));
+    QIQI_TEST_CHECK(concurrent.LoadPhraseFrequenciesResult(batch_path) == HRESULT_FROM_WIN32(ERROR_INVALID_DATA) &&
+        concurrent.PhraseFreqSyncVersion() == synchronized &&
+        concurrent.PromotedPhrases().at(PackWubiCode(L"efgh")).front() == L"external");
     const auto retry_path =
         directory /
         L"retry-frequency.qfreq";
@@ -761,12 +787,15 @@ void TestPhraseFrequencySaveFailures() {
                      L"writer.lock")
                         .c_str(),
                     GENERIC_READ,
-                    0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
                     nullptr,
                     OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL,
                     nullptr));
         QIQI_TEST_CHECK(blocker);
+        OVERLAPPED byte{};
+        QIQI_TEST_CHECK(::LockFileEx(blocker.Get(), LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK,
+            0, 1, 0, &byte));
         QIQI_TEST_CHECK(
             SUCCEEDED(
                 retry
@@ -939,7 +968,7 @@ void TestPhraseFrequencySaveFailures() {
         broker_input
                 .PhraseFreqSyncVersion()
                 .sequence ==
-            37 &&
+            0 &&
         broker_input
                 .PendingDataMutations() ==
             0);
@@ -968,7 +997,7 @@ void TestPhraseFrequencySaveFailures() {
     QIQI_TEST_CHECK(edit_observer->kind.load() == DictionaryFailureKind::UserDictionaryEdit &&
         edit_observer->result.load() == E_ACCESSDENIED);
     captured_data_result = S_OK;
-    QIQI_TEST_CHECK(failed_edit.FlushDataPersistence(5'000) == S_OK);
+    QIQI_TEST_CHECK(failed_edit.PendingDataMutations() == 0);
 
     DictionaryRuntime dictionary_switch;
     dictionary_switch.SetDataBrokerWriter(&data::Apply);
@@ -983,6 +1012,28 @@ void TestPhraseFrequencySaveFailures() {
     next_data_failure = data::kUserDictionarySelectionChanged;
     QIQI_TEST_CHECK(dictionary_switch.FlushDataPersistence(5'000) == data::kUserDictionarySelectionChanged &&
         dictionary_switch.PendingDataMutations() == 0 && captured_data_requests == 2);
+
+    DictionaryRuntime independent;
+    independent.SetDataBrokerWriter(&data::Apply);
+    independent.SetDynamicPhraseFreq(true);
+    independent.SetPhraseFreqPath(directory / L"independent.qfreq");
+    QIQI_TEST_CHECK(independent.SetDataPersistencePausedForTest(true) == S_OK);
+    ResetCapturedDataApply();
+    independent.PromotePhraseForCode(L"abcd", L"blocked");
+    QIQI_TEST_CHECK(independent.QueueDataMutationForBroker(edit, trace::CreateContext()) == S_OK);
+    next_data_failure = E_ACCESSDENIED;
+    QIQI_TEST_CHECK(independent.FlushDataPersistence(5'000) == E_ACCESSDENIED &&
+        independent.PendingDataMutations() == 0 && captured_phrase && captured_pin &&
+        captured_data_requests == 2);
+
+    ResetCapturedDataApply();
+    QIQI_TEST_CHECK(independent.QueueDataMutationForBroker(edit, trace::CreateContext()) == S_OK);
+    captured_data_result = HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION);
+    QIQI_TEST_CHECK(independent.FlushDataPersistence(5'000) == captured_data_result &&
+        captured_data_requests == 1 && independent.PendingDataMutations() == 1);
+    captured_data_result = S_OK;
+    QIQI_TEST_CHECK(independent.FlushDataPersistence(5'000) == S_OK &&
+        captured_data_requests == 2 && independent.PendingDataMutations() == 0);
 
     DictionaryRuntime relay;
     relay.SetDataBrokerWriter(&data::Apply, DictionaryStore::DataWritePolicy::SingleAttempt);
@@ -1015,6 +1066,23 @@ void TestPhraseFrequencySaveFailures() {
     QIQI_TEST_CHECK(!relay.PinUserEntryForInput(L"abcd", L"fifth", trace::CreateContext()));
     QIQI_TEST_CHECK(disabled_observer->count.load() == 1 &&
         disabled_observer->result.load() == kRestrictedAppPersistenceDisabled && captured_data_requests == 4);
+
+    DictionaryRuntime clipboard_writer;
+    clipboard_writer.AddEntry(L"abcd", L"中");
+    clipboard_writer.AddEntry(L"efgh", L"国");
+    const auto clipboard_path = directory / L"clipboard-words.txt";
+    clipboard_writer.SetConfiguredUserDictPath(clipboard_path, clipboard_path.wstring());
+    const auto clipboard_observer = std::make_shared<DictionaryFailureRecorder>();
+    QIQI_TEST_CHECK(clipboard_writer.SetDictionaryFailureObserver(clipboard_observer) == S_OK);
+    QIQI_TEST_CHECK(clipboard_writer.SetDataPersistencePausedForTest(true) == S_OK);
+    QIQI_TEST_CHECK(clipboard_writer.QueueUserPhrase(L"中国", trace::CreateContext()) == S_OK);
+    QIQI_TEST_CHECK(!std::filesystem::exists(clipboard_path));
+    QIQI_TEST_CHECK(clipboard_writer.FlushDataPersistence(5'000) == S_OK);
+    QIQI_TEST_CHECK(clipboard_observer->phrase_count.load(std::memory_order_acquire) == 1 &&
+        clipboard_observer->phrase_result.load(std::memory_order_acquire) == S_OK &&
+        clipboard_observer->phrase_code.load(std::memory_order_acquire) == PackWubiCode(L"abef"));
+    std::string added;
+    QIQI_TEST_CHECK(ReadFileToUtf8String(clipboard_path, added) && added.find("abef 中国") != std::string::npos);
 }
 
 } // namespace qiqi::test::dict_cases

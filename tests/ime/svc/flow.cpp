@@ -417,7 +417,14 @@ void TestExplicitDictionaryFailureNotifications() {
             PumpThreadMessages();
             QIQI_TEST_CHECK(!FindThreadWindowByClass(kSettingsToastWndClass));
             const auto* foreground = ::GetForegroundWindow();
-            QIQI_TEST_CHECK(service->OnKeyDown(context.Get(), key, 0, &eaten) == S_OK && eaten);
+            const HRESULT key_result = service->OnKeyDown(context.Get(), key, 0, &eaten);
+            if (key_result != S_OK || !eaten) {
+                std::cerr << "[TRACE] dictionary-edit key failure (key=" << key
+                    << ", shift=" << shift << ", hr=0x" << std::hex
+                    << static_cast<unsigned long>(key_result) << std::dec
+                    << ", eaten=" << eaten << ", route=" << std::to_underlying(route) << ")\n";
+            }
+            QIQI_TEST_CHECK(key_result == S_OK && eaten);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (!FindThreadWindowByClass(kSettingsToastWndClass) &&
                    std::chrono::steady_clock::now() < deadline) {

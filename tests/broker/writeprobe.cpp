@@ -728,6 +728,14 @@ int VerifyUwpReceipt(const std::wstring& subkey, const std::filesystem::path& di
     wire::Receipt receipt;
     QIQI_TEST_CHECK(wire::DecodeReceipt(codec::AsByteSpan(receipt_bytes), request, commit, receipt) == S_OK);
     if (const auto* data_request = std::get_if<data::Request>(&request.value)) {
+        if (stale || commit != S_OK || data_request->mutations.size() != 1) {
+            std::cerr << "[TRACE] UWP dictionary receipt (stale=" << stale
+                << ", commit=0x" << std::hex << static_cast<unsigned long>(commit) << std::dec
+                << ", mutations=" << data_request->mutations.size()
+                << ", expected_config_revision=" << (data_request->expected_config_revision
+                    ? std::to_string(*data_request->expected_config_revision) : std::string{"none"})
+                << ")\n";
+        }
         QIQI_TEST_CHECK(!stale && commit == S_OK && data_request->mutations.size() == 1);
         const auto& mutation = data_request->mutations.front();
         if (mutation.kind == data::Kind::PhraseFrequency) {

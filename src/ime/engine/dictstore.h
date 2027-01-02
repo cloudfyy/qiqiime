@@ -34,10 +34,18 @@ struct DictionaryFailure {
     HRESULT result;
 };
 
+struct UserPhraseWriteCompletion {
+    HRESULT result = E_UNEXPECTED;
+    uint32_t packed_code = 0;
+    std::wstring word;
+    bool notify_config = false;
+};
+
 class DictionaryFailureObserver {
 public:
     virtual ~DictionaryFailureObserver() noexcept = default;
     virtual void OnDictionaryFailure(DictionaryFailure failure) noexcept = 0;
+    virtual void OnUserPhraseWriteCompleted(UserPhraseWriteCompletion) noexcept {}
 };
 
 class DictionaryStore {
@@ -170,6 +178,8 @@ public:
     bool DataBrokerEnabled() const noexcept {
         return data_writer_ != nullptr;
     }
+    void ExpectDataConfigRevision(uint64_t revision) noexcept { data_config_revision_ = revision; }
+    std::optional<uint64_t> ExpectedDataConfigRevision() const noexcept { return data_config_revision_; }
     bool PromoteUserPhraseFrequency(
         std::wstring_view code, std::wstring_view word,
         const std::filesystem::path& file_path = {});
@@ -252,6 +262,8 @@ protected:
         std::wstring_view word,
         const trace::Context&
             persistence_trace) noexcept;
+    HRESULT QueueUserDictionaryMutation(data::Mutation mutation, const trace::Context& persistence_trace,
+        bool report_phrase_completion) noexcept;
     HRESULT ApplyPhraseFrequencyBrokerMutation(
         const std::filesystem::path&
             target_path,
@@ -259,9 +271,9 @@ protected:
             mutation) noexcept;
     HRESULT ApplyDataMutations(
         std::span<const data::Mutation> mutations, data::Result& result,
-        const trace::Context& trace) const noexcept;
+        const trace::Context& trace) noexcept;
     HRESULT ApplyDataMutations(
-        std::span<const data::Mutation> mutations, const trace::Context& trace) const noexcept {
+        std::span<const data::Mutation> mutations, const trace::Context& trace) noexcept {
         data::Result result;
         return ApplyDataMutations(mutations, result, trace);
     }
@@ -300,7 +312,7 @@ protected:
     HRESULT shared_user_dict_status_ = S_OK;
     std::filesystem::path phrase_freq_path_;
     sync::Version user_dict_sync_version_{};
-    mutable sync::Version phrase_freq_sync_version_{};
+    sync::Version phrase_freq_sync_version_{};
     sync::Version primary_dict_sync_version_{};
     uint64_t user_dict_incremental_syncs_ = 0;
     uint64_t user_dict_snapshot_syncs_ = 0;
@@ -317,6 +329,7 @@ protected:
     std::shared_ptr<DictionaryFailureObserver> dictionary_failure_observer_;
     data::MutationWriter data_writer_ = nullptr;
     DataWritePolicy data_write_policy_ = DataWritePolicy::Batch;
+    std::optional<uint64_t> data_config_revision_;
 };
 
 } // namespace qiqi

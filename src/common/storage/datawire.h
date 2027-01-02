@@ -66,6 +66,7 @@ struct Request {
     std::vector<Mutation> mutations;
     // An empty selection means the default user dictionary; absence does not authorize a write.
     std::optional<std::wstring> user_dictionary_selection;
+    std::optional<uint64_t> expected_config_revision;
 };
 
 struct Result {
@@ -73,6 +74,8 @@ struct Result {
     GUID phrase_frequency_baseline = GUID_NULL;
     uint64_t phrase_frequency_sequence = 0;
     std::wstring primary_dictionary_path;
+    // The desktop Broker returns this in the trace result, not the data frame.
+    uint64_t config_revision = 0;
 };
 
 HRESULT ValidateRequest(

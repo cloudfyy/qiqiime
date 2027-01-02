@@ -23,6 +23,7 @@ constexpr uint32_t kMagic =
 constexpr uint32_t kVersion = 2;
 constexpr size_t kHeaderBytes = 16;
 constexpr uint32_t kHasUserDictionarySelection = 1;
+constexpr uint32_t kHasExpectedConfigRevision = 2;
 constexpr size_t kMaxUserDictionarySelectionChars = 32'767;
 constexpr size_t kResultMinimumPayloadBytes =
     8 + 32 + 2 + 16 + 8 + 4;
@@ -372,10 +373,13 @@ HRESULT CheckAndEncode(
         bytes,
         gsl::narrow_cast<uint32_t>(
             request.mutations.size()));
-    codec::AppendLe32(bytes, request.user_dictionary_selection ? kHasUserDictionarySelection : 0u);
+    codec::AppendLe32(bytes,
+        (request.user_dictionary_selection ? kHasUserDictionarySelection : 0u) |
+        (request.expected_config_revision ? kHasExpectedConfigRevision : 0u));
     if (request.user_dictionary_selection) {
         codec::AppendWString(bytes, *request.user_dictionary_selection);
     }
+    if (request.expected_config_revision) codec::AppendLe64(bytes, *request.expected_config_revision);
     for (const auto& mutation :
          request.mutations) {
         bytes.push_back(
@@ -455,6 +459,7 @@ HRESULT ValidateRequest(
             }
             const Kind kind =
                 request.mutations.front().kind;
+            if (request.expected_config_revision == 0) return E_INVALIDARG;
             if (request.user_dictionary_selection &&
                 (kind != Kind::UserDictionary ||
                  request.user_dictionary_selection->size() > kMaxUserDictionarySelectionChars ||
@@ -537,7 +542,7 @@ HRESULT DecodeRequest(
             const uint32_t count =
                 reader.ReadLe32();
             const uint32_t request_flags = reader.ReadLe32();
-            if ((request_flags & ~kHasUserDictionarySelection) != 0 ||
+            if ((request_flags & ~(kHasUserDictionarySelection | kHasExpectedConfigRevision)) != 0 ||
                 count == 0 ||
                 count >
                     kMaxBrokerDataMutations) {
@@ -547,6 +552,10 @@ HRESULT DecodeRequest(
             Request decoded;
             if ((request_flags & kHasUserDictionarySelection) != 0) {
                 decoded.user_dictionary_selection = reader.ReadWString(kMaxUserDictionarySelectionChars);
+                if (!reader.Valid()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            }
+            if ((request_flags & kHasExpectedConfigRevision) != 0) {
+                decoded.expected_config_revision = reader.ReadLe64();
                 if (!reader.Valid()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
             }
             decoded.mutations.reserve(

@@ -120,6 +120,11 @@ function hasMarks(assignment) {
     return assignment?.some(group => group.length > 0) ?? false;
 }
 
+function sameAssignment(left, right) {
+    return left.length === right.length && left.every((group, index) =>
+        group.length === right[index].length && group.every((stroke, offset) => stroke === right[index][offset]));
+}
+
 function previewSteps(row) {
     const steps = row.taken.map(root => ({ root }));
     if (row.identifier !== "-") steps.push({ identifier: row.identifier });
@@ -288,6 +293,7 @@ function startPreview() {
     let table = new Map();
     const glyphs = new Map();
     const groups = new Map();
+    const unsavedMarks = new Set();
     const worklist = new Set();
     let importing = false;
     let outlineRequest = null;
@@ -497,6 +503,7 @@ function startPreview() {
     function updateAssignment(value, assignment) {
         const wasMarked = hasMarks(groups.get(value));
         groups.set(value, assignment);
+        unsavedMarks.add(value);
         if (wasMarked !== hasMarks(assignment)) refreshCharacters(value, true);
         render();
     }
@@ -684,9 +691,18 @@ function startPreview() {
                 return;
             }
             const { characters, assignments } = await parseDraft(text, table, loadOutline);
+            const conflict = [...assignments].find(([value, assignment]) =>
+                unsavedMarks.has(value) && !sameAssignment(groups.get(value), assignment));
+            if (conflict && !window.confirm(t(
+                `导入会覆盖「${conflict[0]}」等尚未导出的标注。取消后可以先导出草稿。仍要覆盖吗？`,
+                `Importing will overwrite unexported marks for ${conflict[0]}. Cancel to export your current draft first. Overwrite?`))) {
+                report(t("已取消导入，当前标注未更改。", "Import cancelled. Current marks were kept."));
+                return;
+            }
             for (const value of characters) worklist.add(value);
             for (const [value, assignment] of assignments) {
                 if (loaded.has(value)) rememberGlyph(loaded.get(value));
+                unsavedMarks.delete(value);
                 groups.set(value, assignment);
             }
             const selected = characters.find(value => !hasMarks(groups.get(value))) ?? characters[0];
@@ -762,8 +778,10 @@ function startPreview() {
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 0);
     }
-    exportButton.addEventListener("click", () =>
-        downloadDraft(makeDraft(table, glyphs, groups, worklist), "wubi-stroke-draft.json"));
+    exportButton.addEventListener("click", () => {
+        downloadDraft(makeDraft(table, glyphs, groups, worklist), "wubi-stroke-draft.json");
+        unsavedMarks.clear();
+    });
     refreshCharacters("");
     draw();
     void loadTable();

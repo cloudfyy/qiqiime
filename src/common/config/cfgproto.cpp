@@ -82,7 +82,7 @@ bool Complete(const codec::BinarySpanReader& reader) noexcept {
 
 HRESULT ValidateMutation(Operation operation, const data::Request& request) noexcept {
     constexpr HRESULT unsupported = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    if (request.mutations.size() != 1) return unsupported;
+    if (request.mutations.size() != 1 || request.expected_config_revision) return unsupported;
     const auto& mutation = request.mutations.front();
     if (operation == Operation::PhraseLearning) {
         return mutation.kind == data::Kind::PhraseFrequency && mutation.operation == data::Operation::Reorder
@@ -259,9 +259,15 @@ HRESULT DecodeRequest(const Frame& frame, Request& request) {
     case Operation::UserDictionaryEdit: {
         data::Request mutation;
         const HRESULT result = data::DecodeRequest(payload, mutation);
-        if (FAILED(result)) return result;
+        if (FAILED(result)) {
+            std::ignore = log::CheckHResult(result, "Config protocol: data request decode");
+            return result;
+        }
         const HRESULT validated = ValidateMutation(frame.operation, mutation);
-        if (FAILED(validated)) return validated;
+        if (FAILED(validated)) {
+            std::ignore = log::CheckHResult(validated, "Config protocol: mutation validation");
+            return validated;
+        }
         decoded.value = std::move(mutation);
         break;
     }

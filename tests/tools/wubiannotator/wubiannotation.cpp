@@ -935,6 +935,11 @@ void TestDraft(const std::filesystem::path& table) {
     QIQI_TEST_CHECK(!restored.Import(bad_file) && restored.Marks(*restored_you) == document.Marks(*you));
     restored.Clear(*restored_you);
     QIQI_TEST_CHECK(!restored.HasMarks(L"优") && restored.HasMarks(L"三"));
+    const auto conflict = restored.Import(draft_file);
+    QIQI_TEST_CHECK(!conflict && conflict.error().code == kDraftImportConflict &&
+        conflict.error().character == L"优" && !restored.HasMarks(L"优"));
+    QIQI_TEST_CHECK(restored.Import(draft_file, {}, {}, DraftImportConflicts::Overwrite) && restored.HasMarks(L"优"));
+    restored.Clear(*restored_you);
     QIQI_TEST_CHECK(restored.CountByStatus().partial == 1);
     QIQI_TEST_CHECK(restored.Export(draft_file));
     QIQI_TEST_CHECK(ReadFileToUtf8StringResult(draft_file, bytes) == S_OK);

@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace qiqi {
@@ -407,7 +408,7 @@ private:
         primary_dictionary_publish_inflight_{
             false};
     unsigned int config_refresh_attempts_ = 0;
-    std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> dictionary_failure_mailbox_;
+    std::shared_ptr<ToolAsyncMailbox<std::variant<DictionaryFailure, UserPhraseWriteCompletion>>> dictionary_failure_mailbox_;
     std::optional<ImeSkinSnapshot> ime_skin_snapshot_;
     WubiEngine engine_;
     struct EmojiCatalogLoad {

@@ -72,6 +72,7 @@ void Window::DraftDialog(DraftAction action) {
         if (auto exported = document_.Export(*path); !exported) Report(exported.error(), "Wubi annotator export draft");
         else {
             QIQI_LOG_CAT_INFO(log::Keyword::UI, "Wubi annotator exported draft (worklist={})", document_.Worklist().size());
+            document_.MarkExported();
             SetDirty(false);
             Status(T(L"已导出标注草稿。", L"Annotation draft exported."));
             SetDraftName(path->filename().wstring());
@@ -142,8 +143,10 @@ void Window::StartDraftImport(const std::filesystem::path& path, DraftImportMode
     auto text = Format(L"正在读取标注草稿「{}」…", L"Loading annotation draft: {}", name);
     StartLoad(std::move(text),
         [this, path, mode](std::stop_token stop, const LoadProgressSink& report) -> LoadResult {
-            return document_.Import(path, stop, report).transform([this, mode](std::wstring&& character) {
-                if (mode == DraftImportMode::Manual) return DraftResume{std::move(character)};
+            const auto conflicts = mode == DraftImportMode::OverwriteConflicts
+                ? DraftImportConflicts::Overwrite : DraftImportConflicts::Reject;
+            return document_.Import(path, stop, report, conflicts).transform([this, mode](std::wstring&& character) {
+                if (mode != DraftImportMode::Startup) return DraftResume{std::move(character)};
                 const auto& worklist = document_.Worklist();
                 const auto partial = std::ranges::find_if(worklist, [this](std::wstring_view value) {
                     return document_.Coverage(value).status == AnnotationStatus::Partial;
@@ -154,6 +157,7 @@ void Window::StartDraftImport(const std::filesystem::path& path, DraftImportMode
                 return DraftResume{std::move(character), filter};
             });
         }, std::move(name));
+    if (pending_.valid()) loading_import_path_ = path;
 }
 
 bool Window::TryStartDefaultDraft(const std::filesystem::path& path) {
@@ -305,6 +309,7 @@ void Window::PollLoad() {
         return;
     }
     auto draft_name = std::exchange(loading_draft_name_, std::wstring{});
+    auto import_path = std::exchange(loading_import_path_, std::filesystem::path{});
     std::optional<LoadResult> loaded;
     try {
         loaded.emplace(pending_.get());
@@ -327,6 +332,18 @@ void Window::PollLoad() {
     }
     if (auto* imported = std::get_if<Result<DraftResume>>(&result)) {
         if (!*imported) {
+            if (imported->error().code == kDraftImportConflict && !import_path.empty()) {
+                const auto explanation = Format(
+                    L"导入会覆盖「{}」等尚未导出的标注。选择「否」可先导出当前草稿。仍要覆盖吗？",
+                    L"Importing will overwrite unexported marks for {}. Choose No to export the current draft first. Overwrite?",
+                    imported->error().character);
+                const int choice = ::MessageBoxW(window_, explanation.c_str(), Title(),
+                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING);
+                if (choice == IDYES) StartDraftImport(import_path, DraftImportMode::OverwriteConflicts);
+                else if (choice == IDNO) Status(T(L"已取消导入，当前标注未更改。", L"Import cancelled. Current marks were kept."));
+                else ReportCallbackError(LastErrorToHResult());
+                return;
+            }
             Report(imported->error(), "Wubi annotator import draft", draft_name);
             return;
         }

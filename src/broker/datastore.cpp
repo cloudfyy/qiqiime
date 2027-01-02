@@ -309,6 +309,9 @@ HRESULT DataStore::Apply(
                 break;
             }
             if (FAILED(result)) {
+                std::ignore = log::CheckHResult(
+                    result, "DataStore::ApplyUserMutation",
+                    log::Level::warn, (log::LogContext{log::Keyword::Dictionary}));
                 return result;
             }
         }

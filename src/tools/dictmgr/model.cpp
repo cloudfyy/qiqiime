@@ -150,7 +150,7 @@ HRESULT DictManagerModel::ReloadAllResult() {
 
     runtime_.SetPhraseFreqPath(phrase_freq_path_);
     if (!phrase_freq_path_.empty()) {
-        if (exists(phrase_freq_path_) && !runtime_.LoadPhraseFrequencies(phrase_freq_path_)) check(E_FAIL);
+        if (exists(phrase_freq_path_)) check(runtime_.LoadPhraseFrequenciesResult(phrase_freq_path_));
         check(runtime_.SynchronizePhraseFrequencies(sync::InputBoundary::NewInput));
     }
 

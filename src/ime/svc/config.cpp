@@ -9,6 +9,8 @@
 #include "common/platform/fileutil.h"
 #include "common/support/guids.h"
 #include "common/support/i18n.h"
+#include "common/support/sound.h"
+#include "common/support/wubicode.h"
 #include "common/log/logger.h"
 #include "common/ui/settings.h"
 #include "common/ui/toolop.h"
@@ -54,10 +56,12 @@ constexpr bool IsRetryableUserDictionarySync(HRESULT result) noexcept {
     return result == HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION);
 }
 
+using DictionaryMailbox = ToolAsyncMailbox<std::variant<DictionaryFailure, UserPhraseWriteCompletion>>;
+
 class DictionaryFailureMailboxObserver final : public DictionaryFailureObserver {
 public:
     explicit DictionaryFailureMailboxObserver(
-        std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> mailbox) noexcept
+        std::shared_ptr<DictionaryMailbox> mailbox) noexcept
         : mailbox_(std::move(mailbox)) {}
 
     void OnDictionaryFailure(DictionaryFailure failure) noexcept override {
@@ -67,15 +71,20 @@ public:
             log::Level::debug);
     }
 
+    void OnUserPhraseWriteCompleted(UserPhraseWriteCompletion completion) noexcept override {
+        std::ignore = log::CheckHResult(mailbox_->Post(std::move(completion)),
+            "IME::PostUserPhraseResult");
+    }
+
 private:
-    std::shared_ptr<ToolAsyncMailbox<DictionaryFailure>> mailbox_;
+    std::shared_ptr<DictionaryMailbox> mailbox_;
 };
 
 } // namespace
 
 HRESULT QiQiTextService::InitializeDictionaryFailureNotifications() noexcept {
     try {
-        auto mailbox = std::make_shared<ToolAsyncMailbox<DictionaryFailure>>();
+        auto mailbox = std::make_shared<DictionaryMailbox>();
         auto observer = std::make_shared<DictionaryFailureMailboxObserver>(mailbox);
         const HRESULT result = engine_.SetDictionaryFailureObserver(std::move(observer));
         if (FAILED(result)) return result;
@@ -92,7 +101,20 @@ void QiQiTextService::HandleDictionaryFailures() noexcept {
     const ComPtr<QiQiTextService> self_holder(this);
     if (!dictionary_failure_mailbox_) return;
     try {
-        for (const auto& failure : dictionary_failure_mailbox_->Take()) {
+        for (const auto& event : dictionary_failure_mailbox_->Take()) {
+            if (const auto* phrase = std::get_if<UserPhraseWriteCompletion>(&event)) {
+                if (log::CheckHResult(phrase->result, "IME::AddUserPhrase")) {
+                    if (phrase->packed_code != 0 && !phrase->word.empty()) {
+                        engine_.AddEntry(UnpackWubiCode(phrase->packed_code), phrase->word);
+                    }
+                    if (phrase->notify_config) std::ignore = NotifyGlobalConfigChanged();
+                    PlayImeSound(SoundEffectKind::KeyClick);
+                } else {
+                    ShowSettingsToast(config_.ui_language, SettingsToastKind::AddUserWordFailure);
+                }
+                continue;
+            }
+            const auto& failure = std::get<DictionaryFailure>(event);
             switch (failure.kind) {
             case DictionaryFailureKind::Persistence:
                 ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryWriteFailure);
@@ -114,9 +136,14 @@ void QiQiTextService::HandleDictionaryFailures() noexcept {
                 break;
             }
         }
+    } catch (const std::bad_alloc&) {
+        std::ignore = log::CheckHResult(E_OUTOFMEMORY, "IME::HandleDictionaryFailures");
+        ShowSettingsToast(config_.ui_language, SettingsToastKind::DictionaryEditFailure);
     } catch (const std::system_error& error) {
         std::ignore = log::CheckHResult(
             SystemErrorToHResult(error), "IME::HandleDictionaryFailures");
+    } catch (...) {
+        std::ignore = log::CheckHResult(E_UNEXPECTED, "IME::HandleDictionaryFailures");
     }
 }
 
@@ -1013,7 +1040,7 @@ bool QiQiTextService::NotifyGlobalConfigChanged() noexcept {
         return false;
     }
     QIQI_LOG_DEBUG("NotifyGlobalConfigChanged: broadcast Global Compartment config version={}",
-                   global_config_comp_.ReadInt4(0));
+        global_config_comp_.ReadInt4(0));
     return true;
 }
 

@@ -5,7 +5,10 @@
 #include "ime/engine/dictpublish.h"
 
 #include "common/config/config.h"
+#include "common/config/configclient.h"
 #include "common/support/dictcodec.h"
+#include "common/support/comobj.h"
+#include "common/support/guids.h"
 #include "common/platform/fileutil.h"
 #include "common/log/logger.h"
 #include "common/support/wubicode.h"
@@ -45,9 +48,39 @@ std::string SerializePhraseOrderBackup(const DictionaryRuntime& runtime) {
     return output;
 }
 
-HRESULT ValidateLegacyBrokerBatch(const dict_import::WordMap& entries, const std::wstring& selection) {
+HRESULT ReadRestoreConfig(QiQiConfig& config, uint64_t& revision) {
+    if (HasConfigRegistrySubKeyOverride()) {
+        const auto* subkey = GetActiveConfigRegistrySubKey();
+        if (!LoadConfigFromRegistry(config, &revision, subkey)) {
+            const HRESULT read = ReadRegistryConfigSequence(revision, subkey);
+            return FAILED(read) ? read : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        }
+    } else {
+        config::Snapshot snapshot;
+        const HRESULT read = config::ReadSnapshot(snapshot);
+        if (FAILED(read)) return read;
+        revision = snapshot.revision;
+        config = std::move(snapshot.value);
+    }
+    return revision != 0 ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+}
+
+HRESULT SaveRestoredConfig(const QiQiConfig& value, uint64_t expected_revision) {
+    if (HasConfigRegistrySubKeyOverride()) {
+        const HRESULT saved = SaveConfigToRegistryResult(
+            value, GetActiveConfigRegistrySubKey(), nullptr, nullptr, nullptr, expected_revision);
+        if (SUCCEEDED(saved)) std::ignore = BroadcastStandaloneGlobalCompartmentIncrement(kGuidCompartmentConfigVersion);
+        return saved;
+    }
+    config::Snapshot saved;
+    return config::SaveSnapshot({expected_revision, value}, saved);
+}
+
+HRESULT ValidateLegacyBrokerBatch(const dict_import::WordMap& entries, const std::wstring& selection,
+    std::optional<uint64_t> expected_revision) {
     data::Request request;
     request.user_dictionary_selection = selection;
+    request.expected_config_revision = expected_revision;
     request.mutations.push_back({
         .kind = data::Kind::UserDictionary,
         .operation = data::Operation::Restore,
@@ -144,9 +177,8 @@ HRESULT CompleteBackup::ReloadStateResult(const QiQiConfig& config) {
     }
     runtime_.SetPhraseFreqPath(phrase_freq_path_);
     if (!phrase_freq_path_.empty()) {
-        if (exists(phrase_freq_path_) &&
-            !runtime_.LoadPhraseFrequencies(phrase_freq_path_)) {
-            check(E_FAIL);
+        if (exists(phrase_freq_path_)) {
+            check(runtime_.LoadPhraseFrequenciesResult(phrase_freq_path_));
         }
         check(runtime_.SynchronizePhraseFrequencies(
             sync::InputBoundary::NewInput));
@@ -244,7 +276,13 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         result.error = E_INVALIDARG;
         return result;
     }
-    const auto current = LoadConfig();
+    QiQiConfig current;
+    uint64_t config_revision = 0;
+    if (const HRESULT read = ReadRestoreConfig(current, config_revision); FAILED(read)) {
+        result.stage = BackupRestoreStage::Prepare;
+        result.error = read;
+        return result;
+    }
     ResolveUserDictionary(current);
     if (user_dict_path_.empty() || phrase_freq_path_.empty() ||
         user_dict_path_ == phrase_freq_path_) {
@@ -359,6 +397,9 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     dictionary_publish::ConfigureDataBroker(runtime_,
         publish_user_dict_directory_ &&
         ShouldUseDataBrokerForAuthoritativeWrites());
+    if (runtime_.DataBrokerEnabled() && !HasConfigRegistrySubKeyOverride()) {
+        runtime_.ExpectDataConfigRevision(config_revision);
+    }
     dictionary_publish::ConfigurePublishers(runtime_);
     runtime_.SetDynamicPhraseFreq(true);
     runtime_.SetConfiguredUserDictPath(user_dict_path_, current.user_dict_path);
@@ -460,7 +501,8 @@ BackupRestoreResult CompleteBackup::RestoreFile(
     HRESULT batch_validation = S_OK;
     if (runtime_.DataBrokerEnabled() && mode == BackupConflictMode::Merge &&
         !plan.import_sources.present && !plan.user_entries.empty()) {
-        batch_validation = ValidateLegacyBrokerBatch(plan.user_entries, current.user_dict_path);
+        batch_validation = ValidateLegacyBrokerBatch(
+            plan.user_entries, current.user_dict_path, runtime_.ExpectedDataConfigRevision());
     }
     const bool compatibility_writes = batch_validation == E_INVALIDARG ||
         batch_validation == HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW);
@@ -483,6 +525,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
             dict_import::ForEachUserDictionaryTokenInReplayOrder(
                 words,
                 [&](const std::wstring& word) {
+                    if (result.error == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) return;
                     result.effects_possible = true;
                     if (word.starts_with(L'^')) {
                         user_operation(runtime_.PinUserEntryResult(
@@ -520,6 +563,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         }
     }
 
+    if (result.error == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH)) return finish();
     if (runtime_.DataBrokerEnabled()) {
         size_t count = 0;
         for (const auto& [packed, words] :
@@ -608,7 +652,7 @@ BackupRestoreResult CompleteBackup::RestoreFile(
         if (result.operations_failed == 0 &&
             plan.config_changed) {
             const HRESULT config_result =
-                SaveConfigResult(plan.config);
+                SaveRestoredConfig(plan.config, runtime_.ExpectedDataConfigRevision().value_or(config_revision));
             if (SUCCEEDED(config_result)) {
                 result.summary.config_restored = true;
                 ++result.operations_succeeded;

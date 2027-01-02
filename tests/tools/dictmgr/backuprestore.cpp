@@ -13,6 +13,7 @@ std::vector<data::Request>*
 std::filesystem::path*
     g_broker_primary_path =
         nullptr;
+bool g_change_config_during_restore = false;
 
 HRESULT CaptureBrokerRequest(
     const data::Request& request,
@@ -24,6 +25,12 @@ HRESULT CaptureBrokerRequest(
         if (g_broker_requests) {
             g_broker_requests
                 ->push_back(request);
+        }
+        if (std::exchange(g_change_config_during_restore, false)) {
+            auto latest = LoadConfig();
+            latest.ui_language = UiLanguage::EnUs;
+            const HRESULT saved = SaveConfigResult(latest);
+            if (FAILED(saved)) return saved;
         }
         if (g_broker_primary_path &&
             !request.mutations.empty() &&
@@ -182,6 +189,7 @@ void TestBrokerRoutedRestore(
             false);
     g_broker_primary_path =
         nullptr;
+    g_change_config_during_restore = false;
     data::SetApplyOverrideForTest(
         CaptureBrokerRequest);
     const auto reset_override =
@@ -201,6 +209,18 @@ void TestBrokerRoutedRestore(
             .parent_path(),
         {},
         fixture.frequency);
+    auto initial = LoadConfig();
+    initial.ui_language = UiLanguage::ZhCn;
+    QIQI_TEST_CHECK(SaveConfig(initial));
+    const auto concurrent_zip = fixture.directory / L"concurrent-config.zip";
+    WriteRestoreBundle(concurrent_zip, ConfigJson(R"("page_size":7)"), "abcd concurrent\n");
+    g_change_config_during_restore = true;
+    const auto concurrent = broker_model.RestoreBackupBundle(concurrent_zip, BackupConflictMode::Merge);
+    QIQI_TEST_CHECK(concurrent.status == BackupRestoreStatus::Partial &&
+        concurrent.stage == BackupRestoreStage::Config && !concurrent.summary.config_restored &&
+        concurrent.error == HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH));
+    QIQI_TEST_CHECK(LoadConfig().ui_language == UiLanguage::EnUs && LoadConfig().page_size == initial.page_size);
+    QIQI_TEST_CHECK(SaveConfig(initial));
     for (const auto mode : {BackupConflictMode::Merge, BackupConflictMode::Replace}) {
         requests.clear();
         const auto result = broker_model.RestoreBackupBundle(fixture.backup, mode);

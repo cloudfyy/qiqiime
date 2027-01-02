@@ -277,6 +277,11 @@ HRESULT ProcessWritePullFrame(std::span<const uint8_t> frame, Runtime& writer, s
         cfgproto::Receipt receipt;
         cfgproto::Request request;
         HRESULT commit = cfgproto::DecodeRequest(header, request);
+        if (FAILED(commit)) {
+            std::ignore = log::CheckHResult(
+                commit, "Write pull: request decode",
+                log::Level::warn, (log::LogContext{log::Keyword::Config}));
+        }
         if (commit == S_OK) commit = CommitWrite(request, writer, receipt);
         std::ignore = log::CheckHResult(commit, "Write pull: apply operation");
         return cfgproto::EncodeReceipt(header, commit, receipt, response);

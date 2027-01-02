@@ -208,7 +208,7 @@ struct MonitorWindow::Impl {
     bool IsListAtLatest(HWND list) const noexcept;
     void SyncSelectionFromList();
     void SelectAllRows();
-    void RebuildRows();
+    void RebuildRows(bool reset_follow_watermark = true);
     void ApplyRows(std::vector<uint64_t> next);
     void AppendRows(std::span<const uint64_t> added_ids);
     void Tick();
